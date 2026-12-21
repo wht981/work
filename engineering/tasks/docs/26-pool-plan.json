@@ -4,13 +4,18 @@
   "status": "ready",
   "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
   "owner": "pool-plan",
-  "goal": "独立规划统一进程池及四条 P2 模块分工，本次仅部分交付开发计划",
+  "goal": "记录本人已确认的三项决定，统一架构、计划与进程池分工，仅交付文档",
   "acceptance": "与 #13、#16、#17 明确依赖和唯一责任方，列出故障与回收验收，保留本地路径",
   "scope": [
-    "engineering/DELIVERY.md"
+    "engineering/DELIVERY.md",
+    "engineering/ARCHITECTURE.md",
+    "engineering/decisions/README.md",
+    "engineering/decisions/0002-local-handoff.md"
   ],
   "depends": [],
-  "evidence": "已核对 #12–#17、#23–#26 分工，主线保护 38 项 Python 和 2 项 Node 通过，开发计划链接、任务记录和差异检查通过。仅文档部分交付。",
-  "risks": "动态池和真实组合尚未实现，#13 未交付。开发计划本地提交未合入。",
-  "next": "规划分支只用 Refs #26。#13 完成且本计划已合入后，使用独立实现分支从共同基线领取 runtime/process-pool/。"
+  "evidence": "已核对 #12、#13–#17、#26 的验收边界和阶段映射。追加 ADR 0002，更新首版架构、开发计划和职责。主线 41 项 Python 与 2 项 Node 通过。",
+  "risks": "本次仅交付规划。动态池的容量、回收和跨客户端互通未验收。",
+  "next": "PR 部分引用 #26。规划合入后恢复 #13 实施依赖。实际开发需在 #13 合入后单独领取。",
+  "authorization": "本人于 2026-12-22 确认 #12 三项建议并要求更新计划、工单、提交推送和 CI 通过后合入。#26 本轮仅规划，未启动实现。",
+  "compatibility": "替代 Electron 优先提案，保留原型对照。未引入运行时、数据库或外部接口变更，无旧调用方需迁移。P1-A 先提供本地和模拟入口，P2-C、P2-D 再按共同基线接入。"
 }

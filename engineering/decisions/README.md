@@ -7,3 +7,4 @@
 修改 contracts/、shared/contracts/ 或 engineering/ARCHITECTURE.md 时，随 PR 新增 ADR，在 finish 中加 `--compatibility`，说明兼容策略、旧调用方、升级顺序与移除条件。先提供兼容入口和契约测试，再切换消费者，最后单独移除旧入口。公共接口若落在新目录，同步扩展检查范围。
 
 - [0001 并行会话依靠版本化任务记录交接](0001-task-records.md)
+- [0002 Mac 首版的本地交接与权限边界](0002-local-handoff.md)
