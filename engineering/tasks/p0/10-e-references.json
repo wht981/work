@@ -1,0 +1,16 @@
+{
+  "branch": "p0/10-e-references",
+  "issue": 10,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-e-references",
+  "goal": "调研并行 AI 编程项目的会话组织机制",
+  "acceptance": "提供两个项目的可追溯源码证据、关键流程、取舍建议和失败反例",
+  "scope": [
+    "engineering/p0/E/"
+  ],
+  "depends": [],
+  "evidence": "E1 见 engineering/p0/E/README.md。固定提交 40 个文件、97 处行号核对。Python 3.9.6 / Git 2.50.1 运行 python3 engineering/p0/E/check_preview.py，对照零项，意向添加后索引新增一项，重复后保留。SQLite 3.51.0 合成表执行 Orca 查询得到无记录、B、C、C。Git 保护测试 24 项通过。",
+  "risks": "仅核对固定版本和局部合成实验。未运行两款完整应用，未测真实会话、远程重连、焦点、并发锁和规模压力。独立审查及本人验收待进行。",
+  "next": "从 engineering/p0/E/HANDOFF.md 复跑索引反例，核对 Orca 当前派发与历史证据的区别。00 先区分报告入口与当前现场。无阻塞决定。"
+}
