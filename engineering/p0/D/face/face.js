@@ -2,9 +2,9 @@
 
 const byId = id => document.getElementById(id);
 const samples = {
-  art: {hint:'插图画好了', title:'湖上的帆船', detail:'插图草稿 · 本地样例', action:'提修改意见', prompt:'想让插图改哪里？'},
-  run: {hint:'后台检查已结束', title:'缓存更新检查', detail:'模拟报告 · 12 项检查已完成。还有一处缓存失效策略需要仔细核对，可以读完这一段再看。', action:'补充要求', prompt:'希望再检查什么？'},
-  chat: {hint:'小林发来一条消息', title:'小林 · 模拟消息', detail:'“能帮我整理一下下午讨论的两个方案吗？我想看看它们各自的取舍。”', action:'交给助手整理', prompt:'交代一下整理要求…'}
+  art: {hint:'插图画好了', title:'湖上的帆船', detail:'插图草稿 · 本地样例', action:'提修改意见'},
+  run: {hint:'后台检查已结束', title:'缓存更新检查', detail:'模拟报告 · 12 项检查已完成。还有一处缓存失效策略需要仔细核对，可以读完这一段再看。', action:'补充要求'},
+  chat: {hint:'小林发来一条消息', title:'小林 · 模拟消息', detail:'“能帮我整理一下下午讨论的两个方案吗？我想看看它们各自的取舍。”', action:'交给助手整理'}
 };
 
 // The host owns the reading anchor. The assistant receives an excerpt only
@@ -43,60 +43,103 @@ function readingHost(root) {
 function assistant(host) {
   const shell = byId('companion');
   const eyes = byId('eyes');
-  const input = byId('message');
-  const drafts = new Map();
+  const session = byId('session');
   const layers = [...shell.querySelectorAll('.layer')];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const panels = {card:'card',write:'compose',receipt:'receipt'};
-  let kind = 'art';
   let state = 'hidden';
+  let kind = 'art';
+  let topic = 'art';
+  let quote = '';
+  let density = 'auto';
   let unread = false;
-  let quiet = false;
-  let runReadyAt = 0;
   let restore = null;
   let composing = false;
+  let quiet = false;
   let playing = false;
-  let timer;
-  let finishRun;
-  let quote = '';
-  let savedKind = '';
-  let asking = false;
+  let timer, finishRun, runReadyAt;
+  let ready = false;
+  const inChat = () => state === 'compact' || state === 'full';
+
+  // Keep a single home session mounted. file: frames have opaque origins.
+  // Both endpoints check the window identity and accept only this protocol.
+  function sync(focus = false) {
+    if (!ready) return;
+    session.contentWindow.postMessage({
+      type:'work-view', mode:state, density, topic, quote, focus:focus && !playing
+    }, '*');
+  }
+  window.addEventListener('message', event => {
+    if (event.source !== session.contentWindow) return;
+    const data = event.data;
+    if (data?.type === 'work-ready') {
+      ready = true;
+      sync(inChat());
+    } else if (inChat()) {
+      if (data?.type === 'work-escape') back();
+      if (data?.type === 'work-touch') {
+        cancel();
+        menu(false);
+      }
+      if (data?.type === 'work-density') setDensity(data.value);
+    }
+  });
+  session.src = '../index.html#director';
 
   function cancel() {
     clearTimeout(timer);
     playing = false;
     byId('play').querySelector('span').textContent = '演示动效';
   }
-  function remember() {
-    if (state !== 'write' || playing) return;
-    drafts.set(savedKind,{value:input.value, start:input.selectionStart, end:input.selectionEnd,
-      direction:input.selectionDirection, scroll:input.scrollTop, quote});
+  function menu(visible) {
+    byId('levels').hidden = !visible;
+    byId('tune').setAttribute('aria-expanded',String(visible));
+    if (visible) byId('levels').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  }
+  function setDensity(level) {
+    if (!['low','auto','high'].includes(level)) return;
+    density = level;
+    shell.dataset.density = level;
+    for (const b of document.querySelectorAll('[data-level]')) {
+      b.setAttribute('aria-pressed',String(b.dataset.level === level));
+    }
+    const fromMenu = !byId('levels').hidden;
+    menu(false);
+    if (fromMenu && !inChat()) byId('tune').focus({preventScroll:true});
+    sync(inChat());
   }
   function measure() {
-    const body = byId(panels[state]);
-    if (body) shell.style.setProperty('--expanded', (byId('heading').offsetHeight + body.offsetHeight) + 'px');
+    shell.style.setProperty('--expanded', (byId('heading').offsetHeight + byId('card').offsetHeight) + 'px');
   }
-  const resizer = new ResizeObserver(measure);
-  for (const id of Object.values(panels)) resizer.observe(byId(id));
+  new ResizeObserver(measure).observe(byId('card'));
   function show(next) {
+    menu(false);
     state = next;
-    const panel = panels[state];
+    const panel = inChat() || state === 'card';
+    const full = state === 'full';
+    for (const el of [byId('reading'),document.querySelector('header')]) el.inert = full;
+    document.documentElement.classList.toggle('immersive',full);
     shell.dataset.kind = kind;
     shell.dataset.state = state;
     shell.dataset.unread = unread;
     shell.inert = state === 'hidden';
     for (const layer of layers) {
-      const visible = layer.id === panel || (layer.id === 'heading' && !!panel) ||
-        (layer.id === 'hint' && state === 'hint');
+      const visible = (layer.id === 'heading' && panel) ||
+        (layer === session && inChat()) || layer.id === state;
       layer.inert = !visible;
       layer.classList.toggle('active',visible);
     }
-    const name = panel ? '收起' : state === 'progress' ? '查看后台任务' :
-      state === 'hint' || unread ? '查看提示' : '展开输入框';
+    const name = panel ? '收起' : state === 'progress' || unread ? '查看提示' : '打开对话';
     eyes.setAttribute('aria-label',name);
     eyes.title = name;
-    eyes.setAttribute('aria-expanded',String(!!panel));
+    eyes.setAttribute('aria-expanded',String(panel));
+    byId('subject').textContent = inChat() ? 'Director' : samples[kind].title;
+    byId('secondary').textContent = inChat() ? '本地模拟' : '样例';
+    byId('expand').title = full ? '缩回小窗' : '展开主页';
+    byId('expand').setAttribute('aria-label',byId('expand').title);
+    byId('expand').querySelector('path').setAttribute('d',full ?
+      'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7' : 'M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7');
     measure();
+    sync(inChat());
   }
   function blink() {
     if (reduced.matches) return;
@@ -105,67 +148,43 @@ function assistant(host) {
     }
   }
   function fold() {
-    remember();
     cancel();
     const inside = shell.contains(document.activeElement);
     if (state === 'hint' || state === 'progress') unread = true;
     show('face');
     if (inside) {
-      document.activeElement.blur();
       if (restore) restore();
       else eyes.focus({preventScroll:true});
     }
     restore = null;
   }
+  function back() {
+    if (!byId('levels').hidden) {
+      menu(false);
+      byId('tune').focus();
+    } else if (state === 'full') show('compact');
+    else fold();
+  }
   function card() {
-    remember();
     unread = false;
-    asking = false;
+    topic = kind;
+    quote = '';
     const sample = samples[kind];
-    byId('subject').textContent = sample.title;
     byId('detail').textContent = kind === 'run' && performance.now() < runReadyAt
       ? '正在核对缓存更新策略。检查仍在进行，暂时不用处理。' : sample.detail;
     byId('respond').textContent = sample.action;
     show('card');
     if (!playing) eyes.focus({preventScroll:true});
   }
-  function write(excerpt='') {
-    if (asking && excerpt) quote = excerpt;
-    savedKind = asking ? 'ask:' + quote : kind;
-    const saved = drafts.get(savedKind);
-    quote = excerpt || saved?.quote || '';
-    byId('quote').textContent = quote;
-    byId('previous').hidden = asking;
-    byId('subject').textContent = asking ? (quote ? '关于选段' : '临时插问') : samples[kind].action;
-    input.placeholder = asking ? (quote ? '想问这段话的什么？' : '想做点什么？') : samples[kind].prompt;
-    input.value = saved?.value ?? '';
-    byId('send').disabled = !input.value.trim();
-    show('write');
-    if (!playing) {
-      input.focus({preventScroll:true});
-      if (saved) {
-        input.setSelectionRange(saved.start,saved.end,saved.direction);
-        input.scrollTop = saved.scroll;
-      }
-    }
-  }
-  function submit() {
-    if (!input.value.trim() || composing) return;
-    byId('subject').textContent = '已在本页模拟记录';
-    byId('echo').textContent = '“' + input.value.trim() + '”　没有发送给外部服务。';
-    drafts.delete(savedKind);
-    quote = '';
-    input.value = '';
-    show('receipt');
-    eyes.focus({preventScroll:true});
+  function talk(next='compact') {
+    unread = false;
+    show(next);
   }
   function arrive(sample, demo=false) {
     cancel();
-    remember();
     playing = demo;
-    asking = false;
+    kind = topic = sample;
     quote = '';
-    kind = sample;
     clearTimeout(finishRun);
     if (kind === 'run') {
       runReadyAt = performance.now() + 4700;
@@ -192,7 +211,8 @@ function assistant(host) {
         byId('live').textContent = kind === 'run' ? '后台检查中' : samples[kind].hint;
       }]
     ];
-    if (demo) sequence.push([3150,card],[5550,() => write()],[8150,fold]);
+    if (demo) sequence.push([2700,card],[4500,() => talk()],[7000,() => talk('full')],
+      [9550,() => talk()],[11100,fold]);
     else sequence.push([kind === 'run' ? 4700 : 9800, () => {
       if (shell.matches(':hover,:focus-within')) return;
       unread = true;
@@ -205,51 +225,49 @@ function assistant(host) {
     tick(0);
   }
 
-  // Snapshot before the browser moves focus. Background arrivals never focus a control.
   document.addEventListener('pointerdown',event => {
     if (!shell.contains(event.target)) {
       if (byId('play').contains(event.target) && playing) return;
-      if (panels[state]) {
-        remember();
+      if (inChat() || state === 'card') {
         cancel();
         show('face');
       }
-      restore = null;
+      restore = byId('talk').contains(event.target) ? host.capture() : null;
     } else {
       if (!shell.contains(document.activeElement)) restore = host.capture();
+      if (!byId('tune').contains(event.target) && !byId('levels').contains(event.target)) menu(false);
       cancel();
     }
   },true);
-  shell.addEventListener('focusin', () => cancel());
   eyes.onclick = () => {
     cancel();
-    if (panels[state]) fold();
-    else if (state === 'hint' || state === 'progress' || unread) card();
-    else { asking = !drafts.has(kind) || asking; write(); }
+    if (inChat() || state === 'card') fold();
+    else if (state === 'progress' || unread) card();
+    else talk();
   };
-  byId('hint').onclick = byId('previous').onclick = card;
+  byId('hint').onclick = () => { cancel(); card(); };
+  byId('talk').onclick = () => { cancel(); talk(); };
   byId('later').onclick = () => { unread = true; fold(); };
-  byId('shrink').onclick = byId('done').onclick = fold;
-  byId('respond').onclick = () => write();
-  byId('send').onclick = submit;
-  input.oninput = () => { byId('send').disabled = !input.value.trim(); };
+  byId('shrink').onclick = fold;
+  byId('respond').onclick = () => { cancel(); talk(); };
+  byId('expand').onclick = () => { cancel(); talk(state === 'full' ? 'compact' : 'full'); };
+  byId('tune').onclick = () => menu(byId('levels').hidden);
+  for (const b of document.querySelectorAll('[data-level]')) b.onclick = () => setDensity(b.dataset.level);
   document.addEventListener('compositionstart', () => composing = true);
   document.addEventListener('compositionend', () => composing = false);
   document.addEventListener('keydown',event => {
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape' && state !== 'face') {
       event.preventDefault();
-      fold();
+      cancel();
+      back();
     } else if (event.key === '/' && !(event.target instanceof HTMLTextAreaElement)) {
       event.preventDefault();
       cancel();
       restore = host.capture();
-      asking = true;
+      topic = 'ask';
       quote = host.excerpt();
-      write(quote);
-    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && event.target === input) {
-      event.preventDefault();
-      submit();
+      talk();
     }
   });
   document.querySelectorAll('[data-sample]').forEach(b => b.onclick = () => arrive(b.dataset.sample));
@@ -260,6 +278,7 @@ function assistant(host) {
     if (quiet) fold();
     else if (unread) arrive(kind);
   };
+  setDensity(density);
   arrive('art');
 }
 

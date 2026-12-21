@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; frame-src 'self' file:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Work · 阅读中的小助手</title>
   <link rel="stylesheet" href="face.css">
   <script src="face.js" defer></script>
@@ -16,6 +16,7 @@
       <button data-sample="run">后台任务</button>
       <button data-sample="chat">消息</button>
     </nav>
+    <button id="talk" title="打开 Director 对话">对话</button>
     <button id="play"><svg viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z"/></svg><span>演示动效</span></button>
     <button id="quiet" aria-pressed="false" title="专注时把新提示留在小脸里">专注</button>
   </header>
@@ -58,6 +59,9 @@
     </button>
     <div id="heading" class="layer">
       <strong id="subject"></strong>
+      <span id="secondary"></span>
+      <button id="tune" aria-controls="levels" title="显示信息量" aria-label="显示信息量" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></button>
+      <button id="expand" aria-label="展开主页" title="展开主页"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></button>
       <button id="shrink" title="收起 (Esc)" aria-label="收起"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
     </div>
     <section id="card" class="layer">
@@ -65,18 +69,13 @@
       <p id="detail"></p>
       <div class="row"><button id="later">稍后看</button><button id="respond" class="solid"></button></div>
     </section>
-    <section id="compose" class="layer">
-      <blockquote id="quote"></blockquote>
-      <textarea id="message" aria-label="给助手的消息" placeholder="想做点什么？" maxlength="1200"></textarea>
-      <div class="row">
-        <button id="previous">查看卡片</button>
-        <small>本地模拟</small>
-        <button id="send" class="solid" aria-label="模拟发送" title="模拟发送 (⌘ / Ctrl + Enter)">
-          <svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
-        </button>
-      </div>
-    </section>
-    <section id="receipt" class="layer"><p id="echo"></p><button id="done" class="solid">回到原处</button></section>
+    <iframe id="session" class="layer" title="Work 主对话"></iframe>
+    <div id="levels" role="group" aria-label="信息量" hidden>
+      <button data-level="low"><b>精简</b><small>只看正文和操作</small></button>
+      <button data-level="auto"><b>按需</b><small>需要时显示来源和提示</small></button>
+      <button data-level="high"><b>完整</b><small>保留时间、来源和执行环境</small></button>
+      <p>也可以说「只看重点」或「显示全部」</p>
+    </div>
   </aside>
   <div id="live" role="status"></div>
 </body>

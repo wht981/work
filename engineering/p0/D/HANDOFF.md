@@ -1,5 +1,49 @@
 # P0-D · 机器人脸与阅读接续
 
+## D4 · 同一段对话，按需展开
+
+[直接试用 Director](face/index.html) · [16 秒实录](face/director.mp4) · [原工作台](index.html) · [#9](https://github.com/wht981/work/issues/9)
+
+```sh
+open -a "Google Chrome" /Users/hotan/.codex/worktrees/p0-d-experience/work/engineering/p0/D/face/index.html
+```
+
+### 两条试用路线
+
+1. 点「演示动效」，看小脸、缩略图、卡片、对话小窗、主页再收回。中途点一下就能接手。自己试时，点「插图」→ 缩略图 →「提修改意见」，在草稿里选几个字，点右上斜箭头进入主页。按两次 Esc 逐级退回，再点小脸，确认草稿和选区还在。点输入框左下的 Codex 可换模拟路由。
+2. 选中正文按 `/`，写「为什么水纹先消失」，按 ⌘ 或 Ctrl 加回车。鼠标移到回复上，或用键盘聚焦回复，观察浅色的来源。通过右上调节按钮切换信息量，也能发送「只看重点」「显示全部」「恢复默认」。按 Esc 回原文，试试能否直接继续阅读。
+
+### 反馈与取舍
+
+本人希望 Director 能按注意力需要逐层展开，半 Chat 和完整会话复用主页。默认「按需」让深色文字承担主要内容，输入时露出快捷键，查看回复时补充路由。「精简」藏起说明和来源，「完整」常显来源、时间、Agent、客户端和模型。三档是这次试验的取值。正常到达只提示，只有手动演示会自行进入主页。窄窗里小窗会盖住一部分原文。
+
+D3 的输入框已换成常驻的本地 [主页](index.html) 实例。小窗和主页共用同一个编辑器、会话记录、路由和发送逻辑。按样例及选中文字区分主对话草稿。正文摘录限前 240 字，相同摘录会共用草稿。切到看板或项目会话再缩回时，回到原先的 Director 主对话。项目、任务及会话关系沿用旧样例，本次未作定案。
+
+所有正文、插图、消息、任务和回复均为合成样例，偏好短句用本地规则识别。刷新后清空。没有接入真实客户端、执行 CLI、训练偏好、发消息或生成新图。未测真实系统输入法、实体手机软键盘、Safari、跨应用悬浮、长期使用和不同阅读材料。尚无独立审查或本人验收。下一轮先看默认模式下路由出现的时机，以及小窗收回后能否不找位置就继续写。
+
+### 复核记录
+
+分支 `p0/9-d-experience`，工作树 `/Users/hotan/.codex/worktrees/p0-d-experience/work`。任务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，基于 D3 `e0114c9182c8dd0965b188de5f05643a250c28b5` 修订。D4 SHA 见交付回复。两次同步均使用离线规范快照 `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550`，与本机 main 及 origin/main 一致。保留共享保护。
+
+从专属工作树根目录复跑。使用已有 Playwright 与 Chrome，临时档案隔离，无需启动服务。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+cd engineering/p0/D
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+node --check work.js && node --check face/face.js
+node check.cjs
+node face/check.cjs
+```
+
+Chrome 159 无头实测通过，两个脚本均退出 0。组件覆盖 1440×900、1024×710、390×760、320×568。验证插图、进度、消息、专注、演示中断、减少动态效果、键盘切档与短句切档、模拟中文组合输入、OpenCode 与模型选择、放大缩回与重开、原文滚动、笔记焦点及反向选区。页面请求只指向本地文件。发现按需来源在键盘聚焦时仍透明、切完整档后最后一条回复被遮住、320 宽选择器截断模型名，已分别修复并复测，抽查截图。实录由静默浏览器按正常时间操作，已抽帧及完整解码。原主页回归覆盖 1440×900、900×640、390×740、320×568，包括版本、冲突、迟到交付及草稿恢复。
+
+仓库检查使用 `git work doctor`、`git work test`、`git work quality`，38 项保护测试和 2 项静默测试通过，未建立根工程，未运行根应用检查。旧版记录与录屏保留在下方，D3 的入口现已更新到 D4。
+
+---
+
 ## D3 交付版本与位置
 
 [直接试用组件](face/index.html) · [9.5 秒动效实录](face/face.mp4) · [回归脚本](face/check.cjs)。原 D2 工作台保留在下方，两个入口独立。分支 `p0/9-d-experience`，工作树 `/Users/hotan/.codex/worktrees/p0-d-experience/work`，任务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`。修订基于 D2 `39e75cf0cd5429490b33c559c49a9b93deea2a35`。D3 SHA 见交付回复。

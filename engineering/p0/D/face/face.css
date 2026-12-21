@@ -65,14 +65,14 @@ footer { margin: 20px 18px 100px; text-align: center; }
   background: white; border-radius: 30px; overflow: hidden;
   box-shadow: 0 12px 36px #1c27301a, 0 3px 9px #1c27300d, 0 0 0 1px #1c273009;
   transform-origin: bottom right;
-  transition: width var(--time) var(--ease), height var(--time) var(--ease),
+  transition: right var(--time) var(--ease), bottom var(--time) var(--ease), width var(--time) var(--ease), height var(--time) var(--ease),
     border-radius var(--time) var(--ease), transform 350ms var(--ease),
     opacity 210ms ease, box-shadow 240ms ease;
 }
 #companion[data-state=hidden] { transform: translateY(12px) scale(.64); opacity: 0; pointer-events: none; }
 #companion[data-state=hint] { width: min(230px, 100vw - 36px); }
 #companion[data-state=hint][data-kind=art] { width: min(251px, 100vw - 36px); }
-#companion:is([data-state=card],[data-state=write],[data-state=receipt]) {
+#companion:is([data-state=card],[data-state=compact],[data-state=full]) {
   width: var(--wide); height: var(--expanded); border-radius: 23px;
   box-shadow: 0 16px 56px #16222c20, 0 3px 12px #16222c0c, 0 0 0 1px #1c27300d;
 }
@@ -85,7 +85,7 @@ footer { margin: 20px 18px 100px; text-align: center; }
 }
 #eyes:hover span { transform: translateY(-1px) scaleY(1.1); }
 #companion:not([data-state=face],[data-state=progress]) #eyes span { transform: scale(.84) translateX(2px); }
-#companion[data-state=write] #eyes span { transform: scale(.78) translate(2px,3px); }
+#companion[data-state=compact] #eyes span { transform: scale(.78) translate(2px,3px); }
 #companion[data-unread=true][data-state=face] #eyes::after {
   content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%;
   top: 8px; right: 9px; background: var(--accent);
@@ -111,25 +111,17 @@ footer { margin: 20px 18px 100px; text-align: center; }
 #arrow { font: 22px/1 system-ui; color: #787c80; margin-left: auto; }
 #heading { display: flex; align-items: center; top: 0; height: var(--size); padding: 0 10px 0 54px; }
 #subject { font-weight: 550; }
-#shrink { margin-left: auto; padding: 8px; }
+
 section.layer { padding: 0 16px 15px; max-height: calc(100dvh - var(--size) - 46px); overflow: auto; }
 #card img { width: 100%; display: block; border-radius: 12px; }
 #companion:not([data-kind=art]) img { display: none; }
-#detail, #echo { font-size: 14px; line-height: 1.75; margin: 2px 2px 15px; overflow-wrap: anywhere; }
+#detail { font-size: 14px; line-height: 1.75; margin: 2px 2px 15px; overflow-wrap: anywhere; }
 [data-kind=art] #detail { font-size: 13px; color: var(--faint); margin: 10px 2px; }
 .row { display: flex; align-items: center; gap: 6px; }
 .row button:first-child { margin-left: -4px; color: #55595c; }
 .row .solid { margin-left: auto; }
 .solid { background: #25282a; color: white; border-radius: 16px; padding: 6px 16px; font-size: 13px; }
 .solid:hover { background: #404449; }
-#message { padding: 3px 4px; height: 88px; border: 0; background: transparent; font-size: 16px; line-height: 1.6; outline: none; }
-#compose:focus-within { box-shadow: inset 0 -2px 0 #22746c56; }
-blockquote { margin: 0 2px 8px; padding: 0 9px; font-size: 13px; color: #64696e; border-left: 2px solid #b3cfc9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-blockquote:empty { display: none; }
-#send { border-radius: 50%; padding: 7px; margin-left: 3px; }
-small { margin-left: auto; color: var(--faint); }
-#previous { font-size: 13px; }
-#done { display: flex; margin-left: auto; }
 #live { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(100%); }
 @media(min-width:1180px) {
   main { margin-left: max(48px, (100vw - 1060px) / 2); width: min(800px, 100vw - 445px); }
@@ -154,4 +146,56 @@ small { margin-left: auto; color: var(--faint); }
 @media(prefers-reduced-motion:reduce) {
   *, *::before { transition: none !important; animation: none !important; }
 }
-#previous[hidden] { display: none; }
+
+
+/* The home view stays mounted throughout both size transitions. */
+#companion[data-state=compact] {
+  width: min(392px, 100vw - 28px);
+  height: min(450px, 100dvh - 110px);
+}
+#companion[data-state=full] {
+  width: 100vw; height: 100dvh; max-height: 100dvh;
+  bottom: 0; right: 0; border-radius: 0;
+}
+.immersive { overflow: hidden; }
+#session {
+  width: 100%; height: calc(100% - var(--size));
+  border: 0; background: white;
+}
+#heading { width: 100%; padding: 0 12px 0 53px; white-space: nowrap; }
+#secondary { color: #777b80; font-size: 12px; margin-left: 9px; }
+#heading button { padding: 8px; color: #656970; }
+#heading #tune { margin-left: auto; }
+#heading button:hover { color: #1c1d20; background: #f0f1f2; }
+#heading button:focus-visible { outline-offset: -2px; }
+#companion[data-state=full] #heading { border-bottom: 1px solid #e6e7e8; }
+#levels {
+  position: absolute; z-index: 4; right: 12px; top: 48px; width: min(267px, 100% - 24px);
+  background: white; padding: 6px; border-radius: 15px; border: 1px solid #e7e7e9;
+  box-shadow: 0 6px 24px #1112; max-height: calc(100% - 57px); overflow: auto;
+}
+#levels button { width: 100%; justify-content: flex-start; padding: 8px 10px; gap: 12px; }
+#levels b { font-weight: 500; font-size: 13px; }
+#levels small { font-size: 12px; color: #666b70; white-space: normal; text-align: left; }
+#levels button[aria-pressed=true] { background: #edf4f2; color: #205e54; }
+#levels p { font-size: 12px; margin: 8px 10px; color: #6c7075; }
+#companion[data-state=card]:has(#levels:not([hidden])) { min-height: min(253px, 90dvh); }
+#companion[data-density=low][data-state=card] #secondary { display: none; }
+#companion[data-density=low][data-kind=art] #detail { display: none; }
+#companion[data-density=low][data-kind=art] .row { margin-top: 9px; }
+#companion[data-density=auto] #secondary { opacity: 0; transition: opacity .18s; }
+#companion[data-density=auto]:is(:hover,:focus-within) #secondary { opacity: 1; }
+@media(max-width:420px) {
+  header { gap: 0; }
+  header button { padding: 6px 5px; }
+  #play svg { display: none; }
+  #heading { padding-left: 47px; padding-right: 6px; }
+  #heading button { padding: 7px; }
+  #secondary { margin-left: 5px; font-size: 11px; }
+}
+@media(max-height:480px) {
+  #companion[data-state=compact] { height: calc(100dvh - 44px); bottom: 16px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  #companion, #companion #secondary, #companion .layer, #eyes span { transition: none; }
+}

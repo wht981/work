@@ -94,16 +94,146 @@ function route(agent, client, model) {
 }
 route('agent','client','model');
 route('assignee','runtime','engine');
+// Director is a presentation of the same home chat. No duplicate transcript,
+// entry field, model picker or message delivery path lives in the face.
+const embedded = window.parent !== window && location.hash === '#director';
+const topics = {
+  art: {title:'湖上的帆船', lead:'插图已经画好。', note:'可以试着调整构图，或告诉我想改哪里。', source:'插图草稿 · 第 1 版'},
+  chat: {title:'小林的消息', lead:'小林想比较下午讨论的两个方案。', note:'要我先整理一份对照吗？', source:'小林 · 模拟消息'},
+  run: {title:'缓存更新检查', lead:'缓存检查需要核对一处失效策略。', note:'可以先读完这一段，再查看细节。', source:'后台任务 · 本地样例'},
+  ask: {title:'阅读插问', lead:'想从哪里开始？', note:'可以问我「为什么缩小后会看不清水纹？」', source:'阅读现场 · 本地选段'}
+};
+let topic = 'art';
+let excerpt = '';
+let mode = '';
+let refreshPicker;
+const keyFor = key => key || (embedded ? JSON.stringify([topic,excerpt]) : '');
+const emit = (type,value) => window.parent.postMessage({type,value},'*');
+const densityNames = {low:'精简', auto:'按需', high:'完整'};
+
+function introduction() {
+  const item = topics[topic];
+  const shown = topic === 'art' ? '<img class="artwork" src="face/lake.svg" alt="远山与帆船">' : '';
+  return shown + (excerpt ? '<blockquote id="quote">'+esc(excerpt)+'</blockquote>' : '') +
+    '<p class="lead">'+item.lead+' <span class="aside">'+item.note+'</span></p>' +
+    '<small class="extra">'+item.source+' · 仅本页可见</small>';
+}
+
+function directorReply(text) {
+  const level = /^(只看重点|精简一点|少显示一些)[。！]?$/.test(text) ? 'low' :
+    /^(显示全部|显示更多|多显示一些)[。！]?$/.test(text) ? 'high' :
+    /^(恢复默认|按需显示)[。！]?$/.test(text) ? 'auto' : '';
+  if (level) {
+    emit('work-density',level);
+    return '已切换到「'+densityNames[level]+'」。本页内生效。';
+  }
+  if (topic === 'ask') return '试着把帆船看作一块亮色。缩小后，两道相邻的水纹先混在一起，船帆的大轮廓仍然清楚。这就是高频细节先消失的例子。';
+  if (topic === 'art') return '这条修改意见已留在插图草稿旁。原图保持不变，没有发起新的生成。';
+  if (topic === 'chat') return '已记下整理要求。还需要两份方案的内容，没有向小林发送消息。';
+  return '已记下检查要求。没有启动新任务，也没有改动缓存。';
+}
+
+function installDirector() {
+  document.body.classList.add('director');
+  draft.value = '';
+  const tools = document.querySelector('.tools');
+  const picker = document.createElement('button');
+  picker.id = 'picker';
+  picker.setAttribute('aria-label','选择 Agent、执行环境和模型');
+  picker.setAttribute('aria-expanded','false');
+  const hint = document.createElement('small');
+  hint.id = 'shortcut';
+  hint.textContent = /Mac/.test(navigator.platform) ? '⌘ ↵' : 'Ctrl ↵';
+  tools.prepend(picker);
+  tools.insertBefore(hint,tools.lastElementChild);
+  function routes(open) {
+    tools.classList.toggle('editing',open);
+    picker.setAttribute('aria-expanded',String(open));
+    picker.textContent = open ? '完成' : $('client').value;
+    if (!open) picker.insertAdjacentHTML('beforeend',icon('chevron'));
+    picker.title = [$('agent').value,$('client').value,$('model').value].join(' / ');
+  }
+  picker.onclick = () => routes(!tools.classList.contains('editing'));
+  refreshPicker = () => routes(false);
+  refreshPicker();
+  // Follow a reply through size changes unless the reader scrolled back.
+  const view = $('viewport');
+  let pinned = true;
+  view.addEventListener('scroll', () => {
+    pinned = view.scrollHeight - view.scrollTop - view.clientHeight < 4;
+  });
+  const follow = new ResizeObserver(() => {
+    if (page === 0 && pinned && view.clientHeight) view.scrollTop = view.scrollHeight;
+  });
+  follow.observe(view);
+  follow.observe($('view'));
+  document.addEventListener('pointerdown', event => {
+    emit('work-touch');
+    if (!tools.contains(event.target)) routes(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.isComposing || composing || event.keyCode === 229) return;
+    emit('work-touch');
+    if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (tools.classList.contains('editing')) {
+      routes(false);
+      draft.focus();
+    } else emit('work-escape');
+  });
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (event.source !== window.parent || data?.type !== 'work-view' ||
+        !Object.hasOwn(topics,data.topic) || !Object.hasOwn(densityNames,data.density) ||
+        typeof data.quote !== 'string') return;
+    const atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 4;
+    const changed = topic !== data.topic || excerpt !== data.quote;
+    const showChat = data.mode === 'compact' || data.mode === 'full';
+    const opening = showChat && mode !== 'compact' && mode !== 'full';
+    if (changed) {
+      saveThread();
+      topic = data.topic;
+      excerpt = data.quote.slice(0,240);
+      loadThread('');
+    }
+    if (mode === 'full' && data.mode !== 'full') {
+      document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+      document.body.classList.remove('menu');
+    }
+    mode = data.mode;
+    document.body.dataset.density = data.density;
+    document.body.classList.toggle('compactChat',mode === 'compact');
+    if (!showChat) return;
+    if (changed || opening || (mode === 'compact' && (page !== 0 || thread))) {
+      switchThread('');
+      page = 0;
+      document.body.classList.remove('menu');
+      render();
+      $('viewport').scrollTop = $('viewport').scrollHeight;
+    }
+    routes(false);
+    if (page === 0 && atEnd) view.scrollTop = view.scrollHeight;
+    if (data.focus && !document.querySelector('dialog[open]')) draft.focus({preventScroll:true});
+  });
+  emit('work-ready');
+}
+
 function switchThread(key) {
   if (thread === key) return;
-  drafts.set(thread,{...point(),agent:$('agent').selectedIndex,client:$('client').value,model:$('model').value});
+  saveThread();
+  loadThread(key);
+}
+function saveThread() {
+  drafts.set(keyFor(thread),{...point(),agent:$('agent').selectedIndex,client:$('client').value,model:$('model').value});
+}
+function loadThread(key) {
   thread = key;
-  const saved = drafts.get(key);
+  const saved = drafts.get(keyFor(key));
   const t = tasks.find(t => belongs(t,key));
   $('agent').selectedIndex = saved?.agent ?? (key ? agents.indexOf(key.split(' / ')[1]) : 0);
   $('client').value = saved?.client ?? (t === enter && $('agent').selectedIndex === 2 ? 'OpenCode' : t?.client || 'Codex');
   $('client').onchange();
   if (saved) $('model').value = saved.model;
+  refreshPicker?.();
   restore(saved || {text:'',start:0,end:0,scroll:0}, false);
   $('notice').textContent = '本地模拟 · 不会发送';
 }
@@ -148,14 +278,15 @@ function agentView() {
 function chat() {
   const list = thread ? tasks.filter(t => belongs(t,thread)) : tasks.filter(t => t.stage === 1 && !t.held);
   const text = thread ? '这个会话关联的任务' : list.length ? '有 ' + list.length + ' 项交付等你验收。' : '目前没有需要你验收的交付。';
-  return `<section class="chat"><p>${text}</p>${list.map(t =>
-    `<button class="line" data-task="${t.id}"><small>${t.id}</small><b>${esc(t.title)}</b>${label(t)}</button>`).join('')}
-    ${(chats.get(thread) || []).map(m => `<div class="bubble">${esc(m.text)}</div>
-      <small>${m.route}</small><p>${esc(m.reply)}</p>`).join('')}</section>`;
+  const intro = embedded && !thread ? introduction() : `<p>${text}</p>${list.map(t =>
+    `<button class="line" data-task="${t.id}"><small>${t.id}</small><b>${esc(t.title)}</b>${label(t)}</button>`).join('')}`;
+  return `<section class="chat">${intro}
+    ${(chats.get(keyFor(thread)) || []).map(m => `<div class="bubble">${esc(m.text)}</div>
+      <div class="answer"${embedded ? ' tabindex="0"' : ''}><small>${m.route}<span class="extra"> · ${m.time}</span></small><p>${esc(m.reply)}</p></div>`).join('')}</section>`;
 }
 function render() {
   navigation();
-  $('title').textContent = thread || views[page];
+  $('title').textContent = thread || (embedded && page === 0 ? topics[topic].title : views[page]);
   $('to').textContent = thread || '主对话';
   $('filters').hidden = page !== 1;
   $('advance').hidden = mine || !running();
@@ -175,11 +306,12 @@ function send() {
   const text = draft.value.trim();
   if (!text) return draft.focus();
   const route = [$('agent').value,$('client').value,$('model').value].join(' / ');
-  const list = chats.get(thread) || [];
+  const list = chats.get(keyFor(thread)) || [];
   const related = tasks.filter(t => (t.who === $('agent').selectedIndex || (t === enter && $('agent').selectedIndex === 2)) && (!thread || t.space === thread.split(' / ')[0]));
-  list.push({text,route,reply:'模拟回执 · 只收到本条消息。' + (related.length ?
+  const time = new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+  list.push({text,route,time,reply:embedded && !thread ? directorReply(text) : '模拟回执 · 只收到本条消息。' + (related.length ?
     '当前任务：' + related.map(t => t.title + '（' + status(t) + '）').join('、') : '当前没有关联任务。')});
-  chats.set(thread,list);
+  chats.set(keyFor(thread),list);
   draft.value = '';
   navigate(0,thread);
 }
@@ -431,5 +563,6 @@ document.addEventListener('keydown', event => {
     send();
   }
 });
+if (embedded) installDirector();
 render();
 draft.setSelectionRange(draft.value.length,draft.value.length);
