@@ -131,6 +131,23 @@ class GitPolicy(unittest.TestCase):
         self.assertEqual(new, self.git("rev-parse", "origin/main"))
         self.assertIn("同步失败", self.git("work", "prompt"))
 
+    def test_six_concurrent_prompts_share_update(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import json
+        trees = [f"session-{i}" for i in range(6)]
+        for tree in trees:
+            self.git("worktree", "add", "-q", "--detach", tree, "main")
+            (self.repo / tree / "AGENTS.md").write_text(tree)
+        new = self.publish_policy_change()
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            outputs = list(pool.map(lambda tree: self.git("-C", tree, "work", "prompt"), trees))
+        for tree, output in zip(trees, outputs):
+            context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("已由 Work 钩子完成", context)
+            self.assertIn(new, context)
+            self.assertEqual((self.repo / tree / "AGENTS.md").read_text(), tree)
+        self.assertIn(new, self.git("work", "doctor"))
+
     def test_legacy_installer_refuses_new_path(self):
         target = self.git("config", "--get", "core.hooksPath")
         # Old guard.py installs only when the path is empty or exactly work-hooks.

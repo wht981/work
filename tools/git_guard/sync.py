@@ -179,22 +179,37 @@ def doctor():
     print("Work Git hooks OK:", sha, target)
 
 
+def observe(store):
+    # Overlapping prompts share the fetch they waited for. Later prompts always
+    # fetch again. Never let two fetches race to write the observation ref.
+    with (store / "fetch.lock").open("a+b", buffering=0) as lock:
+        def generation():
+            lock.seek(0)
+            return lock.read()
+        before = generation()
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        result = generation()
+        if not result or result == before:
+            try:
+                subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                                "--no-recurse-submodules", "--refmap=", "origin", f"+{MAIN}:{OBSERVED}"],
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"),
+                               timeout=10, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                result = b"ok"
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                result = b"offline"
+            lock.truncate(0)
+            lock.write(result + os.urandom(16))
+        return value("rev-parse", OBSERVED) if result.startswith(b"ok") else None
+
+
 def refresh(offline, prompt=False):
     store = common() / "work-policy"
     require((store / "origin").read_text() == origin_id(), "origin 地址与安装时不符")
-    sha = current(store)
-    if not offline:
-        try:
-            # Fetch into a separate ref. Validate ancestry and contents before
-            # changing either origin/main or the active version.
-            subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-                            "--no-recurse-submodules", "--refmap=", "origin", f"+{MAIN}:{OBSERVED}"],
-                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"),
-                           timeout=10, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            sha = value("rev-parse", OBSERVED)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            offline = True
+    sha = None if offline else observe(store)
+    offline = sha is None
     if offline:
+        sha = current(store)
         print("离线快照，未确认 GitHub 最新版本。联网后重跑 git work sync。", file=sys.stderr)
         require(value("rev-parse", REMOTE) == sha and
                 (not exists(OBSERVED) or value("rev-parse", OBSERVED) == sha),
