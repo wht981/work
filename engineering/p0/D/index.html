@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Work · 轮流验收</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="work.js"></script>
+</head>
+<body>
+  <header>
+    <strong class="brand"><i class="face"></i>Work</strong>
+    <nav aria-label="验收布局" class="switch">
+      <button id="side" data-icon="split">草稿旁验收</button>
+      <button id="hub" data-icon="list">集中验收</button>
+    </nav>
+    <div class="local"><span>本地模拟</span><button id="help" aria-label="试用说明" data-icon="help"></button></div>
+  </header>
+  <main>
+    <section id="paper" aria-label="写作区">
+      <div class="page">
+        <div class="crumb" data-icon="book">架构笔记 <span>/</span> 草稿</div>
+        <h1>多会话的交接边界</h1>
+        <figure>
+          <svg viewBox="0 0 480 112" role="img" aria-label="会话一和会话二的报告汇入同一项决定，决定按版本记录。">
+            <defs>
+              <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
+                <circle cx="4" cy="4" r="0.8" fill="#d5daea"/>
+              </pattern>
+            </defs>
+            <rect width="480" height="112" fill="url(#dots)"/>
+            <g fill="none" stroke="#838fbe" stroke-width="1.5">
+              <path d="M121 32H145C172 32 158 56 187 56H202M121 80H145C172 80 158 56 187 56M299 56H355"/>
+              <path d="M195 51l6 5-6 5M348 51l6 5-6 5"/>
+            </g>
+            <g fill="white" stroke="#cdd4e7">
+              <rect x="25" y="16" width="96" height="32" rx="7"/>
+              <rect x="25" y="64" width="96" height="32" rx="7"/>
+              <rect x="356" y="36" width="100" height="40" rx="7"/>
+            </g>
+            <g fill="#4858c6">
+              <circle cx="43" cy="32" r="4"/><circle cx="43" cy="80" r="4" fill="#bd7229"/>
+              <rect x="203" y="36" width="96" height="40" rx="9"/>
+            </g>
+            <g fill="#384665" font-size="13" text-anchor="middle">
+              <text x="81" y="37">会话一</text><text x="81" y="85">会话二</text>
+              <text x="251" y="61" fill="white">共同决定</text><text x="406" y="61">版本记录</text>
+            </g>
+          </svg>
+        </figure>
+        <label for="draft" data-icon="pen">工作草稿</label>
+        <textarea id="draft" spellcheck="false" placeholder="想做点什么？">交接时要记下判断和版本。测试晚到，也能查出它验证了哪一版。
+
+如果两个会话都在等……</textarea>
+      </div>
+      <footer>
+        <div><span id="position"></span><span role="status" id="notice"></span></div>
+        <button id="open" data-icon="tray">进入验收 <kbd>Alt ↵</kbd></button>
+      </footer>
+    </section>
+    <aside id="queue" aria-label="会话列表"></aside>
+    <section id="review" aria-label="验收详情">
+      <div class="bar">
+        <button id="back" data-icon="back">返回草稿 <kbd>Esc</kbd></button>
+        <span id="scope"></span>
+      </div>
+      <div class="scroll">
+        <article id="detail"></article>
+        <div id="others"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <h2 id="guide-title">试一轮验收</h2>
+    <p>在草稿里写半句，按 Alt + Enter（Mac 用 ⌥ + 回车）进入验收。用 Tab 选择报告，按回车操作，Esc 返回原选区。</p>
+    <p>切到集中验收，打开另一项，再切回草稿旁。首次从验收返回时，旧版 B 的测试会迟到。</p>
+    <p>所有项目、证据与反馈均为本地模拟，不会发送。刷新或关闭会清空本页的草稿和决定。</p>
+    <form method="dialog"><button class="primary">继续试用</button></form>
+  </dialog>
+  <dialog id="feedback" aria-labelledby="feedback-title">
+    <form>
+      <h2 id="feedback-title"></h2>
+      <p id="target"></p>
+      <textarea id="comment" rows="4" maxlength="600" aria-label="意见内容"></textarea>
+      <p>只在本页模拟记录，不发送给会话。</p>
+      <div class="actions"><button type="button" id="cancel">取消</button><button class="primary" id="confirm"></button></div>
+    </form>
+  </dialog>
+</body>
+</html>

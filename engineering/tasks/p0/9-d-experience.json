@@ -1,0 +1,16 @@
+{
+  "branch": "p0/9-d-experience",
+  "issue": 9,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-d-experience",
+  "goal": "验证多会话轮流验收的交互体验",
+  "acceptance": "可以比较两种交互方案，处理反馈后恢复原草稿和光标，并辨认验收版本",
+  "scope": [
+    "engineering/p0/D/"
+  ],
+  "depends": [],
+  "evidence": "D1 入口 engineering/p0/D/index.html。按 HANDOFF.md 运行 node --check work.js 和 node check.cjs，Chrome 159 四种尺寸通过键盘、反向选区与焦点、长文滚动、反馈及 B/C 版本隔离；Git guard 24 项、quality.py、暂存差异检查通过。",
+  "risks": "仅本页合成模拟，刷新重置，未实测系统中文输入法、Safari、实体手机与跨重启。根应用尚未创建。",
+  "next": "按 engineering/p0/D/HANDOFF.md 两条路线独立复核当前提交，再请本人试用决定 01 默认入口。"
+}
