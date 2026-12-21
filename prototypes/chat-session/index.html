@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Work · 对话与现场</title>
+  <link rel="stylesheet" href="chat.css">
+  <script src="model.js" defer></script>
+  <script src="chat.js" defer></script>
+</head>
+<body data-layout="side" data-level="normal">
+  <header>
+    <b class="brand">Work</b><span class="muted" title="仅限合成内容，刷新即重置">本地模拟</span>
+    <button id="late">模拟 B 版迟报</button>
+    <select id="network" aria-label="模拟连接状态">
+      <option value="online">在线</option><option value="offline">发送前离线</option><option value="lost">受理后断线</option>
+    </select>
+    <select id="level" aria-label="显示信息量">
+      <option value="light">精简</option><option value="normal" selected>按需</option><option value="all">完整</option>
+    </select>
+  </header>
+  <main>
+    <section id="source" aria-label="原材料">
+      <article id="work">
+        <small>Work　 /　 设计笔记　　　　　　　　　草稿 v3</small>
+        <h1>架构草稿</h1>
+        <p>讨论可以同时进行。只有一个选择影响两边时，才需要把它们放在一起看。</p>
+        <textarea id="note" aria-label="架构草稿第 2 段" rows="3" spellcheck="false">如果两个会话都在等……</textarea>
+        <button class="link" id="useNote">引用选中内容</button>
+        <h2>一个选择，两条线索</h2>
+        <svg class="sketch" viewBox="0 0 480 155" role="img" aria-label="前端和交互验证的建议汇入同一个回车决定">
+          <g fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M127 33 C230 33 181 78 270 78 M127 123 C230 123 181 78 270 78 M263 72l7 6-7 6"/>
+            <rect x="5" y="10" width="122" height="46" rx="23"/>
+            <rect x="5" y="100" width="122" height="46" rx="23"/>
+            <rect x="280" y="47" width="190" height="62" rx="8" fill="#e4f2ec"/>
+          </g>
+          <g fill="currentColor" text-anchor="middle" font-size="16">
+            <text x="66" y="39">前端</text><text x="66" y="129">交互验证</text>
+            <text x="375" y="84" font-weight="600">回车发送，还是换行？</text>
+          </g>
+        </svg>
+        <p>两份报告各自保留版本和理由。等我选定回车行为，再让 WK-43 接着验证。</p>
+      </article>
+      <article id="paper" hidden>
+        <small>无项目　 /　 模拟论文　　　　　　　　　第 3 版</small>
+        <h1>图像知觉中的空间频率</h1>
+        <h2>2.2　观察距离与可见细节</h2>
+        <p>远处的船帆仍清楚可见，船身旁边的水纹却很难分辨。</p>
+        <textarea id="excerpt" rows="5" readonly aria-label="论文第 2.2 节">当观察距离增加，原本能够区分的两道水纹可能逐渐合为一体。物体本身没有发生改变，改变的是它在视野中所占的角度。</textarea>
+        <button class="link" id="usePaper">引用选中内容</button>
+        <p>因此，比较两幅图像时，还应说明观察距离与显示尺寸。</p>
+      </article>
+    </section>
+    <nav id="threads" aria-label="完整对话列表"></nav>
+    <aside id="chat" aria-label="聊天">
+      <div class="heading">
+        <button id="switch" aria-label="切换对话"><i class="eyes"></i><b id="title"></b><span>⌄</span></button>
+        <button id="resize">完整对话</button>
+        <button id="close" title="返回原文 (Esc)" aria-label="返回原文"><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></button>
+      </div>
+      <section id="history" aria-label="对话历史" tabindex="0"></section>
+      <footer>
+        <button id="unknown" class="warning" hidden></button>
+        <div id="notice" role="status"></div>
+        <div id="suggest"></div>
+        <div id="compose">
+          <div id="ref"></div>
+          <textarea id="draft" rows="2" aria-label="消息草稿" placeholder="想做点什么？" spellcheck="false"></textarea>
+          <div class="actions">
+            <button id="add" title="添加选段" aria-label="添加选段">＋</button>
+            <button id="route" aria-label="选择路由"></button>
+            <button id="preview" class="primary" title="预览范围 (Enter)">预览 <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+          </div>
+        </div>
+        <small class="hint">Enter 预览　 Shift + Enter 换行　 Esc 返回</small>
+      </footer>
+    </aside>
+    <button id="reopen" aria-label="继续对话"><i class="eyes"></i>继续对话</button>
+  </main>
+  <dialog aria-labelledby="dialogTitle">
+    <div class="heading"><h2 id="dialogTitle"></h2><button id="dismiss" aria-label="关闭">×</button></div>
+    <div id="body"></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "branch": "research/25-chat-session",
+  "issue": 25,
+  "status": "ready",
+  "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
+  "owner": "d-chat-session",
+  "goal": "让人从熟悉的聊天入口看清这次交给谁、接续哪个上下文、带哪些引用。",
+  "acceptance": "在两段对话各写半句。切换小窗、完整对话和原会话，来回检查草稿、选区、路由与历史。模拟 Codex 与 OpenCode，区分查看已有结果、接续上下文和新开 Session。询问同名“前端”，改选目标，预览只包含必要选段的发送范围。取消不发送，断线不自动重发。已有消息保留当时的路由。",
+  "scope": [
+    "prototypes/chat-session/"
+  ],
+  "depends": [],
+  "evidence": "R1 见 prototypes/chat-session/index.html 与 HANDOFF.md。Node 25.5.0，git work quiet test 4 项通过，e2e、visual 无头 Chrome 159.0.8154.108 通过，覆盖双草稿与反向选区、组合事件、320/360 窄窗、路由、改选、取消、失联和返回，页面外部请求 0。git work test 38+2 和 quality 通过。",
+  "risks": "仅页面内合成模拟，刷新重置。真实输入法、系统切窗、软键盘、真实客户端与跨组件互通未测。#9 设计稿 981cb5f 只读参考，尚未合入。",
+  "next": "从 HANDOFF.md 两条路线复核，比较先预览的成本与避免误发的收益。待独立审查和本人验收，不推送。"
+}

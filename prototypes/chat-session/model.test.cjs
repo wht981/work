@@ -1,0 +1,76 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { create, plan, commit, routeFor, targets } = require('./model.js')
+
+test('同名目标先选，改选后只带目标报告', () => {
+  const state = create()
+  const chat = state.chats.paper
+  chat.text = '昨天前端那个怎么样了？'
+  chat.ref = {source: '论文', text: '私有选段'}
+  assert.throws(() => plan(state, chat, chat.route), /选择/)
+  for (const target of ['work','atlas']) {
+    const route = routeFor(state, target, 'Codex')
+    const preview = plan(state, chat, route)
+    assert.deepEqual(preview.ref, targets[target].ref)
+    assert.ok(!JSON.stringify(preview).includes('论文'))
+  }
+  assert.equal(state.runs, 0)
+})
+
+test('只查看不运行，离线不创建 Session 或重发，已受理失联不重复', () => {
+  const s = create(), c = s.chats.work
+  c.text = '再核对一次'
+  const p = plan(s, c, {...c.route, session: 'new'})
+  s.network = 'offline'
+  assert.equal(commit(s, c, p), false)
+  assert.equal(c.text, p.text)
+  s.network = 'online'
+  assert.equal(s.runs, 0)
+  const lookup = plan(s,c,{...c.route,session:'read'})
+  commit(s,c,lookup)
+  assert.equal(s.runs,0)
+  assert.equal(c.route.session,'CX-42')
+  c.text = p.text
+  s.network = 'lost'
+  commit(s,c,p)
+  assert.equal(s.runs,1)
+  assert.equal(c.history.at(-1).unknown,true)
+  s.network = 'online'
+  assert.throws(() => commit(s,c,p))
+  c.text = p.text
+  assert.throws(() => commit(s,c,p),/核实/)
+  assert.equal(s.runs,1)
+})
+
+test('历史快照与环境绑定，切回原 Session 后可接续', () => {
+  const s = create(), c = s.chats.work
+  c.text = '用新上下文'
+  commit(s,c,plan(s,c,{...c.route,session:'new'}))
+  const first = c.history.at(-1)
+  assert.equal(first.mode,'新开')
+  assert.equal(first.session,c.route.session)
+  c.text = '下一个问题'
+  assert.throws(() => plan(s,c,{...c.route,engine:'OpenCode'}))
+  commit(s,c,plan(s,c,routeFor(s,'work','OpenCode')))
+  assert.equal(first.engine,'Codex')
+  assert.equal(c.route.session,'OC-44')
+  c.text = '回原上下文'
+  commit(s,c,plan(s,c,{...c.route,engine:'Codex',session:'CX-42'}))
+  assert.equal(c.history.at(-1).mode,'接续')
+  assert.equal(s.runs,3)
+})
+
+test('预览后改稿拒发，临时插问不改原路由和未发的材料', () => {
+  const state = create(), chat = state.chats.work
+  chat.text = '再请前端复查'
+  chat.ref = {source:'草稿',text:'未选用的材料'}
+  const route = {...chat.route}
+  const p = plan(state,chat,routeFor(state,'work','OpenCode'))
+  chat.text += '一次'
+  assert.throws(()=>commit(state,chat,p),/重新预览/)
+  assert.equal(state.runs,0)
+  commit(state,chat,plan(state,chat,routeFor(state,'work','OpenCode')))
+  assert.deepEqual(chat.route,route)
+  assert.equal(chat.ref.source,'草稿')
+  assert.deepEqual(chat.history.at(-1).ref,targets.work.ref)
+})
