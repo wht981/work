@@ -1,5 +1,15 @@
 # P0-D · 机器人脸与阅读接续
 
+## 组件协调 · 第一轮
+
+[共同设计原则、组件关系与试验场景](COMPONENTS.md) · [D4 可试入口](face/index.html)
+
+本人要求 #9 继续协调设计，分三个会话独立试验。已从 #9 的子工单列表核对 [Task #23](https://github.com/wht981/work/issues/23)、[Chat / Session #25](https://github.com/wht981/work/issues/25)、[Project / Files #24](https://github.com/wht981/work/issues/24)，创建时均为开放、P0、无阻塞、可领取。三个新模块分别在 `prototypes/task/`、`prototypes/chat-session/`、`prototypes/project-files/`，避免写入 #9 的固定范围。各自以 main `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550` 启动，通过本地 Git 只读查看本轮设计稿。#9 仍基于下方 D4，既有原型未改。
+
+本轮核对了相对链接、工单对应目录、GitHub 父子关系、里程碑和阻塞，保护测试 38 项、静默测试 2 项通过。只更新文档，D4 浏览器结果见下，未重测界面。三个组件的试用、跨组件互通与独立审查均待后续验证。下一步按共同场景核对各自交付的入口、实际 SHA、可见差异和恢复路径。独立验收与本人决定另记。
+
+---
+
 ## D4 · 同一段对话，按需展开
 
 [直接试用 Director](face/index.html) · [16 秒实录](face/director.mp4) · [原工作台](index.html) · [#9](https://github.com/wht981/work/issues/9)
