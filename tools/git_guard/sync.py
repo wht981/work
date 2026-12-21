@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 from guard import ancestor, exists, git, require, value
 
@@ -27,6 +28,7 @@ DEPENDENCIES = ("git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py"
                 "git_guard/test_lifecycle.py", "git_guard/test_issues.py", "quiet/runtime.test.cjs",
                 "quiet/electron.cjs", "quiet/probe.cjs", "quiet/web.cjs")
 OBSERVED = "refs/work/observed-main"
+CANDIDATE = "refs/work/fetched-main"
 REMOTE = "refs/remotes/origin/main"
 MAIN = "refs/heads/main"
 
@@ -98,10 +100,14 @@ def current(store):
     return sha
 
 
-def publish(store, sha):
+def publish(store, sha, *, observed=False):
     # Lock around publication, not network access. A slow session cannot roll back a newer one.
     with (store / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # Persist rejected observations too. Readers cannot confuse an
+        # in-progress fetch with a rejected update or an offline cache hit.
+        if observed:
+            git("update-ref", OBSERVED, sha)
         if (store / "current").is_symlink():
             old = current(store)
             require(ancestor(old, sha), "拒绝降级或分叉的主线规范")
@@ -163,10 +169,8 @@ def bootstrap():
     git("config", "--local", "core.hooksPath", str(target))
 
 
-def doctor():
-    target = common() / "work-policy" / "hooks"
-    store = common() / "work-policy"
-    sha = current(store)
+def verify_installation(store, sha):
+    target = store / "hooks"
     require(config("core.hooksPath") == str(target) and config("alias.work") == ALIAS,
             "Git Hooks 或 git work 未启用")
     require((store / "origin").read_text() == origin_id(), "origin 地址与安装时不符")
@@ -175,76 +179,177 @@ def doctor():
         require(path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
                 and path.read_bytes() == data, f"共享 Hook 不匹配 {name}")
     verify(store / sha, blobs(sha))
-    require(sha == value("rev-parse", REMOTE), "主线版本已变化，请运行 git work sync")
-    print("Work Git hooks OK:", sha, target)
 
 
-def observe(store):
-    # Overlapping prompts share the fetch they waited for. Later prompts always
-    # fetch again. Never let two fetches race to write the observation ref.
-    with (store / "fetch.lock").open("a+b", buffering=0) as lock:
-        def generation():
-            lock.seek(0)
-            return lock.read()
-        before = generation()
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        result = generation()
-        if not result or result == before:
-            try:
-                subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-                                "--no-recurse-submodules", "--refmap=", "origin", f"+{MAIN}:{OBSERVED}"],
-                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"),
-                               timeout=10, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                result = b"ok"
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                result = b"offline"
-            lock.truncate(0)
-            lock.write(result + os.urandom(16))
-        return value("rev-parse", OBSERVED) if result.startswith(b"ok") else None
+def doctor():
+    root = local_snapshot(common() / "work-policy", check_observed=False)
+    print("Work Git hooks OK:", root.name, root.parent / "hooks")
 
 
-def refresh(offline, prompt=False):
-    store = common() / "work-policy"
+TTL = 15 * 60
+BACKOFF = (60, 300, 900, 1800)
+
+
+def state(store, sha):
+    try:
+        data = json.loads((store / "refresh.json").read_text())
+        if (isinstance(data, dict) and data.get("sha") == sha
+                and type(data.get("time")) in (int, float)
+                and type(data.get("failures")) is int and 0 <= data["failures"] <= len(BACKOFF)):
+            return data
+    except (FileNotFoundError, ValueError):
+        pass
+    return None
+
+
+def due(data, now):
+    if not data:
+        return True
+    n = data["failures"]
+    return not 0 <= now - data["time"] < (BACKOFF[n - 1] if n else TTL)
+
+
+def remember(store, sha, failed):
+    count = (state(store, sha) or {}).get("failures", 0)
+    data = dict(sha=sha, time=time.time(),
+                failures=min(count + 1, len(BACKOFF)) if failed else 0)
+    with tempfile.NamedTemporaryFile(mode="w", dir=store, delete=False) as tmp:
+        json.dump(data, tmp)
+    os.replace(tmp.name, store / "refresh.json")
+
+
+def check_origin(store):
     require((store / "origin").read_text() == origin_id(), "origin 地址与安装时不符")
-    sha = None if offline else observe(store)
-    offline = sha is None
-    if offline:
+
+
+def update(store):
+    # Called with fetch.lock held. Never wait for a network operation under
+    # the snapshot publication lock. Failed validation is NOT a network outage.
+    check_origin(store)
+    try:
+        subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                        "--no-recurse-submodules", "--refmap=", "origin", f"+{MAIN}:{CANDIDATE}"],
+                       env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"),
+                       timeout=10, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        remember(store, current(store), True)
+        return False
+    check_origin(store)
+    sha = value("rev-parse", CANDIDATE)
+    publish(store, sha, observed=True)
+    remember(store, sha, False)
+    return True
+
+
+def local_snapshot(store, check_observed=True):
+    # Pin one verified snapshot for this response, including during a switch.
+    with (store / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
         sha = current(store)
+        refs = dict(line.split() for line in value("for-each-ref", "--format=%(refname) %(objectname)",
+                                                   MAIN, REMOTE, OBSERVED).splitlines())
+        require(refs.get(REMOTE) == sha, "主线版本已变化，请运行 git work sync")
+        if check_observed:
+            require(refs.get(OBSERVED, sha) == sha, "已观察到其他主线版本，请联网核对，拒绝降级")
+        require(refs.get(MAIN) == sha or (MAIN in refs and ancestor(refs[MAIN], sha)),
+                "本地主线与远端分叉，保留旧规范")
+        verify_installation(store, sha)
+        return store / sha
+
+
+def refresh(offline=False, strict=False):
+    store = common() / "work-policy"
+    if not offline:
+        with (store / "fetch.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            offline = not update(store)
+    if offline:
+        require(not strict, "离线，无法确认主线版本，请联网重试")
         print("离线快照，未确认 GitHub 最新版本。联网后重跑 git work sync。", file=sys.stderr)
-        require(value("rev-parse", REMOTE) == sha and
-                (not exists(OBSERVED) or value("rev-parse", OBSERVED) == sha),
-                "已观察到其他主线版本，请联网核对，拒绝降级")
-    root = publish(store, sha)
-    doctor()
-    text = f"规范目录 {root}\n" + (root / "AGENTS.md").read_text()
-    if prompt and not offline:
-        return "本轮已由 Work 钩子完成 git work sync。\n" + text
-    if prompt:
-        return "本轮使用离线快照，未确认 GitHub 最新版本。\n" + text
-    print(text)
+    root = local_snapshot(store)
+    print("Work Git hooks OK:", root.name, store / "hooks")
+    return root
+
+
+def check_push_policy():
+    store = common() / "work-policy"
+    previous = current(store)
+    root = refresh(strict=True)
+    require(previous == root.name and Path(__file__).resolve().is_relative_to(root),
+            "主线规范已更新，请按新规范复查后重新推送")
+
+
+def background(store, fd):
+    # Only the child holding the inherited reservation performs network I/O.
+    with os.fdopen(fd, "a") as lock:
+        require(os.path.samestat(os.fstat(fd), (store / "fetch.lock").stat()), "刷新锁异常")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        update(store)
+
+
+def prompt_context(store):
+    with (store / "fetch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            available = True
+        except BlockingIOError:
+            available = False
+        sha = current(store)
+        tracked = value("rev-parse", REMOTE)
+        if available and tracked != sha and tracked == value("rev-parse", MAIN):
+            # The protected local main has just fast-forwarded. Do not replace
+            # evidence of a divergent remote with a locally cached version.
+            check_origin(store)
+            observed = value("rev-parse", OBSERVED) if exists(OBSERVED) else None
+            require(observed in (None, sha, tracked), "远端状态异常，请先联网核对")
+            publish(store, tracked, observed=True)
+        root = local_snapshot(store)
+        data = state(store, root.name)
+        if not due(data, time.time()):
+            status = "本轮使用主线缓存，最近 15 分钟内已联网核对。"
+        else:
+            status = "本轮使用已校验的本地快照，后台正在核对主线。"
+            if available:
+                try:
+                    subprocess.Popen([sys.executable, "-EsB", str(Path(__file__).resolve()),
+                                      "_refresh", str(lock.fileno())],
+                                     pass_fds=(lock.fileno(),), start_new_session=True,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                except OSError:
+                    remember(store, root.name, True)
+                    status = "后台刷新未启动，请运行 git work sync。"
+        if data and data["failures"]:
+            status = "本轮使用离线快照，最近一次联网核对失败，将按退避策略重试。"
+    return f"{status}\n规范目录 {root}\n" + (root / "AGENTS.md").read_text()
 
 
 def main(action="sync", *args):
     store = common() / "work-policy"
+    if action == "_refresh":
+        background(store, int(args[0]))
+        return
     if action == "sync":
-        require(args in ((), ("--offline",)), "git work sync [--offline]")
-        refresh(bool(args))
+        require(args in ((), ("--offline",), ("--require-online",)),
+                "git work sync [--offline | --require-online]")
+        root = refresh("--offline" in args, "--require-online" in args)
+        print(f"规范目录 {root}\n" + (root / "AGENTS.md").read_text())
         return
     if action == "prompt":
         # Never read the submitted text or pass the hook input to a child.
         with redirect_stdout(io.StringIO()):
             try:
-                context = refresh(False, prompt=True)
+                context = prompt_context(store)
             except (OSError, subprocess.CalledProcessError, SystemExit, ValueError):
                 context = "Work 主线同步失败。先运行 git work sync 排查，保留已有保护，不要从任务分支重装。"
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                                 "additionalContext": context}}, ensure_ascii=False))
         return
-    sha = current(store)
-    root = store / sha
     if action == "doctor":
         doctor()
         return
+    sha = current(store)
+    root = store / sha
     require(sha == value("rev-parse", REMOTE), "主线版本已变化，请运行 git work sync")
     if action == "test":
         require(not args, "用 git work test 运行主线规则测试")
