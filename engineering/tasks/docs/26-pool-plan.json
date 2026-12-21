@@ -1,0 +1,16 @@
+{
+  "branch": "docs/26-pool-plan",
+  "issue": 26,
+  "status": "ready",
+  "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
+  "owner": "pool-plan",
+  "goal": "独立规划统一进程池及四条 P2 模块分工，本次仅部分交付开发计划",
+  "acceptance": "与 #13、#16、#17 明确依赖和唯一责任方，列出故障与回收验收，保留本地路径",
+  "scope": [
+    "engineering/DELIVERY.md"
+  ],
+  "depends": [],
+  "evidence": "已核对 #12–#17、#23–#26 分工，主线保护 38 项 Python 和 2 项 Node 通过，开发计划链接、任务记录和差异检查通过。仅文档部分交付。",
+  "risks": "动态池和真实组合尚未实现，#13 未交付。开发计划本地提交未合入。",
+  "next": "规划分支只用 Refs #26。#13 完成且本计划已合入后，使用独立实现分支从共同基线领取 runtime/process-pool/。"
+}
