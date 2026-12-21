@@ -1,0 +1,209 @@
+"""Branch-owned task records. No server, tokens or third-party dependencies."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+
+from guard import SCOPES, ancestor, check_branch, exists, git, require, value
+
+ROOT = "engineering/tasks/"
+POLICY = ("AGENTS.md", "CLAUDE.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
+          "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
+          "engineering/RELEASE.md")
+CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
+MIGRATIONS = ("core/migrations/", "migrations/")
+SHA = re.compile("[0-9a-f]{40}")
+
+
+def record(branch):
+    return ROOT + branch + ".json"
+
+
+def covers(scope, path):
+    return path.startswith(scope) if scope.endswith("/") else scope == path
+
+
+def text(data, key):
+    result = data.get(key)
+    require(isinstance(result, str) and result.strip() and result.strip().lower()
+            not in {"todo", "tbd", "待填", "...", "待补充"}, f"请填写任务字段 {key}")
+    return result.strip()
+
+
+def schema(data, branch, ready=False):
+    require(isinstance(data, dict) and data.get("branch") == branch, "任务分支不匹配")
+    for name in ("owner", "goal", "acceptance", "base"):
+        text(data, name)
+    scopes = data.get("scope")
+    require(isinstance(scopes, list) and scopes, "需要明确的文件或目录范围")
+    for s in scopes:
+        require(isinstance(s, str) and all(p not in ("", ".", "..", ".git")
+                for p in s.removesuffix("/").split("/")) and not re.search(r'[\\*?\[\]\x00-\x1f]', s)
+                and not covers(s, ROOT) and not s.startswith(ROOT), f"无效范围 {s!r}")
+        if branch in SCOPES:
+            require(any(covers(p, s) for p in SCOPES[branch]), f"超出固定分工 {s}")
+    deps = data.get("depends")
+    require(isinstance(deps, list) and all(isinstance(d, str) and SHA.fullmatch(d)
+            for d in deps + [data["base"]]), "基线和依赖必须是完整提交 SHA")
+    require(data.get("status") in ("active", "ready"), "任务状态无效")
+    if ready:
+        require(data["status"] == "ready", "交付前运行 finish 补齐交接")
+    if data["status"] == "ready":
+        for key in ("evidence", "risks", "next"):
+            text(data, key)
+
+
+def decode(raw):
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError) as error:
+        raise SystemExit(f"任务记录无法解析 {error}") from error
+
+
+def load_record(branch, rev):
+    path = record(branch)
+    ref = f"{rev}:{path}"
+    require(exists(ref), f"缺少 {path}，先运行 lifecycle.py start 并暂存任务记录")
+    data = decode(git("show", ref))
+    schema(data, branch)
+    return data
+
+
+def active():
+    for entry in git("worktree", "list", "--porcelain", "-z").split(b"\0\0"):
+        info = dict(os.fsdecode(item).partition(" ")[::2] for item in entry.split(b"\0") if item)
+        branch = info.get("branch", "").removeprefix("refs/heads/")
+        if not branch or branch == "main":
+            continue
+        path = Path(info["worktree"]) / record(branch)
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        data = decode(raw)
+        schema(data, branch)
+        merged = "refs/heads/main:" + record(branch)
+        if exists(merged) and git("show", merged) == raw:
+            continue
+        yield data
+
+
+def no_overlap(data, items):
+    for other in items:
+        if other["branch"] == data["branch"]:
+            continue
+        for a in data["scope"]:
+            for b in other["scope"]:
+                a1, b1 = a.casefold(), b.casefold()
+                require(not (covers(a1, b1) or covers(b1, a1) or a1.rstrip("/") == b1.rstrip("/")),
+                        f"范围冲突 {a} 与 {other['branch']} 的 {b}，请缩小范围或协调交接")
+
+
+def dependencies(data, base, head):
+    require(ancestor(data["base"], base) and ancestor(data["base"], head),
+            "任务基线须同时属于主线和任务历史")
+    for dep in data["depends"]:
+        require(ancestor(dep, data["base"]), f"依赖尚未进入任务基线 {dep}")
+
+
+def enforce(data, paths, final):
+    for p in paths:
+        if p == record(data["branch"]):
+            continue
+        require(not p.startswith(ROOT) and any(covers(s, p) for s in data["scope"]),
+                f"任务越界 {p}")
+    if any(any(covers(s, p) for s in POLICY) for p in paths):
+        require(data["branch"].startswith(("ci/", "chore/", "integration/")),
+                "保护规则只允许在专门的集成、维护或 CI 分支修改")
+        text(data, "authorization")
+    if not final:
+        return
+    schema(data, data["branch"], True)
+    if any(any(covers(s, p) for s in CONTRACTS) for p in paths):
+        text(data, "compatibility")
+        require(any(re.fullmatch(r"engineering/decisions/\d{4}-[a-z0-9-]+\.md", p)
+                    for p in paths), "公共契约变更需附 ADR")
+    if any(p.startswith(MIGRATIONS) for p in paths):
+        text(data, "rollback")
+        text(data, "migration_test")
+        require(any("test" in p.lower().split("/") or "tests" in p.lower().split("/")
+                    or re.search(r"(^|/|\.)test[_.]", p) for p in paths), "迁移必须附升级与恢复测试")
+
+
+def staged(branch, paths):
+    data = load_record(branch, "")
+    dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
+    no_overlap(data, active())
+    enforce(data, paths, False)
+
+
+def validate(branch, base, head, changes):
+    data = load_record(branch, head)
+    dependencies(data, base, head)
+    require(not exists(f"{base}:{record(branch)}"), "此任务已合入，请用新分支领取后续工作")
+    enforce(data, changes, True)
+    # A test or ADR added and then removed cannot satisfy a delivery requirement.
+    final_paths = git("diff", "--no-renames", "--name-only", "--diff-filter=ACMT", "-z",
+                      value("merge-base", base, head), head).split(b"\0")
+    enforce(data, [os.fsdecode(p) for p in final_paths if p], True)
+    for p in changes:
+        if p.startswith(("engineering/decisions/", *MIGRATIONS)) and p != "engineering/decisions/README.md":
+            require(not exists(f"{base}:{p}") and exists(f"{head}:{p}"),
+                    f"决策和已发布迁移只能追加，请保留 {p}")
+    return data
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    start = sub.add_parser("start")
+    for name in ("owner", "goal", "acceptance"):
+        start.add_argument("--" + name, required=True)
+    start.add_argument("--scope", action="append")
+    start.add_argument("--depends", action="append", default=[])
+    start.add_argument("--authorization")
+    finish = sub.add_parser("finish")
+    for name in ("evidence", "risks", "next"):
+        finish.add_argument("--" + name, required=True)
+    for name in ("rollback", "migration-test", "compatibility"):
+        finish.add_argument("--" + name)
+    args = vars(parser.parse_args())
+    cmd = args.pop("cmd")
+    require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
+    common = Path(value("rev-parse", "--git-common-dir"))
+    with (common / "work-task.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if cmd == "list":
+            for task in active():
+                print(json.dumps(task, ensure_ascii=False))
+            return
+        branch = value("branch", "--show-current")
+        check_branch(branch)
+        path = Path(record(branch))
+        if cmd == "start":
+            require(not path.exists(), "已有任务，请读取记录后接续，勿覆盖")
+            args["scope"] = args["scope"] or list(SCOPES.get(branch, ()))
+            data = dict(branch=branch, status="active", base=value("rev-parse", "HEAD"))
+        else:
+            require(path.is_file(), "先领取任务")
+            data = decode(path.read_bytes())
+            data["status"] = "ready"
+        data.update({k: v for k, v in args.items() if v is not None})
+        schema(data, branch)
+        dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
+        no_overlap(data, active())
+        save(path, data)
+        print(path)
+
+
+if __name__ == "__main__":
+    main()

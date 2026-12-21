@@ -1,0 +1,37 @@
+# 任务、范围与接手
+
+一项变更使用一个唯一分支。每个会话在自己的工作树根目录操作。开工前运行 [Git 检查](GIT.md)，先用下列命令看本机未合入的工作，包括已领取尚未提交的范围。
+
+```sh
+python3 tools/git_guard/lifecycle.py list
+```
+
+## 领取
+
+先在新的专属分支上运行 start。以下示例假定已在 feature/compose-draft，所有参数应替换为本次工作实际内容。
+
+```sh
+python3 tools/git_guard/lifecycle.py start --owner compose-editor \
+  --goal '切回输入框时恢复半句草稿' --acceptance '输入两行，切走再返回，文字和光标不变' \
+  --scope ui/composer/ --scope ui/tests/return.test.ts
+git add -- engineering/tasks/feature/compose-draft.json
+```
+
+- 任务记录固定在 `engineering/tasks/<分支名>.json`，每个分支只可写自己的记录。目录以斜杠结尾，文件精确匹配，范围可重复，不写通配符。分支合入后换新名称。固定分工见 [Git 分工表](GIT.md)，省略 scope 自动带入固定路径。该 JSON 是所有分工共同允许的唯一额外文件。
+- 以开工时 HEAD 作为基线。已经合入的前置工作用一个或多个 `--depends 完整主线SHA` 标注，工具核实祖先关系。未合入依赖记录在交接的 risks 和 next 中。先做独立部分，依赖落地后从新主线领取后续工作。不要把其他任务分支并进来充当基线。
+- start 串行检查同一 Git 公共目录的工作树。未合入的 ready 任务仍占用范围。主线已包含完全相同的记录时释放。新克隆只能看到已发布的信息。CI 对照同仓库较早的开放 PR 检查重叠，先提交的一方先完成，后提交者缩小范围或等其合入后同步复测。
+- owner 是实际会话的稳定称呼。仅在交接确认后更换，写明前任和接手点。归属保护防误操作，不能代替访问控制。陈旧或中断的占用先查分支、工作树、本人授权与未提交文件，不能直接删除别人的记录解锁。
+- 修改 AGENTS、CI、Git 检查及治理文档需专门的 chore、ci 或 integration 分支，start 增加 `--authorization '授权来源与边界'`。公共接口变更由集成会话先交付兼容版本。使用既有接口的功能线只写自己模块。
+
+## 交接
+
+活跃状态允许分步提交。提前暂停时在任务 JSON 写清 evidence、risks、next，保留 active，给出复现命令和未提交文件。独立接手先执行 `git log -5 --oneline`、检查当前差异、核对任务记录与最新验收意见，复跑关键样例。准备交付时运行下列命令，再暂存任务 JSON 和交付物。
+
+```sh
+python3 tools/git_guard/lifecycle.py finish \
+  --evidence '实际命令、版本、结果和试用位置' \
+  --risks '未测试环境、已知限制和待决定事项' \
+  --next '下一位从哪个位置复核，怎样判断通过'
+```
+
+ready 代表可以送审。修改后重跑检查、更新证据并重新审查新提交。P0 额外保留 [任务书](FIRST-WAVE.md) 所列的详细交接。验收记录引用最终提交 SHA，避免让提交中的文件引用它自身。合入、发布、撤回各有独立证据。

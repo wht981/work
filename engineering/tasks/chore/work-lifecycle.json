@@ -1,0 +1,29 @@
+{
+  "branch": "chore/work-lifecycle",
+  "status": "ready",
+  "base": "ad7a1614fad220cd647cfc66b3e73d5d4af06903",
+  "owner": "work-lifecycle",
+  "goal": "把并行分工、交接、审查、质量与发布约定落实到 Git 和 CI",
+  "acceptance": "隔离仓库正反例、主线保护、独立工作树和 GitHub Actions 均可验证",
+  "scope": [
+    ".github/",
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "engineering/decisions/",
+    "engineering/QUALITY.md",
+    "engineering/RELEASE.md",
+    "engineering/REVIEW.md",
+    "engineering/OWNERSHIP.md",
+    "engineering/DELIVERY.md",
+    "engineering/FIRST-WAVE.md",
+    "engineering/GIT.md",
+    "tools/git_guard/"
+  ],
+  "depends": [],
+  "authorization": "仓库所有人要求补齐全周期规范、配置自动化并在 CI 通过后合入 main",
+  "evidence": "隔离仓库 Hook 与同步测试、任务权限、开放 PR 冲突、审查绑定、迁移和发布样例均通过。复跑 python3 -m unittest discover -s tools/git_guard -v 及 python3 tools/git_guard/quality.py --app",
+  "risks": "无根应用工程，尚未运行应用构建。审查字段依赖真实审查记录，不能认证同一账户下的会话身份。主线审查模块从下一份 PR 启用。",
+  "next": "合并后从 main 重新安装并验证共享 Hooks，按 engineering/OWNERSHIP.md 领取后续任务"
+}

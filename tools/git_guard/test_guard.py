@@ -26,6 +26,19 @@ class GitPolicy(unittest.TestCase):
     def guard(self, *args, **kwargs):
         return self.run_cmd(sys.executable, GUARD, *args, **kwargs)
 
+    def task(self, *scopes, ready=True, **kwargs):
+        args = ["start", "--owner", "dev", "--goal", "fixture", "--acceptance", "tests"]
+        for scope in scopes:
+            args.extend(["--scope", scope])
+        tool = str(Path(GUARD).with_name("lifecycle.py"))
+        self.run_cmd(sys.executable, tool, *args, **kwargs)
+        if "error" in kwargs:
+            return
+        if ready:
+            self.run_cmd(sys.executable, tool, "finish", "--evidence", "tested",
+                         "--risks", "none", "--next", "review")
+        self.git("add", "--", "engineering/tasks")
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -60,6 +73,7 @@ class GitPolicy(unittest.TestCase):
         self.stage("engineering/p0/B/foo")
         self.git("commit", "-m", "test: wrong path", error="越界")
         self.git("switch", "-c", "p0/b-records")
+        self.task()
         self.git("commit", "-m", "test: own path")
         self.git("switch", "-c", "p0/d-experience")
         (self.repo / "engineering/p0/D").mkdir()
@@ -68,6 +82,7 @@ class GitPolicy(unittest.TestCase):
 
     def test_secret_and_subject(self):
         self.git("switch", "-c", "feature/test")
+        self.task("note", ".env.local")
         self.stage("note", "ghp_" + "x" * 40)
         self.git("commit", "-m", "feat: bad", error="令牌")
         self.stage("note")
@@ -78,6 +93,7 @@ class GitPolicy(unittest.TestCase):
 
     def test_push_and_refs(self):
         self.git("switch", "-c", "p0/f-validation")
+        self.task()
         self.stage("engineering/p0/F/spec.json", "{}\n")
         self.git("commit", "-m", "test: first")
         self.git("push", "origin", "HEAD:main", error="禁止直接推送")
@@ -93,13 +109,53 @@ class GitPolicy(unittest.TestCase):
         self.git("merge", "--ff-only", "origin/main")
 
     def test_ci_checks_history_and_module_ownership(self):
-        self.git("switch", "-c", "chore/test")
+        self.git("switch", "-c", "feature/evidence-and-decisions")
+        self.task()
         self.stage("core/model.py")
         self.git("commit", "-m", "feat: data")
         self.git("rm", "core/model.py")
         self.git("commit", "-m", "revert: remove data")
         self.guard("range", "feature/return-to-reading", "main", "HEAD", error="越界")
         self.guard("range", "feature/evidence-and-decisions", "main", "HEAD")
+
+    def test_parallel_task_syncs_unrelated_main_changes(self):
+        self.git("switch", "-c", "feature/sync")
+        self.task("ui/")
+        self.stage("ui/app")
+        self.git("commit", "-m", "feat: view")
+        self.git("clone", "-b", "main", "sink.git", "upstream")
+        self.git("-C", "upstream", "config", "user.name", "Integration")
+        self.git("-C", "upstream", "config", "user.email", "merge@example.invalid")
+        (self.repo / "upstream" / "new.txt").write_text("upstream\n")
+        self.git("-C", "upstream", "add", "new.txt")
+        self.git("-C", "upstream", "commit", "-m", "docs: upstream")
+        self.git("-C", "upstream", "push", "origin", "main")
+        self.git("fetch", "origin", "main")
+        self.git("merge", "--no-edit", "origin/main")
+        self.guard("range", "feature/sync", "origin/main", "HEAD")
+
+    def test_task_required_and_cross_scope(self):
+        self.git("switch", "-c", "feature/example")
+        self.stage("ui/app")
+        self.git("commit", "-m", "feat: no task", error="缺少")
+        self.task("ui/", ready=False)
+        self.git("commit", "-m", "feat: own scope")
+        self.git("push", "origin", "HEAD:feature/example", error="finish")
+        self.stage("core/other")
+        self.git("commit", "-m", "fix: outside", error="任务越界")
+
+    def test_policy_authorization_and_invalid_path(self):
+        self.git("switch", "-c", "chore/check")
+        self.task("../", error="无效范围")
+        self.task("AGENTS.md")
+        self.stage("AGENTS.md")
+        self.git("commit", "-m", "chore: change rules", error="authorization")
+
+    def test_dependency_outside_base(self):
+        self.git("switch", "-c", "feature/blocked")
+        self.run_cmd(sys.executable, str(Path(GUARD).with_name("lifecycle.py")), "start",
+                     "--owner", "dev", "--goal", "feature", "--acceptance", "demo",
+                     "--scope", "ui/", "--depends", "a"*40, error="依赖尚未进入")
 
     def test_general_branch_cannot_write_shared_files(self):
         self.git("switch", "-c", "fix/test")
