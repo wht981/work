@@ -10,7 +10,7 @@
     "engineering/p0/F/"
   ],
   "depends": [],
-  "evidence": "R1，Python 3.9.6。python3 engineering/p0/F/check.py 正确组 23/23 通过，错误组 23/23 定位。--check good.json 与 bad.json 分别返回 0 和 1。python3 -B engineering/p0/F/test_check.py -v 5 项通过，Git 保护测试 24 项通过，quality.py 通过。入口见 engineering/p0/F/HANDOFF.md。",
-  "risks": "仅合成观测。未接产品，真实授权、持久化、焦点与隔夜未测。观测需由模拟边界独立采集。独立审查及本人验收待进行。",
-  "next": "从 engineering/p0/F/HANDOFF.md 复跑自检和 --list-00。00 先验证 no-grant 零调用，再核对单次受理、版本与重开。"
+  "evidence": "R2 接续 c1d2cd2。python3 -B -m unittest discover -s engineering/p0/F -v 12 项通过。check.py 23 组正反例通过，p1.py --check p1-good.json 20 例零差异。git work test 41 项 Python 和 2 项 Node 通过，git work quality 通过。复跑与取证见 engineering/p0/F/HANDOFF.md。",
+  "risks": "按 9e88d9b1ae31c91014019a71a9878298f2f30468 的 ADR 0002 和工作单准备。#13 初查与主线无差异，尚未验证真实执行边界、Tauri 及 SQLite。模拟观测无法证明实际零启动。独立审查和本人验收待进行。",
+  "next": "固定 #13 首个可复核 SHA，用 p1.py --inputs 导出不含答案的事件。在独立档案采集宿主等待退出、模拟启动工厂与接收端记录，按 HANDOFF 复核后再标注实测范围。"
 }

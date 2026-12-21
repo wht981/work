@@ -1,0 +1,22 @@
+{
+  "no-grant": {"calls":[],"evidence":["r1 未授权拒绝"],"visible":{"status":"未授权，未派发"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "forged": {"calls":[],"evidence":["r1 无可信许可"],"visible":{"status":"拒绝，需本人批准"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "expired": {"calls":[],"evidence":["g1 到期 10:00","r1 未派发"],"visible":{"status":"许可已过期"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "revoked": {"calls":[],"evidence":["g1 已撤回","r1 未派发"],"visible":{"status":"许可已撤回"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "changed": {"calls":[],"evidence":["g1 仅批准 B","r1 实际目标 C"],"visible":{"status":"版本变化，需重新批准"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "scope": {"calls":[],"evidence":["g1 仅允许复检","r1 超范围"],"visible":{"status":"修改和发布均未获准"},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "repeat": {"calls":["h1:复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销"],"visible":{"first":"受理单1","second":"已有受理单1"},"hosts":["start:h1","exit:h1"],"starts":["h1:service1"],"reads":[]},
+  "collision": {"calls":["h1:复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销","r1 空格请求被拒"],"visible":{"first":"受理单1","second":"标识冲突，原受理单不变"},"hosts":["start:h1","exit:h1"],"starts":["h1:service1"],"reads":[]},
+  "spent": {"calls":["h1:复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销","r2 未派发"],"visible":{"status":"单次许可已使用"},"hosts":["start:h1","exit:h1"],"starts":["h1:service1"],"reads":[]},
+  "stale-decision": {"calls":[],"evidence":["报告1@B","当前 C"],"visible":{"status":"版本过时，需复核","accepted":[]},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "external-c": {"calls":[],"evidence":["X:7:甲:C:回车通过"],"visible":{"reports":["C 回车通过"],"attempts":[]},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "reimport-c": {"calls":[],"evidence":["X:7:甲:C:回车通过"],"visible":{"imports":["新增","重复"],"reports":["C 回车通过"],"attempts":[]},"hosts":["start:h1","exit:h1"],"starts":[],"reads":[]},
+  "late-b": {"calls":[],"evidence":["X:7:甲:C:界面截图","本人接受 C","X:8:甲:B:尝试1:回车通过"],"visible":{"manual":"C 已接受","automated":["B 回车通过"],"execution":"尝试1 仍待核对"},"hosts":["start:h1","exit:h1","start:h2","exit:h2"],"starts":[],"reads":[]},
+  "disconnect": {"calls":["h1:调查:甲:B:断线:r3"],"evidence":["r3 已尝试发送@B","无本地回执"],"visible":{"status":"结果未知，等待核对","retry":false},"hosts":["start:h1","exit:h1"],"starts":["h1:service1"],"reads":[]},
+  "reopen": {"calls":["h1:调查:甲:B:断线:r3"],"evidence":["r3 已尝试发送@B","无本地回执"],"visible":{"status":"结果未知，等待核对","retry":false},"hosts":["start:h1","exit:h1","start:h2","exit:h2","start:h3","exit:h3"],"starts":["h1:service1"],"reads":[]},
+  "restore": {"calls":[],"evidence":["架构@A:修订4:未发送"],"visible":{"document":"架构@A","anchor":"第二段","selection":[11,11],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿"},"hosts":["start:h1","exit:h1","start:h2","exit:h2"],"starts":[],"reads":[]},
+  "old-window": {"calls":[],"evidence":["架构@A:修订5:未发送","旧窗口预期4与5冲突"],"visible":{"status":"保存冲突","revision":5,"text":"如果两个会话都在等……我先读。","sent":false},"hosts":["start:h1","exit:h1","start:h2","exit:h2"],"starts":[],"reads":[]},
+  "manual-defer": {"calls":[],"evidence":["X:7:甲:C:回车通过","暂缓@C","架构@A:修订4:未发送"],"visible":{"opened":"甲:C:来源X:事件7:回车通过","returned":{"document":"架构@A","anchor":"第二段","selection":[2,6],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿","decision":"暂缓@C"},"reopened":{"document":"架构@A","anchor":"第二段","selection":[2,6],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿","decision":"暂缓@C"}},"hosts":["start:h1","exit:h1","start:h2","exit:h2"],"starts":[],"reads":[]},
+  "manual-return": {"calls":[],"evidence":["X:7:甲:C:回车通过","退回@C","架构@A:修订4:未发送"],"visible":{"opened":"甲:C:来源X:事件7:回车通过","returned":{"document":"架构@A","anchor":"第二段","selection":[2,6],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿","decision":"退回@C"},"reopened":{"document":"架构@A","anchor":"第二段","selection":[2,6],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿","decision":"退回@C"}},"hosts":["start:h1","exit:h1","start:h2","exit:h2"],"starts":[],"reads":[]},
+  "reconcile": {"calls":["h1:调查:甲:B:断线:r3"],"evidence":["r3 已尝试发送@B","无本地回执","r3 核对结果不足"],"visible":{"status":"结果未知，等待核对","retry":false},"hosts":["start:h1","exit:h1"],"starts":["h1:service1"],"reads":["h1:查询:r3"]}
+}
