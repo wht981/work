@@ -1,5 +1,21 @@
 # P0-E · 参考项目与多会话组织
 
+## E3 · 同一段聊天在两个客户端之间接续
+
+[阅读结论和固定源码](E3.md) · [复跑脚本](check_handoff.py) · [任务记录](../../tasks/p0/10-e-references.json)
+
+```sh
+python3 -I -B /Users/hotan/.codex/worktrees/p0-e-references/work/engineering/p0/E/check_handoff.py
+```
+
+- **反馈范围**　本人指出 E2 的进程共享没有回答跨客户端接续，要求查两个方向和 Codex 自身能力。E3 接续 [#10](https://github.com/wht981/work/issues/10) 的 E2 `d5a3917221ba043ae65fd63dd563e02000277e23`，原业务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，分支 `p0/10-e-references`，主线规范 `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550`。工作树为 `/Users/hotan/.codex/worktrees/p0-e-references/work`。
+- **如何验收**　应输出两个方向，各出现 `listed + read`、`writer blocked`、`3 turns`、`separate home empty`、`2 concurrent threads`。本机三次均通过，包含优化模式。相同历史可见，原后台持有时不能再写。释放后沿原 ID 接续并把旧问答带入下一轮，最后 CLI 接第三轮。换空档案则按 ID 也找不到。两版单进程均实测两份并发请求与对应回答。
+- **证据**　Orca 1.4.291、Codex CLI 0.178.0、桌面端 26.1201.41126 附带的 0.174.0-alpha.17。43 处公开源码和文档行号对应 30 个文件。另用两个合成样本局部执行 Orca 解析与桌面最近列表筛选。E1、E2 反例复跑通过。`git work test` 的 38 项 Python 和 2 项 Node 均通过，focus 提示为模拟拒绝样例。工具和应用源码、临时档案均未提交。
+- **边界**　真实后台和 CLI，模拟客户端请求和模型。初始沙箱拒绝托管偏好，按 E3 所述仅开放必要的偏好读取后通过。脚本锁定两份 macOS 程序路径和摘要。未用个人数据、凭证或付费服务。未启动 GUI，未确认实际侧栏刷新、点击、跨设备、云端、跨账户、真实登录和工具审批。安装包入口仅适用于所查版本。
+- **给 00 与 #12**　先查同一宿主、档案和原生 ID，查看与接手分开。接手被拒绝时保留草稿。Orca 的 Native Chat 转新终端有分叉路径。下一步若有可静默启动且支持空档案的 GUI 测试入口，再补两端列表与释放动作。没有阻塞决定。E3 待独立审查及本人验收，原交接保留在下方。最终 SHA 见回复或 `git log -1 --format=%H -- engineering/p0/E/E3.md`。
+
+---
+
 ## E2 · 进程共享、断线与重试
 
 [打开 E2 报告](E2.md) · [跨进程反例](check_writer.py) · [保留的 E1 报告](README.md) · [任务记录](../../tasks/p0/10-e-references.json)

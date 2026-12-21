@@ -10,7 +10,7 @@
     "engineering/p0/E/"
   ],
   "depends": [],
-  "evidence": "E2 见 engineering/p0/E/E2.md 和 HANDOFF.md，保留 E1。核对三项目 47 个文件 113 处固定行号并复核 E1 的 97 处。Python 3.9.6 运行 check_writer.py 得 1,1 / 1,2 / 1,1，独立日志均为 1。E1 check_preview.py 复跑通过。Node 25.5.0 隔离运行 Orca 共享键五项断言和 Multica 两次请求构造。分支保护测试 24 项，主线 Python 31 项和 Node 2 项通过。",
-  "risks": "仅固定版本静态路径与局部合成实测。未运行完整应用、真实账户、模型、后端事务、远程重连、实际进程池、审批及强杀、Windows 和性能测试。独立审查和本人验收待进行。",
-  "next": "从 engineering/p0/E/HANDOFF.md 复跑两个反例。00 和 #12 先验证独占、收据、写入权和取消归属，再分别评估同线程复用、跨聊天共享和远程调度。无阻塞决定。"
+  "evidence": "E3 见 engineering/p0/E/E3.md、check_handoff.py 和 HANDOFF.md。用固定 Codex 0.178.0 与官方桌面自带 0.174.0-alpha.17 双向续聊，三次通过。跨进程可读，双写拒绝，原端退出后同 ID 三轮保留上下文，空档案不可见，两版均可单进程并发两个线程。局部解析和列表筛选验证两份样本，43 处来源链接核对。E1、E2 反例和 git work test 38+2 项通过。",
+  "risks": "真实后台、模拟客户端请求与回环响应，未测 GUI 最终显示、即时刷新、具体释放按钮、真实账户、跨主机、云端、工具审批和付费运行。脚本限定本机两个 macOS 版本。待独立审查和本人验收。",
+  "next": "从 engineering/p0/E/HANDOFF.md 复跑。00 和 #12 将查看、接续和分叉分开。后续有空白静默 GUI 入口时补两端侧栏与释放动作。无阻塞决定。"
 }
