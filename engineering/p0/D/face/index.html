@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Work · 阅读中的小助手</title>
+  <link rel="stylesheet" href="face.css">
+  <script src="face.js" defer></script>
+</head>
+<body>
+  <header>
+    <span class="brand">Work <span>组件试验</span></span>
+    <nav aria-label="模拟事件">
+      <button data-sample="art">插图</button>
+      <button data-sample="run">后台任务</button>
+      <button data-sample="chat">消息</button>
+    </nav>
+    <button id="play"><svg viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z"/></svg><span>演示动效</span></button>
+    <button id="quiet" aria-pressed="false" title="专注时把新提示留在小脸里">专注</button>
+  </header>
+
+  <main id="reading" aria-label="模拟论文">
+    <article>
+      <div class="folio">视觉认知研究　 /　 模拟论文节选 <span>03</span></div>
+      <h1>图像知觉中的空间频率</h1>
+      <div class="subtitle" lang="en">Spatial Frequency in Image Perception</div>
+      <h2>2.1　从整体轮廓到局部细节</h2>
+      <p>远望水面上的一叶帆船，我们先看到的是一块亮色和一道深色的轮廓。走近以后，才看清帆布的折痕、细细的桅杆，以及船身附近的水纹。</p>
+      <p>同一幅图像可以看作不同空间频率的叠加。低频分量描述大范围的明暗变化，高频分量则保留快速变化的细节。为了观察二者的关系，可以沿图像的一条水平线取样。</p>
+      <figure>
+        <svg viewBox="0 0 576 162" role="img" aria-label="左图的低频曲线较平缓，右图叠加高频后出现小幅起伏。">
+          <defs>
+            <g id="axes" fill="none">
+              <path d="M0 10V119H255" stroke="#8f9496"/>
+              <path d="M0 64H255M0 37H255M0 91H255" stroke="#d6dadb" stroke-dasharray="3 4"/>
+              <path d="M64 10v109m64-109v109m64-109v109" stroke="#e5e7e8"/>
+            </g>
+          </defs>
+          <g transform="translate(11,3)"><use href="#axes"/><path id="low"/><text x="128" y="147">（a）低频轮廓</text></g>
+          <g transform="translate(306,3)"><use href="#axes"/><path id="base"/><path id="sum"/><text x="128" y="147">（b）叠加高频细节</text></g>
+        </svg>
+        <figcaption>图 2　沿水平方向的亮度变化示意。虚线表示原始低频分量。</figcaption>
+      </figure>
+      <h2>2.2　观察距离与可见细节</h2>
+      <p>当观察距离增加，原本能够区分的两道水纹可能逐渐合为一体。物体本身没有发生改变，改变的是它在视野中所占的角度。</p>
+      <label for="note">阅读笔记</label>
+      <textarea id="note" rows="3" placeholder="在这里写半句，再试着展开小脸……">如果把同一幅图缩小，最先看不清的是</textarea>
+      <p>在比较两幅图像时，除了记录它们各自的像素尺寸，还应说明观察距离与显示尺寸。只有这些条件确定之后，才有可能把图像中的变化与观察者所见的细节联系起来。</p>
+    </article>
+    <footer>选中一句话，按 <kbd>/</kbd> 插问。按 <kbd>Esc</kbd> 回原处。所有反馈仅在本页模拟。</footer>
+  </main>
+
+  <aside id="companion" data-state="hidden" aria-label="Work 助手">
+    <button id="eyes" aria-label="展开输入框"><span></span><span></span></button>
+    <button id="hint" class="layer">
+      <span id="brief"></span><img src="lake.svg" alt=""><span id="arrow">›</span>
+    </button>
+    <div id="heading" class="layer">
+      <strong id="subject"></strong>
+      <button id="shrink" title="收起 (Esc)" aria-label="收起"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+    <section id="card" class="layer">
+      <img src="lake.svg" alt="傍晚的湖上，一只白帆驶过远山">
+      <p id="detail"></p>
+      <div class="row"><button id="later">稍后看</button><button id="respond" class="solid"></button></div>
+    </section>
+    <section id="compose" class="layer">
+      <blockquote id="quote"></blockquote>
+      <textarea id="message" aria-label="给助手的消息" placeholder="想做点什么？" maxlength="1200"></textarea>
+      <div class="row">
+        <button id="previous">查看卡片</button>
+        <small>本地模拟</small>
+        <button id="send" class="solid" aria-label="模拟发送" title="模拟发送 (⌘ / Ctrl + Enter)">
+          <svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+        </button>
+      </div>
+    </section>
+    <section id="receipt" class="layer"><p id="echo"></p><button id="done" class="solid">回到原处</button></section>
+  </aside>
+  <div id="live" role="status"></div>
+</body>
+</html>

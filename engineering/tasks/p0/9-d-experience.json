@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D2 engineering/p0/D/index.html 与 walkthrough.mp4。按 HANDOFF.md 运行 node --check work.js 和 node check.cjs，Chrome 159 四种尺寸通过路由、派发、验收解阻、版本隔离和光标恢复。录屏完整解码，保护测试 24 项及 quality.py 通过。",
-  "risks": "D1 反馈已记录。D2 为内存模拟，未接入真实客户端、系统中文输入法、实体手机、Safari 和跨重启恢复未测。",
-  "next": "独立审查按 D2 提交复核主对话插入验收与看板连续验收，随后请本人试用。"
+  "evidence": "D3 engineering/p0/D/face/index.html 与 face.mp4。按 HANDOFF.md 复跑 check.cjs，四种尺寸通过提示、卡片、输入、打断、静默、正文选段及笔记焦点恢复，退出 0。分支保护测试 24 项、主线静默测试 2 项通过。",
+  "risks": "仅合成材料与本页模拟，未测实体手机、系统输入法、外部应用、真实多材料与 Tutor。旧分支规则版本落后，主线 doctor 通过，保留共享保护。",
+  "next": "独立复核 D3 的两条试用路线，重点观察不理会提示和插问后返回是否需要重新寻找原句。D2 看板另行保留。"
 }
