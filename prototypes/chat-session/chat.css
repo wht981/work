@@ -21,7 +21,7 @@ small,.muted { color:var(--quiet); font-size:13px; display:block }
 h2 { font-size:19px }
 h3 { font-size:17px }
 p,blockquote,.item,small { overflow-wrap:anywhere }
-header,.heading,.actions,.buttons,.line,.group,#switch,#preview,#reopen,#ref { display:flex; gap:6px; align-items:center }
+header,.heading,.actions,.buttons,.line,.group,#switch,#preview,#reopen { display:flex; gap:6px; align-items:center }
 header { min-height:57px; background:#fbfcfc; padding:8px 2vw; border-bottom:1px solid var(--line) }
 .brand { font-size:20px; letter-spacing:-.7px; margin-right:6px }
 #late { margin-left:auto; color:var(--ink); font-size:13px }
@@ -63,7 +63,11 @@ footer { padding:10px 18px 14px }
 #compose { padding:12px; border-radius:19px; border:1px solid #d9dede; box-shadow:0 3px 10px #17242207 }
 #compose:focus-within { border-color:#6b9a91; box-shadow:0 0 0 2px #91afa629 }
 #draft { font-size:16px; padding:3px 5px; outline:0 }
-#ref { justify-content:space-between }
+#ref { max-height:clamp(64px,14dvh,125px); overflow:auto }
+#ref .link { text-align:left; overflow-wrap:anywhere }
+blockquote button { float:right; padding:0 7px; font-size:18px }
+.sourceInfo { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px }
+.sourceInfo span { white-space:nowrap }
 #ref button { padding:3px 6px }
 .actions { margin-top:6px; gap:3px }
 #add { font-size:21px; padding:0 5px }
@@ -136,4 +140,14 @@ blockquote small { margin-top:5px }
 @media(max-width:370px) {
   #route { line-height:1.45; padding:4px }
   #preview svg { display:none }
+}
+@media(max-height:640px) {
+  #body { padding:10px 16px 0 }
+  #body:not(:has(.buttons)) { padding-bottom:14px }
+  .buttons { position:sticky; bottom:0; background:white; border-top:1px solid var(--line); padding:8px 0; margin-top:8px }
+  #body:has(.buttons) { scroll-padding-bottom:62px }
+  #body blockquote { padding:5px 10px; margin:8px 0 }
+}
+@media(max-width:420px) {
+  article h1 { text-wrap:balance }
 }

@@ -1,4 +1,4 @@
-const {create,targets,plan,commit,routeFor} = ChatModel
+const {create,targets,plan,commit,addRef,routeFor} = ChatModel
 const state = create()
 const $ = id => document.getElementById(id)
 const draft = $('draft'), log = $('history'), modal = document.querySelector('dialog')
@@ -120,7 +120,7 @@ function details(m) {
     sheet.append(node('h3',targets[m.target].label),node('p',targets[m.target].topic),
       node('p',describe(m) + (m.run ? ' · ' + m.run : '')))
     sheet.append(node('small',m.run ? '发送原话' : '本地查询 · 未发送'),node('p',m.text,'original'))
-    if (m.ref) sheet.append(quote(m.ref))
+    if (m.refs.length) sheet.append(...m.refs.map(quote))
     else sheet.append(node('small','无附加引用'))
     sheet.append(node('p',m.reply,m.unknown ? 'warning' : ''))
   })
@@ -154,7 +154,7 @@ function historyView() {
     }
     if (page.dataset.level === 'all') {
       pair.append(node('small',m.time + '　' + describe(m) + (m.run ? ' · ' + m.run : '')))
-      if (m.ref) pair.append(quote(m.ref))
+      pair.append(...m.refs.map(quote))
     }
     log.append(pair)
   })
@@ -175,11 +175,12 @@ function composeView() {
   $('route').textContent = (chat.key === 'work' ? '前端' : '阅读助手') + ' · ' + describe(chat.route) + ' ⌄'
   $('route').title = targets[chat.key].label + ' · 选择路由'
   $('ref').replaceChildren()
-  if (chat.ref) {
-    const remove = button('×',()=>{ chat.ref = null; composeView(); focusEditor() })
-    remove.setAttribute('aria-label','移除引用')
-    $('ref').append(button(chat.ref.source,refs,'link'),remove)
-  }
+  chat.refs.forEach((ref,index)=>{
+    const row = node('div',null,'line')
+    const view = button(ref.source,()=>push('已选摘录',()=>sheet.append(quote(ref))),'link')
+    row.append(view,removeButton(ref,index))
+    $('ref').append(row)
+  })
   $('notice').textContent = chat.notice
   $('suggest').replaceChildren()
   const examples = ['昨天前端那个怎么样了？']
@@ -187,7 +188,6 @@ function composeView() {
   for (const text of examples) {
     $('suggest').append(button(text,()=>{
       draft.setRangeText(text,draft.selectionStart,draft.selectionEnd,'end')
-      if (text === '这是什么意思？' && !chat.ref) chat.ref = targets.paper.ref
       onEdit()
       focusEditor()
     },'suggestion'))
@@ -215,24 +215,40 @@ function selectedRef() {
   const [a,b] = selection(el)
   const text = el.value.slice(a,b)
   if (!text.trim()) return null
+  if (chat.key === 'paper' && a === 0 && text === targets.paper.ref.text) return targets.paper.ref
   const title = chat.key === 'work' ? '架构草稿 v3 §2' : '视觉认知 · 第 3 版 §2.2'
   return {text,source:title + ' · ' + (a+1) + '–' + b}
 }
+function removeButton(ref,index) {
+  const remove = button('×',()=>{
+    chat.refs.splice(index,1)
+    composeView()
+    if (modal.open) showSheet()
+    else focusEditor()
+  })
+  remove.setAttribute('aria-label','移除引用 ' + ref.source)
+  remove.title = '从草稿移除这条引用'
+  return remove
+}
 function attach(ref) {
-  chat.ref = ref
+  addRef(chat,ref)
   composeView()
   if (page.dataset.layout === 'closed') layout('side')
   done()
 }
 function refs() {
-  push('只引用一处选段',()=>{
-    const choices = [selectedRef(),targets[chat.key].ref]
-    for (const ref of choices.filter(Boolean)) {
+  push('添加选段',()=>{
+    const choices = new Set([selectedRef(),targets[chat.key].ref])
+    choices.delete(null)
+    for (const ref of choices) {
       const b = button(ref.source,()=>attach(ref),'item')
+      if (chat.refs.some(item => item.source === ref.source && item.text === ref.text)) {
+        b.disabled = true
+        b.append(node('small','已添加'))
+      }
       b.append(node('span',ref.text))
       sheet.append(b)
     }
-    if (chat.ref) sheet.append(quote(chat.ref),button('移除当前引用',()=>attach(null)))
     sheet.append(node('small','也可回到原文，选中文字后引用。不会附带全文。'))
   })
 }
@@ -283,7 +299,7 @@ function review() {
           if (stack.length) showSheet()
           else preview()
         },'item')
-        b.append(node('small',target.topic),node('span',target.ref.text))
+        b.append(node('small',target.topic))
         sheet.append(b)
       }
       sheet.append(node('small','选择后先预览。原对话和其他材料留在这里。'),button('取消',done))
@@ -301,8 +317,16 @@ function review() {
         button(describe(r) + '　⌄',()=>routes(r,choice=>{r=choice; back()}),'item'),
         node('small',read ? '本地查询 · 不发送' : '仅发送以下内容 · 只读模拟'),
         node('p',p.text,'original'))
-      if (p.ref) sheet.append(quote(p.ref))
-      if (chat.ref && (p.ref?.source !== chat.ref.source || p.ref?.text !== chat.ref.text)) sheet.append(node('p','原草稿的引用留在当前对话。','warning'))
+      if (!read && !p.refs.length) sheet.append(node('small','无附加引用'))
+      p.refs.forEach((ref,index)=>{
+        const q = quote(ref)
+        q.prepend(removeButton(ref,index))
+        sheet.append(q)
+      })
+      if (p.refs.length) sheet.append(node('small','点 × 从草稿移除对应摘录。'))
+      if (chat.refs.length && !p.refs.length) {
+        sheet.append(node('p',(read ? '仅查阅' : '跨项目') + '，' + chat.refs.length + ' 处摘录留在原对话，不发送。','warning'))
+      }
       sheet.append(node('small',read ? '查看已存报告，不创建 Session 或运行。'
         : (p.session === 'new' ? '空白上下文。' : '对方仍可见该 Session 原有内容。') +
           '不附带其他聊天、全文或授权。'))

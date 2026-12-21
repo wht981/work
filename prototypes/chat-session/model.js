@@ -33,13 +33,19 @@ const ChatModel = (() => {
     for (const [key,title,engine] of [['work','输入框的回车行为','Codex'],['paper','水纹为什么会消失','OpenCode']]) {
       const route = routeFor(state,key,engine)
       const work = key === 'work'
-      const initial = {...route, mode:'接续', ref: targets[key].ref,
+      const initial = {...route, mode:'接续', refs: [{...targets[key].ref}],
         text: work ? '帮我看下中文输入法回车误发，只查原因，先别改。' : '这是什么意思？',
         reply: work ? '候选词还没确认时，回车也触发了发送。先让输入法处理这次按键。' : targets.paper.result,
         run: work ? 'R-40' : 'R-03', time: '昨天 16:20'}
-      state.chats[key] = {key,title,route,history:[initial],ref:null,text:'',selection:[0,0,'none'],scroll:0,notice:''}
+      state.chats[key] = {key,title,route,history:[initial],refs:[],text:'',selection:[0,0,'none'],scroll:0,notice:''}
     }
     return state
+  }
+
+  function addRef(chat, ref) {
+    if (!chat.refs.some(item => item.source === ref.source && item.text === ref.text)) {
+      chat.refs.push({...ref})
+    }
   }
 
   // The preview is an allowlist. It never copies a chat, material or previous grant.
@@ -51,10 +57,10 @@ const ChatModel = (() => {
     if (!['new','read'].includes(session) && !state.sessions.some(
       s => s.id === session && s.target === target && s.engine === engine
     )) throw Error('无法接续这个上下文')
-    const ref = /前端/.test(chat.text) || target !== chat.key ? targets[target].ref : chat.ref
+    const refs = session === 'read' || target !== chat.key ? [] : chat.refs.map(ref => ({...ref}))
     return {text:chat.text, target, engine:session === 'read' ? null : engine, session,
       mode:session === 'read' ? '查看已有结果' : session === 'new' ? '新开' : '接续',
-      ref:session !== 'read' && ref ? {...ref} : null}
+      refs}
   }
 
   function commit(state, chat, preview) {
@@ -78,16 +84,16 @@ const ChatModel = (() => {
       message.unknown = state.network === 'lost'
       message.reply = message.unknown ? '已受理后断线，结果未知。请先核实，不会自动重发。'
         : target === 'paper' && /反方|明天/.test(text) ? '可以明天交一份反方研究对照。这里只保留提议，未创建任务或安排执行。'
-        : target === 'paper' && message.ref?.text === targets.paper.ref.text ? targets.paper.result
-        : '已收到这条消息' + (message.ref ? '和一处选段' : '') + '。本次仅模拟回执，没有读取或修改文件。'
+        : target === 'paper' && message.refs.some(ref => ref.text === targets.paper.ref.text) ? targets.paper.result
+        : '已收到这条消息' + (message.refs.length ? '和 ' + message.refs.length + ' 处选段' : '') + '。本次仅模拟回执，没有读取或修改文件。'
       if (target === chat.key && !/前端/.test(text)) chat.route = {target,engine,session:message.session}
     }
     chat.history.push(message)
     chat.text = ''
     chat.selection = [0,0,'none']
-    if (message.ref && message.ref.source === chat.ref?.source && message.ref.text === chat.ref.text) chat.ref = null
+    if (message.refs.length) chat.refs = []
     return true
   }
-  return {targets,create,routeFor,plan,commit}
+  return {targets,create,routeFor,plan,commit,addRef}
 })()
 if (typeof module !== 'undefined') module.exports = ChatModel

@@ -10,7 +10,7 @@
     "prototypes/chat-session/"
   ],
   "depends": [],
-  "evidence": "R1 见 prototypes/chat-session/index.html 与 HANDOFF.md。Node 25.5.0，git work quiet test 4 项通过，e2e、visual 无头 Chrome 159.0.8154.108 通过，覆盖双草稿与反向选区、组合事件、320/360 窄窗、路由、改选、取消、失联和返回，页面外部请求 0。git work test 38+2 和 quality 通过。",
-  "risks": "仅页面内合成模拟，刷新重置。真实输入法、系统切窗、软键盘、真实客户端与跨组件互通未测。#9 设计稿 981cb5f 只读参考，尚未合入。",
-  "next": "从 HANDOFF.md 两条路线复核，比较先预览的成本与避免误发的收益。待独立审查和本人验收，不推送。"
+  "evidence": "R2 见 prototypes/chat-session/HANDOFF.md。R1 无头复现合选与撤空均为 1 条，修复后 2→1→0。quiet test 6 项、e2e 和 visual 通过，覆盖选段去重、取消、改目标、会话切换、离线与失联，320×568 两材料版本完整、预览可操作，页面外部请求 0。git work test 38+2 与 quality 通过。",
+  "risks": "仅页面内合成模拟。跨项目留在原对话，暂不转带摘录。刷新重置。未测系统输入法、真实切窗和软键盘、真实材料版本与客户端互通。",
+  "next": "按 R2 交接首条路线组合草稿与 WK-42 报告，逐条撤空再选前端，核对无回填。第二条复核跨项目与断线。待独立审查和本人验收。"
 }
