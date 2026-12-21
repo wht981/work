@@ -5,17 +5,18 @@
   "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
   "owner": "stage-names",
   "goal": "统一阶段字母编号，记录汇总建议与本人确认流程",
-  "acceptance": "从总纲能查到各阶段主工单和旧号，G/H/I 归属不变，能判断何时提请本人确认及暂缓后怎么继续",
+  "acceptance": "从总纲能查到各阶段主工单和旧号，G/H/I 归属不变，能判断何时提请本人确认及暂缓后怎么继续。主会话仅收到“汇总一下”也要明确评估是否转阶段并保留本人决定权。",
   "scope": [
     "README.md",
     "engineering/STAGES.md",
     "engineering/FIRST-WAVE.md",
     "engineering/VALIDATION.md",
-    "engineering/GIT.md"
+    "engineering/GIT.md",
+    "AGENTS.md"
   ],
   "depends": [],
-  "authorization": "本人要求统一每阶段分工编号并允许新建和领取 #27 文档工单。GIT.md 仅替换分工表中的工作单显示编号，分支、权限和保护规则不变。",
-  "evidence": "engineering/STAGES.md 核对 15 个 GitHub 编号及里程碑、5 个旧号、三个组件实际分支与范围。Git 分工表逐字对照仅替换工作单号。git work test 38+2 通过，git work quality 和暂存差异检查通过。",
-  "risks": "仅文档。根应用尚不存在，未运行应用测试。#26 的 c4882c8 仍占用 engineering/DELIVERY.md，本提交不改该文件。#12 等本人决定，P1-A 未启动。",
-  "next": "从 README 的阶段索引核对新旧号和转阶段条件。等 #26 合入释放范围后再同步开发计划。随本次交付提供的 delivery-c4882c8.patch 已在该提交副本通过应用和反向检查。待独立审查和本人验收。"
+  "authorization": "本人要求统一每阶段分工编号并允许新建和领取 #27 文档工单。GIT.md 仅替换分工表中的工作单显示编号，分支、权限和保护规则不变。 本人要求合入主线并确保每次主会话汇总都主动评估、由本人决定。AGENTS.md 仅增项目汇总指令，不改保护或授权机制。",
+  "evidence": "engineering/STAGES.md 核对 15 个 GitHub 编号及里程碑、5 个旧号、三个组件分支与范围。按主线 sync.blobs 对照 9711eea 和暂存树，验证新增默认汇总提示、四次阶段转换、证据不足和本人确认条件。git work quality 和 git diff --cached --check 通过。最终版本回归和独立复核见 PR。",
+  "risks": "仅文档及会话指令。依赖会话读取同步后的主线规范，不新增后台提醒，不自动推进。无根应用。#26 仍占用 engineering/DELIVERY.md，旧号在阶段索引中对照。",
+  "next": "合入后从原汇总工作树核对 git work prompt 包含新规则且阶段索引可读。#26 释放范围后再同步开发计划旧号。#12 的阶段决定仍由本人作出。"
 }
