@@ -87,8 +87,8 @@ class Fixture(ThreadingHTTPServer):
     """One artificial Responses stream per accepted POST. No tools or redirects."""
     daemon_threads = False
 
-    def __init__(self):
-        super().__init__(('127.0.0.1', 0), Handler)
+    def __init__(self, handler=None):
+        super().__init__(('127.0.0.1', 0), handler or Handler)
         self.gates = [threading.Event() for _ in range(3)]
         self.receipts = []
         self.failed = threading.Event()
@@ -115,19 +115,27 @@ class Handler(BaseHTTPRequestHandler):
         self.server.failed.set()
         super().send_error(*args, **kwargs)
 
-    def do_POST(self):
-        s = self.server
+    def read_input(self):
         size = int(self.headers.get('Content-Length', 0))
         require(self.path == '/v1/responses' and 0 < size < 2000000)
         require('Authorization' not in self.headers)
         body = json.loads(self.rfile.read(size))
         require(body['model'] == 'fixture-local' and body['stream'])
+        return body
+
+    def do_POST(self):
+        s = self.server
+        body = self.read_input()
         markers = {part.get('text') for item in body['input'] if item.get('role') == 'user'
                    for part in item['content'] if part.get('type') == 'input_text'}
         with s.lock:
             s.receipts.append(('writer-A' in markers, 'writer-B' in markers))
             n = len(s.receipts)
             require(n <= 2)
+        send = self.begin_stream()
+        self.write_message(send, n, s.gates)
+
+    def begin_stream(self):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -137,11 +145,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f'event: {kind}\ndata: {data}\n\n'.encode())
             self.wfile.flush()
 
+        return send
+
+    def write_message(self, send, n, gates):
         item = dict(type='message', id=f'msg_{n}', role='assistant', content=[])
         res = dict(id=f'resp_{n}')
         send('response.created', response=res)
         send('response.output_item.added', output_index=0, item=item)
-        for piece, gate in zip(['first ', 'second ', 'third'], s.gates):
+        for piece, gate in zip(['first ', 'second ', 'third'], gates):
             send('response.output_text.delta', item_id=item['id'], output_index=0,
                  content_index=0, delta=piece)
             require(gate.wait(15))
@@ -210,22 +221,22 @@ class Client:
 
 
 @contextmanager
-def connect(sock, home):
+def connect(sock, home, client=Client):
     with open_ws(sock[0], additional_headers={'Authorization': 'Bearer ' + sock[1]},
                  proxy=None, open_timeout=4, close_timeout=2, ping_interval=None,
                  max_size=4*1024*1024) as ws:
-        yield Client(ws, home)
+        yield client(ws, home)
 
 
 @contextmanager
-def setup():
-    with tempfile.TemporaryDirectory(dir='/private/tmp', prefix='c3-') as d, Fixture() as http:
+def setup(fixture=Fixture, client=Client):
+    with tempfile.TemporaryDirectory(dir='/private/tmp', prefix='c3-') as d, fixture() as http:
         root = Path(d)
         worker = threading.Thread(target=http.serve_forever, args=(.05,))
         worker.start()
         try:
             with launch(root, http.server_port) as (sock, home, work, url):
-                yield lambda: connect(sock, home), work, url, http
+                yield lambda: connect(sock, home, client), work, url, http
         finally:
             http.finish_stream()
             http.shutdown()
@@ -233,7 +244,8 @@ def setup():
     require(not root.exists() and not http.failed.is_set())
 
 
-def prepare(a, work, url):
+def prepare(a, work, url, approval='never'):
+    require(approval in ('never', 'untrusted'))
     c = a.call('config/read', includeLayers=False)['config']
     require(c['model_provider'] == 'fixture' and c['model'] == 'fixture-local')
     f = c['model_providers']['fixture']
@@ -242,9 +254,9 @@ def prepare(a, work, url):
     require(not any(f[k] for k in ('requires_openai_auth', 'env_key', 'experimental_bearer_token',
                                    'auth', 'credential_file', 'http_headers', 'env_http_headers')))
     x = a.call('thread/start', modelProvider='fixture', model='fixture-local',
-               cwd=str(work), sandbox='read-only', approvalPolicy='never')
+               cwd=str(work), sandbox='read-only', approvalPolicy=approval)
     require(x['modelProvider'] == 'fixture' and x['model'] == 'fixture-local')
-    require(x['cwd'] == str(work) and x['approvalPolicy'] == 'never')
+    require(x['cwd'] == str(work) and x['approvalPolicy'] == approval)
     require(x['sandbox'] == dict(type='readOnly', networkAccess=False))
     return x['thread']['id']
 

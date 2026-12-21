@@ -1,4 +1,18 @@
-# P0-C · 统一进程池的线程归属与验收
+# P0-C · 原生审批和定向中断
+
+```sh
+cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && .venv/bin/python -EsB approvals.py
+```
+
+**新增实测**　[五组证据和验收边界](APPROVALS.md) · [脚本](approvals.py)。同服单连接双线程、分连接、B 流式中断、A 流式接续、恢复后审批重放，连续三轮全部通过。前四例错配返回 -32600，中断 B 后 A 原审批仍在或原响应流继续，B interrupted、A completed。恢复后两端可见同一审批。共享服务凭据不能充当聊天之间的权限边界，仍由可信核心核对归属和写权。
+
+- **版本与反馈**　#8 接续 `ecd69ba222a50129afdfaaef01364876441dc738`，分支 `p0/8-c-codex`。按要求把上一轮模拟推进到真实 App Server 0.178.0、本地模拟模型。Python 3.14.4，websockets 15.0.1。空白档案足以验证，未用已登录账号，零批准、零付费、临时根已清理。上轮“真实审批和中断未测”在本次限定范围内已补齐。
+- **检查**　额外参数启动前拒绝。原 live.py 四例、blank.py、interop.py、目录 22 项模拟通过。git work test 通过 38 项 Python 与 2 项 Node。使用主线规范 ea649bc，未改公共接口。最终 SHA 见本聊天。
+- **接续**　00 只读报告零启动。03 仅在授权后接入，优先验证实际核心的审批归属、迟到决定与定向中断。未测真实窗口、批准后运行、文件审批、真实工具清理、跨账户或产品动态池。独立审查和本人验收待进行，无阻塞决定。
+
+---
+
+## 统一进程池的线程归属与验收
 
 ```sh
 cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && python3 -EsB test_pool.py && python3 -EsB -m unittest discover
