@@ -1,0 +1,16 @@
+{
+  "branch": "p0/7-b-records",
+  "issue": 7,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-b-records",
+  "goal": "验证工作记录与判断的数据模型",
+  "acceptance": "事件可重复回放，分歧和未知可查询，迟到证据不会污染新版本",
+  "scope": [
+    "engineering/p0/B/"
+  ],
+  "depends": [],
+  "evidence": "Python 3.9.6 / SQLite 3.51.0。python3 -B engineering/p0/B/replay.py 与 output.txt 一致，1 个决定、2 份分歧、1 项未知，B 测试不改变 C。python3 -B -m unittest discover -s engineering/p0/B -v 通过 12 项，tools/git_guard 通过 24 项，quality.py 通过。",
+  "risks": "仅合成数据、单写入者，证据正文为逻辑删除。未验证正式迁移、并发、崩溃、真实客户端、外部副本清理或应用。待独立审查与本人验收。",
+  "next": "按 engineering/p0/B/HANDOFF.md 复跑，核对 C 接受后 B 的测试、未知与撤回后重放。00 可先试手选 C 与版本校验，无阻塞决定。"
+}
