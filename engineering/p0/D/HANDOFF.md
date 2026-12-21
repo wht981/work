@@ -1,5 +1,11 @@
 # P0-D · 交互体验与协调
 
+## D8 · 任务机制研究
+
+[阅读任务生命周期研究](TASK-LIFECYCLE.md) · [试用已调整的会话入口](workspace/index.html)
+
+界面提交 `385712320ff07b84c4f8ac37b250d4bbf9126d20`。研究单独交付，核对了 Work 的用语、样例代码和公开一手资料，以每日简报、学习目标和父子工单推演创建、委托、交还、取消和归档。建议下轮先试同一份简报在只读与逐期验收之间的差异。未接入调度或真实 Issue，未创建定时任务，未修改公共契约。研究结论尚待本人反馈。
+
 ## D8 · 会话列表内的操作
 
 [打开工作台](workspace/index.html) · [左栏测试](workspace/check-director.cjs) · [#9](https://github.com/wht981/work/issues/9)
