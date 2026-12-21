@@ -1,0 +1,12 @@
+{
+  "name": "work-project-files",
+  "private": true,
+  "scripts": {
+    "test": "node --test model.test.cjs",
+    "test:e2e": "node check.cjs",
+    "test:visual": "node check.cjs --visual"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

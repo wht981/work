@@ -1,0 +1,16 @@
+{
+  "branch": "research/24-project-files",
+  "issue": 24,
+  "status": "ready",
+  "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
+  "owner": "d-project-files",
+  "goal": "让人从项目内或项目外找回材料、确认版本，只把需要的部分带进对话。",
+  "acceptance": "从 Work 和 Atlas 两个“前端”中辨认目标，打开输入框 C 版，查看 B 版迟到报告，再返回原材料与选区。版本变化时可重新定位，不能静默套用旧位置。在没有项目的情况下比较两份合成材料，预览引用范围、撤掉一项再返回。选择项目不会自动授权目录访问。",
+  "scope": [
+    "prototypes/project-files/"
+  ],
+  "depends": [],
+  "evidence": "R1 入口 prototypes/project-files/index.html。Node 25.5.0，Playwright 1.58.2，Chrome 159。git work quiet test --dir prototypes/project-files 通过 3 项，e2e 和 visual 分别通过 1366、820、390、320 四档，覆盖纠正、B/C、组合事件、返回与版本歧义、引用撤销，页面外部请求为零。截图见 HANDOFF.md。git work test 38+2、git work quality 通过。",
+  "risks": "按句选取，仅本页合成快照，刷新重置。未测真实输入法、系统切窗、触屏和其他浏览器。没有目录授权、真实资料、发送、持久化或相邻组件接入。共同稿 #9 981cb5f 为只读参考。",
+  "next": "按 prototypes/project-files/HANDOFF.md 复核两条路线。检查 B 版不改变 C、选区方向和焦点恢复、缺少唯一候选时不自动跳转、带回对话只含确认原句。待独立审查与本人试用按句选取。"
+}

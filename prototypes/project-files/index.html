@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Work · 材料与引用</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <strong class="brand"><i aria-hidden="true"></i>Work</strong>
+  <nav aria-label="试用场景">
+    <button id="project" aria-pressed="true">项目内</button>
+    <button id="study" aria-pressed="false">无项目学习</button>
+  </nav>
+  <span class="sim">合成模拟</span>
+  <select id="density" aria-label="信息量"><option>精简</option><option selected>按需</option><option>完整</option></select>
+</header>
+<main>
+  <section id="desk" aria-label="原材料与对话">
+    <article>
+      <div class="folio"><span id="origin"></span><button id="open">查找材料</button></div>
+      <h1 id="title"></h1>
+      <p id="intro"></p>
+      <label for="note" id="version"></label>
+      <textarea id="note" rows="3" spellcheck="false" aria-label="原文草稿"></textarea>
+      <div id="history"></div>
+      <figure id="diagram">
+        <svg viewBox="0 0 480 134" role="img" aria-label="前端和交互验证的两份报告，汇入同一个待决定问题">
+          <path d="M30 33 H135 C205 33 185 67 248 67 H442" stroke="#24776c"/>
+          <path d="M30 101 H135 C205 101 185 67 248 67" stroke="#6b83aa"/>
+          <g stroke="#24776c"><circle cx="30" cy="33" r="5"/><circle cx="266" cy="67" r="6"/></g>
+          <circle cx="30" cy="101" r="5" stroke="#6b83aa"/>
+          <circle cx="442" cy="67" r="8" stroke="#ae753a"/>
+          <text x="48" y="24">前端</text><text x="48" y="92">交互验证</text>
+          <text x="241" y="49">输入框 C</text><text x="412" y="49">待决定</text>
+        </svg>
+        <figcaption>两份报告，等同一个判断</figcaption>
+      </figure>
+      <p id="reading" hidden>我想比较两份材料的实验条件。它们测的是同一种能力吗？如果把题目换掉，结论还成立吗？</p>
+    </article>
+    <section class="chat" aria-label="模拟对话">
+      <div class="row"><label for="question">对话草稿</label><small>仅本页 · 未发送</small></div>
+      <textarea id="question" rows="2" placeholder="想做点什么？"></textarea>
+      <div id="attachments"></div>
+    </section>
+  </section>
+  <aside aria-label="材料选择" id="picker">
+    <div class="bar"><button id="back" hidden>‹ 上一步</button><h2 id="heading" tabindex="-1"></h2><button id="return">回原处</button></div>
+    <div id="scroll">
+      <section id="search">
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="query" aria-label="查找材料" placeholder="项目、材料或任务号">
+          <button id="clear" aria-label="清除搜索">×</button>
+        </div>
+        <div id="filters" role="group" aria-label="按项目筛选">
+          <button aria-pressed="true" data-filter="">全部</button>
+          <button aria-pressed="false" data-filter="Work">Work</button>
+          <button aria-pressed="false" data-filter="Atlas">Atlas</button>
+        </div>
+      </section>
+      <div id="content"></div>
+    </div>
+    <footer>
+      <small id="permission">目录未授权</small>
+      <button id="preview" class="primary" disabled>预览引用</button>
+    </footer>
+  </aside>
+</main>
+<dialog aria-labelledby="modalTitle">
+  <div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+  <div id="body"></div>
+  <div id="actions"></div>
+</dialog>
+</body>
+</html>
