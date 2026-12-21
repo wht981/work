@@ -1,3 +1,4 @@
+import schema from './schema.sql'
 import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -9,6 +10,10 @@ const bundled = app.getAppPath() === join(process.resourcesPath, 'app')
 const root = bundled ? resolve(process.resourcesPath, '../../../..') : app.getAppPath()
 const name = process.env.WORK_A_PROFILE || 'manual'
 if (!/^(manual|check-[a-zA-Z0-9]+)$/.test(name)) throw new Error('Invalid test profile')
+const testing = name !== 'manual'
+if (process.env.WORK_QUIET && !testing) throw new Error('Missing test profile')
+if (testing && process.platform === 'darwin') app.setActivationPolicy('prohibited')
+const mode = testing ? process.env.WORK_A_MODE : undefined
 const profile = join(root, '.local', name)
 mkdirSync(profile, { recursive: true, mode: 0o700 })
 app.setPath('userData', profile)
@@ -20,16 +25,30 @@ app.setAppLogsPath(join(profile, 'logs'))
 if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(async () => {
   const page = join(__dirname, 'index.html')
-  if (name !== 'manual') app.dock?.hide()
+
   const win = new BrowserWindow({
-    show: name === 'manual',
-    width: 590, height: 580, minWidth: 360, minHeight: 500,
+    show: false, focusable: !testing,
+    width: mode === 'reopen' ? 360 : 590, height: 548, useContentSize: true, minWidth: 360, minHeight: 500,
     backgroundColor: '#f7f9fc',
     webPreferences: {
+      additionalArguments: mode ? ['--work-probe=' + mode] : [],
       preload: join(__dirname, 'preload.cjs'), nodeIntegration: false,
       sandbox: true, contextIsolation: true, webviewTag: false
     }
   })
+  if (testing) {
+    const unexpected = () => { win.hide(); app.exit(2) }
+    win.on('show', unexpected)
+    win.on('focus', unexpected)
+    if (mode) ipcMain.on('test:report', (e, event) => {
+      if (e.sender !== win.webContents || !['ready', 'done', 'failed'].includes(event)) return
+      console.log('WORK ' + event)
+      if (event !== 'ready') {
+        process.exitCode = event === 'done' ? 0 : 1
+        app.quit()
+      }
+    })
+  }
   app.on('second-instance', () => {
     if (name === 'manual') {
       win.show()
@@ -48,7 +67,7 @@ else app.whenReady().then(async () => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
         event.senderFrame.url !== pathToFileURL(page).href) return { error: 'sender' }
     try {
-      store ??= openStore(join(profile, 'draft.sqlite'))
+      store ??= openStore(join(profile, 'draft.sqlite'), schema)
       return action === 'read' ? store.read() : store.save(input)
     } catch {
       return { error: 'storage' }
@@ -59,4 +78,5 @@ else app.whenReady().then(async () => {
   app.on('will-quit', () => store?.close())
   app.on('window-all-closed', () => app.quit())
   await win.loadFile(page)
+  if (!testing) win.show()
 })

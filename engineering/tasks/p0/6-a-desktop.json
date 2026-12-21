@@ -10,7 +10,7 @@
     "engineering/p0/A/"
   ],
   "depends": [],
-  "evidence": "A1 入口与复跑见 engineering/p0/A/HANDOFF.md。macOS arm64，Electron 45.8.2。npm run typecheck、npm run package 均通过。开发版与包内 npm test 各 2/2，通过退出后独立查库、跨 PID 恢复、单实例、主进程拒写、锁冲突重试和损坏副本恢复。",
-  "risks": "仅显式保存。系统中文候选窗未人工实测，未测其他平台、断电、大库、签名分发。严格离线重装缺 npm 缓存。仅单行实验，无旧版升级；Tauri 仅文档比较。",
-  "next": "独立审查按 HANDOFF.md 复跑两种入口。本人试保存、退出重开及模拟非法写入，再决定 00 是否沿用 Electron 单写入者。完整模型交 B。"
+  "evidence": "A2 见 engineering/p0/A/HANDOFF.md 和 measurements.json。M4 macOS 26.6.2，Electron 45.8.2 与 Tauri 2.13.1/Rust 1.100.1 各预热 1 轮、正式 8 轮。npm run compare 重开中位数 414/493 ms、进程组空闲约 101/69 MiB。两端跨进程恢复、拒写、锁冲突、损坏保留、双向读取和独占通过。npm test 开发及包内各 2 组、cargo test、类型检查、仓库保护 24 项通过。",
+  "risks": "隐藏窗口，非系统冷启动。真实输入法、可见首帧、切窗焦点、长时常驻、Tauri 非授权窗口、其他平台、签名分发未测。内存测试借用 macOS 专用进程归属接口。单行库不代表完整模型。",
+  "next": "独立复核时在 A 运行 npm run compare 和 python3 -B test/recovery.py。建议 00 先试用 Tauri，待本人验证中文输入和返回现场，Electron 留作回退。"
 }

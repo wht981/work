@@ -1,3 +1,4 @@
+import { runProbe } from './probe'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Delivery } from './contract'
@@ -15,6 +16,7 @@ function Editor({ initial }: { initial: Delivery }) {
   useLayoutEffect(() => {
     field.current?.focus()
     field.current?.setSelectionRange(initial.draft.length, initial.draft.length)
+    if (window.workMode) queueMicrotask(() => runProbe(initial))
   }, [initial])
 
   async function submit(probe: boolean) {
@@ -82,5 +84,6 @@ function Editor({ initial }: { initial: Delivery }) {
 const root = createRoot(document.querySelector('main')!)
 window.work.read().then(result => {
   if ('value' in result) root.render(<Editor initial={result.value}/>)
+  else if (window.notifyTest) window.notifyTest('failed')
   else root.render(<p>无法读取本机记录。请退出后检查档案，原库不会被重建。</p>)
 }).catch(() => root.render(<p>无法连接主进程，请重开窗口。</p>))

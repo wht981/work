@@ -10,3 +10,10 @@ export interface Bridge {
 declare global {
   interface Window { work: Bridge }
 }
+
+declare global {
+  interface Window {
+    workMode?: string
+    notifyTest?: (event: 'ready' | 'done' | 'failed') => void
+  }
+}

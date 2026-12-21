@@ -3,7 +3,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { openStore } from '../src/store.ts'
+import { openStore as open } from '../src/store.ts'
+
+const schema = readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8')
+const openStore = path => open(path, schema)
 
 test('未知版本、无版本旧库、损坏副本都不重建，离线备份能重复恢复', t => {
   mkdirSync('.local', { recursive: true })

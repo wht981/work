@@ -1,63 +1,94 @@
-# P0-A · 退出以后，半句草稿还在吗
+# P0-A · 同一份草稿在 Electron 和 Tauri 2 上的表现
 
-在这台 Mac 上直接运行本地包，无需安装依赖。只输入合成文字。
+**建议 00 在 Mac 上先试用 Tauri 2 + Rust，保留 Electron 作为回退。** 这条单机路径里两版都能可靠地保存和拒写。若 Work 通常一开就是半天，Tauri 每次启动多等约 80 ms，换来短时空闲少用约 32 MiB、应用包少约 245 MiB。若主要是高频开关、需要立即跨平台或团队想保持全 TypeScript，则优先 Electron。实测没有证明 Rust 让交互更快或业务授权更安全。
+
+## 直接试
+
+在本机终端选一行执行。包已经建好，留在原位，均使用合成数据。
 
 ```sh
+"/Users/hotan/.codex/worktrees/p0-a-desktop/work/engineering/p0/A/out/Work A Rust.app/Contents/MacOS/work-a-tauri"
 "/Users/hotan/.codex/worktrees/p0-a-desktop/work/engineering/p0/A/out/Work A.app/Contents/MacOS/Electron"
 ```
 
-1. 看到版本 C 的「输入框的回车行为」。在架构草稿里写「如果两个会话都在等……」，按 ⌘S 或点「保存草稿」。等到「已保存到本机」。
-2. 按 ⌘Q 完全退出，或关闭唯一窗口。再次执行上面的命令。应看到「已从本机恢复」、原文和位于末尾的光标。仅恢复明确保存的内容，未保存就退出会丢失编辑。
-3. 点击「模拟非法写入」。页面通过同一保存接口额外提交只读标题。主进程拒绝后，页面再读 SQLite，核对标题、草稿和修订号，显示「主进程已拒绝修改标题，回读确认原记录未变」。再重开也能核对。
+1. 在版本 C 的「输入框的回车行为」下，写「如果两个会话都在等……」。点「保存草稿」或按 ⌘S，等到「已保存到本机」。未保存的编辑会在退出时丢失。
+2. ⌘Q 完全退出，再运行同一行。查看「已从本机恢复」、原文和末尾光标。点击「模拟非法写入」，主进程拒绝修改标题，页面回读确认标题、草稿、修订未变。
+3. 换另一行重复体验。两版手动档案分别为 A 下的 `.local/tauri/manual/draft.sqlite` 和 `.local/manual/draft.sqlite`，不会互相覆盖。仅实验性支持 macOS 原位包，不能当作安装程序搬走。
 
-## 版本与反馈
+## 结果
 
-- [工单 #6](https://github.com/wht981/work/issues/6)，修订 A1，2026-12-21。工作树 `/Users/hotan/.codex/worktrees/p0-a-desktop/work`，分支 `p0/6-a-desktop`，基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`。
-- 本人反馈待验收。独立审查尚未进行。未推送、未提 PR。包和档案只留在该工作树，源码和锁文件入库。
-- 本机仅供实验。保留包在原位置。开发与包共享 A 下的 `.local/manual/draft.sqlite`，应用退出后可在 A 目录用 `sqlite3 -readonly .local/manual/draft.sqlite 'SELECT version, revision, draft FROM delivery;'` 核对。不要指向真实档案。
+预热一轮后各 8 轮。数值为中位数，括号内是最小至最大。[逐轮数据](measurements.json) 保留第 0 轮预热、实际进程号、启动毫秒数、各进程三次物理占用字节和包字节数。
 
-## 给 00 的建议
+| 指标 | Electron | Tauri 2 + Rust |
+| --- | ---: | ---: |
+| 新档案启动，含建库 | 452 ms（367–962） | 527 ms（410–661） |
+| 退出后重开，含草稿读回 | 414 ms（287–436） | 493 ms（364–1003） |
+| 短时空闲进程组内存 | 101.0 MiB（99.5–101.4） | 69.0 MiB（68.0–74.7） |
+| 未压缩 .app 文件总量 | 252.90 MiB | 7.91 MiB |
 
-建议 00 先采用 Electron、React、TypeScript 和内置 SQLite，主进程独占本地写入。渲染进程负责编辑和展示。此选择待本人确认，当前实验无阻塞。推迟选型时，B 可独立推进模型，D 可继续用合成数据，00 暂不固定宿主、打包与桥接实现。
+重开 8 轮均为 Electron 更快，新档案 5 轮为 Electron 更快。Tauri 进程组内存 8 轮均更低，中位数低 31.7%，包小 96.9%。Tauri 第 3 轮重开耗时 1003 ms，保留该样本，尚未确定原因。两种启动的波动都值得继续观察。此结果不能外推到多个 Agent 或常驻一整天的占用。
+
+## 怎么测的
+
+- 2026-12-21，Apple M4、32 GiB、macOS 26.6.2 arm64。Electron 45.8.2 自带 Chromium，Tauri 2.13.1 + Rust 1.100.1 使用系统 WKWebView 和 rusqlite 0.38.0（内置 SQLite 3.51.1）。React 19.3.1 和 TypeScript 5.9.3 共用。两个本地包的 UI 脚本和样式输入逐字节相同，Tauri 另加 IPC 桥和 CSP 连接规则。共用一份 [SQL](src/schema.sql)，各自独占独立档案。
+- [测量脚本](test/compare.py) 串行启动本地包，预热一对后取 8 对，每轮交换先后顺序。每个应用每轮都创建新档案、保存、等进程退出、独立只读查库、再开新进程。新档案含首次建表。未清理系统缓存，不能代表重启电脑后的首次冷启动。
+- 计时从父进程启动同一个 [测试辅助程序](test/launch.c) 到收到就绪信号。此时 React 已读出记录，编辑框有布局和 DOM 焦点，重开时另核对原文与修订。两边都是隐藏且不可取得系统焦点的真实窗口，未测屏幕首帧或真实输入延迟。
+- 只抽样本次启动在 macOS 下负责的进程。辅助程序将应用与调用方的进程归属分开，计入由 launchd 拉起的 WebKit 内容、网络、GPU 等进程。就绪后第 2、3、4 秒读取每个成员的 ri_phys_footprint，相加后取三次中位数，再取 8 轮中位数。缺失必要进程或无法读取就报错。使用 macOS 非公开归属接口，仅供本机测试，未链接进应用。这个口径不包含系统共享框架的全部成本，无法推断可见长会话或多个终端的峰值。
+- 包体按 .app 内普通文件的逻辑字节总量统计，排除符号链接。Electron 复制运行时，Rust 以 release 编译并内嵌前端资源。两者均是原位运行的本地实验包，无发布签名、公证或安装器。系统 WebKit 未随 Tauri 打包。
+
+## 相同的产品边界
 
 ```mermaid
 flowchart LR
-  R["React 渲染进程<br/>草稿和焦点"] -->|"read() / save(draft, revision)"| P["同一渲染进程的隔离 preload"]
-  P -->|"固定 IPC 通道"| M["可信主进程<br/>核对窗口、顶层帧、地址和参数"]
-  M -->|"只读查询 / 带版本条件的更新"| S[("本地 SQLite")]
-  S -->|"记录或新修订号"| M
-  M -->|"回执或拒绝"| P
-  P --> R
-  M -.->|"00 以后，独立授权并登记意图"| A["接入层 → 外部客户端"]
+  UI["React 编辑器"] -->|"read / save"| Bridge{"宿主桥"}
+  Bridge -->|"preload + IPC"| E["Electron 主进程"]
+  Bridge -->|"Tauri command"| R["Rust 主进程"]
+  E -->|"校验来源、字段和修订"| A[("Electron 档案")]
+  R -->|"校验来源、字段和修订"| B[("Tauri 档案")]
 ```
 
-- 建议最小目录为 `desktop/main/`（生命周期、IPC 和授权入口）、`desktop/preload/`（固定桥）、`ui/`（React）、`core/`（记录与 SQLite）、`contracts/`（请求和回执）、`tests/desktop/`（跨进程复跑）。本轮仅在 A 内试验，完整事件、版本和迁移契约交 B 与集成会话。图中虚线未接入，读取与保存没有外部派发、模型或客户端调用。
-- [主进程](src/main.ts) 用单实例锁限制同档案写入者，校验 WebContents、主帧及本地页地址，阻止导航、新窗口、权限和 HTTP(S) 页面请求。启用沙箱和上下文隔离，禁用页面 Node。[桥](src/preload.ts) 只给 [页面](src/ui.tsx) 两个方法，无通用 IPC、文件路径或 SQL。类型仅辅助编译。
-- [存储](src/store.ts) 在主进程检查字段白名单、字符串长度（4096 个 UTF-16 码元）、编码及修订号。只用一行，交付版本 C 与草稿修订号分离。绑定参数的单条 UPDATE 只有匹配修订才递增并返回新修订。读回执和错误均不泄露路径。受控窗口仍有权限写合法草稿，无法靠此区分真人和被篡改的页面。本机其他进程直接改库、宿主受侵、远程内容加载均超出本试验。
-- **备选 Tauri 2** 可保留 React，把写入和校验改成 Rust 命令，使用系统 WebView，省去随包携带 Chromium 的需要。代价是维护 Rust 与 TS 两侧的边界，按系统 WebView 复测输入法和焦点。若本机包体或常驻开销成为约束，先用同一组重启、拒写和输入法样例实测比较。未编译 Tauri，未推断具体体积或性能差值。依据为 [Tauri 进程文档](https://v2.tauri.app/concept/process-model/) 与 [2.8.5 IPC 源码](https://github.com/tauri-apps/tauri/blob/tauri-v2.8.5/crates/tauri/src/ipc/mod.rs)。Electron 边界参照 [45.8.2 安全指南](https://github.com/electron/electron/blob/v45.8.2/docs/tutorial/security.md)。
+- [Electron 入口](src/main.ts) 核对窗口、顶层帧和地址，隔离 preload，禁页面 Node。[Tauri 入口](src-tauri/src/main.rs) 限定主窗口和本地 URL，拒绝另开窗口和外部导航，使用非持久 WebView，未给页面文件或 SQL 插件权限。两者正常使用时只提供读记录和改草稿两种业务操作。自动化档案另有固定状态回报，手动档案禁用。页面仍能提交合法草稿，本机其他进程直接改文件不在此边界内。
+- [TS 存储](src/store.ts) 和 [Rust 存储](src-tauri/src/store.rs) 检查字段、类型、编码、4096 个 UTF-16 码元与安全整数范围。交付版本 C 独立于草稿修订。单条带条件的 UPDATE 防止旧修订覆盖，主进程返回新修订号。只做一条合成记录，完整模型留给 B。
+- 00 最小目录建议为 `ui/`、`desktop/`、`core/`、`contracts/` 和 `tests/desktop/`。先固定命令与拒绝语义，让两套入口可运行同一组样例。选择其一作为唯一写入者，保留另一套作为实验对照。查询已有证据不启动模型或客户端。未来的客户端接入另经主进程授权和意图登记，不从编辑器直接派发。
 
-## 复跑和实测
+## 实际问题与回归
 
-macOS 26.6.2 arm64，Node 25.5.0，npm 11.8.0，Electron 45.8.2，React 19.3.1，TypeScript 5.9.3，Playwright Core 1.66.1。以下从专属工作树根目录执行。已有依赖可跳过安装两行。应用不开服务端口，Playwright 仅在测试时临时调试，自动测试使用各自的随机档案并在退出后清理。
+- [同一页面测试](src/probe.ts) 在两边走真实 IPC。脚本合成组字事件、输入、⌘S 和点击，360 像素窄窗无横向溢出。锁库时提示失败，保留编辑文字，原记录不变。额外标题、批准字段、非字符串、超长、负数和迟到修订均拒绝，之后读回原稿。
+- Rust 的 Serde 最初把位置数组当作结构体解析，单测传入 `["array", 0]` 意外写入修订 1。新增对象边界检查，单测及两端页面上的数组反例均通过。修复前的试跑不纳入上表。Tauri 还需要处理 SQLite 有符号整数、JS 安全整数范围和 UTF-16 码元计数。
+- [恢复脚本](test/recovery.py) 让两边分别拒绝未知版本和损坏的库，逐字节核对未重建。每次都从另一版已关闭的库复制到独立档案再重开，双向读取成功。同档案的第二个实例均退出，原进程保持写入权。此实验只验证这一行的兼容性，无旧版迁移承诺。
+- Electron A1 在本地包中曾因 isPackaged 判断错误把档案放进包，已按资源路径修正并验证。Rust 在本机没有预装工具链，A 内按官方清单校验并安装 arm64 Rust，Cargo 用隔离缓存。早期构建 rust-objcopy 找不到 libLLVM，脚本对本地工具链设置动态库查找路径。macOS 两个包各有本地脚本，均未改根工程。
+- 未人工测试系统中文候选窗、可见首帧、真实切窗焦点、长时间常驻、断电、Windows 或 Linux。Electron 另测了非授权窗口请求，Tauri 仅核对入口代码和同窗口畸形写入，未实测伪造来源。未接入真实账户、聊天或外部模型。
+
+## 可重跑
+
+在专属工作树根目录执行。已有本地包可直接从 `npm run compare` 开始。重建需要 Xcode 命令行工具、Node（本机 25.5.0）、npm 11.8.0 和 Rust 1.100.1。首次安装需要网络，严格离线重装此前因 npm 缓存缺失失败。官方源中断时本机曾用 npmmirror、上海交大 Cargo 镜像，并用 [Electron 官方校验表](https://github.com/electron/electron/releases/download/v45.8.2/SHASUMS256.txt) 验证 arm64 运行时。Rust 发行组件按 [官方版本清单](https://static.rust-lang.org/dist/2026-11-27/channel-rust-stable.toml) 校验。依赖版本见两份锁文件。
 
 ```sh
 cd engineering/p0/A
 mkdir -p .local/tmp
 export TMPDIR="$PWD/.local/tmp" electron_config_cache="$PWD/.local/electron"
 export npm_config_cache="$PWD/.local/npm" npm_config_userconfig=/dev/null npm_config_audit=false npm_config_fund=false
+export CARGO_HOME="$PWD/.local/cargo" CARGO_TARGET_DIR="$PWD/.local/target"
+export PATH="$PWD/.local/rust/bin:$PATH"
+export WORK_QUIET=1
 npm ci
 node node_modules/electron/install.js
 npm run typecheck
-npm test
 npm run package
+npm run package:tauri
+npm test
 PACKAGED="$PWD/out/Work A.app/Contents/MacOS/Electron" npm test
-npm start
+cargo test --locked --release --manifest-path src-tauri/Cargo.toml
+npm run compare
+python3 -B test/recovery.py
 ```
 
-- **启动**。npm 官方源和 GitHub 下载出现 TLS 中断，改用 `npm ci --registry=https://registry.npmmirror.com --cache="$PWD/.local/npm-mirror" --prefer-offline`。本机用镜像获取 macOS arm64 压缩包，核对 [官方 SHA-256](https://github.com/electron/electron/releases/download/v45.8.2/SHASUMS256.txt) 和 npm 包内校验表均为 `4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e` 后放入 A 的 Electron 缓存，安装脚本解压成功。严格 `npm ci --offline` 因 undici-types 的缓存未命中失败。已有本地包运行无需重新下载。
-- **打包**。[本机脚本](package.mjs) 用 ditto 复制 Electron 运行时，只装入编译后的五个文件和入口清单。实测 `du -sh` 约 254 MiB。初版依赖 isPackaged，在原名 Electron 可执行文件下把档案写进包，独立只读检查报 SQLITE_CANTOPEN。改由资源位置识别此目录布局，两个入口都断言实际 userData，已查包内无库文件。原名、图标和本机目录假设保留，无签名、公证、安装器或发布验证。
-- **重启与拒写**。[桌面测试](test/desktop.test.mjs) 一轮开发版主进程 PID 74901 → 74928，包内 74995 → 75063。两次均等待旧进程退出码 0，期间独立只读开库核对完整多行文字、修订 1 和 integrity_check，再核对新进程的输入框和焦点。同档案第二实例退出。非法标题、额外批准字段、空请求、非文本、超长、旧修订及另一窗口的写入均拒绝，原记录不变。
-- **数据库**。内置 node:sqlite 免去单独原生插件重编译，宿主 Node 测试仍输出 ExperimentalWarning。同步调用仅试单行。另一连接持有写锁时，保存失败且文本仍可编辑，解锁后重试成功。[恢复测试](test/store.test.mjs) 验证无版本旧表、未知版本、损坏文件不会被重建覆盖，关闭后复制的备份能在合成目录恢复两次并继续写入。首次建库，无受支持的历史格式或升级迁移。未测断电、磁盘满、大库阻塞和生产恢复。
-- **界面**。曾在可见窗口观察到测试混入额外按键，自动复测改用隐藏真窗口。CDP 合成组字、回车换行、⌘S、点击、360 像素宽度、重启焦点均过，检查过本地截图 `.local/saved.png` 和 `.local/narrow.png`。未人工操作系统中文候选窗，未测其他平台、精确选区恢复、后台常驻。两种入口各 2 组测试通过，类型检查通过。仓库保护测试 24 项通过，质量检查通过，根工程尚未创建。提交检查拦截了局部 npm 配置文件，已移除并改用上述会话环境变量。
+`WORK_QUIET=1` 仅用于测试，手动试用另开终端。两版自动化都在随机 check 档案内后台运行，不使用系统键盘和剪贴板，完成后清理档案。比较结果写入 `.local/measurements.json`，不覆盖提交证据。原 Electron 开发和打包各 2 组、Rust 单测、两包对照、互读及单实例、类型检查和仓库保护测试 24 项均通过。仓库根工程尚未创建，应用检查使用 A 的局部脚本。
 
-下一步由独立审查会话按实际提交复跑上述命令，再由本人试用。唯一待选项是 00 是否先沿用 Electron 单写入者方案。集成时优先将本实验的简化行替换为 B 核定的模型，保持只读查询与授权派发分开。
+收尾时主线已前进到 `5c40839`，共享 Hooks 与该主线一致，未改写本分支历史。另用主线工具执行 31 项保护测试、2 项静默运行时测试、质量与隐藏窗口探针，均通过。主线静默执行器首次跑 Electron 开发版时，解锁后等待保存回执 3 秒超时一次，原样连续复跑 4 次均通过，原因未确定。计时变量因静态检查更名，复跑两版各一对通过，不计入上表。
+
+## 交接与反馈
+
+- [#6](https://github.com/wht981/work/issues/6) 修订 A2，2026-12-21。工作树 `/Users/hotan/.codex/worktrees/p0-a-desktop/work`，分支 `p0/6-a-desktop`，主线基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`。
+- A1 为 `0c891f194c079ab550098bfe0d8ed0729c017867`。本人追加要求用 Tauri 2 + Rust 复现并实测对比。A2 以对照数据更新了 A1 的 Electron 优先建议。未获本人验收，尚无独立审查，未推送。
+- 待本人决定是否让 00 在 Mac 上先试用 Tauri。建议先在 01 的真实编辑场景复核中文组字、切窗返回、长文和焦点，再决定是否固定宿主。如暂缓，两条实验入口均可保留，B 和 D 可沿相同命令语义继续。下一位审查者先在目标提交复跑对照和恢复脚本。

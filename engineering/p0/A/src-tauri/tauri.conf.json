@@ -1,0 +1,10 @@
+{
+  "productName": "Work A Rust",
+  "identifier": "local.work.p0a.rust",
+  "version": "0.1.0",
+  "build": { "frontendDist": "../dist/web" },
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  }
+}

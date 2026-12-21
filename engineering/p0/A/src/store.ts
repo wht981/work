@@ -10,7 +10,7 @@ function valid(input: unknown): input is Change {
     typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
 }
 
-export function openStore(filename: string) {
+export function openStore(filename: string, schema: string) {
   const db = new DatabaseSync(filename)
   try {
     const version = db.prepare('PRAGMA user_version').get()?.user_version
@@ -18,14 +18,7 @@ export function openStore(filename: string) {
       if (db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
         throw new Error('Unknown unversioned database')
       }
-      db.exec(`BEGIN IMMEDIATE;
-        CREATE TABLE delivery (
-          id INTEGER PRIMARY KEY CHECK(id = 1), title TEXT NOT NULL, version TEXT NOT NULL,
-          draft TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision >= 0)
-        ) STRICT;
-        INSERT INTO delivery VALUES (1, '输入框的回车行为', 'C', '', 0);
-        PRAGMA user_version = 1;
-        COMMIT;`)
+      db.exec(`BEGIN IMMEDIATE;\n${schema}\nCOMMIT;`)
     } else if (version !== 1) {
       throw new Error('Unsupported draft database version')
     }
