@@ -56,12 +56,29 @@ async function check(p){
   assert.deepEqual(await box(),line);
   await wait(1450);assert.equal(await rest(),'face');assert.deepEqual(await face(),anchor);
   assert.equal(await position(),before);
-  await p.hover('#awake');await wait(800);
+  // A pass across the face should never start a width transition.
+  await p.mouse.move(anchor.x+15,anchor.y+16);await wait(30);await leave();await wait(410);
+  assert.equal(await rest(),'face');assert.deepEqual(await face(),anchor);
+  const dx=anchor.x>width/2?-55:55;
+  await p.mouse.move(anchor.x+15,anchor.y+16);await p.mouse.down();
+  await p.mouse.move(anchor.x+15+dx,anchor.y+16,{steps:8});await p.mouse.up();await wait(440);
+  assert.equal(await rest(),'face');
+  assert.equal((await face()).x,anchor.x+dx);
+  await leave();await p.hover('#awake');await wait(820);
   assert.equal(await expanded(),'true');
   await p.keyboard.press('Escape');await wait(420);
   assert.equal(await rest(),'face');
   await leave();await loc('#awake').focus();await p.keyboard.press('Enter');await wait(440);
   assert.ok(await rows.first().evaluate(el=>el===document.activeElement));
+  // Leave the detail open long enough for the preview behind it to fold.
+  await p.keyboard.press('Tab');
+  const source=await rows.nth(1).getAttribute('data-id');
+  await p.keyboard.press('Enter');await loc('#modal').waitFor();await wait(2030);
+  assert.equal(await rest(),'face');
+  await p.keyboard.press('Escape');await wait(420);
+  assert.equal(await expanded(),'true');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.id),source);
+  assert.equal(await position(),before);
   await p.keyboard.press('Escape');await wait(410);
   assert.ok(await loc('#awake').evaluate(el=>el===document.activeElement));
   await p.keyboard.press('Enter');await wait(440);

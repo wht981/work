@@ -1,5 +1,20 @@
 # P0-D · 交互体验与协调
 
+## D11 · 掠过小脸与返回任务
+
+[直接试用](workspace/index.html) · [悬停和键盘检查](workspace/check-presence.cjs) · [#9](https://github.com/wht981/work/issues/9)
+
+沿用本人对 D9 的反馈，接续 D10 `ac23c4dc04521c38e1dc16e3dd81f8d71e24f497` 的待验证点。D10 短暂经过和拖动都会把 48 像素的小脸展开到 158 像素。键盘打开详情后停留两秒，背后的列表收回，此时关闭详情会失去键盘焦点。已用相同操作在修改前后复测。下方实录保留 D10 的时序。
+
+1. 阅读中点「模拟多项交付」。提示收回成脸后，快速划过或直接拖走，再悬停。30 毫秒经过和拖动时保持小脸。停留约 150 毫秒才露出短句，再停 245 毫秒展开任务。刚收到的短提示仍可直接悬停查看，点按无需等计时。
+2. 用 Tab 聚焦小脸，按 Enter，按 Tab 到第二项，再按 Enter。等两秒后按 Esc，列表重新展开，焦点回到同一任务。再按 Esc 可收回到脸。用鼠标开详情后，若列表已自动收起，关闭详情就回到简报正文。两种操作均保留阅读位置。
+
+### 验证与接续
+
+按 D6 的隔离环境运行 `node check-presence.cjs`，覆盖四档无头 Chrome、减少动效、指针掠过、拖动、折返、收回后重开、焦点、采纳及剩余数量。另在 1360×860 实测手动收回后用键盘进入、鼠标退出的焦点。`check-director.cjs` 和 `check.cjs` 四档回归队列、看板、草稿选区、版本和迟到结果。简报按 D10 分档运行 `node check-brief.cjs` 加宽度参数。四档断言均通过，1360 宽首次完成断言后测试进程未退出，停止残留进程后单独复跑通过。临时档案已清理。git work test 通过 41 项 Python 和 2 项 Node 检查，git work quality 通过。所有检查使用本地合成数据，刷新重置。未测试真实触屏、系统输入法、Safari 或后台通知。无需本人决定，建议体验一次正常划过和有意悬停，判断等待时间是否自然。
+
+专属工作树 `/Users/hotan/.codex/worktrees/p0-d-experience/work`，分支 `p0/9-d-experience`，任务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。只改 #9 原型及任务记录，未改 #13 工程。提交见本轮回复，待独立审查和本人体验。
+
 ## D10 · 阅读中的交付提示
 
 [直接试用](workspace/index.html) · [13 秒操作实录](workspace/presence.mp4) · [悬停与键盘回归](workspace/check-presence.cjs) · [#9](https://github.com/wht981/work/issues/9)

@@ -38,7 +38,7 @@ const expanded = new Set([1]);
 let view = {sid:1};
 let past = [], future = [], stack = [];
 let mode = 'list', composition = false, lastProject = 1, newId = 100;
-let toastTimer, origin, late = false;
+let toastTimer, origin, keyboardPreview, late = false;
 const statusText = t=>t.held?'已暂缓':t.id==='WK-44'&&t.status===3?'结果未知':states[t.status];
 const symbol = n=>`<i aria-hidden="true" class="state s${n}">${n===4?icon('check'):n===2?'•':n===3?'!':''}</i>`;
 const avatar = n=>`<span class="avatar a${n}">${agents[n][0]}</span>`;
@@ -215,6 +215,7 @@ function openPage(item) {
   if(!modal.open) {
     save();
     origin=document.activeElement;
+    keyboardPreview=origin.matches('#rail[data-preview] #arrivals .tinyRow:focus-visible');
     stack=[];
   }
   stack.push(item);
@@ -227,7 +228,8 @@ function closeModal(restore=true) {
   if(window.queuePanel?.resume())return;
   window.queuePanel?.refresh();
   if(view.sid)restoreDraft();
-  else if(view.brief&&!origin?.isConnected)$('brief').focus({preventScroll:true});
+  else if(keyboardPreview&&window.listDock?.resumePreview(origin))return;
+  else if(view.brief&&(!origin?.isConnected||origin.closest('[inert]')))$('brief').focus({preventScroll:true});
   else if(origin?.isConnected)origin.focus({preventScroll:true});
   else document.querySelector('#modes .active')?.focus({preventScroll:true});
 }

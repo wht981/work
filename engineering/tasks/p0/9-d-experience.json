@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D10 engineering/p0/D/workspace/index.html 和 presence.mp4。check-presence.cjs、check-director.cjs、check.cjs 四档无头 Chrome 通过。check-brief.cjs 分档复跑均通过。实测三项悬停、快速折返、返回小脸、键盘、拖动、阅读位置、采纳后剩两项。git work test 41+2 项通过。",
-  "risks": "交付为本地模拟，刷新重置。简报连续回归两次未正常退出，独立分档通过。未测 Safari、实体触屏、系统输入法和跨应用真实通知，尚无独立审查或本人验收。",
-  "next": "点模拟多项交付，悬停短提示并移开，再回到小脸。观察短暂经过会不会意外展开，按反馈调节延迟。"
+  "evidence": "D11 engineering/p0/D/workspace/index.html。对照 ac23c4d 复测 30 毫秒掠过、拖动和关闭任务后的焦点。check-presence.cjs、check-director.cjs、check.cjs 和分档 check-brief.cjs 各四档无头 Chrome 通过，git work test 41+2 项通过。",
+  "risks": "简报 1360 档首次通过断言后测试进程未退出，单独重跑正常。仅合成数据，未测 Safari、实体触屏、原生输入法和真实通知，待独立审查和本人体验。",
+  "next": "点模拟多项交付，待提示收回后扫过或停留在小脸上。用键盘打开第二项，停两秒再按 Esc，确认焦点和阅读位置。"
 }
