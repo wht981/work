@@ -12,7 +12,7 @@ from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, req
 ROOT = "engineering/tasks/"
 POLICY = ("AGENTS.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
-          "engineering/RELEASE.md")
+          "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
 CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
 MIGRATIONS = ("core/migrations/", "migrations/")
 SHA = re.compile("[0-9a-f]{40}")

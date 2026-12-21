@@ -1,0 +1,23 @@
+{
+  "branch": "chore/19-quiet-development",
+  "issue": 19,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "quiet-integration",
+  "goal": "静默执行 Web 和桌面测试，接入 ego(lite) 独立任务空间",
+  "acceptance": "共享规则、Git 与 CI 可拦截前台测试，验证临时目录和真实 ego(lite) 页面收尾",
+  "scope": [
+    "AGENTS.md",
+    "engineering/QUALITY.md",
+    "engineering/QUIET.md",
+    "tools/git_guard/",
+    "tools/quiet/",
+    ".github/workflows/git-policy.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md"
+  ],
+  "depends": [],
+  "authorization": "本人要求配置无干扰规范、自动保护和 ego-lite 接入并推送合入",
+  "evidence": "31 项 Python、2 项 Node 测试通过，真实无头 Chrome、隐藏 Electron、ego(lite) 合成页及独立 Space 收尾验证通过，六条 P0 分支范围与主线保护已核对。",
+  "risks": "根应用尚未建立。静态规则无法拦截所有动态命令和 OS 启动瞬间，Space 不隔离登录身份，旧工作树需同步主线。",
+  "next": "按 engineering/QUIET.md 复测。合入后刷新本机共享 Hooks、检查主线 CI 和任务标签。"
+}

@@ -1,0 +1,21 @@
+{
+  "blocked": [
+    ["ui/view.spec.ts", "chromium.launch({headless: false})"],
+    ["tests/web.py", "browser.launch(headless=False)"],
+    ["playwright.config.ts", "use: { 'headless': false }"],
+    ["tools/check.sh", "open http://127.0.0.1:8888"],
+    ["tests/system.ts", "page.bringToFront()"],
+    ["scripts/smoke.js", "win.focus()"],
+    ["desktop/main.cjs", "new BrowserWindow({ width: 800 })"],
+    ["desktop/main.ts", "new BrowserWindow({show: true})"],
+    ["desktop/main.js", "new BrowserWindow()"],
+    ["e2e/flow.js", "app.dock.show()"]
+  ],
+  "allowed": [
+    ["src/compose.ts", "field.focus()"],
+    ["desktop/main.ts", "new BrowserWindow({show: false, webPreferences: {sandbox: true}})"],
+    ["desktop/main.ts", "new BrowserWindow({show: name === 'manual', width: 400})"],
+    ["test/view.spec.ts", "chromium.launch({headless: true})"]
+  ],
+  "scripts": ["playwright test --headed", "playwright test --ui", "PWDEBUG=1 playwright test", "electron .", "npm run preview", "npm run start", "vite --open", "npm run build && open out/index.html", "ego-browser nodejs", "npx playwright show-report"]
+}

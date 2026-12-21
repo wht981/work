@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from issues import commit_message, number
+from quiet import check_text, relevant
 
 P0 = dict(zip(("p0/6-a-desktop", "p0/7-b-records", "p0/8-c-codex", "p0/9-d-experience",
                "p0/10-e-references", "p0/11-f-validation"), "ABCDEF"))
@@ -91,6 +92,10 @@ def check_diff(branch, *revisions):
         check_path(branch, os.fsdecode(raw))
     for raw in filter(None, git(*args, "--name-only", "--diff-filter=ACMT", "-z", "--").split(b"\0")):
         path = os.fsdecode(raw)
+        if relevant(path):
+            # Read the exact index/tree under review, never a worktree override.
+            ref = "" if "--cached" in revisions else revisions[-1]
+            check_text(path, git("cat-file", "blob", f"{ref}:{path}").decode("utf-8", "replace"))
         parts = path.lower().split("/")
         name = parts[-1]
         require(not set(parts).intersection({"node_modules", ".venv", "__pycache__", ".ssh", ".aws"}),
@@ -160,7 +165,7 @@ def install(verify):
         hooks = common / "hooks"
         require(not any((hooks / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
     files = {name: Path(__file__).with_name(name).read_bytes()
-             for name in ("guard.py", "lifecycle.py", "issues.py")}
+             for name in ("guard.py", "lifecycle.py", "issues.py", "quiet.py")}
     for hook in HOOKS:
         files[hook] = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'.encode()
     if not verify:

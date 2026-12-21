@@ -4,6 +4,10 @@
 
 运行 `git status --short --branch`、`git worktree list`、`git rev-parse HEAD`。只读咨询和独立审查不改工作树，审查按 [REVIEW](engineering/REVIEW.md) 绑定实际提交。产品语义见 [共同用语](design/CONTEXT.md)。
 
+## 运行前
+
+所有会话默认后台执行。启动应用、测试、截图、浏览器操作或独立复核前，先读 [无干扰开发](engineering/QUIET.md)。Web 用无头浏览器，Electron 用隐藏窗口，需要独立浏览器交互时用 ego(lite) 专属 Space。不得抢占焦点、系统输入、剪贴板或个人标签页。只有本人明确要求查看时才启动可见预览。静默路径不可用时保留失败证据，继续其他验证。
+
 ## 写入前
 
 1. 先读 [Issue 流程](engineering/ISSUES.md)，核对主工单、实际阻塞与开放 PR。每个写入分支绑定一张工单，使用 `类型/编号-主题`。用户指派既有工单时按约更新其进度标签，未获授权不新建或关闭远程记录。读 [Git 规范](engineering/GIT.md) 和 [任务归属](engineering/OWNERSHIP.md)。运行 `python3 tools/git_guard/guard.py doctor`。全新克隆从已核对主线安装。若有效规则与当前分支有差异，先核对主线版本，保留已有保护。
