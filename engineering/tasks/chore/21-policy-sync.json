@@ -1,0 +1,27 @@
+{
+  "branch": "chore/21-policy-sync",
+  "issue": 21,
+  "status": "ready",
+  "base": "5c40839744b55d40cca675067600cd172a1e9707",
+  "owner": "policy-sync",
+  "goal": "让现有及新会话按受保护主线同步开发规范和工具，修正静默检查误报",
+  "acceptance": "旧分支自动使用主线工具且不覆盖本地文件，六个会话验证通过，Python 计时赋值获准、前台命令仍被拒绝",
+  "scope": [
+    "AGENTS.md",
+    "engineering/GIT.md",
+    "engineering/QUALITY.md",
+    "engineering/QUIET.md",
+    "engineering/OWNERSHIP.md",
+    "engineering/ISSUES.md",
+    "engineering/FIRST-WAVE.md",
+    "engineering/SYNC.md",
+    "tools/git_guard/",
+    ".codex/hooks.json",
+    ".github/workflows/git-policy.yml"
+  ],
+  "depends": [],
+  "authorization": "本人明确要求配置自动同步、修正规则、提交推送并在 CI 通过后合入 main",
+  "evidence": "35 项 Python、2 项 Node 测试通过。验证段落提示、共享规则实际切换、脏工作树保留、旧分支安装拒绝、离线与回退，以及六条 P0 范围。计时赋值已复现并通过正反例。",
+  "risks": "用户需单独审核 Codex UserPromptSubmit 钩子。离线只能使用已验证快照，正在执行的对话不热替换。",
+  "next": "审核指定版本并在 CI 通过后合入。主线安装后从六个工作树核对共享版本、规则入口、未提交文件和任务归属。"
+}

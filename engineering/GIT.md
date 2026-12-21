@@ -2,17 +2,17 @@
 
 ## 开工检查
 
-在仓库根目录核对当前分支、工作树列表、基线和工作区。用 `python3 tools/git_guard/guard.py doctor` 核对生效的 Hooks。只读查阅无需安装。首次克隆时从已核对的 main 安装，规则更新后由集成会话在同步主线后重新安装。
+每轮按 [规范同步](SYNC.md) 从共享入口读取已核对的主线工具。若本轮已有同步结果，省略第一条命令。
 
 ```sh
+git work sync
 git status --short --branch
 git worktree list
 git rev-parse HEAD
-python3 tools/git_guard/guard.py install
-python3 tools/git_guard/guard.py doctor
+git work doctor
 ```
 
-需要 Python 3.9+ 和支持 reference-transaction 的 Git。安装只改当前仓库的本地配置，把脚本复制到 Git 公共目录下的 work-hooks。所有关联工作树共用这份副本，切分支不会从任务目录加载另一份 Hook。独立克隆不继承本机配置。遇到现有其他 Hooks 或版本差异先核对来源，勿覆盖其他工具。不要在尚未验收的任务分支上更新共享副本。
+需要 Python 3.9+、支持符号链接和文件锁的系统，以及支持 reference-transaction 的 Git。首次独立克隆按同步文档安装。同一仓库的工作树共用版本快照。主线推进后先同步规范再交付。主线业务代码按需单独快进或合并，不自动写进其他任务分支。
 
 ## 领取范围
 
@@ -37,7 +37,7 @@ python3 tools/git_guard/guard.py doctor
 1. 运行本任务测试，检查 `git diff` 和 `git status --short`，逐个路径暂存。排除依赖目录、临时数据、账号材料和秘密。检查 `git diff --cached`、`git diff --cached --check`。
 2. 每个可独立验收的变化单独提交，例如 `git commit -m "feat(ui): 保留返回草稿时的光标位置"`。类型允许 feat、fix、docs、test、refactor、build、ci、perf、style、chore 和 revert。范围可省略。commit-msg 自动补充工单引用，CI 检查每个新非合并提交。修订用新提交保留已验收版本。
 3. P0 各线把验收入口、基线、修订号、反馈和未测项写进自己目录的 HANDOFF.md，随交付提交。最终提交 SHA 在回复中给出。集成会话用 `git worktree list` 找到各交付，按提交读取，未提交结果标明草稿。
-4. 执行 finish 并提交交接记录。推送前运行 `python3 tools/git_guard/guard.py range "$(git branch --show-current)" origin/main HEAD` 和 `python3 -m unittest discover -s tools/git_guard -v`。若引用缺失或过期，先获取主线再核对。默认仅做本地提交。获准后只推送当前 HEAD 到同名分支，并开草稿 PR，附基线、改动、实测、未测和验收方法。按[独立审查](REVIEW.md)补充与 HEAD 对应的证据。
+4. 执行 finish 并提交交接记录。推送前运行 `git work guard range "$(git branch --show-current)" origin/main HEAD` 和 `git work test`。若引用缺失或过期，先获取主线再核对。默认仅做本地提交。获准后只推送当前 HEAD 到同名分支，并开草稿 PR，附基线、改动、实测、未测和验收方法。按[独立审查](REVIEW.md)补充与 HEAD 对应的证据。
 
 ## 集成和失败处理
 

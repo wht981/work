@@ -6,14 +6,13 @@
 
 ```sh
 git diff --cached --check
-python3 -m unittest discover -s tools/git_guard -v
-node --test tools/quiet/runtime.test.cjs
-python3 tools/git_guard/quality.py
+git work test
+git work quality
 ```
 
-交付提交后再跑 `python3 tools/git_guard/guard.py range "$(git branch --show-current)" origin/main HEAD`。CI 使用主线版本和候选版本核对改动，在合并候选运行测试和 `quality.py --app`。若本地未更新远端引用，先核对基线。质量脚本检查已纳入 Git 的项目文档相对链接、代码块、任务记录、ADR 编号、债务与发布记录。独立原型中的 Markdown 由对应会话验收。
+交付提交后再跑 `git work guard range "$(git branch --show-current)" origin/main HEAD`。CI 使用主线版本和候选版本核对改动，在合并候选运行测试和 `quality.py --app`。若本地未更新远端引用，先核对基线。质量脚本检查已纳入 Git 的项目文档相对链接、代码块、任务记录、ADR 编号、债务与发布记录。独立原型中的 Markdown 由对应会话验收。
 
-根目录存在 package.json 时，默认要求 package-lock.json 和 lint、typecheck、test、build 四个有效脚本。可信环境运行 `python3 tools/git_guard/quality.py --app` 将执行 npm ci 和这四项。没有根工程时明确显示未运行。其他技术栈在引入工程的同一 PR 中提供等价检查和切换依据。新增测试框架不得静默跳过已有检查。P0 的局部工程按各自 HANDOFF.md 核对。
+根目录存在 package.json 时，默认要求 package-lock.json 和 lint、typecheck、test、build 四个有效脚本。可信环境运行 `git work quality --app` 将执行 npm ci 和这四项。没有根工程时明确显示未运行。其他技术栈在引入工程的同一 PR 中提供等价检查和切换依据。新增测试框架不得静默跳过已有检查。P0 的局部工程按各自 HANDOFF.md 核对。
 
 ## 变更与失败证据
 

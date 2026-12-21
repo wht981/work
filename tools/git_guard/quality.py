@@ -29,6 +29,14 @@ def validate_package(pkg):
 
 def check():
     files = [Path(p.decode()) for p in git("ls-files", "-z").split(b"\0") if p]
+    if Path("tools/git_guard/sync.py") in files:
+        from sync import DOCS
+        for name in (*DOCS, ".codex/hooks.json"):
+            require(Path(name) in files and not Path(name).is_symlink(), f"缺少规范入口 {name}")
+        groups = json.loads(Path(".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]
+        require(any(h.get("type") == "command" and h.get("command") == "git work prompt"
+                    for group in groups for h in group["hooks"]), "缺少逐轮同步入口")
+        require("git work sync" in Path("AGENTS.md").read_text(), "缺少无钩子时的同步指引")
     numbers = set()
     for p in files:
         name = p.as_posix()

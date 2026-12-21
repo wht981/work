@@ -20,7 +20,6 @@ SCOPES.update({
 })
 BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci|research)/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*")
 SUBJECT = re.compile(r"(feat|fix|docs|test|refactor|build|ci|perf|style|chore|revert)(\([a-z0-9._/-]+\))?!?: \S.*")
-HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 SENSITIVE = {".env", ".npmrc", ".netrc", ".pypirc", "id_rsa", "id_ed25519",
              "credentials.json", "auth.json", "credentials", ".git-credentials"}
 SECRET = re.compile(rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-proj-)[0-9A-Za-z_-]{30,}")
@@ -155,33 +154,10 @@ def check_refs(phase):
 
 
 def install(verify):
-    # All worktrees share a stable copy. Switching to an old branch cannot remove the hooks.
-    common = Path(value("rev-parse", "--git-common-dir")).resolve()
-    target = common / "work-hooks"
-    configured = subprocess.run(["git", "config", "--get", "core.hooksPath"],
-                                capture_output=True, text=True).stdout.strip()
-    require(not configured or configured == str(target), "已有其他 hooksPath，请先人工核对")
-    if not configured:
-        hooks = common / "hooks"
-        require(not any((hooks / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
-    files = {name: Path(__file__).with_name(name).read_bytes()
-             for name in ("guard.py", "lifecycle.py", "issues.py", "quiet.py")}
-    for hook in HOOKS:
-        files[hook] = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'.encode()
+    from sync import bootstrap, doctor
     if not verify:
-        target.mkdir(exist_ok=True)
-        for name, content in files.items():
-            temp = target / f".{name}.{os.getpid()}"
-            temp.write_bytes(content)
-            temp.chmod(0o755)
-            temp.replace(target / name)
-        git("config", "--local", "core.hooksPath", str(target))
-    require(value("config", "--get", "core.hooksPath") == str(target), "Git Hooks 未启用")
-    for name, content in files.items():
-        path = target / name
-        require(path.is_file() and os.access(path, os.X_OK) and path.read_bytes() == content,
-                f"{name} 缺失或版本不一致，请从已核对的主线重新安装")
-    print("Work Git hooks OK:", target)
+        bootstrap()
+    doctor()
 
 
 def main(action, *args):
@@ -212,6 +188,8 @@ def main(action, *args):
         branch = value("branch", "--show-current")
         path.write_text(commit_message(message, number(branch), append=True))
     elif action == "pre-push":
+        from sync import doctor
+        doctor()
         check_push()
     elif action == "reference-transaction":
         check_refs(args[0])

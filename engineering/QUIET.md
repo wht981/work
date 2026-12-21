@@ -13,10 +13,10 @@
 
 | 用途 | 命令 | 模块脚本 |
 | --- | --- | --- |
-| 默认验证 | `python3 tools/quiet/run.py test --dir MODULE` | `test` |
-| 界面流程 | `python3 tools/quiet/run.py e2e --dir MODULE` | `test:e2e` |
-| 视觉证据 | `python3 tools/quiet/run.py visual --dir MODULE` | `test:visual` |
-| 本人要求预览 | `python3 tools/quiet/run.py preview --manual --dir MODULE` | `preview` |
+| 默认验证 | `git work quiet test --dir MODULE` | `test` |
+| 界面流程 | `git work quiet e2e --dir MODULE` | `test:e2e` |
+| 视觉证据 | `git work quiet visual --dir MODULE` | `test:visual` |
+| 本人要求预览 | `git work quiet preview --manual --dir MODULE` | `preview` |
 
 [执行器](../tools/quiet/run.py) 缺脚本时退出。自动模式清除调试与预览开关，设置 WORK_QUIET=1、CI=1、PORT=0、WORK_TEST_ROOT 和临时目录，关闭报告自动打开。模块必须使用这些参数，运行结束临时根目录即清理。visual 使用独立的 WORK_ARTIFACTS 目录留存脱敏证据，输出绝对路径，验收后清理。预览显式传入 WORK_PREVIEW=1，在 CI 或静默任务中拒绝执行。
 
@@ -27,7 +27,7 @@ Web 用 [withPage](../tools/quiet/web.cjs) 传入项目的 Playwright 浏览器�
 Electron 自动化入口须从进程启动起隔离。将静默环境传给每次子进程，在 ready 和单实例锁之前调用 [prepareDesktop](../tools/quiet/electron.cjs)，用同文件的 hiddenWindow 创建测试窗口。macOS 提前使用 accessory 模式。检查所有窗口不可见、不可聚焦，意外 show 或 focus 立即隐藏并失败退出。禁止用系统激活、第二实例、弹出 DevTools 或重新聚焦修复测试。退出重开使用同一轮临时档案，新一轮分配新档案。独立运行的产品窗口不受测试环境控制。
 
 ```sh
-python3 tools/quiet/run.py probe --dir MODULE
+git work quiet probe --dir MODULE
 ```
 
 此命令使用模块已安装的 Electron 启动独立探针，验证渲染、隐藏、焦点和 macOS Dock 状态。业务测试另验实际应用及打包产物。P0-A 的 check 档案和 P0-D 的无头检查继续按各自交接运行，手动启动命令仅供本人验收。
@@ -38,8 +38,8 @@ python3 tools/quiet/run.py probe --dir MODULE
 仅在本地使用。运行 `ego-browser --version` 和 `ego-browser skill` 阅读本机版本说明。未安装或不可用时用无头验证或报告缺口，不静默安装、导入资料或切换到个人浏览器。CI 只跑模拟和无头检查。Space 隔离页面，不保证隔离 Cookie、登录身份、存储或所有系统提示。涉及不可信内容、真实账户或敏感资料时不使用共享档案测试。
 
 ```sh
-python3 tools/quiet/ego.py
-python3 tools/quiet/ego.py --url http://127.0.0.1:43127/ --expect '已保存' --screenshot
+git work ego
+git work ego --url http://127.0.0.1:43127/ --expect '已保存' --screenshot
 ```
 
 第一条在随机回环端口提供合成页面。第二条需换成自己已核对的测试服务和首屏可见文本，只用于可信、无跳转、无外部请求的本地页面。不传秘密、查询参数或个人资料。工具随机命名专属 Space，复用 p1，验证页面地址及文本，按需留存页面截图，成功后另起一轮 finish。不能将 URL 检查当作网络隔离。失败或用户接管时保留空间名，先核对控制权，在原 Space 排查，不抢回、不自动重复创建。

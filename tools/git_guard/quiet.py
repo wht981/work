@@ -56,6 +56,10 @@ def check_text(path, text):
         return
     # Comments are not commands. Preserve line numbers in diagnostics.
     code = re.sub(r"(?m)^[ \t]*(?://|#).*", "", text)
+    if path.endswith(".py"):
+        # A Python name leading an expression isn't the Windows shell builtin.
+        # Keep scanning its RHS (including any real browser launch options).
+        code = re.sub(r"(?m)^([ \t]*)start\b", r"\1_python_start", code)
     if TEST.search(path) or path.endswith((".sh", ".zsh", ".bash")):
         match = FRONT.search(code)
         if match:
