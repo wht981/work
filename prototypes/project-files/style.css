@@ -112,6 +112,7 @@ dialog::backdrop { background: #172e3330 }
 #body { margin: 16px 0; overflow-wrap: anywhere }
 blockquote { margin: 8px 0 18px; white-space: pre-wrap; border-left: 2px solid #bdd9d1; padding-left: 12px; max-height: 24vh; overflow: auto }
 .quote { padding: 14px 0; border-bottom: 1px solid var(--line) }
+.quote:focus-within { background: var(--tint); box-shadow: -6px 0 var(--tint), -9px 0 var(--ink), 6px 0 var(--tint) }
 .quote button { float: right; color: #965027 }
 .quote p { margin-top: 6px }
 #actions { justify-content: flex-end; flex-wrap: wrap }

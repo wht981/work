@@ -291,7 +291,7 @@ function preview() {
         syncPicks()
         render(i)
       })
-      remove.setAttribute('aria-label', '撤掉' + ref.source)
+      remove.setAttribute('aria-label', '撤掉 ' + label(ref))
       item.append(remove)
       const source = document.createElement('small')
       source.textContent = label(ref)
@@ -308,7 +308,11 @@ function preview() {
         modal.close()
         leave()
       }, 'primary'))
-    if (index !== undefined) ($('body').querySelectorAll('button')[index] || $('actions').firstChild).focus()
+    if (index !== undefined) {
+      const buttons = $('body').querySelectorAll('.quote button')
+      const next = buttons[index] || buttons[index - 1] || $('actions').firstChild
+      next.focus()
+    }
   }
   render()
 }
