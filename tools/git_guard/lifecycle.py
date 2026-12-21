@@ -9,7 +9,7 @@ import re
 from guard import SCOPES, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("AGENTS.md", "CLAUDE.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
+POLICY = ("AGENTS.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md")
 CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
