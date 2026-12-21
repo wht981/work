@@ -120,12 +120,16 @@ async function check(p){
   await loc('#brief').evaluate(el=>el.scrollTop=105);
   const y=await loc('#brief').evaluate(el=>el.scrollTop);
   await click('#batch');await wait();
-  assert.equal(await shape(),'mini');
+  assert.equal(await shape(),'line');
+  assert.equal(await loc('#arrivals button.tinyRow:visible').count(),0);
+  await p.hover('#awake');await p.waitForTimeout(575);
+  assert.equal(await loc('#awake').getAttribute('aria-expanded'),'true');
   assert.equal(await loc('#arrivals button.tinyRow:visible').count(),3);
   assert.equal(await total(),'6');
   assert.equal(await loc('#brief').evaluate(el=>el.scrollTop),y);
   await panelFits();
-  await click('#clearArrivals');
+  await click('#viewQueue');await wait();
+  assert.equal(await shape(),'mini');
   await click('#shortTasks .seeAll');await wait();
   assert.ok(await loc('#desk').isVisible());
   assert.equal(await loc('#collection [data-id^=DB-]').count(),0);
@@ -135,7 +139,10 @@ async function check(p){
   console.log('PASS',width,height);
 }
 (async()=>{
-  for(const [width,height] of [[1360,860],[960,680],[390,740],[320,568]]){
+  const sizes=[[1360,860],[960,680],[390,740],[320,568]];
+  if(process.argv[2])assert.ok(sizes.some(([w])=>w===Number(process.argv[2])));
+  for(const [width,height] of sizes){
+    if(process.argv[2]&&Number(process.argv[2])!==width)continue;
     await withPage(chromium,check,{channel:'chrome',viewport:{width,height}});
   }
 })().catch(e=>{console.error(e);process.exitCode=1;});

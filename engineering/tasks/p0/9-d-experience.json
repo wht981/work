@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D9 入口 engineering/p0/D/workspace/index.html，23 秒实录 brief.mp4 已抽帧和完整解码。check-brief.cjs、check-director.cjs、check.cjs 各通过四档无头 Chrome，覆盖逐期验收、只读、列表调序、拖动、批量交付、动态页签与草稿恢复。git work test 通过。",
-  "risks": "仅合成数据，刷新重置。未接入真实通知、定时服务、Agent 或外部工单，未测实体触屏、Safari、原生输入法或跨天运行。尚无本人验收和独立审查。",
-  "next": "请对照只阅读和每期验收，观察阅读时三项交付自动展开是否合适，再评估窄窗是否延后展开。"
+  "evidence": "D10 engineering/p0/D/workspace/index.html 和 presence.mp4。check-presence.cjs、check-director.cjs、check.cjs 四档无头 Chrome 通过。check-brief.cjs 分档复跑均通过。实测三项悬停、快速折返、返回小脸、键盘、拖动、阅读位置、采纳后剩两项。git work test 41+2 项通过。",
+  "risks": "交付为本地模拟，刷新重置。简报连续回归两次未正常退出，独立分档通过。未测 Safari、实体触屏、系统输入法和跨应用真实通知，尚无独立审查或本人验收。",
+  "next": "点模拟多项交付，悬停短提示并移开，再回到小脸。观察短暂经过会不会意外展开，按反馈调节延迟。"
 }

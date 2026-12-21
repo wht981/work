@@ -16,7 +16,7 @@
 .policies>span,.kicker{font-size:12px;color:#737d78}
 .dispatch{font-size:13px;color:#626c66;gap:9px;margin:16px 0 23px}
 .dispatch .face{width:20px;height:20px;gap:3px}
-.dispatch .face:before,.dispatch .face:after,.hasBatch .face:before,.hasBatch .face:after{width:2px;height:8px}
+.dispatch .face:before,.dispatch .face:after,#arrivals .face:before,#arrivals .face:after{width:2px;height:8px}
 .dispatch b{color:#35443d;font-weight:550}
 .dates{gap:23px;border-bottom:1px solid #e2e7e4;margin-bottom:30px;min-height:46px}
 .dates button[data-day]{font-size:13px;font-variant-numeric:tabular-nums;color:#838b86;height:46px;border-radius:0;padding:0 2px;position:relative;gap:6px}
@@ -89,17 +89,63 @@ body[data-shape=mini] #rail.hasBatch #sheets{display:none}
 #arrivals>div{padding:4px 7px;gap:8px;font-size:13px;color:#205849}
 #arrivals .face{width:20px;height:20px;gap:2px}
 #clearArrivals{margin-left:auto;font-size:12px;color:#527268;padding:5px}
+/* Keep the face against the same edge as the shell opens into the free space. */
+#viewQueue{display:none}
 #whisper,#awake{touch-action:none}
-body:is([data-shape=line],[data-shape=face]) #rail{height:48px;width:auto;max-width:calc(100vw - 16px);border-radius:28px;background:white}
-body:is([data-shape=line],[data-shape=face]) #rail>:not(#whisper){display:none}
-body:is([data-shape=line],[data-shape=face]) #rail #whisper{display:flex}
-#awake{height:46px;border-radius:26px;padding:5px 7px;font-size:13px;font-weight:490;gap:10px}
-#awake .face{height:32px;width:32px;transition:transform .23s var(--ease)}
-#awake:hover .face{transform:scale(1.07)}
-#awake:hover .face:before,#awake:hover .face:after{animation:blink .35s ease-out}
-#silence{margin:0 6px 0 0;padding:7px;border-radius:50%}
-body[data-shape=face] #rail #whisper :is(#silence,span){display:none}
-body[data-shape=face] .notify #awake:after{content:"";position:absolute;right:5px;top:5px;border:2px solid white;background:#d09b43;width:7px;height:7px;border-radius:50%}
+body:is([data-shape=line],[data-shape=face]) #rail{
+  --grow:360ms cubic-bezier(.2,.77,.23,1);
+  height:var(--bubble-h,48px);width:var(--bubble-w,48px);
+  border-radius:24px;background:#fff;isolation:isolate;
+  box-shadow:0 3px 12px #1633270d,0 1px 3px #132d240a;
+  transition:width var(--grow),height var(--grow),left var(--grow),top var(--grow),
+    box-shadow .32s,border-radius .32s
+}
+body:is([data-shape=line],[data-shape=face]) #rail.moving{transition:none}
+body:is([data-shape=line],[data-shape=face]) #rail>:not(#whisper,#arrivals){display:none}
+body:is([data-shape=line],[data-shape=face]) #rail #whisper{
+  display:flex;position:absolute;inset:0 0 auto;height:46px;align-items:center;z-index:1
+}
+#awake{height:46px;min-width:46px;border-radius:26px;padding:7px;gap:9px;flex:1;justify-content:flex-start;white-space:nowrap;font-size:13px;font-weight:530}
+#awake:hover{background:none}
+#awake .face{height:32px;width:32px;position:relative;transition:background .28s}
+#awake .face::before,#awake .face::after{transition:transform .2s}
+#awake span,#silence{transition:opacity .17s .07s,transform .28s var(--ease)}
+#silence{margin:0 6px 0 0;padding:7px;border-radius:50%;flex:none;color:#75847d}
+#whisper #silence .ic{width:14px;height:14px}
+body[data-shape=face] #rail #whisper :is(#silence,span){opacity:0;pointer-events:none;transition-delay:0s;transform:translateX(-5px)}
+#awake::after{content:"";position:absolute;left:31px;top:5px;border:2px solid white;background:#d09b43;width:7px;height:7px;border-radius:50%;opacity:0;transition:opacity .16s}
+body[data-shape=face] .notify #awake::after{opacity:1}
+#rail.fromRight :is(#whisper,#awake){flex-direction:row-reverse}
+#rail.fromRight #silence{margin:0 0 0 6px}
+#rail.fromRight #awake::after{left:auto;right:5px}
+body:is([data-shape=line],[data-shape=face]) #rail.fromBottom #whisper{inset:auto 0 0}
+body:is([data-shape=line],[data-shape=face]) #rail #arrivals{
+  position:absolute;inset:46px 0 auto;width:min(278px,100vw - 18px);max-height:calc(100dvh - 64px);
+  background:none;border:0;padding:1px 8px 8px;overflow:hidden auto;scrollbar-width:thin;
+  visibility:hidden;transition:visibility 0s .23s;pointer-events:none
+}
+body:is([data-shape=line],[data-shape=face]) #rail.fromBottom #arrivals{inset:auto 0 46px;padding:8px 8px 1px}
+body:is([data-shape=line],[data-shape=face]) #rail.fromRight #arrivals{left:auto}
+body:is([data-shape=line],[data-shape=face]) #rail #arrivals>div{display:none}
+body[data-shape=line] #rail[data-preview]{box-shadow:0 12px 36px #17332614,0 2px 6px #132d2409;border-radius:21px}
+body[data-shape=line] #rail[data-preview] #arrivals{visibility:visible;pointer-events:auto;transition-delay:0s}
+body[data-shape=line] #rail[data-preview] .face{background:#234239}
+body:is([data-shape=line],[data-shape=face]) #arrivals button{
+  opacity:0;transform:translateY(-5px);transition:opacity .14s,transform .21s var(--ease),background .15s
+}
+body:is([data-shape=line],[data-shape=face]) #rail.fromBottom:not([data-preview]) #arrivals button.tinyRow{transform:translateY(5px)}
+body:is([data-shape=line],[data-shape=face]) #arrivals button.tinyRow{height:40px;padding:8px 9px;border-radius:10px}
+body:is([data-shape=line],[data-shape=face]) #viewQueue{
+  display:flex;gap:5px;justify-content:flex-start;font-size:12px;color:#4b7164;height:36px;padding:8px 10px;width:100%
+}
+#viewQueue svg{width:13px}
+body[data-shape=line] #rail[data-preview] #arrivals button{
+  opacity:1;transform:none;transition:opacity .22s var(--delay),transform .29s var(--ease) var(--delay),background .15s
+}
+#arrivals button:nth-child(2){--delay:50ms}
+#arrivals button:nth-child(3){--delay:80ms}
+#arrivals button:nth-child(4){--delay:110ms}
+#viewQueue{--delay:135ms}
 #rail .filters{margin-bottom:10px}
 #rail .filters button{flex:1;font-size:12px;white-space:nowrap;padding:6px 4px}
 .summaryRows p,#doneSheet p{color:#707b74;font-size:12px;line-height:1.5;margin:10px 7px}
