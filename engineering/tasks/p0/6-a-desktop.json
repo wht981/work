@@ -1,0 +1,16 @@
+{
+  "branch": "p0/6-a-desktop",
+  "issue": 6,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-a-desktop",
+  "goal": "验证桌面技术选型与进程边界",
+  "acceptance": "保存草稿后重启仍可恢复，非法写入被可信进程拒绝",
+  "scope": [
+    "engineering/p0/A/"
+  ],
+  "depends": [],
+  "evidence": "A1 入口与复跑见 engineering/p0/A/HANDOFF.md。macOS arm64，Electron 45.8.2。npm run typecheck、npm run package 均通过。开发版与包内 npm test 各 2/2，通过退出后独立查库、跨 PID 恢复、单实例、主进程拒写、锁冲突重试和损坏副本恢复。",
+  "risks": "仅显式保存。系统中文候选窗未人工实测，未测其他平台、断电、大库、签名分发。严格离线重装缺 npm 缓存。仅单行实验，无旧版升级；Tauri 仅文档比较。",
+  "next": "独立审查按 HANDOFF.md 复跑两种入口。本人试保存、退出重开及模拟非法写入，再决定 00 是否沿用 Electron 单写入者。完整模型交 B。"
+}

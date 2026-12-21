@@ -1,0 +1,40 @@
+:root {
+  font: 15px/1.6 -apple-system, "PingFang SC", sans-serif;
+  color: #172c43;
+  background: #f7f9fc;
+  --blue: #2556b7;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 760px; margin: auto; padding: clamp(20px, 5vw, 38px) }
+header, .actions, footer { display: flex; align-items: center; gap: 14px }
+svg { color: var(--blue); flex-shrink: 0 }
+h1 { margin: 0; font-size: 21px; line-height: 1.4 }
+p, small, span { color: #53677f }
+p { margin: 14px 0 24px }
+label { font-weight: 600 }
+textarea {
+  display: block; resize: none; width: 100%; height: max(145px, calc(100vh - 346px));
+  border: 1px solid #c2cfe0; border-radius: 10px; margin: 9px 0 14px;
+  font: 17px/1.85 "PingFang SC", sans-serif; padding: 13px 16px;
+  color: inherit; caret-color: var(--blue);
+}
+textarea::placeholder { color: #73849a }
+:focus-visible { outline: 2px solid #527dd1; outline-offset: 2px }
+.actions { justify-content: space-between }
+span { font-size: 13px }
+button {
+  flex-shrink: 0; background: var(--blue); color: white; font-weight: 500; line-height: 1.5;
+  font-family: inherit; font-size: 14px; border: 0; border-radius: 8px;
+  padding: 9px 14px; cursor: pointer;
+}
+button:disabled { background: #dce5f5; color: #53677f; cursor: default }
+button:enabled:hover { filter: brightness(.85) }
+kbd { margin-left: 6px; font: inherit; font-size: 12px }
+footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #d6e0ef }
+footer button { background: transparent; color: var(--blue); padding: 5px 0 }
+@media (max-width: 450px) {
+  textarea { height: max(132px, calc(100vh - 382px)) }
+  footer { align-items: start; flex-direction: column; gap: 2px }
+  kbd { display: none }
+}
