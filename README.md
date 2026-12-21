@@ -4,7 +4,7 @@
 
 2026-12-21 · 当前进入 P0 并行调研与原型验证。本人负责架构取舍和最终验收，AI 分头调研、实现、自测和集成。技术栈仍是提案。
 
-**现在开工**　[AI 会话协议](AGENTS.md) · [Git 规范与安装](engineering/GIT.md) · [首批六个会话与可复制提示词](engineering/FIRST-WAVE.md) · [P0–P4 开发计划](engineering/DELIVERY.md) · [边开发边验证](engineering/VALIDATION.md)
+**现在开工**　[AI 会话协议](AGENTS.md) · [Git 规范与安装](engineering/GIT.md) · [阶段编号与推进决定](engineering/STAGES.md) · [P0 九项分工与会话提示词](engineering/FIRST-WAVE.md) · [P0–P4 开发计划](engineering/DELIVERY.md) · [边开发边验证](engineering/VALIDATION.md)
 
 ## 并行开发入口
 
