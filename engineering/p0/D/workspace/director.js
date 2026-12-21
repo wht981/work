@@ -3,7 +3,7 @@
 window.queuePanel = (() => {
   const rows=$('trayRows'), tree=$('tree'), sheets=$('sheets');
   const tabs=[$('sessionTab'),$('taskTab')], simulate=$('simulate');
-  const panels=[tree,$('tray')];
+  const panels=[$('sessionSheet'),$('tray')];
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   let active=0, treeScroll=0, taskScroll=0, returnId, returnScroll;
   let queue=[], notice='', pending=null, readyToDeliver=false;

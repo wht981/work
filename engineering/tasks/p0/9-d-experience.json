@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D7 链接和实录见 engineering/p0/D/HANDOFF.md。左栏复用项目会话树与 Director 队列。check-director.cjs 和 check.cjs 四档无头 Chrome 通过，覆盖悬浮、收回、点击、滚动、键盘、草稿恢复、模拟交付及看板。41+2 项仓库检查通过。",
-  "risks": "本地模拟，刷新重置。未测实体触屏、系统输入法、Safari 或真实 Agent。独立审查和本人验收待进行。",
-  "next": "观察左栏折叠页签是否容易发现，以及悬浮展开和收回的节奏是否合适。"
+  "evidence": "D8 界面见 engineering/p0/D/workspace/index.html，新建会话与搜索归入会话页签。新增归属和操作断言，两套脚本四档无头 Chrome 通过，保护和静默检查 41+2 通过。",
+  "risks": "页面仍为本地模拟，未测真实输入法、触屏、Safari 和 Agent。未独立审查或本人验收。",
+  "next": "试用会话页签入口。任务机制的研究结论单独记录，暂不实现新生命周期。"
 }

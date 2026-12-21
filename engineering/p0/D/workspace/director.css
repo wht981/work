@@ -4,7 +4,6 @@
   background:#eef0ef;padding:0;border-color:#e5e7e6
 }
 #rail .brand{padding:0 16px 0 21px;height:60px}
-#rail>nav{padding:0 12px 15px}
 #switcher{display:flex;align-items:flex-end;flex:none;margin:0 10px;gap:3px;height:39px;isolation:isolate}
 #switcher button{
   --fill:#e1e5e3;position:relative;height:35px;flex:0 0 48px;gap:0;overflow:visible;
@@ -39,15 +38,16 @@
   }
 }
 #taskTab.lit[aria-selected=false] b{position:absolute;right:9px;top:7px;background:#d59835;width:6px;height:6px;border-radius:50%}
-#sheets,#tray{display:flex;flex-direction:column;flex:1;min-height:0}
+#sheets,#sessionSheet,#tray{display:flex;flex-direction:column;flex:1;min-height:0}
 #sheets{background:var(--paper);position:relative;overflow:hidden}
-#tree{padding:11px 12px 14px}
+#tree{padding:10px 12px 14px}
+#sessionSheet nav{margin:0 12px;padding:12px 0 10px;border-bottom:1px solid var(--line)}
 #tree .caption:first-child{margin-top:0}
 #rail .help{flex:none;padding:11px 20px 14px;margin:0;background:var(--paper);border-radius:0}
 #rail .help:hover{background:#e9edeb}
 #tray nav{padding:12px 12px 0}
-#tray nav .ic{width:16px}
-#tray nav button{font-size:13px;font-weight:460}
+#sheets nav .ic{width:16px}
+#sheets nav button{font-size:13px;font-weight:460}
 .trayTop,#handoff,#tray h3{display:flex;align-items:center;gap:8px;flex:none}
 .trayTop{margin:11px 20px 4px;padding:15px 1px 6px;border-top:1px solid #e8ebe9;font-weight:560;font-size:13px}
 .trayTop .face{width:19px;height:19px;gap:3px}

@@ -14,16 +14,18 @@
 <body>
 <aside id="rail" aria-label="会话与任务">
   <div class="brand"><i class="face"></i>Work<button data-do="toggle" aria-label="收起侧栏" data-icon="rail"></button></div>
-  <nav>
-    <button data-do="newChat" data-icon="write">新建会话</button>
-    <button data-do="search" data-icon="search">搜索<kbd>⌘ K</kbd></button>
-  </nav>
   <div id="switcher" role="tablist" aria-label="左栏列表">
-    <button role="tab" id="sessionTab" aria-selected="true" aria-controls="tree" data-icon="chat"><span>会话列表</span></button>
+    <button role="tab" id="sessionTab" aria-selected="true" aria-controls="sessionSheet" data-icon="chat"><span>会话列表</span></button>
     <button role="tab" id="taskTab" aria-selected="false" aria-controls="tray" tabindex="-1" data-icon="tasks"><span>任务列表</span><b></b></button>
   </div>
   <div id="sheets">
-    <div id="tree" role="tabpanel" aria-labelledby="sessionTab"></div>
+    <section id="sessionSheet" role="tabpanel" aria-labelledby="sessionTab">
+      <nav>
+        <button data-do="newChat" data-icon="write">新建会话</button>
+        <button data-do="search" data-icon="search">搜索<kbd>⌘ K</kbd></button>
+      </nav>
+      <div id="tree"></div>
+    </section>
     <section id="tray" role="tabpanel" aria-labelledby="taskTab" hidden>
       <nav>
         <button data-do="tasks" id="tasks" data-icon="board">全部任务</button>

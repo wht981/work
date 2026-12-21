@@ -30,6 +30,10 @@ async function check(p) {
   const selected=sel=>loc(sel).getAttribute('aria-selected');
   const tabWidth=sel=>loc(sel).evaluate(el=>el.clientWidth);
   const labelShown=sel=>loc(sel+' span').evaluate(el=>getComputedStyle(el).opacity==='1'&&el.clientWidth>=el.scrollWidth);
+  const controls=loc('#sessionSheet nav button');
+  assert.deepEqual(await controls.evaluateAll(els=>els.map(e=>e.dataset.do)),['newChat','search']);
+  assert.equal(await controls.first().isVisible(),true);
+  assert.equal(await loc('#rail > nav').count(),0);
   const original=await loc('#tree').boundingBox();
   assert.equal(await loc('#rail [role=tab]').count(),2);
   assert.equal(await loc('#director').count(),0);
@@ -54,6 +58,8 @@ async function check(p) {
   assert.ok(await tabWidth('#sessionTab')<=50);
   assert.ok(await labelShown('#taskTab'));
   assert.equal(await loc('#tree').isVisible(),false);
+  assert.equal(await controls.first().isVisible(),false);
+  assert.equal(await controls.last().isVisible(),false);
   assert.deepEqual(await order(),['WK-42','WK-45','AT-19']);
   const box=await loc('#tray').boundingBox();
   assert.ok(box.x>=0&&box.y>=0&&box.y+box.height<=height&&box.x+box.width<=width);
@@ -102,6 +108,15 @@ async function check(p) {
   assert.match(await loc('#title').innerText(),/输入框与快捷键/);
   await click('#back');
   await restored();
+  await reveal();
+  await click('#sessionSheet nav [data-do=search]');
+  await p.fill('#query','快捷键');
+  assert.ok(await loc('#results [data-do=session]').count()>0);
+  await key('Escape');
+  await click('#sessionSheet nav [data-do=newChat]');
+  await p.fill('#field','新的会话样例');
+  await click('#modal [type=submit]');
+  assert.match(await loc('#title').innerText(),/新的会话样例/);
   assert.deepEqual(errors,[]);
   console.log('PASS',width,height);
 }
