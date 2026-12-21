@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Work Git policy. Only depends on Git and Python 3.9+."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+P0 = dict(zip(("p0/a-desktop", "p0/b-records", "p0/c-codex", "p0/d-experience",
+               "p0/e-references", "p0/f-validation"), "ABCDEF"))
+SCOPES = {branch: (f"engineering/p0/{letter}/",) for branch, letter in P0.items()}
+SCOPES.update({
+    "feature/return-to-reading": ("ui/",),
+    "feature/evidence-and-decisions": ("core/",),
+    "integration/codex-read-only": ("adapters/codex/",),
+    "docs/p0-review": ("engineering/p0/REVIEW.md",),
+})
+BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci)/[a-z0-9]+(?:-[a-z0-9]+)*")
+SUBJECT = re.compile(r"(feat|fix|docs|test|refactor|build|ci|perf|style|chore|revert)(\([a-z0-9._/-]+\))?!?: \S.*")
+HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
+SENSITIVE = {".env", ".npmrc", ".netrc", ".pypirc", "id_rsa", "id_ed25519",
+             "credentials.json", "auth.json", "credentials", ".git-credentials"}
+SECRET = re.compile(rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-proj-)[0-9A-Za-z_-]{30,}")
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit("Work Git: " + message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def value(*args):
+    return os.fsdecode(git(*args)).strip()
+
+
+def exists(ref):
+    return subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def ancestor(old, new):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", old, new]).returncode == 0
+
+
+def check_branch(branch):
+    require(branch in SCOPES or BRANCH.fullmatch(branch),
+            f"禁止在 {branch or 'detached HEAD'} 提交。请使用任务分支，见 engineering/GIT.md。")
+
+
+def check_subject(subject):
+    require(SUBJECT.fullmatch(subject), "提交标题应为 type(scope): 简要说明，收到 " + repr(subject))
+
+
+def check_path(branch, path):
+    allowed = SCOPES.get(branch)
+    if allowed:
+        require(any(path.startswith(p) if p.endswith("/") else path == p for p in allowed),
+                f"{branch} 越界修改 {path!r}，只允许 {allowed}")
+    elif path.startswith("engineering/p0/"):
+        require(branch.startswith("integration/"), "P0 交付必须使用指定分支")
+    if branch.startswith(("feature/", "fix/", "test/", "refactor/")):
+        require(not path.startswith((".github/", "tools/git_guard/")) and
+                path not in {"AGENTS.md", "package.json", "package-lock.json",
+                             "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"},
+                f"公共配置 {path} 由集成会话管理")
+
+
+def check_diff(branch, *revisions):
+    # Treat renames as deletion plus creation so both paths are checked.
+    args = ["diff", "--no-ext-diff", "--no-renames", *revisions]
+    git(*args, "--check", "--")
+    paths = git(*args, "--name-only", "-z", "--").split(b"\0")
+    for raw in filter(None, paths):
+        check_path(branch, os.fsdecode(raw))
+    for raw in filter(None, git(*args, "--name-only", "--diff-filter=ACMT", "-z", "--").split(b"\0")):
+        path = os.fsdecode(raw)
+        parts = path.lower().split("/")
+        name = parts[-1]
+        require(not set(parts).intersection({"node_modules", ".venv", "__pycache__", ".ssh", ".aws"}),
+                f"禁止提交本地依赖或凭证目录 {path!r}")
+        require(name not in SENSITIVE and not name.endswith((".p12", ".pfx", ".key", ".pem")) and
+                (not name.startswith(".env.") or name in {".env.example", ".env.template"}),
+                f"疑似敏感文件 {path!r}")
+    patch = git(*args, "--no-textconv", "--unified=0", "--")
+    require(not any(line.startswith(b"+") and SECRET.search(line) for line in patch.splitlines()),
+            "新增内容疑似包含令牌或私钥，请改为脱敏样例")
+
+
+def check_range(branch, base, head):
+    check_branch(branch)
+    start = value("merge-base", base, head)
+    for sha in value("rev-list", "--no-merges", f"{start}..{head}", f"^{base}").splitlines():
+        check_subject(value("show", "-s", "--format=%s", sha))
+        check_diff(branch, sha + "^", sha)
+    check_diff(branch, start, head)
+    if branch in P0:
+        handoff = f"engineering/p0/{P0[branch]}/HANDOFF.md"
+        require(exists(f"{head}:{handoff}") and git("show", f"{head}:{handoff}").strip(),
+                f"交付前请补齐 {handoff}")
+
+
+def check_push():
+    branch = value("branch", "--show-current")
+    for line in sys.stdin:
+        source, sha, target, old = line.split()
+        require(target != "refs/heads/main", "禁止直接推送或删除 main，请走 PR")
+        require(set(sha) != {"0"}, "禁止推送删除操作")
+        check_branch(branch)
+        require(target == "refs/heads/" + branch and sha == value("rev-parse", "HEAD"),
+                "只允许当前任务 HEAD 推送到同名分支")
+        require(set(old) == {"0"} or ancestor(old, sha), "禁止非快进推送，请先同步")
+        base = "refs/remotes/origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
+        check_range(branch, base, sha)
+
+
+def check_refs(phase):
+    if phase != "prepared":
+        return
+    for line in sys.stdin:
+        old, new, ref = line.split()
+        if ref != "refs/heads/main":
+            continue
+        require(set(new) != {"0"}, "禁止删除本地主线")
+        require(exists("refs/remotes/origin/main") and new == value("rev-parse", "refs/remotes/origin/main")
+                and (set(old) == {"0"} or ancestor(old, new)),
+                "本地 main 只允许快进到已获取的 origin/main")
+
+
+def install(verify):
+    # All worktrees share a stable copy. Switching to an old branch cannot remove the hooks.
+    common = Path(value("rev-parse", "--git-common-dir")).resolve()
+    target = common / "work-hooks"
+    configured = subprocess.run(["git", "config", "--get", "core.hooksPath"],
+                                capture_output=True, text=True).stdout.strip()
+    require(not configured or configured == str(target), "已有其他 hooksPath，请先人工核对")
+    if not configured:
+        hooks = common / "hooks"
+        require(not any((hooks / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
+    files = {"guard.py": Path(__file__).read_bytes()}
+    for hook in HOOKS:
+        files[hook] = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'.encode()
+    if not verify:
+        target.mkdir(exist_ok=True)
+        for name, content in files.items():
+            temp = target / f".{name}.{os.getpid()}"
+            temp.write_bytes(content)
+            temp.chmod(0o755)
+            temp.replace(target / name)
+        git("config", "--local", "core.hooksPath", str(target))
+    require(value("config", "--get", "core.hooksPath") == str(target), "Git Hooks 未启用")
+    for name, content in files.items():
+        path = target / name
+        require(path.is_file() and os.access(path, os.X_OK) and path.read_bytes() == content,
+                f"{name} 缺失或版本不一致，请从已核对的主线重新安装")
+    print("Work Git hooks OK:", target)
+
+
+def main(action, *args):
+    if action in ("install", "doctor"):
+        install(action == "doctor")
+    elif action in ("pre-commit", "pre-merge-commit"):
+        branch = value("branch", "--show-current")
+        check_branch(branch)
+        check_diff(branch, "--cached")
+    elif action == "commit-msg":
+        subject = Path(args[0]).read_text().split("\n", 1)[0]
+        if not (exists("MERGE_HEAD") and subject.startswith("Merge ")):
+            check_subject(subject)
+    elif action == "pre-push":
+        check_push()
+    elif action == "reference-transaction":
+        check_refs(args[0])
+    elif action == "range":
+        check_range(*args)
+    else:
+        raise SystemExit("usage: guard.py install | doctor | range BRANCH BASE HEAD")
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except subprocess.CalledProcessError as exc:
+        if exc.output:
+            sys.stderr.buffer.write(exc.output)
+        sys.exit(exc.returncode)

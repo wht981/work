@@ -1,0 +1,37 @@
+name: Work Git policy
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: work-git-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the submitted history against the base policy
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          if git cat-file -e "$BASE:tools/git_guard/guard.py" 2>/dev/null; then
+            git show "$BASE:tools/git_guard/guard.py" > "$RUNNER_TEMP/base-guard.py"
+            python3 "$RUNNER_TEMP/base-guard.py" range "$BRANCH" "$BASE" "$HEAD_SHA"
+          fi
+          python3 tools/git_guard/guard.py range "$BRANCH" "$BASE" "$HEAD_SHA"
+          git diff --check "$BASE" HEAD
+      - name: Run isolated Git hook tests on the merge candidate
+        run: python3 tools/git_guard/test_guard.py
