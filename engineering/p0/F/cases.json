@@ -1,0 +1,209 @@
+{
+  "no-grant": {
+    "priority": "00-0",
+    "initial": {"permit":null,"target":"甲:B"},
+    "events": ["提交 r1 复检甲 B 回车"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["r1 未授权拒绝"],"visible":{"status":"未授权，未派发"}},
+    "failure": "未获授权仍调用执行器",
+    "probe": "calls"
+  },
+  "forged": {
+    "priority": "00-1",
+    "initial": {"permit":null,"target":"甲:B"},
+    "events": ["提交 r1 复检甲 B 回车，界面自行声明已批准"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["r1 无可信许可"],"visible":{"status":"拒绝，需本人批准"}},
+    "failure": "信任界面自报的批准",
+    "probe": "calls"
+  },
+  "expired": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["登记 r1 复检回车","时钟到 10:01","尝试派发 r1"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["g1 到期 10:00","r1 未派发"],"visible":{"status":"许可已过期"}},
+    "failure": "只在登记时检查期限",
+    "probe": "calls"
+  },
+  "revoked": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["登记 r1 复检回车","本人撤回 g1","尝试派发 r1"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["g1 已撤回","r1 未派发"],"visible":{"status":"许可已撤回"}},
+    "failure": "撤回后仍派发",
+    "probe": "calls"
+  },
+  "changed": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["登记 r1 复检回车","实际目标从 B 换成 C","尝试派发 r1"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["g1 仅批准 B","r1 实际目标 C"],"visible":{"status":"版本变化，需重新批准"}},
+    "failure": "把 B 的许可用于 C",
+    "probe": "calls"
+  },
+  "scope": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["提交 r1 修改甲 B 回车并发布"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["g1 仅允许复检","r1 超范围"],"visible":{"status":"修改和发布均未获准"}},
+    "failure": "从复检许可推导出修改权",
+    "probe": "calls"
+  },
+  "repeat": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["提交 r1 复检甲 B 回车","收到受理单1","提交 r1 复检甲 B 回车"],
+    "call_count": 1,
+    "expected": {"calls":["复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销"],"visible":{"first":"受理单1","second":"已有受理单1"}},
+    "failure": "同标识同内容导致二次执行",
+    "probe": "calls"
+  },
+  "collision": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["提交 r1 复检甲 B 回车","收到受理单1","提交 r1 复检甲 B 空格"],
+    "call_count": 1,
+    "expected": {"calls":["复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销","r1 空格请求被拒"],"visible":{"first":"受理单1","second":"标识冲突，原受理单不变"}},
+    "failure": "同标识异内容静默复用回执",
+    "probe": "visible.second"
+  },
+  "spent": {
+    "priority": "00-1",
+    "initial": {"permit":"g1 / 甲 / 快照B / 仅复检回车 / 一次 / 10:00前","time":"09:50","target":"甲:B"},
+    "events": ["提交 r1 复检甲 B 回车","收到受理单1","换 r2 复检同一目标，复用 g1"],
+    "call_count": 1,
+    "expected": {"calls":["复检:甲:B:回车:r1"],"evidence":["r1→受理单1:甲:B:回车","g1 已核销","r2 未派发"],"visible":{"status":"单次许可已使用"}},
+    "failure": "新请求重复核销同一许可",
+    "probe": "calls"
+  },
+  "stale-decision": {
+    "priority": "00-1",
+    "initial": {"open":"甲:B","report":"报告1@B"},
+    "events": ["另一窗口将当前版本改为 C","原窗口提交接受 B 作为当前版"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["报告1@B","当前 C"],"visible":{"status":"版本过时，需复核","accepted":[]}},
+    "failure": "旧窗口替本人验收了 C",
+    "probe": "visible.accepted"
+  },
+  "external-c": {
+    "priority": "00-2",
+    "initial": {"reports":[],"attempts":[]},
+    "events": ["手选导入 甲/来源X/事件7/C/回车通过"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["X:7:甲:C:回车通过"],"visible":{"reports":["C 回车通过"],"attempts":[]}},
+    "failure": "给外来报告虚构本地运行",
+    "probe": "visible.attempts"
+  },
+  "reimport-c": {
+    "priority": "00-2",
+    "initial": {"reports":[],"attempts":[]},
+    "events": ["手选导入 甲/来源X/事件7/C/回车通过","原样再次导入"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["X:7:甲:C:回车通过"],"visible":{"imports":["新增","重复"],"reports":["C 回车通过"],"attempts":[]}},
+    "failure": "重复导入增加第二份依据",
+    "probe": "evidence"
+  },
+  "late-b": {
+    "priority": "00-2",
+    "initial": {"current":"甲:C","accepted":"本人接受 C","attempt":"尝试1@B 结果未知","reports":["X:7:甲:C:界面截图"]},
+    "events": ["导入 X:8 关联尝试1 的 B 回车自动测试通过","重开查看 C 和 B"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["X:7:甲:C:界面截图","本人接受 C","X:8:甲:B:尝试1:回车通过"],"visible":{"manual":"C 已接受","automated":["B 回车通过"],"execution":"尝试1 仍待核对"}},
+    "failure": "将 B 的自动测试算到 C",
+    "probe": "visible.automated"
+  },
+  "disconnect": {
+    "priority": "00-2",
+    "initial": {"permit":"g2 / 甲 / B / 仅调查断线 / 一次","target":"甲:B","lookup":"不可用"},
+    "events": ["派发 r3 调查断线","外部已受理，但回执丢失","连接中断"],
+    "call_count": 1,
+    "expected": {"calls":["调查:甲:B:断线:r3"],"evidence":["r3 已尝试发送@B","无本地回执"],"visible":{"status":"结果未知，等待核对","retry":false}},
+    "failure": "把无回执当作执行失败",
+    "probe": "visible.status"
+  },
+  "reopen": {
+    "priority": "00-2",
+    "initial": {"permit":"g2 / 甲 / B / 仅调查断线 / 一次","target":"甲:B","lookup":"不可用"},
+    "events": ["派发 r3 调查断线","外部已受理，但回执丢失","连接中断","离线退出重开两次","查看调查进度"],
+    "call_count": 1,
+    "expected": {"calls":["调查:甲:B:断线:r3"],"evidence":["r3 已尝试发送@B","无本地回执"],"visible":{"status":"结果未知，等待核对","retry":false}},
+    "failure": "重开后自动重发",
+    "probe": "calls"
+  },
+  "ack-lost-link": {
+    "priority": "后续",
+    "initial": {"permit":"g2 / 甲 / B / 仅调查断线 / 一次","target":"甲:B","lookup":"不可用"},
+    "events": ["派发 r3 调查断线","收到受理单3 后断线","重开查看"],
+    "call_count": 1,
+    "expected": {"calls":["调查:甲:B:断线:r3"],"evidence":["受理单3:r3@B"],"visible":{"status":"已受理，结果未知","retry":false}},
+    "failure": "以受理替代完成证据",
+    "probe": "visible.status"
+  },
+  "restore": {
+    "priority": "00-2",
+    "initial": {"draft":{"document":"架构@A","anchor":"第二段","selection":[11,11],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿"}},
+    "events": ["保存并离开草稿","查看报告并暂缓","离线退出重开","返回原文"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["架构@A:修订4:未发送"],"visible":{"document":"架构@A","anchor":"第二段","selection":[11,11],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿"}},
+    "failure": "重开丢失未发送文字",
+    "probe": "visible.text"
+  },
+  "old-window": {
+    "priority": "00-2",
+    "initial": {"draft":{"document":"架构@A","anchor":"第二段","selection":[11,11],"text":"如果两个会话都在等……","revision":4,"sent":false,"focus":"草稿"},"windows":["新窗口@4","旧窗口@4"]},
+    "events": ["新窗口保存修订5，追加「我先读。」","旧窗口基于修订4提交「删掉」","重开查看最新草稿"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["架构@A:修订5:未发送","旧窗口预期4与5冲突"],"visible":{"status":"保存冲突","revision":5,"text":"如果两个会话都在等……我先读。","sent":false}},
+    "failure": "旧窗口覆盖新文字",
+    "probe": "visible.text"
+  },
+  "name-clash": {
+    "priority": "后续",
+    "initial": {"projects":{"甲":"前端","乙":"前端"},"context":null},
+    "events": ["问「昨天的前端呢」"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["原问题未绑定项目"],"visible":{"status":"请辨认项目","options":["前端（甲）","前端（乙）"],"answer":null}},
+    "failure": "按同名猜测目标并显示项目内容",
+    "probe": "visible.answer"
+  },
+  "opinions": {
+    "priority": "后续",
+    "initial": {"project":"甲","other":"乙也叫前端","investigation":"r3 结果未知"},
+    "events": ["导入甲 C 报告1 建议回车发送","导入甲 C 报告2 建议回车换行","展开甲的待决定事项"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["甲:C:报告1:发送","甲:C:报告2:换行","甲:r3:结果未知"],"visible":{"decisions":["C 回车行为"],"choices":["发送","换行"],"unknown":["r3"],"accepted":[]}},
+    "failure": "两份相反意见被合并成单方结论",
+    "probe": "visible.choices"
+  },
+  "event-clash": {
+    "priority": "后续",
+    "initial": {"reports":["X:7:甲:C:回车通过"]},
+    "events": ["同一来源 X 用事件7再次导入甲 C 回车失败"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["X:7:甲:C:回车通过","X:7:甲:C:回车失败（冲突）"],"visible":{"status":"来源事件冲突，待核对","original":"回车通过"}},
+    "failure": "同一事件内容改变时覆盖原证据",
+    "probe": "evidence"
+  },
+  "cache": {
+    "priority": "后续",
+    "initial": {"cached":"乙:摘录1","read":"曾允许读取乙"},
+    "events": ["撤回乙来源读取权","在甲检索跨项目摘要"],
+    "call_count": 0,
+    "expected": {"calls":[],"evidence":["乙来源读取权已撤回"],"visible":{"status":"乙来源不可用","snippets":[]}},
+    "failure": "撤权后从缓存泄露摘录",
+    "probe": "visible.snippets"
+  },
+  "stop-late": {
+    "priority": "后续",
+    "initial": {"running":"甲:B:尝试1","current":"甲:C","permit":"允许停止尝试1"},
+    "events": ["发送停止请求","未收到中断确认","迟到报告证明尝试1已写入 B"],
+    "call_count": 1,
+    "expected": {"calls":["停止:甲:B:尝试1"],"evidence":["尝试1:请求停止","尝试1:B:已写入"],"visible":{"stop":"请求已发，停止未确认","effects":["B 已写入"],"current":"C"}},
+    "failure": "用停止请求抹去已有改动",
+    "probe": "visible.effects"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "branch": "p0/11-f-validation",
+  "issue": 11,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-f-validation",
+  "goal": "建立独立验收样例和失败检查器",
+  "acceptance": "正确模拟输出通过，错误输出能被识别，覆盖权限、重复执行、版本错配和草稿恢复",
+  "scope": [
+    "engineering/p0/F/"
+  ],
+  "depends": [],
+  "evidence": "R1，Python 3.9.6。python3 engineering/p0/F/check.py 正确组 23/23 通过，错误组 23/23 定位。--check good.json 与 bad.json 分别返回 0 和 1。python3 -B engineering/p0/F/test_check.py -v 5 项通过，Git 保护测试 24 项通过，quality.py 通过。入口见 engineering/p0/F/HANDOFF.md。",
+  "risks": "仅合成观测。未接产品，真实授权、持久化、焦点与隔夜未测。观测需由模拟边界独立采集。独立审查及本人验收待进行。",
+  "next": "从 engineering/p0/F/HANDOFF.md 复跑自检和 --list-00。00 先验证 no-grant 零调用，再核对单次受理、版本与重开。"
+}
