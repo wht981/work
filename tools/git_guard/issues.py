@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+from urllib.parse import quote
 
 REPO = "wht981/work"
 STATES = {"backlog", "ready", "in-progress", "in-review", "acceptance", "done",
@@ -44,13 +45,15 @@ def relation(body, n):
     body = body or ""
     lines = [s.strip() for s in body.splitlines() if re.fullmatch(r"(?i)(?:refs|closes) #\d+", s.strip())]
     require(lines in ([f"Refs #{n}"], [f"Closes #{n}"]), f"PR 正文需有唯一一行 Refs #{n} 或 Closes #{n}")
+    require(body.strip("\r\n").splitlines()[0] == lines[0],
+            "请将 Issue 关联放在 PR 正文首行，不可隐藏在注释或代码块中")
     final = lines[0].startswith("Closes")
     require(len(CLOSING.findall(body)) == int(final), "发现额外或错误的关闭指令")
     return final
 
 
 def api(route, payload=None, method="GET"):
-    # Only reads and idempotent label replacements. Never run issue content as commands.
+    # Only issue-label mutations and reads. Never run issue content as commands.
     cmd = ["gh", "api", "--hostname", "github.com", "-X", method, f"repos/{REPO}/{route}"]
     if payload is not None:
         cmd += ["--input", "-"]
@@ -59,6 +62,8 @@ def api(route, payload=None, method="GET"):
                               capture_output=True, text=True)
         if proc.returncode == 0:
             return json.loads(proc.stdout or "null")
+        if method == "DELETE" and "HTTP 404" in proc.stderr:
+            return None  # Verify the resulting state below, including ambiguous retries.
         if not any(s in proc.stderr for s in ("EOF", "timeout", "TLS", "connection reset")):
             break
         time.sleep(attempt + 1)
@@ -92,11 +97,16 @@ def transition(issue, new):
     require(new in STATES, "未知状态")
     require((new == "done") == (issue["state"] == "closed" and issue.get("state_reason") == "completed"),
             "只有已完成的工单才可标记 done")
-    names = {s for s in labels(issue) if not s.startswith("status:")}
-    names.add("status:" + new)
-    if names != labels(issue):
-        result = api(f"issues/{issue['number']}/labels", {"labels": sorted(names)}, "PUT")
-        require({item["name"] for item in result} == names, "状态标签写入未确认")
+    wanted = "status:" + new
+    previous = {s for s in labels(issue) if s.startswith("status:")}
+    if previous == {wanted}:
+        return
+    route = f"issues/{issue['number']}/labels"
+    if wanted not in previous:
+        api(route, {"labels": [wanted]}, "POST")
+    for old in previous - {wanted}:
+        api(route + "/" + quote(old, safe=""), method="DELETE")
+    require(status(live(issue["number"])) == new, "状态标签写入未确认，请核对并发更新")
 
 
 def claim(n):

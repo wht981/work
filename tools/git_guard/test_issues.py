@@ -34,8 +34,8 @@ class Issues(unittest.TestCase):
 
     def test_body_and_commit_references(self):
         self.assertFalse(relation("Refs #42\r\n\r\n局部", 42))
-        self.assertTrue(relation("最终交付\nCloses #42", 42))
-        for body in ["Closes #5", "Fixes #42", "no link", "Refs #42\nResolves #24",
+        self.assertTrue(relation("Closes #42\n最终交付", 42))
+        for body in ["<!--\nCloses #42\n-->", "```\nCloses #42\n```", "    Closes #42", "Closes #5", "Fixes #42", "no link", "Refs #42\nResolves #24",
                      "Closes #42\nRefs #42", "Refs #42\nFixes wht981/work#3",
                      "Refs #42\nclose https://github.com/wht981/work/issues/12"]:
             with self.assertRaises(SystemExit):
@@ -55,9 +55,11 @@ class Issues(unittest.TestCase):
 
     @patch("issues.api")
     def test_claim_preserves_type_and_cannot_claim_twice(self, api):
-        api.side_effect = [issue(state="ready"), issue()["labels"], issue()]
+        api.side_effect = [issue(state="ready"), [], None, issue(), issue()]
         claim(42)
-        self.assertEqual(api.call_args_list[1].args[1]["labels"], ["bug", "status:in-progress"])
+        self.assertEqual(api.call_args_list[1].args[1]["labels"], ["status:in-progress"])
+        self.assertEqual(api.call_args_list[1].args[2], "POST")
+        self.assertEqual(api.call_args_list[2].args[0], "issues/42/labels/status%3Aready")
         with self.assertRaises(SystemExit):
             claim(42)
         with self.assertRaises(SystemExit):
