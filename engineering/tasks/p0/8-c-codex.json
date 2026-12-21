@@ -1,0 +1,16 @@
+{
+  "branch": "p0/8-c-codex",
+  "issue": 8,
+  "status": "ready",
+  "base": "e0341d11ca1b000a43853b5f1812c8a70ca1d73e",
+  "owner": "p0-c-codex",
+  "goal": "验证 Codex 接入能力与权限边界",
+  "acceptance": "提供可复现的能力证据，只读路径无执行副作用，并有降级方案",
+  "scope": [
+    "engineering/p0/C/"
+  ],
+  "depends": [],
+  "evidence": "C1 见 engineering/p0/C/HANDOFF.md。在该目录 python3 -E -s -B test_read.py 9 项通过，python3 -E -s -B blank.py 在 macOS arm64 CLI 0.178.0 空档案复跑三次，握手成功，加载 0→0，虚构线程 -32600、明细 -32601。仓库单测 24 项和 quality.py 通过。",
+  "risks": "托管偏好同步告警，临时 SQLite 写入。已有记录读取、真实账户、执行、审批、中断、外部效果与多端断线对账未知。根应用未创建。",
+  "next": "独立复核 C1 的空档案与拒绝路径。03 先用手选报告，待 00 和另行授权后验证指定单条读取，勿用恢复兜底。"
+}
