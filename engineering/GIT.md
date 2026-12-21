@@ -25,10 +25,10 @@ git work doctor
 | `p0/6-a-desktop`、`p0/7-b-records`、`p0/8-c-codex` | 分别只写 `engineering/p0/A/`、`B/`、`C/` |
 | `p0/9-d-experience`、`p0/10-e-references`、`p0/11-f-validation` | 分别只写 `engineering/p0/D/`、`E/`、`F/` |
 | `docs/12-p0-review` | 集成会话只写 `engineering/p0/REVIEW.md` |
-| `feature/14-return-to-reading` | 01 只写 `ui/` |
-| `feature/15-evidence-and-decisions` | 02 只写 `core/`，迁移放在模块内 |
-| `integration/16-codex-read-only` | 03 只写 `adapters/codex/` |
-| `foundation/13-first-handoff`、`integration/17-overnight-return` | 00、04 由集成会话按工作单维护公共入口与契约 |
+| `feature/14-return-to-reading` | P2-A 只写 `ui/` |
+| `feature/15-evidence-and-decisions` | P2-B 只写 `core/`，迁移放在模块内 |
+| `integration/16-codex-read-only` | P2-C 只写 `adapters/codex/` |
+| `foundation/13-first-handoff`、`integration/17-overnight-return` | P1-A、P3-A 由集成会话按工作单维护公共入口与契约 |
 
 其余分支按 `类型/工单号-小写短横线主题` 命名。允许 feature、fix、test、docs、chore、refactor、foundation、integration、research 和 ci。已分工的任务使用上表的指定分支，不得换名扩大权限。普通模块改动涉及根依赖、锁文件、Git 规则、公共类型和跨模块样例时，先交集成会话处理。用任务记录为新分支声明范围。长期固定职责由集成会话维护 [SCOPES](../tools/git_guard/guard.py) 和回归测试。声明范围不代表获得业务授权。
 
