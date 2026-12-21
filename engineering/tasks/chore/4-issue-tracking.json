@@ -1,0 +1,26 @@
+{
+  "branch": "chore/4-issue-tracking",
+  "status": "ready",
+  "base": "82d29ea79716ad3130b5981cd0d6279994994346",
+  "owner": "issue-integration",
+  "goal": "以 GitHub Issue 串联并行开发、提交与验收",
+  "acceptance": "分支、任务、提交和 PR 同号，首批工单可领取，部分交付不误关，CI 和状态可验证",
+  "scope": [
+    ".github/",
+    "tools/git_guard/",
+    "AGENTS.md",
+    "README.md",
+    "engineering/ISSUES.md",
+    "engineering/GIT.md",
+    "engineering/DELIVERY.md",
+    "engineering/OWNERSHIP.md",
+    "engineering/FIRST-WAVE.md",
+    "engineering/REVIEW.md"
+  ],
+  "depends": [],
+  "authorization": "本人要求执行 Issue 管理、强制关联、阶段任务及状态自动化方案",
+  "issue": 4,
+  "evidence": "24 项测试通过，文档链接和工作流 YAML 通过。已在 GitHub 核实 5 个里程碑、P0 的 7 个子任务及实施阶段的 6 条依赖。",
+  "risks": "跨克隆领取没有分布式锁。GitHub Projects 用 Labels 展示业务状态。新状态工作流与主线只读审查脚本从合入后生效。",
+  "next": "复核本次 PR 与工单号，合入后刷新共享 Hooks 并核对主线 CI、工单自动关闭和看板。"
+}

@@ -6,6 +6,8 @@
 
 ## 当前从 P0 开始
 
+[父任务 #5](https://github.com/wht981/work/issues/5) 下有六项并行任务和 [汇总 #12](https://github.com/wht981/work/issues/12)。后续 00–04 分别对应 [#13](https://github.com/wht981/work/issues/13)、[#14](https://github.com/wht981/work/issues/14)、[#15](https://github.com/wht981/work/issues/15)、[#16](https://github.com/wht981/work/issues/16)、[#17](https://github.com/wht981/work/issues/17)。编号与关联规则见 [Issue 流程](ISSUES.md)。
+
 [首批会话任务书和提示词](FIRST-WAVE.md)可直接分发。A 至 F 均无前置依赖。集成工作可以由原规划会话承担，收到汇总请求时读取各工作树里的交付记录。没有常驻调度器，也不假定会话能互相看到聊天。
 
 | 阶段 | 可以同时推进的工作 | 可验收的结果和后续依赖 |
@@ -25,7 +27,7 @@
 3. **一句话反馈。** 例如“D 采用并排版，窄窗改成浮层，重测中文输入后再给我看”。D 负责复测。集成会话根据本人明确反馈记录适用版本、决定和受影响工作。其他会话在下一次开工或同步时读取更新。
 4. **分开记录事实。** 交付可试、自动测试通过、本人验收、允许发布分别记录。缺少回执就标未知。未决定的提案不得变成其他模块的强制依赖。
 
-P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首次在独立的 `docs/p0-review` 工作树汇总到 `engineering/p0/REVIEW.md`，逐项注明来源路径、基线、验证情况、待决定事项和本人已确认的结论。P1 由集成会话把确认的约定落实到公共契约和主线文档，实验代码按需移植。工作树、分支、Issue 与 PR 均按实际状态记录。
+P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首次在独立的 `docs/12-p0-review` 工作树汇总到 `engineering/p0/REVIEW.md`，逐项注明来源路径、基线、验证情况、待决定事项和本人已确认的结论。P1 由集成会话把确认的约定落实到公共契约和主线文档，实验代码按需移植。工作树、分支、Issue 与 PR 均按实际状态记录。
 
 ## P1 要确定的公共约定
 
@@ -45,7 +47,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 ### 00　先让一个本地交接穿过真实边界
 
-**分支**　foundation/first-handoff　　**负责人**　集成聊天　　**依赖**　P0 中本人已确认的桌面方案、首条体验和最小数据及权限边界
+**分支**　foundation/13-first-handoff　　**负责人**　集成聊天　　**依赖**　P0 中本人已确认的桌面方案、首条体验和最小数据及权限边界
 
 - 负责应用入口、最小桌面外壳、共享样本、根配置、检查命令和第一笔本地存取。把三条测试交接中的一条真实显示出来，能够返回和重开。
 - 锁定第一个拒绝样例。没有授权时，本地进程拒绝执行，模拟接入收到零次调用。重复请求、不同内容沿用同一标识和失效版本都有明确结果。
@@ -55,7 +57,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 ### 01　插问后还能接着写刚才那句话
 
-**分支**　feature/return-to-reading　　**负责人**　现场聊天　　**依赖**　00
+**分支**　feature/14-return-to-reading　　**负责人**　现场聊天　　**依赖**　00
 
 - 只负责 ui/ 和本目录测试。用固定响应覆盖已有结果、同名项目、迟到答复、缺失依据和调用不可用。
 - 真实窗口中，键盘和指针都能打开依据、纠正对象、暂缓和返回。窄窗与大字号下保留草稿、锚点与焦点。原材料变化时明确提示，不能把旧锚点套给新段落。
@@ -63,7 +65,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 ### 02　把重叠的报告变成一个有依据的判断
 
-**分支**　feature/evidence-and-decisions　　**负责人**　工作记录聊天　　**依赖**　00
+**分支**　feature/15-evidence-and-decisions　　**负责人**　工作记录聊天　　**依赖**　00
 
 - 只负责 core/、数据库迁移及本目录测试。按范围读取、保留纠正、记录等待和版本。让 Director 用简单的明确关系提出一个候选判断。
 - 两份报告共享决定时可以合并展示，意见相反时两份依据都可见。支持人拆开。未知项目先澄清，暂缓后不立即再次邀请。
@@ -71,7 +73,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 ### 03　用真实 Codex 证明读取和复检的界线
 
-**分支**　integration/codex-read-only　　**负责人**　接入聊天　　**依赖**　00
+**分支**　integration/16-codex-read-only　　**负责人**　接入聊天　　**依赖**　00
 
 - 只负责 adapters/codex/ 和本目录测试。使用独立临时档案和脱敏样例。分别核实能力探测、读指定历史、受限新执行、审批、中断和断线对账。
 - 读取没有触发恢复或执行。主动批准的复检没有外带论文内容、其他账户数据或额外目录。隔离无法保证时，给出明确失败并保留查询功能。
@@ -80,7 +82,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 ### 04　轮流验收多份交付，随时回到原处
 
-**分支**　integration/overnight-return　　**负责人**　集成聊天　　**依赖**　01、02，真实复检另需 03
+**分支**　integration/17-overnight-return　　**负责人**　集成聊天　　**依赖**　01、02，真实复检另需 03
 
 - 负责 app/、可信授权与派发、端到端验收和证据。01 与 02 就绪时先试不用客户端的路径。03 只在已证明的范围内开放。
 - 注入断线、迟到、用户临时改主意和外部版本变化。本人能退回一项、暂缓另一项、退出重开。记录尚不能承诺的能力。
@@ -90,7 +92,7 @@ P0 产物留在各自工作树的 `engineering/p0/<字母>/`。集成会话首�
 
 开工和交付遵循 [AI 会话协议](../AGENTS.md) 与 [Git 规范](GIT.md)。主工作树仅同步主线和只读核对。P0 默认在各自分支本地提交，远端操作按具体授权执行。
 
-按 [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow) 为独立变化建短分支，按[工单依赖](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies)标明阻塞。一个可独立验收的变化通常对应一个 Issue、一条短分支、一个 [worktree](https://git-scm.com/docs/git-worktree)、一个主写聊天和一个草稿 PR。可以换聊天接手，也可以另请只读审查。禁止两条聊天同时写同一工作树。小改动没有必要人为切成多条分支。
+按 [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow) 为独立变化建短分支，按[工单依赖](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies)标明阻塞。每个可独立验收的代码变化对应一个主 Issue、一条短分支、一个 [worktree](https://git-scm.com/docs/git-worktree)、一个主写聊天和一个草稿 PR。可以换聊天接手，也可以另请只读审查。禁止两条聊天同时写同一工作树。小改动没有必要人为切成多条分支。
 
 | 冲突来源 | 处理方式 |
 | --- | --- |

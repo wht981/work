@@ -8,6 +8,8 @@
 
 ## 并行开发入口
 
+[项目总览](https://github.com/users/wht981/projects/1/views/1) · [可领取](https://github.com/wht981/work/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Aready) · [待本人决定](https://github.com/wht981/work/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Aneeds-decision) · [待本人验收](https://github.com/wht981/work/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Aacceptance) · [Issue 流程](engineering/ISSUES.md)
+
 | 当前动作 | 规则和证据 |
 | --- | --- |
 | 开工、接手、查询谁占用目录 | [任务归属和接续](engineering/OWNERSHIP.md) · [Git 规范](engineering/GIT.md) |

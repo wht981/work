@@ -8,13 +8,13 @@ python3 tools/git_guard/lifecycle.py list
 
 ## 领取
 
-先在新的专属分支上运行 start。以下示例假定已在 feature/compose-draft，所有参数应替换为本次工作实际内容。
+先按 [Issue 流程](ISSUES.md) 核对已有工单。start 默认联网领取 ready 工单并更新标签，自动将编号存入 JSON。以下示例假定已在 feature/42-compose-draft，所有参数应替换为本次工作实际内容。
 
 ```sh
 python3 tools/git_guard/lifecycle.py start --owner compose-editor \
   --goal '切回输入框时恢复半句草稿' --acceptance '输入两行，切走再返回，文字和光标不变' \
   --scope ui/composer/ --scope ui/tests/return.test.ts
-git add -- engineering/tasks/feature/compose-draft.json
+git add -- engineering/tasks/feature/42-compose-draft.json
 ```
 
 - 任务记录固定在 `engineering/tasks/<分支名>.json`，每个分支只可写自己的记录。目录以斜杠结尾，文件精确匹配，范围可重复，不写通配符。分支合入后换新名称。固定分工见 [Git 分工表](GIT.md)，省略 scope 自动带入固定路径。该 JSON 是所有分工共同允许的唯一额外文件。

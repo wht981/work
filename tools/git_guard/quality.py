@@ -32,7 +32,7 @@ def check():
     for p in files:
         name = p.as_posix()
         if name.startswith("engineering/tasks/") and p.suffix == ".json":
-            schema(decode(p.read_bytes()), name[len("engineering/tasks/"):-5])
+            schema(decode(p.read_bytes()), name[len("engineering/tasks/"):-5], archived=True)
         if name.startswith("engineering/decisions/") and p.name != "README.md":
             require(re.fullmatch(r"\d{4}-[a-z0-9-]+\.md", p.name) and p.name[:4] not in numbers,
                     f"ADR 编号重叠或文件名错误 {p}")
