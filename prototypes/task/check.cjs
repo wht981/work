@@ -19,6 +19,15 @@ async function run(page) {
   const snapshot = () => at('draft').evaluate(el => [
     el.value, el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop, document.getElementById('scene').scrollTop
   ])
+  async function checkDelivery() {
+    assert.equal(await at('body').evaluate(el => el.scrollTop), 0)
+    const visible = await at('delivery').evaluate(el => {
+      const area = document.getElementById('body').getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return box.top >= area.top && box.bottom <= area.bottom
+    })
+    assert.ok(visible, '交还条件完整可见')
+  }
   async function check(step) {
     const overflow = await page.evaluate(() => ['html','dialog[open]','#body','#actions'].filter(selector => {
       const el = document.querySelector(selector)
@@ -36,7 +45,50 @@ async function run(page) {
   await click('learn')
   await click('explain')
   assert.match(await at('body').innerText(), /未创建任务/)
+  const question = () => at('ask').evaluate(el => [
+    el.value, el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop
+  ])
+  const checkQuestion = async expected => {
+    await focused('ask')
+    assert.deepEqual(await question(), expected)
+  }
+  await page.keyboard.insertText('我想补问的是样本量')
+  await key('ArrowLeft')
+  await key('Shift+ArrowLeft')
+  const original = await question()
+  assert.deepEqual(original.slice(1, 4), [7, 8, 'backward'])
+  await click('example')
+  await check('first-proposal')
+  await checkDelivery()
+  await click('cancel')
+  await checkQuestion(original)
   await key('Escape')
+  await focused('notes')
+  await click('dock')
+  await checkQuestion(original)
+  await key('ArrowLeft')
+  const caret = await question()
+  assert.equal(caret[1], 7)
+  assert.equal(caret[2], 7)
+  await click('example')
+  await key('Escape')
+  await click('dock')
+  await click('cancel')
+  await checkQuestion(caret)
+  await at('ask').fill('研究条件和样本量\n'.repeat(15))
+  await at('ask').evaluate(el => {
+    el.setSelectionRange(56, 60, 'forward')
+    el.scrollTop = 156
+  })
+  const scrolled = await question()
+  assert.ok(scrolled[4] > 0)
+  await key('Escape')
+  await click('dock')
+  await checkQuestion(scrolled)
+  await click('example')
+  await click('cancel')
+  await checkQuestion(scrolled)
+  await check('question')
   await page.reload()
   await focused('draft')
   await check('draft')
@@ -44,6 +96,16 @@ async function run(page) {
   const scene = await at('scene').boundingBox()
   assert.ok(scene.y + scene.height <= dock.y)
   const selected = await snapshot()
+  await click('dock')
+  await key('Escape')
+  await focused('draft')
+  assert.deepEqual(await snapshot(), selected)
+  const clearance = await at('draft').evaluate(el => {
+    const style = getComputedStyle(el)
+    const firstLine = el.getBoundingClientRect().top + el.clientTop + parseFloat(style.paddingTop)
+    return document.getElementById('scene').getBoundingClientRect().bottom - firstLine - parseFloat(style.lineHeight)
+  })
+  assert.ok(clearance >= 24, '草稿首行可见余量 ' + clearance)
   await key('Tab')
   await focused('dock')
   await key('Enter')
@@ -55,6 +117,7 @@ async function run(page) {
   assert.match(await at('progress').innerText(), /暂缓/)
   assert.match(await at('late').innerText(), /B 版.*C 版仍待核实/)
   await check('late')
+  assert.ok(await at('progress').evaluate(el => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))), '暂缓进度保持一行')
   await at('draft').evaluate(el => {
     el.rows = 8
     el.value = '如果两个会话都在等……\n'.repeat(24)
@@ -70,6 +133,9 @@ async function run(page) {
   assert.match(await at('body').innerText(), /失联，结果未知/)
   await at('level').selectOption('完整')
   assert.match(await at('body').innerText(), /Codex.*C 版[\s\S]*OpenCode.*C 版/)
+  assert.deepEqual(await at('source').locator('q').allTextContents(), [
+    '帮我看下中文输入法回车误发，只查原因，先别改。', '昨天前端那个怎么样了？'
+  ])
   await at('level').selectOption('按需')
   await click('back1')
   await click('confirm')
@@ -121,6 +187,7 @@ async function run(page) {
   await click('dock')
   assert.equal(await at('goal').inputValue(), '只比较短期回忆')
   await check('proposal')
+  await checkDelivery()
   await at('confirm').evaluate(button => { button.click(); button.click() })
   assert.equal(await page.locator('.proposal').count(), 1)
   assert.match(await at('state').innerText(), /等研究助手确认/)
@@ -142,7 +209,7 @@ async function run(page) {
 async function main() {
   assert.equal(process.env.WORK_QUIET, '1')
   assert.ok(process.env.WORK_TEST_ROOT)
-  for (const viewport of [{width:1280,height:820}, {width:360,height:640}]) {
+  for (const viewport of [{width:320,height:568}, {width:1280,height:820}, {width:360,height:640}]) {
     await withPage(chromium, run, {viewport, channel:'chrome'})
   }
 }

@@ -9,14 +9,14 @@ const notes = ['', '']
 let learning = false
 let returning = null
 let composing = false
-let unsent = ''
+let questionDraft
 let returnPoint
 
 function editor() { return learning ? $('notes') : $('draft') }
 
 function progress() {
   const waiting = review.reports.filter(report => !report.feedback)
-  const status = review.deferred ? '已暂缓，WK-43 等待'
+  const status = review.deferred ? '暂缓，WK-43 等待'
     : waiting.length === 2 ? '两份意见等你判断'
     : waiting.length ? waiting[0].author + '等你判断' : '等两方补充'
   const next = study.task ? study.task.accepted ? '等研究助手交还' : '等研究助手接手'
@@ -35,15 +35,32 @@ function switchTo(value) {
   editor().focus({ preventScroll: true })
 }
 
+function selection(field) {
+  return {
+    start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
+    top: field.scrollTop, left: field.scrollLeft
+  }
+}
+
+function focusEditor(field, point) {
+  field.focus({preventScroll: true})
+  if (point?.start == null) return
+  field.setSelectionRange(point.start, point.end, point.direction)
+  field.scrollTop = point.top
+  field.scrollLeft = point.left
+}
+
+function rememberQuestion() {
+  const field = $('ask')
+  questionDraft = field.value ? { value: field.value, ...selection(field) } : undefined
+}
+
 function openCard() {
   const field = editor()
-  returnPoint = {
-    field, start: field.selectionStart, end: field.selectionEnd,
-    direction: field.selectionDirection, top: field.scrollTop, y: $('scene').scrollTop
-  }
+  returnPoint = { field, position: selection(field), y: $('scene').scrollTop }
   render()
   card.showModal()
-  if (learning && $('ask')) $('ask').focus()
+  if (learning && $('ask')) focusEditor($('ask'), questionDraft)
 }
 
 function back() {
@@ -54,11 +71,10 @@ function back() {
     $(id).focus()
     return
   }
+  if ($('ask')) rememberQuestion()
   card.close()
-  const {field, start, end, direction, top, y} = returnPoint
-  field.focus({preventScroll:true})
-  field.setSelectionRange(start, end, direction)
-  field.scrollTop = top
+  const {field, position, y} = returnPoint
+  focusEditor(field, position)
   $('scene').scrollTop = y
   // Deliver the stale fixture only after leaving the review. Never rerender the editor.
   if (!learning && !review.tests.has('B')) {
@@ -94,8 +110,10 @@ function renderReview() {
     <div class="comparison"></div>
     <details id="source" ${level === '完整' ? 'open' : ''}>
       <summary>原话与来源</summary>
-      <p>昨天 · Work / 前端对话</p>
-      <q>看一下输入框的回车行为，给我建议，先别改。</q>
+      <p>原委托 · 昨天 · Work / 前端对话</p>
+      <q>帮我看下中文输入法回车误发，只查原因，先别改。</q>
+      <p>后续查询</p>
+      <q>昨天前端那个怎么样了？</q>
       <p>只读试用 · 两份报告均针对 C 版。未验收，未授权修改或发布。</p>
     </details>`
   review.reports.forEach((report, index) => {
@@ -183,24 +201,25 @@ function renderStudy() {
     <button class="accent" id="example">试一句　${example}</button>
     <div><textarea id="ask" aria-label="问一句" rows="2" placeholder="想做点什么？"></textarea>
     <button id="send" class="primary">发送</button></div></div>`
-  $('ask').value = unsent
-  $('ask').oninput = event => { unsent = event.target.value }
+  $('ask').value = questionDraft?.value ?? ''
   $('ask').onkeydown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !composing && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault()
-      ask(unsent)
+      ask()
     }
   }
-  $('send').onclick = () => ask(unsent)
+  $('send').onclick = () => ask()
   $('example').onclick = () => ask(example)
 }
 
-function ask(text) {
+function ask(example) {
+  const text = example ?? $('ask').value
   if (!text.trim() || composing) return
-  if (text === unsent) unsent = ''
+  if (example) rememberQuestion()
+  else questionDraft = undefined
   study.ask(text)
   render()
-  if ($('ask')) $('ask').focus()
+  if ($('ask')) focusEditor($('ask'), questionDraft)
   else $('goal')?.focus()
 }
 
@@ -212,7 +231,7 @@ function renderProposal() {
     <p class="question"></p>
     <h2></h2>
     <p id="state" role="status"></p>
-    <small>仅向研究助手模拟交接选中句、目标和交还条件。</small>
+    <small>模拟交接范围仅含选中句、目标与交还条件。</small>
     <label for="goal">目标</label><textarea id="goal" rows="2"></textarea>
     <label for="delivery">交还条件</label><textarea id="delivery" rows="2"></textarea>
     <p class="error" role="alert"></p>`
@@ -234,13 +253,13 @@ function renderProposal() {
     }
     $('done').onclick = back
   } else {
-    $('state').textContent = '需要稍后交还。确认前可以直接修改。'
+    $('state').textContent = '研究助手稍后交还。可直接修改。'
     actions.innerHTML = '<button id="cancel">取消提议</button><button id="confirm" class="primary">确认创建</button>'
     $('cancel').onclick = () => {
-      unsent ||= item.original
+      questionDraft ??= { value: item.original }
       study.cancel()
       render()
-      $('ask').focus()
+      focusEditor($('ask'), questionDraft)
     }
     $('confirm').onclick = () => {
       try { study.confirm(item) }

@@ -10,7 +10,7 @@
     "prototypes/task/"
   ],
   "depends": [],
-  "evidence": "T1 入口 prototypes/task/index.html。Node 25.5.0、Playwright 1.58.2、Chrome 159。git work quiet test 两组、e2e 和 visual 两种宽度均通过，页面外部请求 0。git work test 38+2 通过。命令、截图位置及修订见 prototypes/task/HANDOFF.md。",
-  "risks": "合成场景和关键词模拟，仅页内状态，刷新重置。未测系统输入法、切窗、其他浏览器与真实交接。同步为 ea649bc 离线快照，API 复核 main 一致。",
-  "next": "按 HANDOFF.md 核对从问答到提议及接手、C 版只退一份、B 版迟到和 Esc 恢复。待独立审查和本人试用。"
+  "evidence": "T2 入口 prototypes/task/index.html。首版 3b48ac9 复现反向选区丢失。git work quiet test 两组、e2e 和 visual 在 320×568、360×640、1280×820 通过。已核对取消与 Esc 后文字、正反选区、光标、焦点、滚动，草稿首行和交还条件可见，原委托与后续查询分列。页面外部请求 0，git work test 38+2 通过。截图见 HANDOFF.md。",
+  "risks": "仅合成数据、页内状态，刷新重置。未测系统输入法、切窗、触屏、其他浏览器或真实交接。规范为 ea649bc 离线快照，GitHub API 复核 main 一致。",
+  "next": "按 prototypes/task/HANDOFF.md T2 重放首版联试步骤，重点核对反向选区及 320×568 返回位置，待独立审查与本人验收。"
 }
