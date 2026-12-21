@@ -131,22 +131,127 @@ class GitPolicy(unittest.TestCase):
         self.assertEqual(new, self.git("rev-parse", "origin/main"))
         self.assertIn("同步失败", self.git("work", "prompt"))
 
+    def prompt(self, *prefix):
+        import json
+        data = json.loads(self.git(*prefix, "work", "prompt"))["hookSpecificOutput"]
+        self.assertEqual(data["hookEventName"], "UserPromptSubmit")
+        return data["additionalContext"]
+
+    def slow_remote(self):
+        # A closed gate keeps the real fetch pending until all prompts return.
+        wrapper = self.repo / "upload"
+        wrapper.write_text("""#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+echo fetch >> calls
+i=0
+while ! test -f release && test "$i" -lt 150; do
+    sleep 0.05
+    i=$((i+1))
+done
+exec git-upload-pack "$@"
+""")
+        wrapper.chmod(0o755)
+        self.git("config", "remote.origin.uploadpack", str(wrapper))
+
+    def wait_refresh(self):
+        import time
+        import fcntl
+        store = self.repo / ".git/work-policy"
+        for _ in range(200):
+            if (store / "refresh.json").exists():
+                with (store / "fetch.lock").open() as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        return
+                    except BlockingIOError:
+                        pass
+            time.sleep(.05)
+        self.fail("background refresh did not finish")
+
     def test_six_concurrent_prompts_share_update(self):
         from concurrent.futures import ThreadPoolExecutor
-        import json
         trees = [f"session-{i}" for i in range(6)]
         for tree in trees:
             self.git("worktree", "add", "-q", "--detach", tree, "main")
             (self.repo / tree / "AGENTS.md").write_text(tree)
         new = self.publish_policy_change()
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            outputs = list(pool.map(lambda tree: self.git("-C", tree, "work", "prompt"), trees))
-        for tree, output in zip(trees, outputs):
-            context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("已由 Work 钩子完成", context)
-            self.assertIn(new, context)
-            self.assertEqual((self.repo / tree / "AGENTS.md").read_text(), tree)
+        self.slow_remote()
+        try:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                outputs = list(pool.map(lambda tree: self.prompt("-C", tree), trees))
+            for tree, context in zip(trees, outputs):
+                self.assertTrue(context.endswith("Initial AGENTS.md"), context)
+                self.assertEqual((self.repo / tree / "AGENTS.md").read_text(), tree)
+        finally:
+            (self.repo / "release").touch()
+        self.wait_refresh()
         self.assertIn(new, self.git("work", "doctor"))
+        self.assertTrue(self.prompt().endswith("Current policy"))
+        self.assertEqual((self.repo / "calls").read_text().splitlines(), ["fetch"])
+        self.git("work", "sync", "--require-online")
+        self.assertEqual(len((self.repo / "calls").read_text().splitlines()), 2)
+
+    def test_offline_backoff_and_force(self):
+        import json
+        from sync import due
+        store = self.repo / ".git/work-policy"
+        state = store / "refresh.json"
+        (self.repo / "sink.git").rename(self.repo / "unavailable.git")
+        self.assertTrue(self.prompt().endswith("Initial AGENTS.md"))
+        self.wait_refresh()
+        for i, delay in enumerate((60, 300, 900, 1800, 1800)):
+            if i:
+                self.git("work", "sync", "--require-online", error="离线")
+            data = json.loads(state.read_text())
+            self.assertFalse(due(data, data["time"] + delay - 1))
+            self.assertTrue(due(data, data["time"] + delay))
+            self.assertTrue(due(data, data["time"] - 1))
+            self.assertIn("离线", self.prompt())
+            self.assertEqual(data, json.loads(state.read_text()))
+        self.guard("pre-push", error="离线")
+        (self.repo / "unavailable.git").rename(self.repo / "sink.git")
+        self.git("work", "sync", "--require-online")
+        data = json.loads(state.read_text())
+        self.assertEqual(data["failures"], 0)
+        self.assertFalse(due(data, data["time"] + 899))
+        self.assertTrue(due(data, data["time"] + 900))
+        self.assertNotIn("离线", self.prompt())
+
+    def test_prompt_local_fast_forward_and_integrity(self):
+        self.git("work", "sync")
+        new = self.publish_policy_change()
+        self.git("fetch", "origin", "main")
+        self.git("merge", "--ff-only", "origin/main")
+        self.assertIn(new, self.prompt())
+        self.wait_refresh()
+        self.git("work", "sync")
+        root = Path(self.git("work", "root"))
+        (root / "AGENTS.md").write_text("tampered")
+        self.assertIn("同步失败", self.prompt())
+
+    def test_expired_cache_rollback_and_recovery(self):
+        import json
+        old = self.git("rev-parse", "main")
+        new = self.publish_policy_change()
+        self.git("work", "sync")
+        state = self.repo / ".git/work-policy/refresh.json"
+        self.git("-C", "sink.git", "update-ref", "refs/heads/main", old)
+        state.write_text("{broken")
+        self.assertTrue(self.prompt().endswith("Current policy"))
+        # The worker records the rejected observation without changing the
+        # active version. A later online recovery can replace that observation.
+        import time
+        for _ in range(200):
+            if self.git("rev-parse", "refs/work/observed-main") == old:
+                break
+            time.sleep(.05)
+        self.assertIn("同步失败", self.prompt())
+        self.assertEqual(self.git("rev-parse", "origin/main"), new)
+        self.git("-C", "sink.git", "update-ref", "refs/heads/main", new)
+        self.git("work", "sync", "--require-online")
+        data = json.loads(state.read_text())
+        self.assertEqual(data["sha"], new)
+        self.assertTrue(self.prompt().endswith("Current policy"))
 
     def test_legacy_installer_refuses_new_path(self):
         target = self.git("config", "--get", "core.hooksPath")

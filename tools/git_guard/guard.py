@@ -188,8 +188,8 @@ def main(action, *args):
         branch = value("branch", "--show-current")
         path.write_text(commit_message(message, number(branch), append=True))
     elif action == "pre-push":
-        from sync import doctor
-        doctor()
+        from sync import check_push_policy
+        check_push_policy()
         check_push()
     elif action == "reference-transaction":
         check_refs(args[0])

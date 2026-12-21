@@ -1,0 +1,20 @@
+{
+  "branch": "chore/28-policy-cache",
+  "issue": 28,
+  "status": "ready",
+  "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
+  "owner": "policy-cache",
+  "goal": "消息本地优先、保留完整规范，仓库共享异步刷新",
+  "acceptance": "对比响应时间，覆盖并发、退避、离线、完整性和强制核对，不修改 Hook 定义",
+  "scope": [
+    "tools/git_guard/sync.py",
+    "tools/git_guard/test_guard.py",
+    "tools/git_guard/guard.py",
+    "engineering/SYNC.md"
+  ],
+  "depends": [],
+  "authorization": "本人明确要求优化网络同步、不打断会话和不重新信任，实测后提交推送，CI 通过后合入 main",
+  "evidence": "同机旧版 git work prompt 实测 7 次中位 2.694 秒。隔离仓库固定 2 秒网络延迟，各 5 次中位 2.367 → 0.269 秒，5 次拉取减为 1 次，全量协议逐次一致。六工作树隔离、退避、故障恢复、推送与本地快进定向回归通过。原主线 38 项 Python 和 2 项 Node 检查通过。",
+  "risks": "缓存有时差，先用经校验的本地完整协议。离线时不能推送。实测耗时仅覆盖 Hook，不含模型生成。",
+  "next": "核对候选全套测试和独立审查，授权范围内 CI 绿灯合入，主线重新验证耗时与信任。"
+}
