@@ -10,7 +10,7 @@
     "engineering/p0/C/"
   ],
   "depends": [],
-  "evidence": "C1 见 engineering/p0/C/HANDOFF.md。在该目录 python3 -E -s -B test_read.py 9 项通过，python3 -E -s -B blank.py 在 macOS arm64 CLI 0.178.0 空档案复跑三次，握手成功，加载 0→0，虚构线程 -32600、明细 -32601。仓库单测 24 项和 quality.py 通过。",
-  "risks": "托管偏好同步告警，临时 SQLite 写入。已有记录读取、真实账户、执行、审批、中断、外部效果与多端断线对账未知。根应用未创建。",
-  "next": "独立复核 C1 的空档案与拒绝路径。03 先用手选报告，待 00 和另行授权后验证指定单条读取，勿用恢复兜底。"
+  "evidence": "C2 在 engineering/p0/C/ 运行 python3 -E -s -B -m unittest discover -v 共 15 项通过。interop.py 以 Codex 0.178.0 三轮独立进程读合成历史，默认 2 条、显式 4 条，空档案 0，重开一致，文件字节未变，已加载 0→0。blank.py 复测通过。主线保护 31 项、静默 2 项通过。见 HANDOFF.md、INTEROP.md。",
+  "risks": "托管偏好告警。合成旧式历史不同线程可返回相同轮次 ID 和 completed，不能据此确认执行。原生并发写、真实账户、桌面互通、订阅、接管及真实断线对账未知，Orca、OpenCode ACP、Pi RPC 仅查源码和协议。",
+  "next": "独立复核 C2。00 在持久化派发入口验证单写、回放不触发恢复和丢回执不重发。03 先用手选报告，实测真实读取和运行另需许可。"
 }
