@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D1 入口 engineering/p0/D/index.html。按 HANDOFF.md 运行 node --check work.js 和 node check.cjs，Chrome 159 四种尺寸通过键盘、反向选区与焦点、长文滚动、反馈及 B/C 版本隔离；Git guard 24 项、quality.py、暂存差异检查通过。",
-  "risks": "仅本页合成模拟，刷新重置，未实测系统中文输入法、Safari、实体手机与跨重启。根应用尚未创建。",
-  "next": "按 engineering/p0/D/HANDOFF.md 两条路线独立复核当前提交，再请本人试用决定 01 默认入口。"
+  "evidence": "D2 engineering/p0/D/index.html 与 walkthrough.mp4。按 HANDOFF.md 运行 node --check work.js 和 node check.cjs，Chrome 159 四种尺寸通过路由、派发、验收解阻、版本隔离和光标恢复。录屏完整解码，保护测试 24 项及 quality.py 通过。",
+  "risks": "D1 反馈已记录。D2 为内存模拟，未接入真实客户端、系统中文输入法、实体手机、Safari 和跨重启恢复未测。",
+  "next": "独立审查按 D2 提交复核主对话插入验收与看板连续验收，随后请本人试用。"
 }

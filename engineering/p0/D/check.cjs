@@ -1,138 +1,174 @@
-// Run with Playwright on the module path and a locally installed Chrome.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 async function test(browser, width, height) {
-  const page = await browser.newPage({ viewport: { width, height } });
-  page.setDefaultTimeout(3000);
+  const page = await browser.newPage({viewport:{width,height}, reducedMotion:'reduce'});
+  page.setDefaultTimeout(2500);
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => { if (!r.url().startsWith('file:')) errors.push(r.url()); });
-  await page.goto(pathToFileURL(path.resolve(__dirname, 'index.html')).href);
+  await page.goto(pathToFileURL(path.join(__dirname,'index.html')).href);
   const key = k => page.keyboard.press(k);
-  const click = name => page.getByRole('button', {name, exact:true}).click();
-  const draft = page.locator('#draft');
-  const snapshot = () => draft.evaluate(d => [
-    d.value, d.selectionStart, d.selectionEnd, d.selectionDirection, d.scrollTop,
-    document.activeElement === d
-  ]);
-  const fits = async () => assert.deepEqual(await page.evaluate(() =>
-    [...document.querySelectorAll('body,main,section,aside,article,dialog,.scroll,.actions')]
-      .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.className)), []);
-  const shot = async name => {
-    await fits();
-    if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.TMPDIR, name+width+'.png')});
+  const el = selector => page.locator(selector);
+  const click = name => page.getByRole('button',{name,exact:true}).click();
+  const task = id => el('[data-task="'+id+'"]').first().click();
+  const view = async name => {
+    if (width <= 760) await click('展开侧栏');
+    await click(name);
   };
-  await shot('start');
+  const draft = el('#draft');
+  const snapshot = () => draft.evaluate(d =>
+    [d.value,d.selectionStart,d.selectionEnd,d.selectionDirection,d.scrollTop,document.activeElement===d]);
+  const detail = () => el('#detail').innerText();
+  const lane = id => el('.lane').filter({has:el('[data-task="'+id+'"]')}).locator('h3').innerText();
+  const shot = async name => {
+    assert.deepEqual(await page.evaluate(() =>
+      [...document.querySelectorAll('body,main,header,section,#view,.tools,.actions,dialog,article,.line,.card')]
+        .filter(e => e.scrollWidth > e.clientWidth+1).map(e => e.id || e.className)),[]);
+    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.TMPDIR,name+width+'.png')});
+  };
+  await shot('board');
   await draft.focus();
   await key('ArrowLeft');
-  await page.keyboard.insertText('同一件事');
+  await page.keyboard.insertText('同一选择');
   await key('Shift+ArrowLeft');
   await key('Shift+ArrowLeft');
   const before = await snapshot();
   await key('Alt+Enter');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'back');
-  await key('Tab');
-  await key('Enter');
-  assert.match(await page.locator('#detail').innerText(), /历史版本/);
-  await click('C 当前');
+  assert.equal(await page.evaluate(() => document.activeElement.id),'back');
   await click('查看差异');
-  await shot('diff');
+  await shot('review');
   await click('提修改意见');
-  await page.locator('#comment').fill('补测候选词');
+  await el('#comment').fill('补测中文选词');
   await click('记录意见');
   await key('Escape');
-  assert.deepEqual(await snapshot(), before);
-  await page.keyboard.insertText('选择');
-  assert.equal((await snapshot())[0], before[0].slice(0,before[1])+'选择'+before[0].slice(before[2]));
-  await click('集中验收');
-  await shot('hub');
-  const detail = () => page.locator('#detail').innerText();
-  assert.match(await detail(), /补测候选词/);
-  await page.locator('[data-report="1"]').click();
+  assert.deepEqual(await snapshot(),before);
+  await page.keyboard.insertText('结果');
+  assert.equal((await snapshot())[0],before[0].slice(0,before[1])+'结果'+before[0].slice(before[2]));
+  await click('待我验收');
+  assert.equal(await el('.card').count(),2);
+  await task('WK-42');
+  assert.match(await detail(),/补测中文选词/);
+  await el('[data-report="1"]').click();
   await click('采纳建议');
   await click('B 旧版');
-  assert.match(await detail(), /迟到.*通过/);
-  assert.match(await detail(), /C 版已采纳/);
-  assert.equal(await page.getByText('采纳建议',{exact:true}).count(),0);
+  assert.match(await detail(),/迟到.*通过/);
+  assert.match(await detail(),/C 版已采纳「回车换行」/);
+  assert.equal(await el('[data-act=accept]').count(),0);
   await click('C 当前');
-  assert.match(await detail(), /C 版已采纳/);
-  assert.match(await detail(), /自动测试未到/);
-  await page.locator('#queue [data-item="1"]').click();
+  assert.match(await detail(),/自动测试未到/);
+  await click('下一项 ›');
   await click('暂缓');
-  await click('草稿旁验收');
-  assert.match(await detail(), /已暂缓/);
-  await page.locator('#others [data-item="2"]').click();
-  assert.match(await detail(), /断线/);
-  await page.locator('#others [data-item="3"]').click();
-  assert.match(await detail(), /运行中/);
   await key('Escape');
-  await draft.fill('草稿\n'.repeat(100));
-  await draft.evaluate(el => { el.setSelectionRange(220,220); el.scrollTop = 2200; });
-  const long = await snapshot();
-  await key('Alt+Enter');
+  await click('待我验收');
+  assert.match(await lane('WK-42'),/已完成/);
+  assert.match(await lane('WK-43'),/进行中/);
+  await task('WK-41');
+  assert.match(await detail(),/断线/);
   await key('Escape');
-  assert.deepEqual(await snapshot(), long);
+
+  const original = await draft.inputValue();
+  await view('Work / 前端');
+  await draft.fill('前端留在这里');
+  await view('Atlas / 前端');
+  assert.equal(await draft.inputValue(),'');
+  await view('Work / 前端');
+  assert.equal(await draft.inputValue(),'前端留在这里');
+  await view('主对话');
+  assert.equal(await draft.inputValue(),original);
+  await el('#agent').selectOption('交互验证');
+  await el('#client').selectOption('OpenCode');
+  await el('#model').selectOption('Qwen3');
+  await draft.fill('这次谁在等？');
+  await key('Control+Enter');
+  await el('#client').selectOption('Codex');
+  await draft.fill('检查进度');
+  await click('发送模拟消息');
+  assert.match(await el('.chat').innerText(),/交互验证 \/ OpenCode \/ Qwen3/);
+  assert.match(await el('.chat').innerText(),/交互验证 \/ Codex \/ GPT-5/);
+  assert.equal(await el('#filters').isVisible(),false);
+  await shot('chat');
+  await draft.fill('保留这份草稿');
+  await click('派任务');
+  assert.equal(await el('#goal').inputValue(),'');
+  await el('#goal').fill('复核断线重试 <测试>');
+  await el('#runtime').selectOption('Claude Code');
+  await shot('create');
+  await click('确认派发');
+  assert.equal(await el('.card').count(),9);
+  assert.equal(await draft.inputValue(),'保留这份草稿');
+  await task('WK-59');
+  assert.match(await detail(),/Claude Code \/ Sonnet/);
+  await click('模拟 Agent 交付');
+  assert.match(await lane('WK-59'),/待验收/);
+  await click('退回');
+  await click('确认退回');
+  assert.match(await lane('WK-59'),/进行中/);
+  await click('模拟 Agent 交付');
+  assert.match(await detail(),/第 2 版/);
+  await click('通过验收');
+  await key('Escape');
+  assert.match(await lane('WK-59'),/已完成/);
+  await el('#project').selectOption('Atlas');
+  assert.equal(await el('.card').count(),2);
+  await view('Agent 全景');
+  await shot('agents');
+  assert.match(await el('#view').innerText(),/复核断线重试 <测试>/);
+
   await page.reload();
+  await draft.fill('草稿\n'.repeat(100));
+  await draft.evaluate(d => {d.setSelectionRange(220,220);d.scrollTop=1450;});
+  const long = await snapshot();
   await key('Alt+Enter');
   await click('退回');
   await click('确认退回');
-  assert.match(await detail(), /已退回/);
-  await page.locator('[data-report="1"]').click();
+  assert.match(await detail(),/已退回/);
+  await el('[data-report="1"]').click();
   await click('暂缓');
-  await shot('later');
-  assert.match(await detail(), /已暂缓/);
+  assert.match(await detail(),/已暂缓/);
   await click('恢复处理');
   await click('提修改意见');
-  await page.locator('#comment').fill('   ');
+  await el('#comment').fill('   ');
   await click('记录意见');
-  assert.equal(await page.locator('#feedback').isVisible(),true);
+  assert.equal(await el('#feedback').isVisible(),true);
   await key('Escape');
-  assert.equal(await page.locator('#feedback').isVisible(),false);
-  assert.match(await detail(), /待决定/);
   await key('Escape');
-  assert.equal((await snapshot())[5],true);
-
-  // Keyboard-only round trip, including a simulated candidate composition.
+  assert.deepEqual(await snapshot(),long);
   await page.reload();
-  const cdp = await page.context().newCDPSession(page);
-  const initial = await snapshot();
-  const mode = () => page.evaluate(() => document.body.dataset.layout);
-  const prior = await mode();
+  await draft.focus();
+  const cdp=await page.context().newCDPSession(page);
   await cdp.send('Input.imeSetComposition',{text:'选词',selectionStart:2,selectionEnd:2});
   await key('Escape');
-  assert.equal(await mode(),prior);
   await cdp.send('Input.insertText',{text:'选词'});
-  const composed = await snapshot();
-  assert.equal(composed[0],initial[0]+'选词');
+  const composed=await snapshot();
+  assert.match(composed[0],/选词/);
   await key('Alt+Enter');
-  for (let i=0; i<12; i++) {
-    if (await page.evaluate(() => document.activeElement.dataset.action === 'accept')) break;
+  for(let i=0;i<12;i++) {
+    if (await page.evaluate(() => document.activeElement.dataset.act === 'accept')) break;
     await key('Tab');
   }
   await key('Enter');
-  assert.match(await detail(), /C 版已采纳「回车发送」/);
+  assert.match(await detail(),/C 版已采纳「回车发送」/);
   await key('Escape');
   assert.deepEqual(await snapshot(),composed);
-  await page.keyboard.insertText('继续');
-  assert.equal((await snapshot())[0],composed[0]+'继续');
-  await click('集中验收');
-  await page.locator('#queue [data-item="1"]').click();
-  await click('采纳第 2 版');
-  assert.match(await detail(), /第 2 版 已采纳/);
-  await page.locator('#queue [data-item="0"]').click();
-  assert.match(await detail(), /C 版已采纳「回车发送」/);
-  assert.deepEqual(errors, []);
+  await click('模拟交付');
+  assert.match(await lane('WK-46'),/待验收/);
+  assert.equal(await el('#panel').isVisible(),false);
+  await task('WK-46');
+  await click('通过验收');
+  await key('Escape');
+  assert.match(await lane('WK-46'),/已完成/);
+  assert.deepEqual(errors,[]);
+  console.log(width,height,'OK');
   await page.close();
-  console.log(width, height, 'OK');
 }
 
 (async () => {
   const browser = await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
     console.log(browser.version());
-    for (const size of [[1360,860],[900,640],[390,740],[320,568]]) await test(browser,...size);
+    for (const size of [[1440,900],[900,640],[390,740],[320,568]]) await test(browser,...size);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

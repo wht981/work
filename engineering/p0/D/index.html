@@ -4,80 +4,69 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Work · 轮流验收</title>
+  <title>Work · 多会话工作台</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="work.js"></script>
 </head>
 <body>
-  <header>
-    <strong class="brand"><i class="face"></i>Work</strong>
-    <nav aria-label="验收布局" class="switch">
-      <button id="side" data-icon="split">草稿旁验收</button>
-      <button id="hub" data-icon="list">集中验收</button>
-    </nav>
-    <div class="local"><span>本地模拟</span><button id="help" aria-label="试用说明" data-icon="help"></button></div>
-  </header>
+  <aside id="rail">
+    <div class="logo"><i class="face"></i>Work<button data-act="menu" aria-label="收起侧栏" data-icon="split"></button></div>
+    <nav id="nav" aria-label="工作视图"></nav>
+    <div class="caption">项目会话</div>
+    <div id="threads"></div>
+    <button id="help" data-icon="help">本地模拟 · 试用说明</button>
+  </aside>
+  <button id="shade" aria-label="关闭导航" data-act="menu"></button>
   <main>
-    <section id="paper" aria-label="写作区">
-      <div class="page">
-        <div class="crumb" data-icon="book">架构笔记 <span>/</span> 草稿</div>
-        <h1>多会话的交接边界</h1>
-        <figure>
-          <svg viewBox="0 0 480 112" role="img" aria-label="会话一和会话二的报告汇入同一项决定，决定按版本记录。">
-            <defs>
-              <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
-                <circle cx="4" cy="4" r="0.8" fill="#d5daea"/>
-              </pattern>
-            </defs>
-            <rect width="480" height="112" fill="url(#dots)"/>
-            <g fill="none" stroke="#838fbe" stroke-width="1.5">
-              <path d="M121 32H145C172 32 158 56 187 56H202M121 80H145C172 80 158 56 187 56M299 56H355"/>
-              <path d="M195 51l6 5-6 5M348 51l6 5-6 5"/>
-            </g>
-            <g fill="white" stroke="#cdd4e7">
-              <rect x="25" y="16" width="96" height="32" rx="7"/>
-              <rect x="25" y="64" width="96" height="32" rx="7"/>
-              <rect x="356" y="36" width="100" height="40" rx="7"/>
-            </g>
-            <g fill="#4858c6">
-              <circle cx="43" cy="32" r="4"/><circle cx="43" cy="80" r="4" fill="#bd7229"/>
-              <rect x="203" y="36" width="96" height="40" rx="9"/>
-            </g>
-            <g fill="#384665" font-size="13" text-anchor="middle">
-              <text x="81" y="37">会话一</text><text x="81" y="85">会话二</text>
-              <text x="251" y="61" fill="white">共同决定</text><text x="406" y="61">版本记录</text>
-            </g>
-          </svg>
-        </figure>
-        <label for="draft" data-icon="pen">工作草稿</label>
-        <textarea id="draft" spellcheck="false" placeholder="想做点什么？">交接时要记下判断和版本。测试晚到，也能查出它验证了哪一版。
-
-如果两个会话都在等……</textarea>
+    <header>
+      <button id="menu" data-act="menu" aria-label="展开侧栏" data-icon="split"></button>
+      <h1 id="title"></h1>
+      <div id="filters">
+        <select aria-label="项目" id="project"><option>全部项目</option><option>Work</option><option>Atlas</option></select>
+        <button data-act="advance" id="advance" data-icon="play">模拟交付</button>
+        <button data-act="mine" id="mine" data-icon="tray">待我验收</button>
       </div>
-      <footer>
-        <div><span id="position"></span><span role="status" id="notice"></span></div>
-        <button id="open" data-icon="tray">进入验收 <kbd>Alt ↵</kbd></button>
-      </footer>
-    </section>
-    <aside id="queue" aria-label="会话列表"></aside>
-    <section id="review" aria-label="验收详情">
-      <div class="bar">
-        <button id="back" data-icon="back">返回草稿 <kbd>Esc</kbd></button>
-        <span id="scope"></span>
-      </div>
-      <div class="scroll">
-        <article id="detail"></article>
-        <div id="others"></div>
+      <button class="dark" data-act="new" data-icon="plus">派任务</button>
+    </header>
+    <div id="viewport"><div id="view"></div></div>
+    <section id="composer" aria-label="对话输入">
+      <div id="context"><span id="to"></span><span id="notice" role="status">本地模拟 · 不会发送</span></div>
+      <div class="input">
+        <textarea aria-label="对话草稿" id="draft" placeholder="想做点什么？" spellcheck="false">如果两个会话都在等……</textarea>
+        <div class="tools">
+          <select aria-label="Agent" id="agent"></select>
+          <select aria-label="Harness" id="client"></select>
+          <select aria-label="模型" id="model"></select>
+          <button data-act="send" class="dark" aria-label="发送模拟消息" data-icon="send"></button>
+        </div>
       </div>
     </section>
   </main>
-
+  <dialog id="panel" aria-label="任务详情">
+    <div class="bar"><button id="back" data-act="back" data-icon="back">返回草稿 <kbd>Esc</kbd></button>
+      <button id="next" data-act="next">下一项 ›</button></div>
+    <article id="detail"></article>
+  </dialog>
+  <dialog id="create" aria-labelledby="new-title">
+    <form id="dispatch">
+      <h2 id="new-title">派任务</h2>
+      <textarea aria-label="任务内容" id="goal" rows="3" required maxlength="300" placeholder="要交付什么？"></textarea>
+      <div class="fields">
+        <label>项目<select id="space"><option>Work</option><option>Atlas</option></select></label>
+        <label>Agent<select id="assignee"></select></label>
+        <label>Harness<select id="runtime"></select></label>
+        <label>模型<select id="engine"></select></label>
+      </div>
+      <p>仅委托上面的任务内容。模拟执行，不附带主对话或草稿。</p>
+      <div class="actions"><button type="button" data-act="cancel">取消</button><button class="dark">确认派发</button></div>
+    </form>
+  </dialog>
   <dialog id="guide" aria-labelledby="guide-title">
-    <h2 id="guide-title">试一轮验收</h2>
-    <p>在草稿里写半句，按 Alt + Enter（Mac 用 ⌥ + 回车）进入验收。用 Tab 选择报告，按回车操作，Esc 返回原选区。</p>
-    <p>切到集中验收，打开另一项，再切回草稿旁。首次从验收返回时，旧版 B 的测试会迟到。</p>
-    <p>所有项目、证据与反馈均为本地模拟，不会发送。刷新或关闭会清空本页的草稿和决定。</p>
-    <form method="dialog"><button class="primary">继续试用</button></form>
+    <h2 id="guide-title">试用工作台</h2>
+    <p>主对话可逐条选择 Agent、Harness 和模型。发送只使用本条消息，换环境不迁移原生会话。用「派任务」明确委托，任务才会上板。</p>
+    <p>写半句后按 ⌥ / Alt + 回车打开验收，Tab 选择建议，Esc 回原处。第一次返回时 B 版测试迟到。消息用 ⌘ / Ctrl + 回车发送。</p>
+    <p>全部为本地合成数据。模拟交付由你触发，刷新后清空，未连接任何客户端或 GitHub。</p>
+    <form method="dialog"><button class="dark">继续试用</button></form>
   </dialog>
   <dialog id="feedback" aria-labelledby="feedback-title">
     <form>
