@@ -1,5 +1,6 @@
 [package]
 name = "work-a-tauri"
+default-run = "work-a-tauri"
 version = "0.1.0"
 edition = "2021"
 publish = false
@@ -15,3 +16,16 @@ serde_json = "1"
 
 [profile.release]
 strip = true
+
+[features]
+a3 = []
+
+[[bin]]
+name = "a3-host"
+path = "a3/host.rs"
+required-features = ["a3"]
+
+[[bin]]
+name = "a3-shell"
+path = "a3/shell.rs"
+required-features = ["a3"]

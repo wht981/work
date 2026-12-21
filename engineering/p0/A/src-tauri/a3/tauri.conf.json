@@ -1,0 +1,8 @@
+{
+  "productName": "Work A3 Test Shell",
+  "identifier": "local.work.p0a.runtime",
+  "version": "0.1.0",
+  "build": { "frontendDist": "web" },
+  "bundle": { "icon": ["../icons/icon.png"] },
+  "app": { "windows": [], "withGlobalTauri": true, "security": { "capabilities": [] } }
+}

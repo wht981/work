@@ -10,7 +10,8 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "package": "npm run build && node package.mjs",
     "package:tauri": "npm run build && sh package-tauri.sh",
-    "compare": "python3 test/compare.py"
+    "compare": "python3 test/compare.py",
+    "test:a3": "sh a3.sh"
   },
   "devDependencies": {
     "@tauri-apps/api": "2.13.0",
