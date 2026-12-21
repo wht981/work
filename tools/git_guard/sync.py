@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from guard import ancestor, git, require, value
+from guard import ancestor, exists, git, require, value
 
 HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 ALIAS = '!python3 -EsB "$(git rev-parse --git-common-dir)/work-policy/current/tools/git_guard/sync.py"'
@@ -20,6 +20,13 @@ TOOLS = {"guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
 DOCS = ("AGENTS.md", "engineering/SYNC.md", "engineering/QUALITY.md", "engineering/GIT.md",
         "engineering/OWNERSHIP.md", "engineering/ISSUES.md", "engineering/QUIET.md",
         "engineering/REVIEW.md", "engineering/RELEASE.md", "engineering/FIRST-WAVE.md")
+SUPPORT = ("README.md", "design/", "engineering/", ".codex/hooks.json",
+           ".github/main-ruleset.json", ".github/workflows/git-policy.yml")
+DEPENDENCIES = ("git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
+                "git_guard/quiet-cases.json", "git_guard/test_guard.py", "git_guard/test_quiet.py",
+                "git_guard/test_lifecycle.py", "git_guard/test_issues.py", "quiet/runtime.test.cjs",
+                "quiet/electron.cjs", "quiet/probe.cjs", "quiet/web.cjs")
+OBSERVED = "refs/work/observed-main"
 REMOTE = "refs/remotes/origin/main"
 MAIN = "refs/heads/main"
 
@@ -38,7 +45,7 @@ def origin_id():
 
 
 def wrappers():
-    base = '"$(dirname "$0")/../work-policy/current/tools/git_guard/'
+    base = '"$(dirname "$0")/../current/tools/git_guard/'
     return {hook: f'#!/bin/sh\nexec python3 -EsB {base}guard.py" {hook} "$@"\n'.encode()
             for hook in HOOKS}
 
@@ -46,15 +53,18 @@ def wrappers():
 def blobs(sha):
     # Materialize regular blobs only. Never load worktree files, symlinks or tar filters.
     entries = {}
-    for item in git("ls-tree", "-rz", sha, "--", *DOCS, "tools/git_guard/", "tools/quiet/").split(b"\0"):
+    for item in git("ls-tree", "-rz", sha, "--", *SUPPORT, "AGENTS.md", "tools/git_guard/", "tools/quiet/").split(b"\0"):
         if item:
             info, raw = item.split(b"\t", 1)
             mode, kind, oid = info.split()
             path = raw.decode()
+            if path.startswith(("engineering/", "design/")):
+                if not path.endswith(".md") or path.startswith("engineering/p0/"):
+                    continue
             require(mode in (b"100644", b"100755") and kind == b"blob" and
                     not path.startswith("/") and ".." not in path.split("/"), f"非普通文件 {path}")
             entries[path] = oid
-    needed = {*DOCS, "tools/git_guard/sync.py", *("tools/" + f for f in TOOLS.values())}
+    needed = {*DOCS, *("tools/" + f for f in (*TOOLS.values(), *DEPENDENCIES))}
     require(needed <= entries.keys(), "主线规范或工具不完整")
     content = subprocess.check_output(["git", "cat-file", "--batch"],
                                       input=b"\n".join(entries.values()) + b"\n")
@@ -96,6 +106,8 @@ def publish(store, sha):
             old = current(store)
             require(ancestor(old, sha), "拒绝降级或分叉的主线规范")
         require(ancestor(value("rev-parse", MAIN), sha), "本地主线与远端分叉，保留旧规范")
+        tracked = value("rev-parse", REMOTE)
+        require(ancestor(tracked, sha), "拒绝降级或分叉的远端主线")
         root = store / sha
         files = blobs(sha)
         if not root.exists():
@@ -109,6 +121,8 @@ def publish(store, sha):
                 stage.rename(root)
         else:
             verify(root, files)
+        if tracked != sha:
+            git("update-ref", REMOTE, sha, tracked)
         link = store / f".next-{os.getpid()}"
         link.symlink_to(sha)
         link.replace(store / "current")
@@ -119,10 +133,16 @@ def bootstrap():
     sha = value("rev-parse", MAIN)
     require(value("symbolic-ref", "--short", "HEAD") == "main" and sha == value("rev-parse", REMOTE),
             "仅允许从已同步的 main 安装，任务分支使用 git work sync")
-    target = common() / "work-hooks"
+    target = common() / "work-policy" / "hooks"
     store = common() / "work-policy"
     previous = config("core.hooksPath")
-    require(not previous or previous == str(target), "已有其他 hooksPath，请先人工核对")
+    legacy = common() / "work-hooks"
+    if previous == str(legacy):
+        for hook in HOOKS:
+            expected = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'
+            require((legacy / hook).read_text() == expected, "旧 Hook 被修改，请先人工核对")
+    else:
+        require(not previous or previous == str(target), "已有其他 hooksPath，请先人工核对")
     require(config("alias.work") in ("", ALIAS), "已有其他 git work 别名，拒绝覆盖")
     if not previous:
         require(not any((common() / "hooks" / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
@@ -144,7 +164,7 @@ def bootstrap():
 
 
 def doctor():
-    target = common() / "work-hooks"
+    target = common() / "work-policy" / "hooks"
     store = common() / "work-policy"
     sha = current(store)
     require(config("core.hooksPath") == str(target) and config("alias.work") == ALIAS,
@@ -165,16 +185,20 @@ def refresh(offline, prompt=False):
     sha = current(store)
     if not offline:
         try:
+            # Fetch into a separate ref. Validate ancestry and contents before
+            # changing either origin/main or the active version.
             subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-                            "--no-recurse-submodules", "origin", f"{MAIN}:{REMOTE}"],
+                            "--no-recurse-submodules", "--refmap=", "origin", f"+{MAIN}:{OBSERVED}"],
                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"),
                            timeout=10, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            sha = value("rev-parse", REMOTE)
+            sha = value("rev-parse", OBSERVED)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             offline = True
     if offline:
         print("离线快照，未确认 GitHub 最新版本。联网后重跑 git work sync。", file=sys.stderr)
-    require(value("rev-parse", REMOTE) == sha, "远端引用变化或分叉，请重新核对主线")
+        require(value("rev-parse", REMOTE) == sha and
+                (not exists(OBSERVED) or value("rev-parse", OBSERVED) == sha),
+                "已观察到其他主线版本，请联网核对，拒绝降级")
     root = publish(store, sha)
     doctor()
     text = f"规范目录 {root}\n" + (root / "AGENTS.md").read_text()

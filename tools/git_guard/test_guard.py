@@ -126,9 +126,29 @@ class GitPolicy(unittest.TestCase):
         self.git("work", "sync", error="origin 地址")
         self.git("remote", "set-url", "origin", str(self.repo / "sink.git"))
         self.git("-C", "sink.git", "update-ref", "refs/heads/main", old)
-        self.git("update-ref", "refs/remotes/origin/main", old)
         self.git("work", "sync", error="拒绝降级")
-        self.assertIn(new, os.readlink(self.repo / ".git/work-policy/current"))
+        self.assertEqual(new, os.readlink(self.repo / ".git/work-policy/current"))
+        self.assertEqual(new, self.git("rev-parse", "origin/main"))
+        self.assertIn("同步失败", self.git("work", "prompt"))
+
+    def test_legacy_installer_refuses_new_path(self):
+        target = self.git("config", "--get", "core.hooksPath")
+        # Old guard.py installs only when the path is empty or exactly work-hooks.
+        self.assertNotIn(target, ("", str(self.repo.resolve() / ".git/work-hooks")))
+        self.assertEqual(target, str(self.repo.resolve() / ".git/work-policy/hooks"))
+        self.git("work", "doctor")
+
+    def test_incomplete_update_keeps_old_hooks(self):
+        old = self.git("rev-parse", "main")
+        self.git("clone", "-q", "-b", "main", "sink.git", "upstream")
+        self.git("-C", "upstream", "rm", "tools/git_guard/quiet.py")
+        self.git("-C", "upstream", "-c", "user.name=maintainer", "-c",
+                 "user.email=test@example.invalid", "commit", "-qm", "test: incomplete")
+        self.git("-C", "upstream", "push", "-q", "origin", "main")
+        self.git("work", "sync", error="不完整")
+        self.assertEqual(self.git("rev-parse", "origin/main"), old)
+        self.assertEqual(os.readlink(self.repo / ".git/work-policy/current"), old)
+        self.assertIn(old, self.git("work", "doctor"))
 
     def test_actual_hook_updates_without_switching_task(self):
         self.git("switch", "-c", "feature/42-sync")
