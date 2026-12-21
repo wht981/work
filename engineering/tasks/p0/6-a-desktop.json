@@ -10,7 +10,7 @@
     "engineering/p0/A/"
   ],
   "depends": [],
-  "evidence": "A3 见 engineering/p0/A/HANDOFF.md、A3.md 和 a3-results.json。sh a3.sh 在 M4、macOS 26.6.2 上用真实隐藏 Tauri 窗口和 Rust 合成进程验证关窗、退出重连、故障隔离、回收、防重。24 轮 1120 个任务，100 会话峰值并发 8，单进程故障共享 4 个未知、独占 1 个。核心重启 9 未知、4 待确认、零重发。A2 Electron/Tauri 8 轮对照见 measurements.json。开发与包内 Electron 测试、类型检查、Rust 单测、两包互读、坏库、独占、保护 24/31 项与静默运行时 2 项通过。",
-  "risks": "受控合成工作进程不代表真实厂商开销，未验证真实账户、跨客户端写互斥、孙进程、活着但无响应、长期常驻、断电睡眠、系统托管或其他平台。控制套接字只用于隔离测试。A2 真实输入法、前台焦点、签名分发未测。",
-  "next": "在 engineering/p0/A 复跑 sh a3.sh 和 python3 -B test/recovery.py。建议 00 先试 Tauri 内嵌核心，按身份隔离，结合 C2、E2 逐个核对共享与接管。若承诺退出界面仍继续工作，再独立评审后台。等待独立审查与本人验收。"
+  "evidence": "A4 见 engineering/p0/A/A4.md、HANDOFF.md 与 a4-results.json。python3 -E -s -B test/a4.py 运行 Codex CLI 0.178.0 真实服务与回环模拟模型，三轮 18 场景 63 请求。四线程共享和独立在途占用中位约 35/100 MiB，单服务崩溃各中断 4/1 条。原回复跨重启保留，缺回执不重发。另获本人许可做真实短对话，成功两条重叠约 8.76 秒。与 C3 f1b51e1 对齐分工。git work test 38+2 通过。A2/A3 证据仍在本目录。",
+  "risks": "真实首组两条 45 秒超时，用量未知。另一组两条已知共 12330 token。进程故障用本机替身，不代表云端执行副作用。未实测长时负载、跨客户端写锁、真实工具、其他厂商及平台。真实模型不在默认脚本路径。",
+  "next": "在 engineering/p0/A 运行 python3 -E -s -B test/a4.py，按 C3 与 A4 差异复核写权、服务换代、回执缺失和恢复。建议 00 保留内嵌核心、独持厂商连接，同信任范围内限量共享 Codex 服务。等待独立审查和本人验收。"
 }

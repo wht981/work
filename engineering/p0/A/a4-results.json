@@ -1,0 +1,70 @@
+{
+  "codex": "0.178.0",
+  "platform": "macOS 26.6.2 arm64",
+  "liveAttempts": [
+    {
+      "turns": 2,
+      "timeoutSeconds": 45,
+      "terminalResult": "unknown",
+      "usage": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "low",
+      "ephemeral": true,
+      "processes": 1,
+      "completed": 2,
+      "matched": 2,
+      "overlapMs": 8755.7,
+      "usage": [
+        {
+          "inputTokens": 6159,
+          "outputTokens": 6,
+          "totalTokens": 6165
+        },
+        {
+          "inputTokens": 6159,
+          "outputTokens": 6,
+          "totalTokens": 6165
+        }
+      ]
+    }
+  ],
+  "missingReceipt": [
+    {
+      "requests": 1,
+      "persistedTurn": false,
+      "recovery": "unconfirmed",
+      "candidate": "interrupted"
+    },
+    {
+      "requests": 1,
+      "persistedTurn": false,
+      "recovery": "unconfirmed",
+      "candidate": "interrupted"
+    },
+    {
+      "requests": 1,
+      "persistedTurn": false,
+      "recovery": "unconfirmed",
+      "candidate": "interrupted"
+    }
+  ],
+  "matrix": [
+    {"round": 1, "processes": 1, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 18.24, "inFlightMiB": 35.19},
+    {"round": 1, "processes": 4, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 72.69, "inFlightMiB": 101.16},
+    {"round": 1, "processes": 1, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 0, "unknown": 4, "restartHistory": ["interrupted+noReply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.84, "inFlightMiB": 35.09},
+    {"round": 1, "processes": 4, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 3, "unknown": 1, "restartHistory": ["interrupted+noReply"], "requests": 4, "idleMiB": 72.86, "inFlightMiB": 99.07},
+    {"round": 1, "processes": 1, "killed": 1, "oneCompletedBeforeKill": true, "concurrent": 4, "completed": 1, "unknown": 3, "restartHistory": ["completed+reply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.78, "inFlightMiB": 34.33},
+    {"round": 2, "processes": 4, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 72.27, "inFlightMiB": 99.96},
+    {"round": 2, "processes": 1, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 17.92, "inFlightMiB": 34.19},
+    {"round": 2, "processes": 4, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 3, "unknown": 1, "restartHistory": ["interrupted+noReply"], "requests": 4, "idleMiB": 73.44, "inFlightMiB": 100.32},
+    {"round": 2, "processes": 1, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 0, "unknown": 4, "restartHistory": ["interrupted+noReply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.77, "inFlightMiB": 35.59},
+    {"round": 2, "processes": 1, "killed": 1, "oneCompletedBeforeKill": true, "concurrent": 4, "completed": 1, "unknown": 3, "restartHistory": ["completed+reply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.91, "inFlightMiB": 35.11},
+    {"round": 3, "processes": 1, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 17.89, "inFlightMiB": 34.97},
+    {"round": 3, "processes": 4, "killed": 0, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 4, "unknown": 0, "restartHistory": [], "requests": 4, "idleMiB": 71.49, "inFlightMiB": 99.64},
+    {"round": 3, "processes": 1, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 0, "unknown": 4, "restartHistory": ["interrupted+noReply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.88, "inFlightMiB": 36.17},
+    {"round": 3, "processes": 4, "killed": 1, "oneCompletedBeforeKill": false, "concurrent": 4, "completed": 3, "unknown": 1, "restartHistory": ["interrupted+noReply"], "requests": 4, "idleMiB": 71.74, "inFlightMiB": 99.24},
+    {"round": 3, "processes": 1, "killed": 1, "oneCompletedBeforeKill": true, "concurrent": 4, "completed": 1, "unknown": 3, "restartHistory": ["completed+reply", "interrupted+noReply", "interrupted+noReply", "interrupted+noReply"], "requests": 4, "idleMiB": 17.63, "inFlightMiB": 33.92}
+  ]
+}
