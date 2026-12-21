@@ -186,7 +186,7 @@ function projectChoices(current,all=false) {
 }
 function taskView(){
   $('title').textContent=view.mine?'待我处理':'任务';
-  $('actions').innerHTML=act('newJob','',icon('plus')+'新建任务','primary');
+  $('actions').replaceChildren();
   $('filters').innerHTML=`<div id="modes">${act('list','',icon('list')+'列表',mode==='list'?'active':'')}${act('board','',icon('board')+'看板',mode==='board'?'active':'')}</div>
     <div class="right"><label>${icon('folder')}<select id="scope" aria-label="任务项目">${projectChoices(view.project,true)}</select></label>
     ${view.mine?'':`<label>${icon('filter')}<select id="state" aria-label="任务状态">${option(-1,'全部状态',view.state===-1)}${states.map((x,i)=>option(i,x,view.state===i)).join('')}</select></label>`}</div>`;
@@ -252,8 +252,9 @@ function showPage() {
     title='搜索';
     body='<input id="query" aria-label="搜索" placeholder="搜索项目、会话或任务…" autofocus><div id="results"></div>';
   }else if(kind==='help'){
-    title='试用 Work';
-    body=`<p>右上角「列表」可选停靠、浮动、精简、一句话或机器人脸，切换 2、3、5 个页签。拖住点阵移动。阅读时点「模拟多项交付」，在提示上悬停查看新任务，移开收回。也可以点按提示或按 Enter 展开，按 Esc 收回。简报与交付均为本地模拟，刷新重置。</p><p>在左栏悬停折叠的页签查看名称，点击切换会话列表和任务列表。⌥ / Alt + J 或页签上的左右键可切换列表。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>任务列表里的「全部任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
+    title='试用说明';
+    if(!view.brief)foot=act('homeBrief','',icon('paper')+'返回每日研究简报','soft');
+    body=`<p>移到窗口左边缘或点边缘的短线打开列表，移开收回。拖动顶部点阵到另一侧，列表会从那边打开。用顶部按钮固定、切换长短或调整页签数量。任务页签里可以新建任务。阅读时点「模拟多项交付」，在提示上悬停查看新任务，移开收回。也可以点按提示或按 Enter 展开，按 Esc 收回。简报与交付均为本地模拟，刷新重置。</p><p>悬停折叠的页签查看名称，点击切换会话列表和任务列表。⌥ / Alt + J 或页签上的左右键可切换列表。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>任务列表里的「全部任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
   }else if(kind==='newProject'||kind==='rename'){
     title=kind==='newProject'?'新建项目':'重命名会话';
     body=field('名称','输入名称',kind==='rename'?s.title:'');
@@ -420,7 +421,8 @@ function run(action,id){
       const hidden=document.body.classList.toggle('collapsed');
       (hidden?$('showRail'):rail.querySelector('button')).focus();
     }
-  }else if(action==='fold'||action==='findProject'){
+  }else if(action==='homeBrief'){closeModal(false);bulletin.visit();}
+  else if(action==='fold'||action==='findProject'){
     const pid=Number(id);
     if(action==='findProject'){
       closeModal(false);

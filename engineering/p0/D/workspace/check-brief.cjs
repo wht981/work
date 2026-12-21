@@ -14,7 +14,11 @@ async function check(p){
   await p.goto(pathToFileURL(join(__dirname,'index.html')).href);
   const loc=s=>p.locator(s), click=s=>loc(s).click(), wait=()=>p.waitForTimeout(400);
   const shape=()=>loc('body').getAttribute('data-shape');
-  const choose=async sel=>{await click('#layout');await click('#options '+sel);await wait();};
+  const choose=async sel=>{
+    if(await shape()==='dock'&&width<=780&&!await loc('body.drawer').count())await click('#showRail');
+    if(!await loc('#layout').isVisible()){await click('#edge');await wait();}
+    await click('#layout');await click('#options '+sel);await wait();
+  };
   const form=async name=>{await choose('[data-shape='+name+']');assert.equal(await shape(),name);};
   const panelFits=async()=>{
     const r=await loc('#rail').boundingBox();
@@ -67,6 +71,7 @@ async function check(p){
   assert.equal(await total(),'4');
   await read();await wait();
   assert.equal(await total(),'3');
+  if(!await loc('#sessionTab').isVisible()){await click('#edge');await wait();}
   await click('#sessionTab');await review();await wait();
   assert.equal(await total(),'4');
   assert.match(await monthState(),/待验收.*v2/);
@@ -76,7 +81,7 @@ async function check(p){
   const start=await loc('#grip').boundingBox(), original=await loc('#rail').boundingBox();
   const delta=original.x<width/3?60:-60;
   await p.mouse.move(start.x+10,start.y+10);await p.mouse.down();
-  await p.mouse.move(start.x+10+delta,start.y-35,{steps:10});await p.mouse.up();await wait();
+  await p.mouse.move(start.x+10+delta,start.y+32,{steps:10});await p.mouse.up();await wait();
   await panelFits();
   const moved=await loc('#rail').boundingBox();
   assert.ok(Math.abs(moved.x-original.x)>4||Math.abs(moved.y-original.y)>4);

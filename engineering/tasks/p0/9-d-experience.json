@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D11 engineering/p0/D/workspace/index.html。对照 ac23c4d 复测 30 毫秒掠过、拖动和关闭任务后的焦点。check-presence.cjs、check-director.cjs、check.cjs 和分档 check-brief.cjs 各四档无头 Chrome 通过，git work test 41+2 项通过。",
-  "risks": "简报 1360 档首次通过断言后测试进程未退出，单独重跑正常。仅合成数据，未测 Safari、实体触屏、原生输入法和真实通知，待独立审查和本人体验。",
-  "next": "点模拟多项交付，待提示收回后扫过或停留在小脸上。用键盘打开第二项，停两秒再按 Esc，确认焦点和阅读位置。"
+  "evidence": "D12 engineering/p0/D/workspace/index.html 和 edge.mp4。check-edge.cjs、check-presence.cjs、check-brief.cjs、check-director.cjs、check.cjs 各四档无头 Chrome 通过。实测换边自动浮现、缩放、固定、创建并查找任务、返回阅读、键盘与草稿焦点。git work test 41+2 项通过。",
+  "risks": "仅本地合成数据，刷新重置。未测真实触屏、Safari、系统输入法和原生窗口边缘手势。待独立审查和本人体验。",
+  "next": "在左边缘停留，拖住顶部点阵到右边，移开再从右边打开，核对任务列表里的新建任务和停靠操作。"
 }

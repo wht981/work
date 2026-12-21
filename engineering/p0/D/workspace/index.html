@@ -15,16 +15,17 @@
 <script defer src="dock.js"></script>
 </head>
 <body>
+<button id="edge" aria-label="从左侧打开列表" aria-controls="rail"></button>
 <aside id="rail" aria-label="会话与任务">
   <div id="handles">
     <button id="grip" aria-label="拖动列表，方向键移动" title="拖动列表" data-icon="grip"></button>
-    <button id="toBrief" data-icon="paper">研究简报</button>
+    <button id="layout" aria-label="列表形态与页签" title="列表形态与页签" popovertarget="options" data-icon="tune"></button>
     <button id="pinRail" aria-label="停靠左侧" title="停靠左侧" data-icon="rail"></button>
     <button id="sizeRail" aria-label="切换长短列表" title="切换长短列表" data-icon="stretch"></button>
     <button id="minRail" aria-label="收成一句话" title="收成一句话" data-icon="minus"></button>
   </div>
   <div id="whisper"><button aria-label="展开精简列表" id="awake" aria-controls="arrivals"><i class="face"></i><span></span></button><button id="silence" data-icon="minus" aria-label="收成机器人脸"></button></div>
-  <div id="switcher" role="tablist" aria-label="左栏列表">
+  <div id="switcher" role="tablist" aria-label="切换列表">
     <button role="tab" id="sessionTab" aria-selected="true" aria-controls="sessionSheet" data-icon="chat"><span>会话列表</span></button>
     <button role="tab" id="taskTab" aria-selected="false" aria-controls="tray" tabindex="-1" data-icon="tasks"><span>任务列表</span><b></b></button>
     <button role="tab" id="dailyTab" aria-selected="false" aria-controls="dailySheet" tabindex="-1" data-icon="paper" hidden><span>每日研究简报</span></button>
@@ -43,6 +44,7 @@
     </section>
     <section id="tray" role="tabpanel" aria-labelledby="taskTab" hidden>
       <nav>
+        <button data-do="newJob" data-icon="plus">新建任务</button>
         <button data-do="tasks" id="tasks" data-icon="board">全部任务</button>
         <button data-do="review" id="review" data-icon="tray">待我处理<span id="count"></span></button>
       </nav>
@@ -64,7 +66,6 @@
     <button data-do="back" id="back" data-icon="left" aria-label="后退"></button>
     <button data-do="forward" id="forward" data-icon="right" aria-label="前进"></button>
     <div id="title"></div><div id="actions"></div>
-    <button id="layout" aria-label="列表形态与页签" popovertarget="options" data-icon="tune"><span>列表</span></button>
   </header>
   <section id="brief" tabindex="-1" aria-label="每日研究简报" hidden></section>
   <section id="chat" aria-label="会话">
@@ -90,7 +91,6 @@
   <h3>列表形态</h3>
   <div id="shapes"></div>
   <h3>页签数量</h3><div id="quantity"></div>
-  <button id="homeBrief" data-icon="paper">返回每日研究简报</button>
 </div>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div role="status" id="toast"></div>
