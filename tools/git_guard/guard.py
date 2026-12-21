@@ -6,16 +6,18 @@ import re
 import subprocess
 import sys
 
-P0 = dict(zip(("p0/a-desktop", "p0/b-records", "p0/c-codex", "p0/d-experience",
-               "p0/e-references", "p0/f-validation"), "ABCDEF"))
+from issues import commit_message, number
+
+P0 = dict(zip(("p0/6-a-desktop", "p0/7-b-records", "p0/8-c-codex", "p0/9-d-experience",
+               "p0/10-e-references", "p0/11-f-validation"), "ABCDEF"))
 SCOPES = {branch: (f"engineering/p0/{letter}/",) for branch, letter in P0.items()}
 SCOPES.update({
-    "feature/return-to-reading": ("ui/",),
-    "feature/evidence-and-decisions": ("core/",),
-    "integration/codex-read-only": ("adapters/codex/",),
-    "docs/p0-review": ("engineering/p0/REVIEW.md",),
+    "feature/14-return-to-reading": ("ui/",),
+    "feature/15-evidence-and-decisions": ("core/",),
+    "integration/16-codex-read-only": ("adapters/codex/",),
+    "docs/12-p0-review": ("engineering/p0/REVIEW.md",),
 })
-BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci)/[a-z0-9]+(?:-[a-z0-9]+)*")
+BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci|research)/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*")
 SUBJECT = re.compile(r"(feat|fix|docs|test|refactor|build|ci|perf|style|chore|revert)(\([a-z0-9._/-]+\))?!?: \S.*")
 HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 SENSITIVE = {".env", ".npmrc", ".netrc", ".pypirc", "id_rsa", "id_ed25519",
@@ -45,8 +47,17 @@ def ancestor(old, new):
     return subprocess.run(["git", "merge-base", "--is-ancestor", old, new]).returncode == 0
 
 
+def fixed_branch(branch):
+    """Follow-up PRs may suffix the name, never expand the assigned scope."""
+    for name in SCOPES:
+        if number(branch) == number(name):
+            require(branch == name or branch.startswith(name + "-"), f"指定工单须使用分支 {name} 或其后续分支")
+            return name
+    return branch
+
+
 def check_branch(branch):
-    require(branch in SCOPES or BRANCH.fullmatch(branch),
+    require(BRANCH.fullmatch(branch) or re.fullmatch(r"p0/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*", branch) and any(branch == k or branch.startswith(k + "-") for k in P0),
             f"禁止在 {branch or 'detached HEAD'} 提交。请使用任务分支，见 engineering/GIT.md。")
 
 
@@ -57,7 +68,7 @@ def check_subject(subject):
 def check_path(branch, path):
     if path == "engineering/tasks/" + branch + ".json":
         return
-    allowed = SCOPES.get(branch)
+    allowed = SCOPES.get(fixed_branch(branch))
     if allowed:
         require(any(path.startswith(p) if p.endswith("/") else path == p for p in allowed),
                 f"{branch} 越界修改 {path!r}，只允许 {allowed}")
@@ -100,10 +111,12 @@ def check_range(branch, base, head):
     start = value("merge-base", base, head)
     for sha in value("rev-list", "--no-merges", f"{start}..{head}", f"^{base}").splitlines():
         check_subject(value("show", "-s", "--format=%s", sha))
+        commit_message(value("show", "-s", "--format=%B", sha), number(branch))
         changes.update(check_diff(branch, sha + "^", sha))
     changes.update(check_diff(branch, start, head))
-    if branch in P0:
-        handoff = f"engineering/p0/{P0[branch]}/HANDOFF.md"
+    fixed = fixed_branch(branch)
+    if fixed in P0:
+        handoff = f"engineering/p0/{P0[fixed]}/HANDOFF.md"
         require(exists(f"{head}:{handoff}") and git("show", f"{head}:{handoff}").strip(),
                 f"交付前请补齐 {handoff}")
     validate(branch, base, head, changes)
@@ -147,7 +160,7 @@ def install(verify):
         hooks = common / "hooks"
         require(not any((hooks / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
     files = {name: Path(__file__).with_name(name).read_bytes()
-             for name in ("guard.py", "lifecycle.py")}
+             for name in ("guard.py", "lifecycle.py", "issues.py")}
     for hook in HOOKS:
         files[hook] = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'.encode()
     if not verify:
@@ -186,9 +199,13 @@ def main(action, *args):
         from lifecycle import staged
         staged(branch, paths)
     elif action == "commit-msg":
-        subject = Path(args[0]).read_text().split("\n", 1)[0]
+        path = Path(args[0])
+        message = path.read_text()
+        subject = message.split("\n", 1)[0]
         if not (exists("MERGE_HEAD") and subject.startswith("Merge ")):
             check_subject(subject)
+        branch = value("branch", "--show-current")
+        path.write_text(commit_message(message, number(branch), append=True))
     elif action == "pre-push":
         check_push()
     elif action == "reference-transaction":

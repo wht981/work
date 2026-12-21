@@ -16,26 +16,26 @@ python3 tools/git_guard/guard.py doctor
 
 ## 领取范围
 
-每个任务先按[任务归属](OWNERSHIP.md)运行 start，暂存分支专属的任务 JSON。下表为业务范围，任务 JSON 是唯一共同例外。固定范围自动带入，新增模块用明确路径申领。任务文件随主线留存，分支名不要复用。P0 汇总后续修订用 integration/p0-review-2 等新分支，范围限定在原汇总文件。
+每个写入任务先核对 [主 Issue](ISSUES.md)，再按[任务归属](OWNERSHIP.md)运行 start，暂存分支专属的任务 JSON。下表为业务范围，任务 JSON 是唯一共同例外。固定范围自动带入，新增模块用明确路径申领。任务文件随主线留存，分支名不要复用。P0 汇总后续修订用 integration/42-p0-review 等新分支，范围限定在原汇总文件。
 
 同一批工作从同一主线提交开始，记录完整 SHA。主工作树保持 main。新写入会话使用独立工作树和分支，已有专属工作树先核对身份、分支、基线和未提交内容。若同名任务已有负责人，改做只读评审或确认交接。按宿主约定创建工作树并关联到当前会话。不要复用他人的端口、数据库、临时档案和用户凭证。
 
 | 分支 | 允许的交付范围 |
 | --- | --- |
-| `p0/a-desktop`、`p0/b-records`、`p0/c-codex` | 分别只写 `engineering/p0/A/`、`B/`、`C/` |
-| `p0/d-experience`、`p0/e-references`、`p0/f-validation` | 分别只写 `engineering/p0/D/`、`E/`、`F/` |
-| `docs/p0-review` | 集成会话只写 `engineering/p0/REVIEW.md` |
-| `feature/return-to-reading` | 01 只写 `ui/` |
-| `feature/evidence-and-decisions` | 02 只写 `core/`，迁移放在模块内 |
-| `integration/codex-read-only` | 03 只写 `adapters/codex/` |
-| `foundation/first-handoff`、`integration/overnight-return` | 00、04 由集成会话按工作单维护公共入口与契约 |
+| `p0/6-a-desktop`、`p0/7-b-records`、`p0/8-c-codex` | 分别只写 `engineering/p0/A/`、`B/`、`C/` |
+| `p0/9-d-experience`、`p0/10-e-references`、`p0/11-f-validation` | 分别只写 `engineering/p0/D/`、`E/`、`F/` |
+| `docs/12-p0-review` | 集成会话只写 `engineering/p0/REVIEW.md` |
+| `feature/14-return-to-reading` | 01 只写 `ui/` |
+| `feature/15-evidence-and-decisions` | 02 只写 `core/`，迁移放在模块内 |
+| `integration/16-codex-read-only` | 03 只写 `adapters/codex/` |
+| `foundation/13-first-handoff`、`integration/17-overnight-return` | 00、04 由集成会话按工作单维护公共入口与契约 |
 
-其余分支按 `类型/小写短横线主题` 命名。允许 feature、fix、test、docs、chore、refactor、foundation、integration 和 ci。已分工的任务使用上表的指定分支，不得换名扩大权限。普通模块改动涉及根依赖、锁文件、Git 规则、公共类型和跨模块样例时，先交集成会话处理。用任务记录为新分支声明范围。长期固定职责由集成会话维护 [SCOPES](../tools/git_guard/guard.py) 和回归测试。声明范围不代表获得业务授权。
+其余分支按 `类型/工单号-小写短横线主题` 命名。允许 feature、fix、test、docs、chore、refactor、foundation、integration、research 和 ci。已分工的任务使用上表的指定分支，不得换名扩大权限。普通模块改动涉及根依赖、锁文件、Git 规则、公共类型和跨模块样例时，先交集成会话处理。用任务记录为新分支声明范围。长期固定职责由集成会话维护 [SCOPES](../tools/git_guard/guard.py) 和回归测试。声明范围不代表获得业务授权。
 
 ## 本地交付
 
 1. 运行本任务测试，检查 `git diff` 和 `git status --short`，逐个路径暂存。排除依赖目录、临时数据、账号材料和秘密。检查 `git diff --cached`、`git diff --cached --check`。
-2. 每个可独立验收的变化单独提交，例如 `git commit -m "feat(ui): 保留返回草稿时的光标位置"`。类型允许 feat、fix、docs、test、refactor、build、ci、perf、style、chore 和 revert。范围可省略。修订用新提交保留已验收版本。
+2. 每个可独立验收的变化单独提交，例如 `git commit -m "feat(ui): 保留返回草稿时的光标位置"`。类型允许 feat、fix、docs、test、refactor、build、ci、perf、style、chore 和 revert。范围可省略。commit-msg 自动补充工单引用，CI 检查每个新非合并提交。修订用新提交保留已验收版本。
 3. P0 各线把验收入口、基线、修订号、反馈和未测项写进自己目录的 HANDOFF.md，随交付提交。最终提交 SHA 在回复中给出。集成会话用 `git worktree list` 找到各交付，按提交读取，未提交结果标明草稿。
 4. 执行 finish 并提交交接记录。推送前运行 `python3 tools/git_guard/guard.py range "$(git branch --show-current)" origin/main HEAD` 和 `python3 -m unittest discover -s tools/git_guard -v`。若引用缺失或过期，先获取主线再核对。默认仅做本地提交。获准后只推送当前 HEAD 到同名分支，并开草稿 PR，附基线、改动、实测、未测和验收方法。按[独立审查](REVIEW.md)补充与 HEAD 对应的证据。
 

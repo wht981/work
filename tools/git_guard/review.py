@@ -6,6 +6,7 @@ import subprocess
 from base64 import b64decode
 
 from guard import require
+from issues import verify_pr
 from lifecycle import decode, load_record, no_overlap, record, schema
 
 
@@ -72,6 +73,7 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
         pr = json.load(stream)["pull_request"]
     task = load_record(pr["head"]["ref"], pr["head"]["sha"])
+    verify_pr(pr, task)
     check_open_prs(pr, task)
     if pr["draft"]:
         print("Draft: independent review is required when marked ready.")

@@ -13,10 +13,12 @@
 
 ## 所有会话的执行约定
 
+[父任务 #5](https://github.com/wht981/work/issues/5) 汇总进展。[A #6](https://github.com/wht981/work/issues/6) · [B #7](https://github.com/wht981/work/issues/7) · [C #8](https://github.com/wht981/work/issues/8) · [D #9](https://github.com/wht981/work/issues/9) · [E #10](https://github.com/wht981/work/issues/10) · [F #11](https://github.com/wht981/work/issues/11) · [汇总 #12](https://github.com/wht981/work/issues/12)。按 [Issue 流程](ISSUES.md) 领取指定工单，保留状态与交付证据。
+
 - 写入前先读根目录 [AGENTS.md](../AGENTS.md) 和 [Git 规范](GIT.md)，执行 `python3 tools/git_guard/guard.py doctor`。按规范完成独立工作树、任务分支和本地提交，交付时给出提交 SHA。
 
-- 用 `git worktree list` 定位主工作树。从主工作树读取本任务书的公共部分和自己一节、README 和指定专题。后续轮次从已合入的 `engineering/p0/REVIEW.md` 或集成会话指定的 `docs/p0-review` 提交同步已确认的决定。以本任务书为本轮范围。现有技术选型、原型和接口均可质疑。用能复现的证据说明取舍。
-- 每个会话使用独立 Git worktree。已有本会话专用工作树就沿用。若当前在主工作树，先用 `git worktree list` 核对，再从本地 main 创建本会话专用工作树，指定分支 `p0/a-desktop`、`p0/b-records`、`p0/c-codex`、`p0/d-experience`、`p0/e-references`、`p0/f-validation`。按宿主约定放置并关联工作树。遇到已有同名工作树先核实归属，勿覆盖。若新工作树没有任务书或 Git 规则，先核对基线，勿基于过期版本开工。
+- 用 `git worktree list` 定位主工作树。从主工作树读取本任务书的公共部分和自己一节、README 和指定专题。后续轮次从已合入的 `engineering/p0/REVIEW.md` 或集成会话指定的 `docs/12-p0-review` 提交同步已确认的决定。以本任务书为本轮范围。现有技术选型、原型和接口均可质疑。用能复现的证据说明取舍。
+- 每个会话使用独立 Git worktree。已有本会话专用工作树就沿用。若当前在主工作树，先用 `git worktree list` 核对，再从本地 main 创建本会话专用工作树，指定分支 `p0/6-a-desktop`、`p0/7-b-records`、`p0/8-c-codex`、`p0/9-d-experience`、`p0/10-e-references`、`p0/11-f-validation`。按宿主约定放置并关联工作树。遇到已有同名工作树先核实归属，勿覆盖。若新工作树没有任务书或 Git 规则，先核对基线，勿基于过期版本开工。
 - 在专属工作树中按 [领取步骤](OWNERSHIP.md) 执行 start，固定分支无需填写 scope。提交前执行 finish，并暂存自己的任务 JSON。除这份记录外，在自己的工作树中只写 `engineering/p0/<大写字母>/`，含局部依赖、测试和 `HANDOFF.md`。用独立临时目录、档案、端口和数据库。不要改根配置、公共文档、其他会话的文件或真实用户数据。不要推送、开远程工单、合并或发布。保留工作树供集成会话直接核对。
 - 直接做出可验证的交付。用合成数据和本地替身消除依赖。查外部项目时注明版本、固定源码链接、具体行为、可借鉴处和不适用之处。区分文档描述、代码推断和实测。无法联网或启动时保留失败依据，完成其他可做部分。无需等待其他会话，也不要代替本人定案。
 - 需要联网查证时只用公开资料。不要上传项目材料、读取真实聊天或凭证、发起付费运行或借用本人账号做测试。隔离工作树只为减少写入冲突，不能替代运行时的访问控制。
@@ -47,7 +49,7 @@
 **本人验收**　改一句草稿，重开仍在。能看到哪一层挡住了非法请求。桌面启动受阻时明确列出实际验证到哪一层。
 
 ```text
-你负责 Work P0-A 桌面基础。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 A 节，按任务书在独立工作树做出可启动、能保存草稿并重开的最小桌面实验。实际运行后交付入口、技术取舍和 HANDOFF.md。
+你负责 Work Issue #6，P0-A 桌面基础。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 A 节，按任务书在独立工作树做出可启动、能保存草稿并重开的最小桌面实验。实际运行后交付入口、技术取舍和 HANDOFF.md。
 ```
 
 ## B · 工作记录与判断
@@ -59,7 +61,7 @@
 **本人验收**　运行一次能看到一个共同决定、两份不同依据和一项未知。接受 C 后，B 的迟到测试仍只属于 B。
 
 ```text
-你负责 Work P0-B 工作记录。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 B 节，在独立工作树用 SQLite 做能运行的事件回放，证明多份交付怎么合并判断、保留分歧和区分版本。交付查询结果、测试、接口建议和 HANDOFF.md。
+你负责 Work Issue #7，P0-B 工作记录。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 B 节，在独立工作树用 SQLite 做能运行的事件回放，证明多份交付怎么合并判断、保留分歧和区分版本。交付查询结果、测试、接口建议和 HANDOFF.md。
 ```
 
 ## C · Codex 接入边界
@@ -71,7 +73,7 @@
 **本人验收**　指出 03 能安全开放的第一个操作、证据和剩余前提。读不到时能说明如何继续本地开发。
 
 ```text
-你负责 Work P0-C Codex 接入。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 C 节，在独立工作树核对官方协议和本机可安全验证的只读能力。不要访问真实会话或发起模型运行。交付能力证据表、可重跑检查、降级方案和 HANDOFF.md。
+你负责 Work Issue #8，P0-C Codex 接入。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 C 节，在独立工作树核对官方协议和本机可安全验证的只读能力。不要访问真实会话或发起模型运行。交付能力证据表、可重跑检查、降级方案和 HANDOFF.md。
 ```
 
 ## D · 轮流验收的交互原型
@@ -83,7 +85,7 @@
 **本人验收**　先编辑半句话，再处理一项反馈，回来可以直接继续输入。切换版本时能看出自己验收了哪一版。
 
 ```text
-你负责 Work P0-D 轮流验收体验。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 D 节，在独立工作树做可直接试用的双方案原型。让我能看差异、给反馈、暂缓并回到刚才的草稿。实际试跑，交付打开入口、两条体验路线和 HANDOFF.md。
+你负责 Work Issue #9，P0-D 轮流验收体验。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 D 节，在独立工作树做可直接试用的双方案原型。让我能看差异、给反馈、暂缓并回到刚才的草稿。实际试跑，交付打开入口、两条体验路线和 HANDOFF.md。
 ```
 
 ## E · 参考项目与多会话组织
@@ -95,7 +97,7 @@
 **本人验收**　能点到具体实现，知道借鉴哪一处、舍弃哪一处，以及它会改变 Work 的哪个决定。
 
 ```text
-你负责 Work P0-E 多会话参考项目调研。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 E 节，在独立工作树对照 Orca 和另一个开源项目，追踪并行工作、等待判断和返回现场的源码。交付固定链接、流程图、取舍建议、反例和 HANDOFF.md。
+你负责 Work Issue #10，P0-E 多会话参考项目调研。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 E 节，在独立工作树对照 Orca 和另一个开源项目，追踪并行工作、等待判断和返回现场的源码。交付固定链接、流程图、取舍建议、反例和 HANDOFF.md。
 ```
 
 ## F · 独立验收与失败样例
@@ -107,7 +109,7 @@
 **本人验收**　运行自检能看到哪些错误会被抓住。能从样例直接选出 00 必做的拒绝测试。
 
 ```text
-你负责 Work P0-F 独立验收。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 F 节，在独立工作树做失败样例和可运行检查器。用好坏两组模拟输出证明能发现越权、重发、版本错配和草稿丢失。交付自检命令、预期结果和 HANDOFF.md。
+你负责 Work Issue #11，P0-F 独立验收。请先读根目录 AGENTS.md，再读主工作树 engineering/FIRST-WAVE.md 的公共约定和 F 节，在独立工作树做失败样例和可运行检查器。用好坏两组模拟输出证明能发现越权、重发、版本错配和草稿丢失。交付自检命令、预期结果和 HANDOFF.md。
 ```
 
 ## 回到规划会话汇总
@@ -115,7 +117,7 @@
 有部分交付就能用，不必等六份齐全。以下提示可以重复发送。
 
 ```text
-请按 Work 的 engineering/FIRST-WAVE.md 和 engineering/DELIVERY.md 汇总本轮 P0。用 git worktree list 定位各工作树，读取已有的 engineering/p0/*/HANDOFF.md 和对应产物，核对版本与可安全复跑的检查。缺交付的标为未收到，不推测进度。按 Git 规范在独立工作树首次使用 docs/p0-review，已合入则用新的 integration/p0-review-序号，更新并本地提交 engineering/p0/REVIEW.md，保留我已确认的决定，核对各份交付里我给的反馈及适用版本。先给我能直接试的入口和最影响 00 的选择，每项附建议、代价、受影响会话和可以继续的工作。不要代我拍板、合并或启动新会话。
+请先核对 Work Issue #12，按 engineering/FIRST-WAVE.md 和 engineering/DELIVERY.md 汇总本轮 P0。用 git worktree list 定位各工作树，读取已有的 engineering/p0/*/HANDOFF.md 和对应产物，核对版本与可安全复跑的检查。缺交付的标为未收到，不推测进度。按 Git 规范在独立工作树首次使用 docs/12-p0-review，已合入则用新的 integration/新工单号-p0-review，更新并本地提交 engineering/p0/REVIEW.md，保留我已确认的决定，核对各份交付里我给的反馈及适用版本。先给我能直接试的入口和最影响 00 的选择，每项附建议、代价、受影响会话和可以继续的工作。不要代我拍板、合并或启动新会话。
 ```
 
 [开发计划](DELIVERY.md) · [返回 Work 总纲](../README.md)

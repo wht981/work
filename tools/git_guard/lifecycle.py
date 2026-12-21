@@ -1,4 +1,4 @@
-"""Branch-owned task records. No server, tokens or third-party dependencies."""
+"""Branch-owned task records with optional offline preparation."""
 import argparse
 import fcntl
 import json
@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import re
 
-from guard import SCOPES, ancestor, check_branch, exists, git, require, value
+from issues import association, claim, number
+from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
 POLICY = ("AGENTS.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
@@ -32,18 +33,21 @@ def text(data, key):
     return result.strip()
 
 
-def schema(data, branch, ready=False):
+def schema(data, branch, ready=False, archived=False):
     require(isinstance(data, dict) and data.get("branch") == branch, "任务分支不匹配")
+    if not archived or "issue" in data:
+        association(data, branch)
     for name in ("owner", "goal", "acceptance", "base"):
         text(data, name)
+    fixed = fixed_branch(branch) if "issue" in data else branch
     scopes = data.get("scope")
     require(isinstance(scopes, list) and scopes, "需要明确的文件或目录范围")
     for s in scopes:
         require(isinstance(s, str) and all(p not in ("", ".", "..", ".git")
                 for p in s.removesuffix("/").split("/")) and not re.search(r'[\\*?\[\]\x00-\x1f]', s)
                 and not covers(s, ROOT) and not s.startswith(ROOT), f"无效范围 {s!r}")
-        if branch in SCOPES:
-            require(any(covers(p, s) for p in SCOPES[branch]), f"超出固定分工 {s}")
+        if fixed in SCOPES:
+            require(any(covers(p, s) for p in SCOPES[fixed]), f"超出固定分工 {s}")
     deps = data.get("depends")
     require(isinstance(deps, list) and all(isinstance(d, str) and SHA.fullmatch(d)
             for d in deps + [data["base"]]), "基线和依赖必须是完整提交 SHA")
@@ -82,10 +86,10 @@ def active():
             continue
         raw = path.read_bytes()
         data = decode(raw)
-        schema(data, branch)
         merged = "refs/heads/main:" + record(branch)
         if exists(merged) and git("show", merged) == raw:
             continue
+        schema(data, branch)
         yield data
 
 
@@ -93,6 +97,8 @@ def no_overlap(data, items):
     for other in items:
         if other["branch"] == data["branch"]:
             continue
+        if data.get("issue"):
+            require(data["issue"] != other.get("issue"), f"同一工单已由 {other['branch']} 领取")
         for a in data["scope"]:
             for b in other["scope"]:
                 a1, b1 = a.casefold(), b.casefold()
@@ -171,6 +177,7 @@ def main():
     start.add_argument("--scope", action="append")
     start.add_argument("--depends", action="append", default=[])
     start.add_argument("--authorization")
+    start.add_argument("--offline", action="store_true", help="仅本地准备，联网领取后才能送审")
     finish = sub.add_parser("finish")
     for name in ("evidence", "risks", "next"):
         finish.add_argument("--" + name, required=True)
@@ -178,6 +185,7 @@ def main():
         finish.add_argument("--" + name)
     args = vars(parser.parse_args())
     cmd = args.pop("cmd")
+    offline = args.pop("offline", False)
     require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
     common = Path(value("rev-parse", "--git-common-dir"))
     with (common / "work-task.lock").open("a") as lock:
@@ -191,8 +199,8 @@ def main():
         path = Path(record(branch))
         if cmd == "start":
             require(not path.exists(), "已有任务，请读取记录后接续，勿覆盖")
-            args["scope"] = args["scope"] or list(SCOPES.get(branch, ()))
-            data = dict(branch=branch, status="active", base=value("rev-parse", "HEAD"))
+            args["scope"] = args["scope"] or list(SCOPES.get(fixed_branch(branch), ()))
+            data = dict(branch=branch, issue=number(branch), status="active", base=value("rev-parse", "HEAD"))
         else:
             require(path.is_file(), "先领取任务")
             data = decode(path.read_bytes())
@@ -201,6 +209,8 @@ def main():
         schema(data, branch)
         dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
         no_overlap(data, active())
+        if cmd == "start" and not offline:
+            claim(data["issue"])
         save(path, data)
         print(path)
 
