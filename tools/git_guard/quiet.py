@@ -9,10 +9,12 @@ import tempfile
 CODE = re.compile(r"\.(?:[cm]?[jt]sx?|py|sh|bash|zsh)$", re.I)
 TEST = re.compile(r"(?:^|[./_-])(?:__tests__|tests?|specs?|e2e|smoke|check|playwright|cypress|vitest|puppeteer|visual)(?:[./_-]|$)", re.I)
 FRONT = re.compile(
-    r"""--(?:headed|ui|debug|auto-open-devtools-for-tabs|open|start-maximized)(?:\b|=)"""
+    r"""--(?:headed|ui|debug|auto-open-devtools-for-tabs|open|start-maximized)(?!=(?:false|0)\b)(?=[\s='";&|]|$)"""
     r"""|['"]?headless['"]?\s*[:=]\s*(?:false\b|0\b|['"](?:false|0)['"])"""
     r"""|(?:PWDEBUG|WORK_PREVIEW|HEADED)\s*=\s*['"]?(?:1|true|console)\b"""
-    r"""|(?:^|[;&|]\s*|\bnpx\s+)(?:open|xdg-open|osascript|start|ego-browser|electron|playwright\s+show-report)(?=\s|$)"""
+    r"""|(?:^|[;&|])[ \t]*"""
+    r"""(?:(?:env|cross-env|exec|npx|[A-Z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|'" ]*))[ \t]+)*"""
+    r"""(?:[^\s;&|]*/)?(?:open|xdg-open|osascript|start|ego-browser|electron|playwright\s+show-report)(?=\s|$)"""
     r"""|\b(?:pyautogui|robotjs|nut-js|webbrowser\.open|shell\.openExternal|shell\.openPath|app\.focus|app\.show|app\.dock\.show|page\.bringToFront|page\.pause|(?:win|mainWindow|browserWindow)\.(?:show|showInactive|focus))\b"""
     r"""|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:start|preview|dev)(?=\s|$)""", re.I | re.M)
 SCRIPT = re.compile(r"^(?:pre|post)?(?:test|e2e|check|visual|smoke|ci|build|lint|typecheck|install|prepare)(?:$|[:._-])", re.I)
