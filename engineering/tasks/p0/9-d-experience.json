@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D8 会话页签入口提交 3857123，check-director.cjs 和 check.cjs 四档无头 Chrome 通过，41+2 项保护与静默测试通过。工程分工与产品任务分开，研究见 engineering/p0/D/TASK-LIFECYCLE.md，核对公开文档及本地引用。",
-  "risks": "任务机制为研究建议，未实现定时或外部 Issue 同步，未创建定时任务。未测原生输入法、实体触屏、Safari 或真实执行环境。尚无本人验收和独立审查。",
-  "next": "先用同一份研究简报比较只读与逐期验收，检查昨天退回、今天通过、明天跳过能否彼此独立。"
+  "evidence": "D9 入口 engineering/p0/D/workspace/index.html，23 秒实录 brief.mp4 已抽帧和完整解码。check-brief.cjs、check-director.cjs、check.cjs 各通过四档无头 Chrome，覆盖逐期验收、只读、列表调序、拖动、批量交付、动态页签与草稿恢复。git work test 通过。",
+  "risks": "仅合成数据，刷新重置。未接入真实通知、定时服务、Agent 或外部工单，未测实体触屏、Safari、原生输入法或跨天运行。尚无本人验收和独立审查。",
+  "next": "请对照只阅读和每期验收，观察阅读时三项交付自动展开是否合适，再评估窄窗是否延后展开。"
 }

@@ -2,8 +2,8 @@
 // A view over the same local tasks and sessions as the main workspace.
 window.queuePanel = (() => {
   const rows=$('trayRows'), tree=$('tree'), sheets=$('sheets');
-  const tabs=[$('sessionTab'),$('taskTab')], simulate=$('simulate');
-  const panels=[$('sessionSheet'),$('tray')];
+  const tabs=[...$('switcher').children], simulate=$('simulate');
+  const panels=tabs.map(tab=>$(tab.getAttribute('aria-controls')));
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   let active=0, treeScroll=0, taskScroll=0, returnId, returnScroll;
   let queue=[], notice='', pending=null, readyToDeliver=false;
@@ -16,11 +16,12 @@ window.queuePanel = (() => {
     // Keep manual choices. New reports for one decision share a single entry.
     const ready=jobs.filter(waiting).sort((a,b)=>linkCount(b)-linkCount(a)||orderByContext(a,b));
 
-    queue=queue.filter(id=>waiting(task(id)));
+    queue=queue.filter(id=>task(id)&&waiting(task(id)));
     for(const t of ready) if(!queue.includes(t.id))queue.push(t.id);
     $('taskTab').classList.toggle('lit',ready.length>0);
   }
   function reason(t) {
+    if(t.issueDay)return '简报 · 第 '+t.rev+' 版 · '+statusText(t);
     if(t.held)return '已暂缓 · 可恢复处理';
     if(t.id==='WK-42'&&t.status===2) {
       const n=reports.filter(r=>!r.returned).length;
@@ -67,6 +68,7 @@ window.queuePanel = (() => {
       before.set(el.dataset.key,el.getBoundingClientRect().top);
     }
     rows.innerHTML=taskRows();
+    window.listDock?.reconcileArrivals();
     footer();
     rows.scrollTop=taskScroll;
     if(reduce.matches||!before.size)return;
@@ -143,8 +145,13 @@ window.queuePanel = (() => {
   rows.addEventListener('pointerleave',()=>setTimeout(settle,0));
   rows.addEventListener('focusout',()=>setTimeout(settle,0));
   modal.addEventListener('close',()=>setTimeout(settle,0));
-  function refresh(){
+  function refresh({focusEditions=false}={}){
     reconcile();
+    // Only the explicit policy comparison brings the editions to the front.
+    if(focusEditions){
+      queue.sort((a,b)=>Number(!!task(b).issueDay)-Number(!!task(a).issueDay));
+      taskScroll=0;
+    }
     if(active===1&&!modal.open)paint();
   }
   function select(i,focus=false) {
@@ -152,7 +159,7 @@ window.queuePanel = (() => {
     if(i!==active){
       clearPeek();
       if(active===0)treeScroll=tree.scrollTop;
-      else taskScroll=rows.scrollTop;
+      if(active===1)taskScroll=rows.scrollTop;
       active=i;
       tabs.forEach((tab,k)=>{
         tab.setAttribute('aria-selected',String(i===k));
@@ -161,6 +168,7 @@ window.queuePanel = (() => {
       });
       if(i===1)paint(false);
       else {tree.scrollTop=treeScroll;setTimeout(settle,0);}
+      window.listDock?.refresh();
       const page=panels[i];
       page.getAnimations().forEach(a=>a.cancel());
       if(!reduce.matches)page.animate([
@@ -172,7 +180,7 @@ window.queuePanel = (() => {
   }
   function navigate(to){
     returnId=null;
-    select(to.sid?0:1);
+    if(!to.brief)select(to.sid?0:1);
   }
   function resume() {
     if(!returnId||active!==1)return false;
@@ -208,6 +216,7 @@ window.queuePanel = (() => {
       tabs[1].focus({preventScroll:true});
       return;
     }
+    if(t.issueDay){window.bulletin.visit(t.issueDay);return;}
     returnId=id;returnScroll=rows.scrollTop;
     openDetail(id);
   });
@@ -216,7 +225,8 @@ window.queuePanel = (() => {
     tab.onkeydown=e=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
       e.preventDefault();
-      select(e.key==='Home'?0:e.key==='End'?1:1-i,true);
+      const n=tabs.filter(t=>!t.hidden).length;
+      select(e.key==='Home'?0:e.key==='End'?n-1:(i+(e.key==='ArrowLeft'?-1:1)+n)%n,true);
     };
   });
   document.addEventListener('keydown',e=>{
@@ -224,15 +234,17 @@ window.queuePanel = (() => {
     if(e.altKey&&e.code==='KeyJ'){
       e.preventDefault();
       document.body.classList.remove('collapsed');
-      if(mobile.matches)menu(true);
-      select(1-active,true);
+      window.listDock?.expand();
+      if(mobile.matches&&document.body.dataset.shape==='dock')menu(true);
+      select(active===0?1:0,true);
     }else if(e.key==='Escape'&&rail.contains(document.activeElement)){
       e.preventDefault();
       if(mobile.matches)menu(false);
       if(view.sid){save();restoreDraft();}
+      else if(view.brief)$('brief').focus({preventScroll:true});
       else document.querySelector('#modes .active')?.focus({preventScroll:true});
     }
   },true);
   reconcile();
-  return {select,navigate,refresh,resume};
+  return {select,navigate,refresh,resume,get active(){return active;},get queue(){return queue.map(task);},get pending(){return pending;}};
 })();

@@ -2,6 +2,11 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const paths = {
+ paper:'M4 4h13v15a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z M17 8h4v11a2 2 0 0 1-2 2M8 9h5M8 13h5M8 17h3',
+ grip:'M5 10h.2M12 10h.2M19 10h.2M5 15h.2M12 15h.2M19 15h.2',
+ stretch:'M6 10V5h5M18 14v5h-5M7 6l10 12',
+ minus:'M5 12h14', tune:'M3 7h5m4 0h9M3 17h10m4 0h4M8 4h4v6H8zM13 14h4v6h-4z',
+ bubble:'M4 5h16v12H9l-5 4zM8 11h8',
  rail:'M3 4h18v16H3z M10 4v16', left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', down:'M5 9l7 7 7-7',
  write:'M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l1-4 9-9 3 3-9 9z',
  search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0m-2 6 6 6',
@@ -52,7 +57,7 @@ function toast(text) {
 function sidebar() {
   $('count').textContent=jobs.filter(waiting).length || '';
   $('review').classList.toggle('selected',!!view.mine);
-  $('tasks').classList.toggle('selected',!view.sid&&!view.mine);
+  $('tasks').classList.toggle('selected',!view.sid&&!view.brief&&!view.mine);
   const rows = id=>sessions.filter(s=>s.project===id).sort((a,b)=>(b.order||0)-(a.order||0)).map(s=>{
     const tasks=related(s.id);
     const pending=tasks.some(waiting), running=tasks.some(t=>t.status===1);
@@ -71,10 +76,11 @@ function sidebar() {
     ${expanded.has(p.id)?`<div class="children">${rows(p.id)||act('newChat',p.id,'＋ 新建会话','session muted')}</div>`:''}</section>`).join('')+
     `<div class="caption">其他会话</div>${rows(0)}`;
   $('tree').scrollTop=old;
+  window.listDock?.updateSessions();
 }
 function menu(open) {
   document.body.classList.toggle('drawer',open);
-  rail.inert=mobile.matches&&!open;
+  rail.inert=mobile.matches&&!open&&(!document.body.dataset.shape||document.body.dataset.shape==='dock');
   document.querySelector('main').inert=open;
   if(open) rail.querySelector('button').focus();
 }
@@ -87,6 +93,7 @@ function save() {
     s.scroll=draft.scrollTop;
     view.y=$('log').scrollTop;
   } else {
+    if(view.brief){view.y=$('brief').scrollTop;return;}
     view.y=$('collection').scrollTop;
     view.x=$('collection').scrollLeft;
   }
@@ -110,10 +117,12 @@ function go(to,history=true) {
     expanded.add(lastProject);
   } else if(view.project) lastProject=view.project;
   render();
+  window.listDock?.navigated();
   if(view.sid) {
     restoreDraft();
     rail.querySelector('.session.selected')?.scrollIntoView({block:'nearest'});
-  } else document.querySelector('#modes button.active').focus({preventScroll:true});
+  } else if(view.brief)$('brief').focus({preventScroll:true});
+  else document.querySelector('#modes button.active').focus({preventScroll:true});
 }
 function travel(back=true) {
   const from=back?past:future;
@@ -127,10 +136,13 @@ function render() {
   $('back').disabled=!past.length;
   $('forward').disabled=!future.length;
   $('chat').hidden=!view.sid;
-  $('desk').hidden=!!view.sid;
+  $('desk').hidden=!!view.sid||!!view.brief;
+  $('brief').hidden=!view.brief;
   if(view.sid) chatView();
+  else if(view.brief)window.bulletin.paint();
   else taskView();
   window.queuePanel?.refresh();
+  window.listDock?.refresh();
 }
 function jobRow(t) {
   return act('detail',t.id,`${symbol(t.status)}${short(t.title)}<span class="meta">${t.id}</span><span class="status">${statusText(t)}</span>${icon('right')}`,'jobrow');
@@ -213,7 +225,9 @@ function closeModal(restore=true) {
   stack=[];
   if(!restore)return;
   if(window.queuePanel?.resume())return;
+  window.queuePanel?.refresh();
   if(view.sid)restoreDraft();
+  else if(view.brief&&!origin?.isConnected)$('brief').focus({preventScroll:true});
   else if(origin?.isConnected)origin.focus({preventScroll:true});
   else document.querySelector('#modes .active')?.focus({preventScroll:true});
 }
@@ -237,7 +251,7 @@ function showPage() {
     body='<input id="query" aria-label="搜索" placeholder="搜索项目、会话或任务…" autofocus><div id="results"></div>';
   }else if(kind==='help'){
     title='试用 Work';
-    body=`<p>在左栏悬停折叠的页签查看名称，点击切换会话列表和任务列表。⌥ / Alt + J 或页签上的左右键可切换列表。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>任务列表里的「全部任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
+    body=`<p>右上角「列表」可选停靠、浮动、精简、一句话或机器人脸，切换 2、3、5 个页签。拖住点阵移动。点击机器人脸展开列表。简报与交付均为本地模拟，刷新重置。</p><p>在左栏悬停折叠的页签查看名称，点击切换会话列表和任务列表。⌥ / Alt + J 或页签上的左右键可切换列表。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>任务列表里的「全部任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
   }else if(kind==='newProject'||kind==='rename'){
     title=kind==='newProject'?'新建项目':'重命名会话';
     body=field('名称','输入名称',kind==='rename'?s.title:'');
@@ -272,7 +286,7 @@ function showPage() {
     foot=actions('创建任务');
   }else if(kind==='detail'){
     const t=task(id);
-    title=id+'　'+projectName(t.project);
+    title=t.issueDay?'研究简报　12 月 '+t.issueDay+' 日 · v'+t.rev:id+'　'+projectName(t.project);
     body=detail(t,page);
     foot=taskActions(t,page);
   }else if(kind==='feedback'){
@@ -307,6 +321,7 @@ function detail(t,page) {
   const r=reports[page.which||0];
   return `<h2>${esc(t.title)}</h2><div class="byline">${symbol(t.status)}${statusText(t)}<span>·</span>${avatar(t.owner)}${agents[t.owner]}</div>
     <p>${esc(t.body)}</p>
+    ${t.issueDay?note('此操作仅针对 12 月 '+t.issueDay+' 日第 '+t.rev+' 版，不影响其他期次。'):''}
     ${conflict?`<div class="versions">${['C','B'].map(v=>act('version',v,v+' 版',v===(page.version||'C')?'active':'')).join('')}</div>
     ${old?note('历史版本 · B 版测试通过，不能作为 C 版的验收依据。'):`
     <p class="warn">C 版自动测试待核实。${late?'刚到的通过报告仅属于 B 版。':''}</p>
@@ -354,6 +369,7 @@ function applyAction(t,action,comment='',page={which:0}) {
     }else t.status=1;
   }else if(action==='deliver'){
     t.status=2;t.rev++;
+    if(t.issueDay)t.body='已补入修订说明，请核对本期第 '+t.rev+' 版。';
     if(t.id==='WK-46')t.body='已验证 320 和 390 宽度下的任务列表，窄窗看板可以横向滚动。';
     if(t.id==='WK-43')t.body='已根据选定的回车行为更新快捷键说明，请核对。';
     if(conflict){
@@ -381,6 +397,7 @@ function updateTask(action,comment='') {
   toast(log);
 }
 function openDetail(id){
+  if(task(id)?.issueDay&&!modal.open){window.bulletin.visit(task(id).issueDay);return;}
   if(id==='WK-42'&&stack.some(p=>p.kind==='detail'&&p.id===id))return;
   openPage({kind:'detail',id,which:task(id).chosen??(reports[0].returned?1:0)});
 }
@@ -395,6 +412,7 @@ function leave(){
 }
 function run(action,id){
   if(action==='toggle'){
+    if(document.body.dataset.shape!=='dock'&&window.listDock){window.listDock.setShape('dock');if(mobile.matches)menu(true);return;}
     if(mobile.matches)menu(!document.body.classList.contains('drawer'));
     else {
       const hidden=document.body.classList.toggle('collapsed');
@@ -404,7 +422,7 @@ function run(action,id){
     const pid=Number(id);
     if(action==='findProject'){
       closeModal(false);
-      window.queuePanel.select(0);
+      window.listDock?.expand();window.queuePanel.select(0);
       if(mobile.matches)menu(true);
       document.body.classList.remove('collapsed');
     }
@@ -469,7 +487,7 @@ modal.addEventListener('submit',e=>{
   if(kind==='newProject'){
     if(projects.some(p=>p.name===value)){input.setCustomValidity('已有同名项目');input.reportValidity();return;}
     const p={id:projects.length+1,name:value};
-    window.queuePanel.select(0);
+    window.listDock?.expand();window.queuePanel.select(0);
     projects.push(p);lastProject=p.id;expanded.add(p.id);closeModal(false);sidebar();
     if(mobile.matches)menu(true);
     document.body.classList.remove('collapsed');
@@ -481,7 +499,7 @@ modal.addEventListener('submit',e=>{
     const ids=[...modal.querySelectorAll('input:checked')].map(b=>Number(b.value));
     const t=job('T-'+newId++,pid,value,0,ids,Number($('owner').value),'已创建，等待开始。');
     closeModal(false);
-    if(!view.sid&&(view.mine||view.state>0||view.project!==-1&&view.project!==pid))openDesk(pid);
+    if(!view.sid&&!view.brief&&(view.mine||view.state>0||view.project!==-1&&view.project!==pid))openDesk(pid);
     else render();
     openDetail(t.id);toast('已创建 '+t.id);
   }else if(kind==='route'){
@@ -509,7 +527,7 @@ document.addEventListener('keydown',e=>{
   if(modal.open||e.defaultPrevented)return;
   if(e.key==='Escape'){
     if(document.body.classList.contains('drawer')){menu(false);$('showRail').focus();}
-    else if(!view.sid)travel();
+    else if(!view.sid&&!view.brief)travel();
   }
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
     e.preventDefault();openPage({kind:'search'});

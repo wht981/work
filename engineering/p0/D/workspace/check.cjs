@@ -10,7 +10,7 @@ async function check(p) {
   p.on('pageerror',e=>errors.push(e.stack));
   p.on('request',r=>{ if(!r.url().startsWith('file:')) errors.push(r.url()); });
   p.setDefaultTimeout(3800);
-  await p.goto(pathToFileURL(join(__dirname,'index.html')).href);
+  await p.goto(pathToFileURL(join(__dirname,'index.html')).href+'#chat');
   const {width,height} = p.viewportSize();
   const narrow = width<=780;
   const loc = sel=>p.locator(sel);
