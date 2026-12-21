@@ -76,6 +76,7 @@ function menu(open) {
   document.body.classList.toggle('drawer',open);
   rail.inert=mobile.matches&&!open;
   document.querySelector('main').inert=open;
+  $('director').inert=open;
   if(open) rail.querySelector('button').focus();
 }
 mobile.onchange=()=>menu(false);
@@ -100,6 +101,7 @@ function restoreDraft(focus=true) {
   $('send').disabled=!s.draft.trim();
 }
 function go(to,history=true) {
+  window.queuePanel?.hide();
   save();
   if(history){past.push({...view}); future=[];}
   view=to;
@@ -129,6 +131,7 @@ function render() {
   $('desk').hidden=!!view.sid;
   if(view.sid) chatView();
   else taskView();
+  window.queuePanel?.refresh();
 }
 function jobRow(t) {
   return act('detail',t.id,`${symbol(t.status)}${short(t.title)}<span class="meta">${t.id}</span><span class="status">${statusText(t)}</span>${icon('right')}`,'jobrow');
@@ -210,6 +213,7 @@ function closeModal(restore=true) {
   modal.close();
   stack=[];
   if(!restore)return;
+  if(window.queuePanel?.resume())return;
   if(view.sid)restoreDraft();
   else if(origin?.isConnected)origin.focus({preventScroll:true});
   else document.querySelector('#modes .active')?.focus({preventScroll:true});
@@ -234,7 +238,7 @@ function showPage() {
     body='<input id="query" aria-label="搜索" placeholder="搜索项目、会话或任务…" autofocus><div id="results"></div>';
   }else if(kind==='help'){
     title='试用 Work';
-    body=`<p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>侧栏「任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
+    body=`<p>悬停右侧图标看名称，点击切换 Task List 和 Session List。⌥ / Alt + J 打开或收回，方向键切换，Esc 收回。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>侧栏「任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
   }else if(kind==='newProject'||kind==='rename'){
     title=kind==='newProject'?'新建项目':'重命名会话';
     body=field('名称','输入名称',kind==='rename'?s.title:'');
@@ -323,8 +327,7 @@ function taskActions(t,page) {
   return ({0:act('start','','开始任务','primary'),1:act('deliver','','模拟交付','primary'),3:t.id==='WK-43'?act('detail','WK-42','查看阻塞项','soft'):act('close','','关闭','soft'),4:act('reopen','','重新打开','soft')})[t.status];
 }
 
-function updateTask(action,comment='') {
-  const page=stack.at(-1),t=task(page.id);
+function applyAction(t,action,comment='',page={which:0}) {
   const conflict=t.id==='WK-42',r=reports[page.which||0];
   const target=conflict?'C 版 · '+r.choice:t.title+' · 第 '+t.rev+' 版';
   let log='';
@@ -352,6 +355,8 @@ function updateTask(action,comment='') {
     }else t.status=1;
   }else if(action==='deliver'){
     t.status=2;t.rev++;
+    if(t.id==='WK-46')t.body='已验证 320 和 390 宽度下的任务列表，窄窗看板可以横向滚动。';
+    if(t.id==='WK-43')t.body='已根据选定的回车行为更新快捷键说明，请核对。';
     if(conflict){
       reports.forEach(x=>x.returned=false);
       t.body='两份意见已重新提交，请再次确认。';
@@ -367,7 +372,13 @@ function updateTask(action,comment='') {
       t.body='回车行为需要重新确认。';
     }
   }
-  t.history.unshift(log);render();showPage();
+  t.history.unshift(log);
+  return log;
+}
+function updateTask(action,comment='') {
+  const page=stack.at(-1),t=task(page.id);
+  const log=applyAction(t,action,comment,page);
+  render();showPage();
   toast(log);
 }
 function openDetail(id){
@@ -385,6 +396,7 @@ function leave(){
 }
 function run(action,id){
   if(action==='toggle'){
+    window.queuePanel?.hide();
     if(mobile.matches)menu(!document.body.classList.contains('drawer'));
     else {
       const hidden=document.body.classList.toggle('collapsed');
@@ -494,7 +506,7 @@ document.addEventListener('compositionend',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.isComposing||composition||e.keyCode===229)return;
-  if(modal.open)return;
+  if(modal.open||e.defaultPrevented)return;
   if(e.key==='Escape'){
     if(document.body.classList.contains('drawer')){menu(false);$('showRail').focus();}
     else if(!view.sid)travel();

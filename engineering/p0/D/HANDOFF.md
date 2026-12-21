@@ -1,5 +1,44 @@
 # P0-D · 交互体验与协调
 
+## D6 · Director 浮动队列
+
+[直接试用](workspace/index.html) · [21 秒操作实录](workspace/director.mp4) · [交互测试](workspace/check-director.cjs) · [#9](https://github.com/wht981/work/issues/9)
+
+```sh
+open -a "Google Chrome" /Users/hotan/.codex/worktrees/p0-d-experience/work/engineering/p0/D/workspace/index.html
+```
+
+### 两条试用路线
+
+1. 在输入框写半句话，选中几个字。将鼠标依次悬停在右侧机器人脸下的两个图标上，移开再点 Session List。悬停查看长会话全名，滚动后切到 Task List，再切回来。点另一个会话，左上角后退可回到原来选中的文字。也可用 ⌥ / Alt + J、方向键和 Esc。
+2. 打开 Task List，点底部「模拟交付」，把鼠标停在一行上约两秒。交付到达后移出列表，观察新结果如何插到首项之后。打开首项 WK-42，查看两份建议，采纳一份后按 Esc。WK-43 进入后台，刚到的结果前移。悬停其他行可把它提到最前，首项的时钟可暂缓，再从下方恢复。按 Esc 收回。
+
+### 本轮取舍
+
+根据本人反馈，只有列表类型占一个 Tab。Project 仍在原侧栏，原任务列表和看板保留。机器人脸可收放最近使用的列表。窄窗改为输入框上方的横向图标。名称随悬浮出现，点击才展开整份列表，避免路过就遮住正文。截断标题浮出全文，邻行位置不动。
+
+Director 用同一批合成数据演示协调。首项优先呈现能解除依赖的选择，同一决定只占一行。新交付保留首项，进入第二位。人工调整可以改变顺序。指针或键盘焦点还在列表内时延后插入。下方独立展示后台运行和暂缓项，全部任务仍从看板检查。此排序只用于试验，没有真实调度、授权、跨项目数据访问或持久化，刷新重置。下一轮观察新结果固定排第二是否符合实际注意力分配。
+
+### 复测与接续
+
+从专属工作树根目录运行，沿用已有 Playwright 和 Chrome。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+cd engineering/p0/D/workspace
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+node --check director.js && node --check workspace.js && node check-director.cjs && node check.cjs
+```
+
+两套脚本在 1360×840、960×680、390×740、320×568 无头 Chrome 通过。覆盖名称展开和收回、图标位置、长标题、列表切换和滚动恢复、悬停延后插入、合并验收、解除阻塞、人工调整、暂缓及恢复、反向选区和焦点。960 宽的组件检查启用减少动态效果。原工作台回归包括看板、版本、退回、模拟中文组合输入和本地路由。已抽查截图，实录用页面内指针标记显示操作位置，抽帧和完整解码通过。仅本地文件请求，临时档案已隔离清理。
+
+本轮未测真实 Agent、系统输入法、触屏设备、Safari 或长期队列，不代填本人验收和独立审查。只改 #9 及其交接，未调动另外三个会话。分支 `p0/9-d-experience`，任务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，从 D5 `f1847cc6211efab7badb47a5b599ffc95d776051` 继续。按主线缓存 `7dcc048ee8a63c4d78b22356697fe04bcb8ca615` 执行。`git work test` 41 项 Python 和 2 项 Node 通过。`git work quality` 通过，仓库未建根应用。D6 提交见交付回复，D5 入口已更新到 D6，原录屏保留。
+
+---
+
+
 ## D5 · 方案 C，项目下展开会话，任务单独查看
 
 [打开工作台](workspace/index.html) · [20 秒操作实录](workspace/tour.mp4) · [交互复测](workspace/check.cjs) · [#9](https://github.com/wht981/work/issues/9)

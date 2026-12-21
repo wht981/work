@@ -7,7 +7,9 @@
 <title>Work · 工作台</title>
 <link rel="stylesheet" href="workspace.css">
 <script defer src="examples.js"></script>
+<link rel="stylesheet" href="director.css">
 <script defer src="workspace.js"></script>
+<script defer src="director.js"></script>
 </head>
 <body>
 <aside id="rail" aria-label="项目与会话">
@@ -48,6 +50,20 @@
     <div id="collection"></div>
   </section>
 </main>
+<aside id="director" aria-label="Director 浮动列表">
+  <div id="pod">
+    <button id="eye" aria-label="Director" aria-expanded="false" aria-controls="tray"><i class="face"></i></button>
+    <div id="switcher" role="tablist" aria-label="切换列表" aria-orientation="vertical">
+      <button role="tab" id="taskTab" aria-label="Task List" aria-selected="false" aria-controls="tray" data-icon="tasks"><span>Task List</span><b></b></button>
+      <button role="tab" id="sessionTab" aria-label="Session List" aria-selected="false" aria-controls="tray" data-icon="chat"><span>Session List</span></button>
+    </div>
+  </div>
+  <section id="tray" inert role="tabpanel" aria-labelledby="taskTab">
+    <div class="trayTop"><strong></strong><small></small><button id="dismiss" aria-label="收起浮动列表" data-icon="close"></button></div>
+    <div id="trayRows"></div>
+    <div id="handoff"><span role="status"></span><button id="simulate"></button></div>
+  </section>
+</aside>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div role="status" id="toast"></div>
 </body>

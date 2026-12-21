@@ -1,0 +1,98 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {join}=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {chromium}=require('playwright');
+const {withPage}=require(join(process.env.WORK_MAIN,'tools/quiet/web.cjs'));
+
+async function check(p) {
+  const {width,height}=p.viewportSize(),errors=[];
+  const loc=s=>p.locator(s),click=s=>loc(s).click(),key=k=>p.keyboard.press(k);
+  const order=()=>loc('#tray .lead,#tray .queued').evaluateAll(els=>els.map(e=>e.dataset.key));
+  const row=id=>'#trayRows [data-key="'+id+'"]';
+  const wait=ms=>p.waitForTimeout(ms);
+  const outside=()=>p.mouse.move(2,2);
+  p.on('pageerror',e=>errors.push(e.stack));
+  p.on('request',r=>{if(!r.url().startsWith('file:'))errors.push(r.url());});
+  p.setDefaultTimeout(7500);
+  if(width===960)await p.emulateMedia({reducedMotion:'reduce'});
+  await p.goto(pathToFileURL(join(__dirname,'index.html')).href);
+  const text='回来后从这里继续写。';
+  await p.fill('#draft',text);
+  await loc('#draft').evaluate(el=>el.setSelectionRange(2,5,'backward'));
+  const restored=async()=>assert.deepEqual(await loc('#draft').evaluate(el=>[
+    document.activeElement===el,el.value,el.selectionStart,el.selectionEnd,el.selectionDirection
+  ]),[true,text,2,5,'backward']);
+  const spot=await loc('#sessionTab').boundingBox();
+  await p.hover('#sessionTab');
+  await wait(410);
+  const span=loc('#sessionTab span');
+  assert.ok(await span.evaluate(el=>el.clientWidth>=el.scrollWidth&&getComputedStyle(el).opacity==='1'));
+  assert.deepEqual(await loc('#sessionTab').boundingBox(),spot);
+  await outside();
+  await wait(320);
+  assert.equal(await span.evaluate(el=>getComputedStyle(el).opacity),'0');
+  await restored();
+  await click('#taskTab');
+  await wait(380);
+  assert.deepEqual(await order(),['WK-42','WK-45','AT-19']);
+  const box=await loc('#tray').boundingBox();
+  assert.ok(box.x>=0&&box.y>=0&&box.y+box.height<=height&&box.x+box.width<=width);
+  assert.equal(await loc('#trayRows').evaluate(el=>el.clientWidth>=el.scrollWidth),true);
+  await click('#sessionTab');
+  await wait(320);
+  assert.equal(await loc('#tray [data-key]').count(),13);
+  await loc(row('6')).scrollIntoViewIfNeeded();
+  await p.hover(row('6')+' button');
+  await loc("#tray .peek").waitFor();
+  const y=await loc('#trayRows').evaluate(el=>el.scrollTop);
+  await click('#taskTab');
+  await click('#sessionTab');
+  assert.equal(await loc('#trayRows').evaluate(el=>el.scrollTop),y);
+  await click('#taskTab');
+  await click('#simulate');
+  await p.hover(row('WK-45')+' .openEntry');
+  await wait(1700);
+  assert.deepEqual(await order(),['WK-42','WK-45','AT-19']);
+  assert.match(await loc('#handoff').innerText(),/移出列表/);
+  await outside();
+  await wait(380);
+  assert.deepEqual(await order(),['WK-42','WK-46','WK-45','AT-19']);
+  await click(row('WK-42')+' .openEntry');
+  assert.equal(await loc('#modal .report').count(),2);
+  await click('#modal [data-do=accept]');
+  await key('Escape');
+  await wait(350);
+  assert.deepEqual(await order(),['WK-46','WK-45','AT-19']);
+  assert.equal(await loc(row('WK-43')).count(),1);
+  await click(row('WK-45')+' [data-action=first]');
+  await wait(350);
+  assert.deepEqual(await order(),['WK-45','WK-46','AT-19']);
+  await click('#tray [data-action=hold]');
+  await wait(350);
+  assert.deepEqual(await order(),['WK-46','AT-19']);
+  await click('#tray [data-action=restore]');
+  assert.deepEqual(await order(),['WK-46','AT-19','WK-45']);
+  await key('Escape');
+  await restored();
+  await key('Alt+j');
+  await key('ArrowDown');
+  assert.equal(await loc('#sessionTab').getAttribute('aria-selected'),'true');
+  await click(row('2')+' button');
+  assert.match(await loc('#title').innerText(),/输入框与快捷键/);
+  await click('#back');
+  await restored();
+  await click('#eye');
+  await click('#dismiss');
+  await restored();
+  await click('#taskTab');
+  await click('#draft');
+  assert.equal(await loc('#tray').evaluate(el=>el.inert),true);
+  assert.deepEqual(errors,[]);
+  console.log('PASS',width,height);
+}
+(async()=>{
+  for(const [width,height] of [[1360,840],[960,680],[390,740],[320,568]]){
+    await withPage(chromium,check,{channel:'chrome',viewport:{width,height}});
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});

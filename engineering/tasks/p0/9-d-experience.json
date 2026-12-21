@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D5 方案 C 入口、实录和复跑步骤见 engineering/p0/D/HANDOFF.md。workspace/check.cjs 四档无头 Chrome 通过，验证项目下会话、任务独立入口、列表看板同源、版本与冲突处理、跨会话草稿焦点选区恢复；保护 41 项和静默 2 项通过。",
-  "risks": "本地合成数据，刷新重置。未接真实 Agent、文件或工单，未测原生输入法、实体手机及 Safari。其他三个会话未改动，尚无独立审查和本人验收。",
-  "next": "试用项目下切换会话和从看板回到原稿两条路径，再判断任务默认展示全部项目是否方便。"
+  "evidence": "D6 可从 engineering/p0/D/workspace/index.html 试用。HANDOFF.md 记录两条路线与 21 秒实录。check-director.cjs 与 check.cjs 四档 Chrome 通过，验证双列表悬浮、切换、保留首项、延迟改序、采纳与真实焦点选区恢复。保护与静默测试 41+2 通过。",
+  "risks": "仅本地模拟队列与交付，刷新重置。未接真实执行环境，未测系统输入法、实体触屏、Safari 和长期使用。尚无独立审查或本人验收。",
+  "next": "试用 Director 队列，观察延后改序及新结果排在第二位是否合适。保留原任务看板和项目会话树。"
 }
