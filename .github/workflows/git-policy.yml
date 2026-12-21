@@ -15,6 +15,11 @@ jobs:
   policy:
     name: work-git-policy
     runs-on: ubuntu-latest
+    env:
+      WORK_QUIET: '1'
+      HEADLESS: '1'
+      BROWSER: none
+      PLAYWRIGHT_HTML_OPEN: never
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,5 +54,7 @@ jobs:
           git diff --check "$BASE" HEAD
       - name: Exercise Git hooks and lifecycle checks
         run: python3 -m unittest discover -s tools/git_guard -v
+      - name: Verify quiet browser and desktop defaults without desktop access
+        run: node --test tools/quiet/runtime.test.cjs
       - name: Validate records, links and application when present
         run: python3 tools/git_guard/quality.py --app

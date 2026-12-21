@@ -1,0 +1,23 @@
+// Optional real Electron smoke test. Never part of a preview.
+const assert = require('node:assert/strict')
+const { app, BrowserWindow } = require('electron')
+const { prepareDesktop, hiddenWindow } = require('./electron.cjs')
+prepareDesktop(app)
+const timeout = setTimeout(() => app.exit(1), 15000)
+app.whenReady().then(async () => {
+  const win = hiddenWindow(BrowserWindow, { webPreferences: { sandbox: true, contextIsolation: true } })
+  await win.loadURL('data:text/html,<title>Work probe</title><p>quiet</p>')
+  assert.equal(await win.webContents.executeJavaScript('document.body.innerText.trim()'), 'quiet')
+  assert.equal(win.isVisible(), false)
+  assert.equal(win.isFocused(), false)
+  assert.equal(win.isFocusable(), false)
+  assert.equal(BrowserWindow.getFocusedWindow(), null)
+  if (process.platform === 'darwin') assert.equal(app.dock.isVisible(), false)
+  console.log('Electron: hidden, unfocused, non-focusable, rendered')
+  clearTimeout(timeout)
+  win.destroy()
+  app.quit()
+}).catch(error => {
+  console.error(error)
+  app.exit(1)
+})

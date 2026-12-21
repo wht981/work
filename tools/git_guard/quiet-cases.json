@@ -1,0 +1,24 @@
+{
+  "blocked": [
+    ["ui/view.spec.ts", "chromium.launch({headless: false})"],
+    ["tests/web.py", "browser.launch(headless=False)"],
+    ["playwright.config.ts", "use: { 'headless': false }"],
+    ["tools/check.sh", "open http://127.0.0.1:8888"],
+    ["tests/macos.sh", "if true; then\n  open http://localhost\nfi"],
+    ["tests/system.ts", "page.bringToFront()"],
+    ["scripts/smoke.js", "win.focus()"],
+    ["desktop/main.cjs", "new BrowserWindow({ width: 800 })"],
+    ["desktop/main.ts", "new BrowserWindow({show: true})"],
+    ["desktop/main.js", "new BrowserWindow()"],
+    ["e2e/flow.js", "app.dock.show()"]
+  ],
+  "allowed": [
+    ["test/check.sh", "vitest --ui=false"],
+    ["test/check.sh", "node --debug-brk app.js"],
+    ["src/compose.ts", "field.focus()"],
+    ["desktop/main.ts", "new BrowserWindow({show: false, webPreferences: {sandbox: true}})"],
+    ["desktop/main.ts", "new BrowserWindow({show: name === 'manual', width: 400})"],
+    ["test/view.spec.ts", "chromium.launch({headless: true})"]
+  ],
+  "scripts": ["CI=1 electron .", " cross-env NODE_ENV=test electron .", "env MSG='hello world' npx electron .", "lint &&  /usr/bin/open index.html", "playwright test --headed", "playwright test --ui", "PWDEBUG=1 playwright test", "electron .", "npm run preview", "npm run start", "vite --open", "npm run build && open out/index.html", "ego-browser nodejs", "npx playwright show-report"]
+}

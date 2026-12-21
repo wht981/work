@@ -61,6 +61,19 @@ class GitPolicy(unittest.TestCase):
         target.write_text(contents)
         self.git("add", "--", path)
 
+    def test_quiet_hook_checks_index_before_worktree(self):
+        self.git("switch", "-c", "feature/42-quiet")
+        self.task("ui/")
+        import json
+        path, bad = json.loads(Path(GUARD).with_name("quiet-cases.json").read_text())["blocked"][0]
+        self.stage(path, bad)
+        (self.repo / path).write_text("safe")
+        self.git("commit", "-m", "test: visible", error="Work Quiet")
+        self.stage(path, "safe")
+        (self.repo / path).write_text(bad)
+        self.git("commit", "-m", "test: hidden")
+        self.guard("range", "feature/42-quiet", "main", "HEAD")
+
     def test_main_and_detached(self):
         self.git("commit", "--allow-empty", "-m", "chore: forbidden", error="禁止在 main")
         self.git("switch", "--detach")

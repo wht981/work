@@ -8,6 +8,7 @@ from urllib.parse import unquote
 
 from guard import git, require, value
 from lifecycle import SHA, decode, schema, text
+from quiet import check_text, isolated, relevant
 
 
 def validate_release(data):
@@ -31,6 +32,9 @@ def check():
     numbers = set()
     for p in files:
         name = p.as_posix()
+        if relevant(name):
+            require(not p.is_symlink(), f"检查脚本不能是符号链接 {p}")
+            check_text(name, p.read_text())
         if name.startswith("engineering/tasks/") and p.suffix == ".json":
             schema(decode(p.read_bytes()), name[len("engineering/tasks/"):-5], archived=True)
         if name.startswith("engineering/decisions/") and p.name != "README.md":
@@ -69,9 +73,10 @@ def check():
         validate_package(json.loads(Path("package.json").read_text()))
         require(Path("package-lock.json").is_file(), "根工程需提交 npm 锁文件或先调整工程检查")
         if "--app" in sys.argv:
-            subprocess.run(["npm", "ci"], check=True)
-            for name in ("lint", "typecheck", "test", "build"):
-                subprocess.run(["npm", "run", name], check=True)
+            for cmd in (["npm", "ci"], *[["npm", "run", name] for name in
+                                        ("lint", "typecheck", "test", "build")]):
+                with isolated() as env:
+                    subprocess.run(cmd, check=True, env=env)
     else:
         print("根工程尚未创建，应用检查未运行")
     print("文档、任务、决策和发布记录检查通过")
