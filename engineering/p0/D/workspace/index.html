@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Work · 工作台</title>
+<link rel="stylesheet" href="workspace.css">
+<script defer src="examples.js"></script>
+<script defer src="workspace.js"></script>
+</head>
+<body>
+<aside id="rail" aria-label="项目与会话">
+  <div class="brand"><i class="face"></i>Work<button data-do="toggle" aria-label="收起侧栏" data-icon="rail"></button></div>
+  <nav>
+    <button data-do="newChat" data-icon="write">新建会话</button>
+    <button data-do="search" data-icon="search">搜索<kbd>⌘ K</kbd></button>
+    <button data-do="tasks" id="tasks" data-icon="tasks">任务</button>
+    <button data-do="review" id="review" data-icon="tray">待我处理<span id="count"></span></button>
+  </nav>
+  <div id="tree"></div>
+  <button class="help" data-do="help" data-icon="help">试用说明<span>本地模拟</span></button>
+</aside>
+<button id="shade" data-do="toggle" aria-label="关闭侧栏"></button>
+<main>
+  <header>
+    <button data-do="toggle" id="showRail" data-icon="rail" aria-label="打开侧栏"></button>
+    <button data-do="back" id="back" data-icon="left" aria-label="后退"></button>
+    <button data-do="forward" id="forward" data-icon="right" aria-label="前进"></button>
+    <div id="title"></div><div id="actions"></div>
+  </header>
+  <section id="chat" aria-label="会话">
+    <div id="log"><article id="stream"></article></div>
+    <div id="composer">
+      <div class="editor">
+        <textarea id="draft" aria-label="会话草稿" placeholder="想做点什么？" rows="2"></textarea>
+        <div class="tools">
+          <button data-do="fromChat" data-icon="plus" aria-label="从当前会话创建任务"></button>
+          <button data-do="route" id="route"></button>
+          <button data-do="send" data-icon="send" id="send" aria-label="模拟发送"></button>
+        </div>
+      </div>
+      <footer>本地模拟 · 消息不会外发</footer>
+    </div>
+  </section>
+  <section id="desk" hidden aria-label="任务视图">
+    <div id="filters"></div>
+    <div id="collection"></div>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div role="status" id="toast"></div>
+</body>
+</html>
