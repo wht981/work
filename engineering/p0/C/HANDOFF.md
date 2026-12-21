@@ -1,4 +1,18 @@
-# P0-C · C3 同服双连接
+# P0-C · 统一进程池的线程归属与验收
+
+```sh
+cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && python3 -EsB test_pool.py && python3 -EsB -m unittest discover
+```
+
+**C3 衔接**　按 A4 `4b014610d93869504d9c38e2bc559d5f00f1ee19` 更新。统一池方向已确认，尚未实现。00 手选报告零启动，接入后由可信核心按兼容条件管理多个实例。原生能力、核心责任与逐项验收见 [POOL.md](POOL.md)。保留下方同服双写反例。
+
+- **复跑结果**　Python 3.9.6，新增 7 项纯模拟，全目录共 22 项通过。A、B 交错切换，A 审批仍归 A，B 中断只发一次且不影响 A。跨实例和换代复用请求号、错误事件、旧审批、重复派发和缺回执均有拒绝样例。修正模拟中的终态判断后复测通过。主线 `git work test` 通过 38 项 Python 和 2 项 Node 检查。
+- **接续**　分支 `p0/8-c-codex`，接续 C3 `f1b51e143f793949cb971832b0799ee2dde0ae45`。联网重试后同步主线规范 `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550`，GitHub main 同版，保护检查通过。最终提交见本聊天。独立审查及本人验收待进行，无阻塞决定。
+- **未测**　这次只用合成事件，未重跑 A4 矩阵，未调用模型。真实接入时再从核心传输边界核对审批、定向中断、换代、持久化和不重发。实例选择与空闲回收另验。下方保留历史交接，各次测试数按对应提交理解。
+
+---
+
+## C3 · 同服双连接
 
 ```sh
 cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && .venv/bin/python -EsB live.py
