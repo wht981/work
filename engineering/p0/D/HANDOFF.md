@@ -1,5 +1,31 @@
 # P0-D · 交互体验与协调
 
+## D7 · 左栏的会话与任务页签
+
+[直接试用](workspace/index.html) · [14 秒左栏近景](workspace/tabs.mp4) · [页签与队列测试](workspace/check-director.cjs) · [#9](https://github.com/wht981/work/issues/9)
+
+```sh
+open -a "Google Chrome" /Users/hotan/.codex/worktrees/p0-d-experience/work/engineering/p0/D/workspace/index.html
+```
+
+本人用截图明确页签应放在既有左栏。这一版撤掉右侧浮窗，保留「新建会话」和「搜索」。两枚文件夹形页签共用原列表区域，选中项与内容连成一片。另一项露出图标，悬浮显示名称，移走收回。切换左栏不替换主区内容。窄窗先点左上角打开侧栏，可直接点小页签。
+
+### 两条路线
+
+1. 写半句草稿，选中几个字。悬停左栏「会话列表」旁的清单图标，移开再点它。悬停另一侧的会话图标，点回会话列表。两张列表各自记住滚动位置，按 Esc 继续写。也可用左右键切换已聚焦的页签。
+2. 在「任务列表」点「模拟交付」，将鼠标停在队列上两秒后移开。新结果排到第二位，采纳首项后可见它前移。点「全部任务」再切到看板。快速查看队列时不用离开对话，打开完整看板多一次点击。
+
+### 验证和接续
+
+沿用 D6 复跑命令。`check-director.cjs`、`check.cjs` 在 1360×840、960×680、390×740 和 320×568 无头 Chrome 通过。验证页签归属、展开收回、悬浮不切换、列表位置和滚动、长标题、键盘、减少动态效果、草稿反向选区、队列延后插入、改序、暂缓、验收与看板。已检查桌面和窄窗截图，实录含页面内指针标记，已抽帧和完整解码。仅本地文件请求，已清理隔离的测试档案。保护和静默检查 41 + 2 项通过，`git work quality` 通过，未建根应用。
+
+仅用本地合成数据，刷新重置。未测实体触屏、系统输入法、Safari 和真实 Agent。未调动其他三个会话，待独立审查与本人试用。下轮先看折叠页签是否容易发现。旧版实录保留，D5、D6 页面链接现指向 D7。
+
+分支 `p0/9-d-experience`，任务基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，从 D6 `a814eeb75474d45ebeba74e764a8d07df51a4cc4` 继续。使用离线规范快照 `7dcc048ee8a63c4d78b22356697fe04bcb8ca615`，与本机 main 及 origin/main 一致。修订 SHA 见交付回复。
+
+---
+
+
 ## D6 · Director 浮动队列
 
 [直接试用](workspace/index.html) · [21 秒操作实录](workspace/director.mp4) · [交互测试](workspace/check-director.cjs) · [#9](https://github.com/wht981/work/issues/9)

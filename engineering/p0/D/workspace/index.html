@@ -12,15 +12,28 @@
 <script defer src="director.js"></script>
 </head>
 <body>
-<aside id="rail" aria-label="项目与会话">
+<aside id="rail" aria-label="会话与任务">
   <div class="brand"><i class="face"></i>Work<button data-do="toggle" aria-label="收起侧栏" data-icon="rail"></button></div>
   <nav>
     <button data-do="newChat" data-icon="write">新建会话</button>
     <button data-do="search" data-icon="search">搜索<kbd>⌘ K</kbd></button>
-    <button data-do="tasks" id="tasks" data-icon="tasks">任务</button>
-    <button data-do="review" id="review" data-icon="tray">待我处理<span id="count"></span></button>
   </nav>
-  <div id="tree"></div>
+  <div id="switcher" role="tablist" aria-label="左栏列表">
+    <button role="tab" id="sessionTab" aria-selected="true" aria-controls="tree" data-icon="chat"><span>会话列表</span></button>
+    <button role="tab" id="taskTab" aria-selected="false" aria-controls="tray" tabindex="-1" data-icon="tasks"><span>任务列表</span><b></b></button>
+  </div>
+  <div id="sheets">
+    <div id="tree" role="tabpanel" aria-labelledby="sessionTab"></div>
+    <section id="tray" role="tabpanel" aria-labelledby="taskTab" hidden>
+      <nav>
+        <button data-do="tasks" id="tasks" data-icon="board">全部任务</button>
+        <button data-do="review" id="review" data-icon="tray">待我处理<span id="count"></span></button>
+      </nav>
+      <div class="trayTop"><i class="face"></i>Director<span>验收队列</span></div>
+      <div id="trayRows"></div>
+      <div id="handoff"><span role="status"></span><button id="simulate"></button></div>
+    </section>
+  </div>
   <button class="help" data-do="help" data-icon="help">试用说明<span>本地模拟</span></button>
 </aside>
 <button id="shade" data-do="toggle" aria-label="关闭侧栏"></button>
@@ -50,20 +63,6 @@
     <div id="collection"></div>
   </section>
 </main>
-<aside id="director" aria-label="Director 浮动列表">
-  <div id="pod">
-    <button id="eye" aria-label="Director" aria-expanded="false" aria-controls="tray"><i class="face"></i></button>
-    <div id="switcher" role="tablist" aria-label="切换列表" aria-orientation="vertical">
-      <button role="tab" id="taskTab" aria-label="Task List" aria-selected="false" aria-controls="tray" data-icon="tasks"><span>Task List</span><b></b></button>
-      <button role="tab" id="sessionTab" aria-label="Session List" aria-selected="false" aria-controls="tray" data-icon="chat"><span>Session List</span></button>
-    </div>
-  </div>
-  <section id="tray" inert role="tabpanel" aria-labelledby="taskTab">
-    <div class="trayTop"><strong></strong><small></small><button id="dismiss" aria-label="收起浮动列表" data-icon="close"></button></div>
-    <div id="trayRows"></div>
-    <div id="handoff"><span role="status"></span><button id="simulate"></button></div>
-  </section>
-</aside>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div role="status" id="toast"></div>
 </body>

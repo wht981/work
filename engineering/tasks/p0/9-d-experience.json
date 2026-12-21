@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D6 可从 engineering/p0/D/workspace/index.html 试用。HANDOFF.md 记录两条路线与 21 秒实录。check-director.cjs 与 check.cjs 四档 Chrome 通过，验证双列表悬浮、切换、保留首项、延迟改序、采纳与真实焦点选区恢复。保护与静默测试 41+2 通过。",
-  "risks": "仅本地模拟队列与交付，刷新重置。未接真实执行环境，未测系统输入法、实体触屏、Safari 和长期使用。尚无独立审查或本人验收。",
-  "next": "试用 Director 队列，观察延后改序及新结果排在第二位是否合适。保留原任务看板和项目会话树。"
+  "evidence": "D7 链接和实录见 engineering/p0/D/HANDOFF.md。左栏复用项目会话树与 Director 队列。check-director.cjs 和 check.cjs 四档无头 Chrome 通过，覆盖悬浮、收回、点击、滚动、键盘、草稿恢复、模拟交付及看板。41+2 项仓库检查通过。",
+  "risks": "本地模拟，刷新重置。未测实体触屏、系统输入法、Safari 或真实 Agent。独立审查和本人验收待进行。",
+  "next": "观察左栏折叠页签是否容易发现，以及悬浮展开和收回的节奏是否合适。"
 }

@@ -19,6 +19,7 @@ async function check(p) {
   const esc = ()=>p.keyboard.press('Escape');
   const nav = async sel=>{
     if(narrow && !await loc('body.drawer').count()) await click('#showRail');
+    if(sel==='#tasks'||sel==='#review')await click('#taskTab');
     await click(sel);
   };
   const data = sel=>loc(sel).evaluateAll(nodes=>nodes.map(el=>el.dataset.id).sort());

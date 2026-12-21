@@ -76,7 +76,6 @@ function menu(open) {
   document.body.classList.toggle('drawer',open);
   rail.inert=mobile.matches&&!open;
   document.querySelector('main').inert=open;
-  $('director').inert=open;
   if(open) rail.querySelector('button').focus();
 }
 mobile.onchange=()=>menu(false);
@@ -101,8 +100,8 @@ function restoreDraft(focus=true) {
   $('send').disabled=!s.draft.trim();
 }
 function go(to,history=true) {
-  window.queuePanel?.hide();
   save();
+  window.queuePanel?.navigate(to);
   if(history){past.push({...view}); future=[];}
   view=to;
   menu(false);
@@ -238,7 +237,7 @@ function showPage() {
     body='<input id="query" aria-label="搜索" placeholder="搜索项目、会话或任务…" autofocus><div id="results"></div>';
   }else if(kind==='help'){
     title='试用 Work';
-    body=`<p>悬停右侧图标看名称，点击切换 Task List 和 Session List。⌥ / Alt + J 打开或收回，方向键切换，Esc 收回。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>侧栏「任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
+    body=`<p>在左栏悬停折叠的页签查看名称，点击切换会话列表和任务列表。⌥ / Alt + J 或页签上的左右键可切换列表。点「模拟交付」观察 Director 如何安排验收。队列里可把某项移到最前。</p><p>展开项目，选择会话。点击会话里的任务，再从「关联会话」跳到另一段讨论。左上角的后退箭头可回到刚才的位置。</p><p>任务列表里的「全部任务」可切换列表和看板。用「待我处理」集中验收，点输入框的 ＋ 可以从会话创建任务。</p><p>Enter 预览消息，Shift + Enter 换行，Esc 逐层返回。用 ⌘ / Ctrl + K 搜索。</p>${note('本地交互原型。所有项目、对话与任务均为合成样例，不读取文件或接入客户端。刷新后重置。')}`;
   }else if(kind==='newProject'||kind==='rename'){
     title=kind==='newProject'?'新建项目':'重命名会话';
     body=field('名称','输入名称',kind==='rename'?s.title:'');
@@ -387,7 +386,7 @@ function openDetail(id){
 }
 function navigateSession(id){
   if(modal.open)closeModal(false);
-  if(view.sid===Number(id)){menu(false);restoreDraft();return;}
+  if(view.sid===Number(id)){window.queuePanel.select(0);menu(false);restoreDraft();return;}
   go({sid:Number(id)});
 }
 function leave(){
@@ -396,7 +395,6 @@ function leave(){
 }
 function run(action,id){
   if(action==='toggle'){
-    window.queuePanel?.hide();
     if(mobile.matches)menu(!document.body.classList.contains('drawer'));
     else {
       const hidden=document.body.classList.toggle('collapsed');
@@ -406,6 +404,7 @@ function run(action,id){
     const pid=Number(id);
     if(action==='findProject'){
       closeModal(false);
+      window.queuePanel.select(0);
       if(mobile.matches)menu(true);
       document.body.classList.remove('collapsed');
     }
@@ -470,6 +469,7 @@ modal.addEventListener('submit',e=>{
   if(kind==='newProject'){
     if(projects.some(p=>p.name===value)){input.setCustomValidity('已有同名项目');input.reportValidity();return;}
     const p={id:projects.length+1,name:value};
+    window.queuePanel.select(0);
     projects.push(p);lastProject=p.id;expanded.add(p.id);closeModal(false);sidebar();
     if(mobile.matches)menu(true);
     document.body.classList.remove('collapsed');
