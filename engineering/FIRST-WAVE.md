@@ -15,7 +15,7 @@
 
 [父任务 #5](https://github.com/wht981/work/issues/5) 汇总进展。[A #6](https://github.com/wht981/work/issues/6) · [B #7](https://github.com/wht981/work/issues/7) · [C #8](https://github.com/wht981/work/issues/8) · [D #9](https://github.com/wht981/work/issues/9) · [E #10](https://github.com/wht981/work/issues/10) · [F #11](https://github.com/wht981/work/issues/11) · [汇总 #12](https://github.com/wht981/work/issues/12)。按 [Issue 流程](ISSUES.md) 领取指定工单，保留状态与交付证据。
 
-- 写入前先读根目录 [AGENTS.md](../AGENTS.md) 和 [Git 规范](GIT.md)，执行 `python3 tools/git_guard/guard.py doctor`。按规范完成独立工作树、任务分支和本地提交，交付时给出提交 SHA。
+- 写入前先读根目录 [AGENTS.md](../AGENTS.md) 和 [Git 规范](GIT.md)，执行 `git work doctor`。按规范完成独立工作树、任务分支和本地提交，交付时给出提交 SHA。
 
 - 用 `git worktree list` 定位主工作树。从主工作树读取本任务书的公共部分和自己一节、README 和指定专题。后续轮次从已合入的 `engineering/p0/REVIEW.md` 或集成会话指定的 `docs/12-p0-review` 提交同步已确认的决定。以本任务书为本轮范围。现有技术选型、原型和接口均可质疑。用能复现的证据说明取舍。
 - 每个会话使用独立 Git worktree。已有本会话专用工作树就沿用。若当前在主工作树，先用 `git worktree list` 核对，再从本地 main 创建本会话专用工作树，指定分支 `p0/6-a-desktop`、`p0/7-b-records`、`p0/8-c-codex`、`p0/9-d-experience`、`p0/10-e-references`、`p0/11-f-validation`。按宿主约定放置并关联工作树。遇到已有同名工作树先核实归属，勿覆盖。若新工作树没有任务书或 Git 规则，先核对基线，勿基于过期版本开工。

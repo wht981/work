@@ -2,9 +2,12 @@
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
+
+from sync import DOCS
 
 GUARD = str(Path(__file__).resolve().with_name("guard.py"))
 
@@ -48,7 +51,16 @@ class GitPolicy(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Local test")
         self.git("config", "user.email", "test@example.invalid")
-        self.git("commit", "--allow-empty", "-qm", "chore: fixture")
+        source = Path(GUARD).parents[2]
+        for name in DOCS:
+            target = self.repo / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_text("Initial " + name)
+        for name in ("git_guard", "quiet"):
+            shutil.copytree(source / "tools" / name, self.repo / "tools" / name,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        self.git("add", "--", "tools", "engineering", "AGENTS.md")
+        self.git("commit", "-qm", "chore: fixture")
         self.git("init", "--bare", "-q", "sink.git")
         self.git("remote", "add", "origin", str(self.repo / "sink.git"))
         self.git("push", "-q", "origin", "main")
@@ -61,11 +73,124 @@ class GitPolicy(unittest.TestCase):
         target.write_text(contents)
         self.git("add", "--", path)
 
+    def publish_policy_change(self, path="AGENTS.md", content="Current policy"):
+        self.git("clone", "-q", "-b", "main", "sink.git", "upstream")
+        (self.repo / "upstream" / path).write_text(content)
+        self.git("-C", "upstream", "add", "--", path)
+        self.git("-C", "upstream", "-c", "user.name=maintainer", "-c",
+                 "user.email=test@example.invalid", "commit", "-qm", "docs: update policy")
+        self.git("-C", "upstream", "push", "-q", "origin", "main")
+        return self.git("-C", "upstream", "rev-parse", "HEAD")
+
+    def test_linked_worktree_uses_main_without_touching_files(self):
+        self.git("worktree", "add", "-q", "-b", "feature/42-sync", "other worktree", "main")
+        child = self.repo / "other worktree"
+        def other(*args, **kwargs):
+            return self.git("-C", str(child), *args, **kwargs)
+        old = other("rev-parse", "HEAD")
+        (child / "AGENTS.md").write_text("different")
+        other("add", "AGENTS.md")
+        (child / "AGENTS.md").write_text("unfinished")
+        (child / "tools/git_guard/issues.py").write_text("raise SystemExit(99)")
+        (child / "private.txt").write_text("local")
+        before = other("status", "--porcelain")
+        new = self.publish_policy_change()
+        self.assertIn("Current policy", other("work", "sync"))
+        self.assertEqual(other("rev-parse", "HEAD"), old)
+        self.assertEqual(other("status", "--porcelain"), before)
+        self.assertEqual((child / "AGENTS.md").read_text(), "unfinished")
+        self.assertEqual(other("show", ":AGENTS.md"), "different")
+        self.assertEqual((child / "private.txt").read_text(), "local")
+        self.assertIn(new, self.git("work", "doctor"))
+        self.assertEqual(Path(other("work", "root")).name, new)
+        self.assertIn("usage", other("work", "issues", "--help"))
+        self.assertIn("usage", other("work", "quiet", "--help"))
+        self.assertIn("usage", other("work", "ego", "--help"))
+        import json
+        output = json.loads(other("work", "prompt"))["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "UserPromptSubmit")
+        self.assertIn("Current policy", output["additionalContext"])
+        other("work", "guard", "install", error="仅从")
+        self.run_cmd(sys.executable, GUARD, "install", error="已同步")
+
+    def test_offline_changed_origin_and_rollback(self):
+        old = self.git("rev-parse", "main")
+        new = self.publish_policy_change()
+        self.git("work", "sync")
+        self.assertIn("离线", self.git("work", "sync", "--offline"))
+        (self.repo / "sink.git").rename(self.repo / "unavailable.git")
+        self.assertIn("离线", self.git("work", "sync"))
+        self.assertIn(new, self.git("work", "doctor"))
+        (self.repo / "unavailable.git").rename(self.repo / "sink.git")
+        self.git("remote", "set-url", "origin", "another.git")
+        self.git("work", "sync", error="origin 地址")
+        self.git("remote", "set-url", "origin", str(self.repo / "sink.git"))
+        self.git("-C", "sink.git", "update-ref", "refs/heads/main", old)
+        self.git("work", "sync", error="拒绝降级")
+        self.assertEqual(new, os.readlink(self.repo / ".git/work-policy/current"))
+        self.assertEqual(new, self.git("rev-parse", "origin/main"))
+        self.assertIn("同步失败", self.git("work", "prompt"))
+
+    def test_six_concurrent_prompts_share_update(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import json
+        trees = [f"session-{i}" for i in range(6)]
+        for tree in trees:
+            self.git("worktree", "add", "-q", "--detach", tree, "main")
+            (self.repo / tree / "AGENTS.md").write_text(tree)
+        new = self.publish_policy_change()
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            outputs = list(pool.map(lambda tree: self.git("-C", tree, "work", "prompt"), trees))
+        for tree, output in zip(trees, outputs):
+            context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("已由 Work 钩子完成", context)
+            self.assertIn(new, context)
+            self.assertEqual((self.repo / tree / "AGENTS.md").read_text(), tree)
+        self.assertIn(new, self.git("work", "doctor"))
+
+    def test_legacy_installer_refuses_new_path(self):
+        target = self.git("config", "--get", "core.hooksPath")
+        # Old guard.py installs only when the path is empty or exactly work-hooks.
+        self.assertNotIn(target, ("", str(self.repo.resolve() / ".git/work-hooks")))
+        self.assertEqual(target, str(self.repo.resolve() / ".git/work-policy/hooks"))
+        self.git("work", "doctor")
+
+    def test_incomplete_update_keeps_old_hooks(self):
+        old = self.git("rev-parse", "main")
+        self.git("clone", "-q", "-b", "main", "sink.git", "upstream")
+        self.git("-C", "upstream", "rm", "tools/git_guard/quiet.py")
+        self.git("-C", "upstream", "-c", "user.name=maintainer", "-c",
+                 "user.email=test@example.invalid", "commit", "-qm", "test: incomplete")
+        self.git("-C", "upstream", "push", "-q", "origin", "main")
+        self.git("work", "sync", error="不完整")
+        self.assertEqual(self.git("rev-parse", "origin/main"), old)
+        self.assertEqual(os.readlink(self.repo / ".git/work-policy/current"), old)
+        self.assertIn(old, self.git("work", "doctor"))
+
+    def test_actual_hook_updates_without_switching_task(self):
+        self.git("switch", "-c", "feature/42-sync")
+        self.task("ui/")
+        self.stage("ui/view")
+        quiet = (self.repo / "tools/git_guard/quiet.py").read_text()
+        self.publish_policy_change("tools/git_guard/quiet.py",
+                                   quiet + "\nraise SystemExit('updated fixture gate')\n")
+        self.git("work", "sync")
+        self.git("commit", "-m", "feat: view", error="updated fixture gate")
+
+    def test_snapshot_integrity_and_old_branch_install(self):
+        root = Path(self.git("work", "root"))
+        (root / "engineering/GIT.md").write_text("tampered")
+        self.git("work", "doctor", error="内容不符")
+        self.git("work", "sync", "--offline", error="内容不符")
+        self.git("switch", "-c", "feature/42-old")
+        self.guard("install", error="仅允许")
+
     def test_quiet_hook_checks_index_before_worktree(self):
         self.git("switch", "-c", "feature/42-quiet")
         self.task("ui/")
         import json
-        path, bad = json.loads(Path(GUARD).with_name("quiet-cases.json").read_text())["blocked"][0]
+        cases = json.loads(Path(GUARD).with_name("quiet-cases.json").read_text())
+        path, bad = next(case for case in cases["blocked"] if case[0].startswith("ui/"))
         self.stage(path, bad)
         (self.repo / path).write_text("safe")
         self.git("commit", "-m", "test: visible", error="Work Quiet")

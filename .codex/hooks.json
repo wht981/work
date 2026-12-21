@@ -1,0 +1,12 @@
+{
+  "description": "Work 每轮同步受保护主线规范与工具并返回会话指令，不读取对话内容。",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {"type": "command", "command": "git work prompt", "timeout": 20}
+        ]
+      }
+    ]
+  }
+}

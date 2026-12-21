@@ -3,7 +3,7 @@
 一项变更使用一个唯一分支。每个会话在自己的工作树根目录操作。开工前运行 [Git 检查](GIT.md)，先用下列命令看本机未合入的工作，包括已领取尚未提交的范围。
 
 ```sh
-python3 tools/git_guard/lifecycle.py list
+git work lifecycle list
 ```
 
 ## 领取
@@ -11,7 +11,7 @@ python3 tools/git_guard/lifecycle.py list
 先按 [Issue 流程](ISSUES.md) 核对已有工单。start 默认联网领取 ready 工单并更新标签，自动将编号存入 JSON。以下示例假定已在 feature/42-compose-draft，所有参数应替换为本次工作实际内容。
 
 ```sh
-python3 tools/git_guard/lifecycle.py start --owner compose-editor \
+git work lifecycle start --owner compose-editor \
   --goal '切回输入框时恢复半句草稿' --acceptance '输入两行，切走再返回，文字和光标不变' \
   --scope ui/composer/ --scope ui/tests/return.test.ts
 git add -- engineering/tasks/feature/42-compose-draft.json
@@ -28,7 +28,7 @@ git add -- engineering/tasks/feature/42-compose-draft.json
 活跃状态允许分步提交。提前暂停时在任务 JSON 写清 evidence、risks、next，保留 active，给出复现命令和未提交文件。独立接手先执行 `git log -5 --oneline`、检查当前差异、核对任务记录与最新验收意见，复跑关键样例。准备交付时运行下列命令，再暂存任务 JSON 和交付物。
 
 ```sh
-python3 tools/git_guard/lifecycle.py finish \
+git work lifecycle finish \
   --evidence '实际命令、版本、结果和试用位置' \
   --risks '未测试环境、已知限制和待决定事项' \
   --next '下一位从哪个位置复核，怎样判断通过'
