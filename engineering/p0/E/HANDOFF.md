@@ -1,12 +1,45 @@
 # P0-E · 参考项目与多会话组织
 
-## 交付版本与位置
+## E2 · 进程共享、断线与重试
+
+[打开 E2 报告](E2.md) · [跨进程反例](check_writer.py) · [保留的 E1 报告](README.md) · [任务记录](../../tasks/p0/10-e-references.json)
+
+- [工单 #10](https://github.com/wht981/work/issues/10)，分支 `p0/10-e-references`，工作树 `/Users/hotan/.codex/worktrees/p0-e-references/work`。
+- 原基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`。E2 接续 E1 提交 `87e0b8c7e0056617c8e33fae762a3acd6bc49c1c`。按主线 `5c40839744b55d40cca675067600cd172a1e9707` 核查静默规则。旧分支 doctor 提示差异，主线 doctor 确认共享 Hooks 有效，未重装。
+- 固定 [Orca v1.4.291](https://github.com/stablyai/orca/tree/98bb6c116ee9f2844960515b787a1bfa1e281056)、[Claude Squad v1.0.20](https://github.com/smtg-ai/claude-squad/tree/ce1ffb4392b01f38e2c4599c7c84d2a93973b138)、[Multica 57d1ed6](https://github.com/multica-ai/multica/tree/57d1ed6afb593beb78db8dd0bb3703e3ad35b767)。报告的两个流程图、五类断点和十二项对照均可从正文定位源码。
+
+### 一条命令复跑
+
+```sh
+python3 /Users/hotan/.codex/worktrees/p0-e-references/work/engineering/p0/E/check_writer.py
+```
+
+需要 POSIX 本机文件锁和 Python 3。预期与实测相同。各档案单独上锁时序号重复为 1、1。按存储共用稳定锁时第二个写入者先被挡住，释放后为 1、2。持有时删锁再建又是 1、1。三组的独立日志均能写入 1。退出码 0 表示同时复现两类风险并通过对照。全程只用临时合成日志。Multica 已有相应保护。
+
+### 核验与边界
+
+- Python 3.9.6 普通与 `-O` 均通过。E1 的 `check_preview.py` 复跑仍新增一项意向添加。E2 核对 47 个文件、113 处固定提交链接的路径和行号，Orca 与 Multica 按 Git blob ID 核对，Claude Squad 按标签提交读取。E1 的 97 处链接也已复核。未逐个打开远程页面。
+- Node 25.5.0 在隔离临时目录运行两个局部试件。Orca 共享键五项断言通过。Multica Web 方法在模拟 fetch 前构造的两份正文均无 submission_id。试件边界和输入见报告。无第三方实现进入 Work。
+- 任务分支 Git 保护测试 24 项通过。另用主线版本执行 31 项 Python 测试和 2 项 Node 静默测试，均通过。焦点违规输出来自拒绝模拟事件的测试。质量脚本、相对链接、表格列数、围栏和暂存差异另行核查，根应用尚未建立。
+- 未启动三个完整应用，未测真实账户、付费执行、服务端事务、实际共享进程、审批交互、断网重连、强杀回收、Windows、跨主机、性能或前台焦点。没有把静态推断当作 A3 实测。
+
+### 给 00 和 #12 的接续点
+
+先做独占执行、归属及回执，分别保护工作目录和持久会话。再按冷启动成本决定同线程复用，按并行进程开销决定跨聊天共享，跨机器派单另拆。验收可先让两份 C 报告共用一个问题，B 迟到只归 B，第三项断线后重开不自动重发。另让 A3 核对取消甲时乙的审批仍回乙。桌面框架选择没有从这些源码推定。
+
+本次追加要求已落实。没有需要本人决定的阻塞项。E2 待独立审查及本人验收，E1 的验证范围保留如下。最终 SHA 见交付回复或在本工作树运行 `git log -1 --format=%H -- engineering/p0/E/E2.md`。
+
+---
+
+## E1 · 原交接记录
+
+### 交付版本与位置
 
 - 工单 [#10](https://github.com/wht981/work/issues/10)，修订 E1，分支 `p0/10-e-references`。
 - 基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`。工作树为 `/Users/hotan/.codex/worktrees/p0-e-references/work`。
 - [阅读报告](README.md) · [运行反例](check_preview.py) · [任务记录](../../tasks/p0/10-e-references.json)
 
-## 如何验收
+### 如何验收
 
 ```sh
 python3 /Users/hotan/.codex/worktrees/p0-e-references/work/engineering/p0/E/check_preview.py
@@ -16,17 +49,17 @@ python3 /Users/hotan/.codex/worktrees/p0-e-references/work/engineering/p0/E/chec
 
 打开报告，先点第一段下方的两个固定链接。对照 Orca 的按任务和按派发两种查法，再看 Claude Squad 未选中实例如何做摘要。验收重点是能解释为什么 B 的旧报告不能通过任务号寻找当时版本，为什么后台预览也要验证索引不变。最后核对共同场景中的同名项目、两份分歧、一项未知和返回草稿。
 
-## 验证依据和限制
+### 验证依据和限制
 
 - 固定到 Orca v1.4.291 与 Claude Squad v1.0.20。Orca 浅克隆传输停滞，改用公开 GitHub Git Trees 与固定提交原始文件，按 Git blob ID 核对。Claude Squad 从标签浅克隆并核对 HEAD。报告中 97 处源码和文档行号链接对应 40 个文件，已逐项检查提交、路径和行号上下界。此为文件核对，未逐一在浏览器加载。
 - Python 3.9.6，Git 2.50.1。上述反例普通模式与 `python3 -O` 均通过。另用 SQLite 3.51.0 内存表直接运行 Orca 的单条查询，四次检查返回无记录、B、C、C。复核时按报告表格建合成数据，查询取自链接中的 `getDispatchContext`。第三方源码和提取工具仅在隔离临时目录。
 - `python3 -B -m unittest discover -s tools/git_guard -v` 通过 24 项。`python3 tools/git_guard/quality.py` 和 `git diff --cached --check` 通过，根应用尚未创建。质量脚本跳过 P0 Markdown，本目录相对链接、表格列数和代码围栏另行核对通过。提交后按 Git 规范运行 range。
 - 两款完整应用、真实键鼠与焦点、真实账号、远程重连、并发锁和规模压测均未测。没有调用模型。状态与导航的端到端行为为代码推断，局部实验范围见报告。未验证 Work 成品。
 
-## 本人决定与反馈
+### 本人决定与反馈
 
 没有阻塞本轮的决定。三项取舍供 00–03 评估，未修改公共契约。E1 待独立审查，待本人验收，尚无本人反馈。
 
-## 交接
+### 交接
 
 下一位先按本页复跑，再对实际提交核对报告中的两条路径。00 可先用手选报告区分“查看这次”和“定位当前”，02 可用迟到的 B 测试核对版本归属，03 可将预览前后索引一致及断线后零重发列入检查。后续追加项目沿用报告的两张表。没有已知外部阻塞。

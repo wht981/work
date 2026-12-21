@@ -10,7 +10,7 @@
     "engineering/p0/E/"
   ],
   "depends": [],
-  "evidence": "E1 见 engineering/p0/E/README.md。固定提交 40 个文件、97 处行号核对。Python 3.9.6 / Git 2.50.1 运行 python3 engineering/p0/E/check_preview.py，对照零项，意向添加后索引新增一项，重复后保留。SQLite 3.51.0 合成表执行 Orca 查询得到无记录、B、C、C。Git 保护测试 24 项通过。",
-  "risks": "仅核对固定版本和局部合成实验。未运行两款完整应用，未测真实会话、远程重连、焦点、并发锁和规模压力。独立审查及本人验收待进行。",
-  "next": "从 engineering/p0/E/HANDOFF.md 复跑索引反例，核对 Orca 当前派发与历史证据的区别。00 先区分报告入口与当前现场。无阻塞决定。"
+  "evidence": "E2 见 engineering/p0/E/E2.md 和 HANDOFF.md，保留 E1。核对三项目 47 个文件 113 处固定行号并复核 E1 的 97 处。Python 3.9.6 运行 check_writer.py 得 1,1 / 1,2 / 1,1，独立日志均为 1。E1 check_preview.py 复跑通过。Node 25.5.0 隔离运行 Orca 共享键五项断言和 Multica 两次请求构造。分支保护测试 24 项，主线 Python 31 项和 Node 2 项通过。",
+  "risks": "仅固定版本静态路径与局部合成实测。未运行完整应用、真实账户、模型、后端事务、远程重连、实际进程池、审批及强杀、Windows 和性能测试。独立审查和本人验收待进行。",
+  "next": "从 engineering/p0/E/HANDOFF.md 复跑两个反例。00 和 #12 先验证独占、收据、写入权和取消归属，再分别评估同线程复用、跨聊天共享和远程调度。无阻塞决定。"
 }
