@@ -1,0 +1,19 @@
+{
+  "name": "work-handoff",
+  "private": true,
+  "scripts": {
+    "lint": "sh app/cargo.sh fmt --all --check && node --check ui/check.cjs && node --check app/desktop.cjs",
+    "typecheck": "npm run web && sh app/cargo.sh check --workspace --locked --all-targets",
+    "web": "tsc -p ui && cp ui/index.html ui/style.css app/dist/",
+    "build": "npm run web && sh app/cargo.sh build --workspace --locked",
+    "test": "npm run web && sh app/cargo.sh test --locked --workspace && node ui/check.cjs",
+    "test:e2e": "npm run build && node app/desktop.cjs",
+    "test:visual": "npm run web && node ui/check.cjs",
+    "test:ui": "npm run web && node ui/check.cjs",
+    "test:records": "sh app/cargo.sh test --locked -p records",
+    "test:adapter": "sh app/cargo.sh test --locked -p mock-codex",
+    "test:pool": "sh app/cargo.sh test --locked -p mock-pool",
+    "preview": "npm run build && target/debug/work-desktop"
+  },
+  "devDependencies": {"playwright-core": "1.63.0", "typescript": "5.9.3"}
+}

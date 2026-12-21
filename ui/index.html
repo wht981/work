@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Work · 阅读笔记</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="main.js"></script>
+  </head>
+  <body>
+    <header>
+      <span class="book"
+        ><svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          aria-hidden="true"
+        >
+          <path d="M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2zM12 6v15" /></svg
+        >阅读笔记</span
+      >
+      <button
+        id="director"
+        disabled
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+."
+      >
+        <span class="face" aria-hidden="true"></span
+        ><span id="hint">载入交付…</span>
+      </button>
+    </header>
+    <main>
+      <section>
+        <h1 id="title">点积为什么要缩放？</h1>
+        <p class="meta">注意力机制研究札记　/　节选 · 第 1 版</p>
+        <textarea
+          id="paper"
+          aria-labelledby="title"
+          readonly
+          spellcheck="false"
+        ></textarea>
+      </section>
+      <footer>
+        <div class="line">
+          <label for="draft">我的草稿</label
+          ><span id="status" role="status">正在读取…</span>
+        </div>
+        <textarea
+          id="draft"
+          disabled
+          placeholder="想做点什么？"
+          maxlength="8192"
+        ></textarea>
+        <div id="recovery" hidden>
+          <button id="retry">重试保存草稿</button>
+          <button id="discard">放弃未存内容并退出</button>
+        </div>
+      </footer>
+    </main>
+    <dialog aria-labelledby="question">
+      <div class="line">
+        <span class="book"
+          ><span class="face" aria-hidden="true"></span>Director</span
+        ><button id="back">返回原处 <kbd>Esc</kbd></button>
+      </div>
+      <label class="pick"
+        >手选交付
+        <select id="pick">
+          <option value="design-c">前端 · 回车行为</option>
+          <option value="ime-c">输入法 · 候选确认</option>
+        </select>
+      </label>
+      <p id="source"></p>
+      <h2 id="question"></h2>
+      <p id="evidence"></p>
+      <p id="time"></p>
+      <p id="last"></p>
+      <label for="reason">本地意见（可选）</label>
+      <textarea
+        id="reason"
+        maxlength="500"
+        placeholder="记下稍后要核对的地方"
+      ></textarea>
+      <p id="notice" role="status">只记录在本机，不会发送给前端。</p>
+      <div class="actions">
+        <button id="return">退回</button><button id="defer">暂缓</button>
+      </div>
+    </dialog>
+  </body>
+</html>

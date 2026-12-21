@@ -1,0 +1,34 @@
+{
+  "branch": "foundation/13-first-handoff",
+  "issue": 13,
+  "status": "ready",
+  "base": "9e88d9b1ae31c91014019a71a9878298f2f30468",
+  "owner": "p1-a-first-handoff",
+  "goal": "让手选交付在 Mac 桌面经 Rust 核心本地保存、返回、退出重开，提供四线共用的模拟契约",
+  "acceptance": "查看 C 版与依据，暂缓或退回后恢复原选区、草稿、位置与决定；手选及无许可零启动、零派发；复核重复、撤权、换版、迟到、失联与迁移恢复。",
+  "scope": [
+    "app/",
+    "ui/",
+    "core/",
+    "contracts/",
+    "adapters/codex/",
+    "runtime/process-pool/",
+    "Cargo.toml",
+    "Cargo.lock",
+    "package.json",
+    "package-lock.json",
+    ".gitignore",
+    "engineering/decisions/0003-handoff-v1.md",
+    "engineering/decisions/README.md"
+  ],
+  "depends": [
+    "82fb3a8859eda10eaa61a453dcce0548bd1b1d79",
+    "9e88d9b1ae31c91014019a71a9878298f2f30468"
+  ],
+  "evidence": "macOS 26.6.2 arm64，Rust 1.100.1、Tauri 2.13.1、Node 25.5.0。app/README.md 为入口。git work quiet test、visual、e2e（--dir .）通过。两次隐藏进程换选、暂缓、伪授权拒绝、退回和重开，恢复双反向选区、焦点、滚动、意见与草稿。13 项 Rust 测试含未许可与手选零申请、零启动、零派发，重复与冲突、过期、撤权、换版、迟到 B、失联重开和模拟代次。无头 Chrome 820×720、340×500 零外部请求。四个独立入口见 contracts/README.md。git work test 41+2、quality --app 和暂存副本离线 npm ci、npm run test:e2e、npm test 通过。",
+  "risks": "仅内置手选样本和同步模拟时钟。没有真实 Codex、账号、付费、外部派发或动态池。未测系统输入法、前台 Dock/退出菜单、隔夜、安装包、其他平台和外部写权。重排后像素位置可能变化。没有原生终态前保留线程写权。独立审查和本人验收待进行。",
+  "next": "按 app/README.md 在此分支最终 HEAD 独立重放隐藏桌面和权限反例。本人可手动试用暂缓与退回。未经授权不推送或开 PR，#13 合入且本人另行同意后，四线再登记同一主线完整 SHA。",
+  "rollback": "001 升级前以 SQLite 备份并回读比对；失败保留旧库和 work.v1.bak，复制备份到新路径，按 app/README.md 的两个恢复测试重跑升级、核对草稿修订与 C 版。不得覆盖新版库，真实恢复另核授权。",
+  "migration_test": "npm run test:records 通过。新库、001→002、SQLite 页限触发磁盘满、未提交子进程退出、原库重试、备份副本恢复、重开和修订校验通过。",
+  "compatibility": "ADR 0003 新增 v1，无既有产品调用方。P0 独立档案不迁移。无决定的保存兼容，未知字段、无效位置或修订拒绝。先加兼容读取、按共用样例逐线切换，全部消费者通过且获准后另行移除旧接口。"
+}

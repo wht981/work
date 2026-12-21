@@ -1,0 +1,23 @@
+[package]
+name = "work-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+handoff.workspace = true
+rusqlite.workspace = true
+anyhow.workspace = true
+records.workspace = true
+
+[dev-dependencies]
+mock-pool.workspace = true
+mock-codex.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+tauri-build = "2"
