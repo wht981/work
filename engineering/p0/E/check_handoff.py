@@ -61,6 +61,9 @@ class Fixture(BaseHTTPRequestHandler):
         emit('response.created', response=response)
         emit('response.output_item.added', output_index=0, item=item)
         emit('response.output_text.delta', output_index=0, content_index=0, item_id=item['id'], delta=answer)
+        pause = getattr(self.server, 'pause', None)
+        if pause is not None:
+            check(pause.wait(15), 'missing stream release')
         item['content'] = [dict(type='output_text', text=answer, annotations=[])]
         emit('response.output_item.done', output_index=0, item=item)
         emit('response.completed', response=dict(response, status='completed', output=[item]))
@@ -149,9 +152,7 @@ class Rpc:
         check(result['thread']['id'] == tid, 'resume changed identity')
 
 
-@contextmanager
-def server(root, host, port, folder='shared'):
-    home = root / folder
+def prepare_home(home, port):
     home.mkdir(exist_ok=True)
     url = f'http://127.0.0.1:{port}/v1'
     config = f'''
@@ -172,6 +173,13 @@ stream_max_retries = 0
 '''
     if not (home / 'config.toml').exists():
         (home / 'config.toml').write_text(config)
+    return url
+
+
+@contextmanager
+def server(root, host, port, folder='shared'):
+    home = root / folder
+    url = prepare_home(home, port)
     cmd, env = isolated(root, home, host, port)
     with subprocess.Popen(cmd+['app-server'], cwd=root/'work', env=env, bufsize=0,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p:
@@ -307,12 +315,16 @@ def probe(first, second):
           '3 turns | separate home empty | 2 concurrent threads')
 
 
-if __name__ == '__main__':
+def verify_builds():
     for path, sha in BUILDS.values():
         digest = hashlib.sha256()
         with Path(path).open('rb') as binary:
             for block in iter(lambda: binary.read(1024 * 1024), b''):
                 digest.update(block)
         check(digest.hexdigest() == sha, 'build changed')
+
+
+if __name__ == '__main__':
+    verify_builds()
     probe(ORCA, DESK)
     probe(DESK, ORCA)
