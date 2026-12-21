@@ -1,5 +1,25 @@
 # P0-E · 参考项目与多会话组织
 
+## E4 · 统一进程池的分配和回收
+
+[跨客户端续聊与实测](E3.md) · [进程池条件表](E4.md) · [选池验证脚本](check_pool.mjs)
+
+本人已确认统一池方向，依据 P0-A `4b014610d93869504d9c38e2bc559d5f00f1ee19`。E4 接续本分支 E3 `8b298b0dd88f64b1f27a2afd4d40c61d7072ace8`。E2 关于先独占再决定是否共享的建议已被取代。00 手选报告零启动。可信核心按授权、归属与兼容条件管理零到多个实例。同账号也可多进程。Work 动态池尚未实现。
+
+在 `/Users/hotan/.codex/worktrees/p0-e-references/work` 执行以下命令。本机隔离源码为临时材料。若已清理，按 E4 的固定版本与脚本列出的四个路径在独立临时目录准备源码，替换 ORCA_ROOT。不要将第三方源码放入 Work。
+
+```sh
+ORCA_ROOT="/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-p0-e.G3389xYu/src-o"
+node --permission --allow-fs-read="$PWD/engineering/p0/E/check_pool.mjs" --allow-fs-read="$ORCA_ROOT" engineering/p0/E/check_pool.mjs "$ORCA_ROOT"
+```
+
+- **实测**　Node 25.5.0，Orca v1.4.291，四组 PASS。覆盖同时打开合并启动、配置差异分开、禁用共享、超阈值停止接单、旧服务最后释放和空闲计时取消。缺文件对照拒绝执行。22 处固定行号已核对。Node 类型转换有实验性提示。
+- **范围**　运行固定源码的决策逻辑，进程、时钟和进程表等为模拟输入。未测真实多账号、中继、系统内存压力、Windows 和实体进程退出。1.5 GiB 与 60 秒只属于 Orca。未重做 A4 或 C3。
+- **规范**　`git work sync` 重试后仍报告离线快照 `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550`，GitHub API 另查 main 与快照、本地 main 和 origin/main 一致。doctor 通过，`git work test` 的 38 项 Python 和 2 项 Node 通过。
+- **接续**　00 与 #12 可将表中输入用于动态池验收，先验证无权时零启动、同键只启一次、旧实例拒收新聊天、停一留一及最后释放。没有阻塞决定。容量和期限待测，独立审查及本人验收未完成。分支、工作树、业务基线沿用 E3，最新 SHA 由 `git log -1 --format=%H -- engineering/p0/E/E4.md` 读取。
+
+---
+
 ## E3 · 同一段聊天在两个客户端之间接续
 
 [阅读结论和固定源码](E3.md) · [复跑脚本](check_handoff.py) · [任务记录](../../tasks/p0/10-e-references.json)
