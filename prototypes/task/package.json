@@ -1,0 +1,10 @@
+{
+  "name": "work-task-prototype",
+  "private": true,
+  "scripts": {
+    "test": "node --test task.test.cjs",
+    "test:e2e": "node check.cjs",
+    "test:visual": "node check.cjs --visual"
+  },
+  "devDependencies": { "playwright": "1.58.2" }
+}

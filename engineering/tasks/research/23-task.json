@@ -1,0 +1,16 @@
+{
+  "branch": "research/23-task",
+  "issue": 23,
+  "status": "ready",
+  "base": "ea649bc5d8ef6cb7afd4c943bb3b995161a6e550",
+  "owner": "d-task",
+  "goal": "比较当场问答与持续委托。让人看见什么时候产生任务、谁在等、如何按版本处理结果。",
+  "acceptance": "试问一句话，直接得到回答。再提出需要稍后交还的请求，预览任务提议，能纠正、取消或确认，重复确认不重复建卡。从一行进度展开 WK-42。对比 C 版两份相反意见，退回其中一份或暂缓，按 Esc 回到草稿。B 版迟到的测试不得计入 C，失联保持未知。",
+  "scope": [
+    "prototypes/task/"
+  ],
+  "depends": [],
+  "evidence": "T1 入口 prototypes/task/index.html。Node 25.5.0、Playwright 1.58.2、Chrome 159。git work quiet test 两组、e2e 和 visual 两种宽度均通过，页面外部请求 0。git work test 38+2 通过。命令、截图位置及修订见 prototypes/task/HANDOFF.md。",
+  "risks": "合成场景和关键词模拟，仅页内状态，刷新重置。未测系统输入法、切窗、其他浏览器与真实交接。同步为 ea649bc 离线快照，API 复核 main 一致。",
+  "next": "按 HANDOFF.md 核对从问答到提议及接手、C 版只退一份、B 版迟到和 Esc 恢复。待独立审查和本人试用。"
+}

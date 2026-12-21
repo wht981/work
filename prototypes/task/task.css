@@ -1,0 +1,130 @@
+:root {
+  --ink: #25292b;
+  --muted: #60696d;
+  --green: #206c61;
+  --rule: #dfe5e4;
+  --mint: #e7f3ef;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: var(--ink);
+  background: #f2f4f4;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, blockquote, figure { margin: 0 }
+body { display: flex; flex-direction: column; height: 100dvh }
+#scene { overflow: auto; flex: 1; scrollbar-width: thin }
+button, select, textarea { color: inherit; font: inherit }
+button, select { background: transparent; border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 14px }
+button:hover, select:hover { background: #edf1f0 }
+button:active { transform: translateY(1px) }
+:focus-visible { outline: 2px solid #438a80; outline-offset: 2px }
+button[aria-pressed=true], .accent { background: var(--mint); color: var(--green) }
+.accent:hover { background: #d8ece5 }
+.primary { color: white; background: var(--ink); font-weight: 500; padding-inline: 19px }
+.primary:hover { background: #374341 }
+small, .folio, .bar button, select { font-size: 13px; color: var(--muted) }
+header, nav, .folio, #dock, .bar, #actions, .composer div { display: flex; align-items: center; gap: 8px }
+header { padding: 12px 3vw; background: #fff; border-bottom: 1px solid var(--rule); justify-content: space-between }
+header strong { font-size: 21px; letter-spacing: -.8px }
+header small { text-align: right }
+header small, header strong { flex: 1 }
+main { width: min(790px, 94%); margin: clamp(20px, 5vh, 66px) auto 24px }
+article {
+  background: white; padding: clamp(22px, 4vw, 48px) clamp(22px, 7vw, 92px);
+  border-radius: 5px; box-shadow: 0 1px 5px #16252c0e, 0 0 0 1px #16252c06;
+}
+.folio { justify-content: space-between; border-bottom: 1px solid var(--rule); padding-bottom: 12px; min-height: 48px }
+#link { font-size: inherit; color: var(--green); padding: 6px }
+article p, h1, article textarea { font: 18px/2 "Songti SC", "Noto Serif CJK SC", serif; letter-spacing: .025em }
+h1 { font-size: clamp(27px, 4vw, 36px); font-weight: 650; margin: 22px 0 8px; line-height: 1.6 }
+article p { margin-bottom: 18px }
+figure { color: var(--green); margin: 24px 0 }
+figure svg { width: min(100%, 450px); display: block; margin: auto }
+figure text { font: 17px -apple-system, "PingFang SC", sans-serif; text-anchor: middle; fill: #41534f }
+mark, ::selection { background: #ffe9af; color: var(--ink) }
+label { display: block; color: var(--green); font-size: 13px; margin: 16px 0 6px }
+textarea { display: block; width: 100%; background: #f7f9f9; resize: vertical; padding: 10px 14px; border: 1px solid var(--rule); border-radius: 9px }
+textarea:focus { outline: none; border-color: #7dad9f; box-shadow: 0 0 0 2px #25796610 }
+.line { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px }
+.line label { margin: 0; flex: none }
+#late { color: var(--muted); font-size: 13px }
+#late.arrived { color: #84511a }
+#dock, dialog {
+  margin: auto; background: white;
+  color: var(--ink); box-shadow: 0 16px 55px #0a22231c, 0 4px 12px #0a22230d, 0 0 0 1px #182d2e0a;
+}
+#dock { margin: 10px auto clamp(14px, 3vh, 34px); width: fit-content; max-width: 94%; border-radius: 32px; padding: 12px 20px; gap: 16px; font-size: 15px; text-align: left }
+#dock:hover { box-shadow: 0 10px 30px #173b3826, 0 0 0 1px #80a79c }
+#dock svg { flex: none; color: var(--green) }
+.face { display: inline-flex; flex: none; justify-content: center; align-items: center; gap: 5px; width: 30px; height: 30px; border-radius: 50% }
+.face::before, .face::after { content: ""; width: 5px; height: 15px; border-radius: 5px; background: #222 }
+dialog { position: fixed; inset: auto 0 clamp(14px, 3vh, 34px); width: min(620px, 96%); max-width: 96%; max-height: 90dvh; padding: 0; border: none; border-radius: 23px; overflow: hidden }
+dialog[open] { display: flex; flex-direction: column }
+dialog::backdrop { background: #1b30332b }
+.bar { padding: 12px 18px; border-bottom: 1px solid var(--rule) }
+.bar strong { margin-right: auto; font-size: 14px }
+.bar button, select { padding: 7px; white-space: nowrap }
+#body { overflow: auto; overscroll-behavior: contain; padding: 22px 26px; overflow-wrap: anywhere }
+#actions { padding: 12px 20px; justify-content: flex-end; border-top: 1px solid var(--rule) }
+h2 { font-size: 22px; line-height: 1.4; margin-bottom: 6px }
+h3 { font-size: 21px; margin: 2px 0 }
+#wait, #state, section p { font-size: 14px; color: #4e5a5c }
+.risks { margin: 16px 0 20px; color: #754914; background: #fff7e7; padding: 10px 14px; border-radius: 9px; font-size: 14px }
+.comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 18px }
+.comparison section + section { padding-left: 18px; border-left: 1px solid var(--rule) }
+.comparison button { margin-top: 9px; background: #f1f4f4 }
+.comparison button:hover { background: #e2eae8 }
+details { margin-top: 11px; color: var(--muted); font-size: 13px }
+summary { cursor: pointer; color: var(--green); padding: 3px 0 }
+details p { margin: 5px 0; font-size: 13px }
+#source { padding-top: 10px; margin-top: 18px; border-top: 1px solid var(--rule) }
+section .receipt, #state { color: var(--green); margin-top: 8px }
+.error { color: #963e1d; margin-top: 6px }
+blockquote { margin: 6px 0 20px; padding-left: 12px; border-left: 3px solid #88b8aa; font-family: "Songti SC", serif; font-size: 17px }
+.question { width: fit-content; max-width: 92%; margin: 0 0 14px auto; padding: 8px 14px; border-radius: 14px 14px 3px 14px; background: #eef2f2; color: var(--ink); white-space: pre-wrap }
+.reply { margin-bottom: 5px }
+.composer { width: 100% }
+.composer div { align-items: flex-end; margin-top: 10px }
+.composer button.primary { flex: none }
+.proposal { margin-top: 10px }
+.proposal label { margin-top: 10px }
+.proposal textarea { resize: none }
+@media (min-width: 561px) {
+  .comparison section > p:first-of-type:not(.receipt) { min-height: 3.3em }
+  .comparison section { display: flex; flex-direction: column; align-items: flex-start }
+  .comparison details { margin-bottom: 9px }
+  .comparison button { margin-top: auto }
+}
+.proposal small { display: block; margin-top: 12px }
+textarea[readonly] { background: white; border: 0; padding: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: expand .18s ease-out }
+  @keyframes expand { from { transform: translateY(12px); opacity: .6 } }
+}
+@media (max-width: 560px) {
+  header { flex-wrap: wrap; gap: 4px; padding: 8px 4% }
+  header strong, header small { flex: none }
+  nav { order: 3; width: 100%; justify-content: center }
+  main { margin-top: 12px }
+  article { padding: 14px 18px }
+  figure { margin: 12px 0 }
+  h1 { margin-top: 10px }
+  article p { margin-bottom: 10px }
+  .comparison section > p { margin: 0 }
+  article p, article textarea { font-size: 16px; line-height: 1.85 }
+  .folio, #late { font-size: 12px }
+  .proposal textarea { padding: 6px 10px }
+  #dock { font-size: 13px; padding: 10px 10px; gap: 4px }
+  dialog { bottom: 8px; max-height: calc(100dvh - 16px); border-radius: 18px }
+  .bar { gap: 4px; padding: 10px }
+  .bar strong { font-size: 13px }
+  .bar .face { display: none }
+  #body { padding: 15px }
+  h2, h3 { font-size: 18px }
+  #actions { padding: 10px 12px }
+  .comparison { grid-template-columns: 1fr; gap: 12px }
+  .comparison section + section { padding: 12px 0 0; border: none; border-top: 1px solid var(--rule) }
+  .risks { font-size: 13px; margin: 10px 0 }
+  .comparison details, .comparison button { margin-top: 4px }
+  .comparison { gap: 8px }
+  .comparison section + section { padding-top: 8px }
+}
