@@ -1,0 +1,17 @@
+{
+  "branch": "chore/single-agent-entry",
+  "status": "ready",
+  "base": "f0da05f0508e7a22aca07e8e73a866b94849209a",
+  "owner": "single-entry",
+  "goal": "保留 AGENTS.md 作为唯一的仓库会话指令入口",
+  "acceptance": "主线移除多余入口及对应的专属路径规则，原有会话协议和其他保护不变",
+  "scope": [
+    "CLAUDE.md",
+    "tools/git_guard/lifecycle.py"
+  ],
+  "depends": [],
+  "authorization": "仓库所有人要求移除多余的客户端指令入口，沿用本次规范变更的交付流程",
+  "evidence": "16 项单元与 Git 集成测试通过，文档检查通过，AGENTS.md 保持原样",
+  "risks": "历史任务范围记录仍保留原始路径，应用工程尚未建立",
+  "next": "合入后从主线刷新共享 Hooks，并复查唯一入口"
+}
