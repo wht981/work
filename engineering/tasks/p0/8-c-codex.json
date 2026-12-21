@@ -10,7 +10,7 @@
     "engineering/p0/C/"
   ],
   "depends": [],
-  "evidence": "C2 在 engineering/p0/C/ 运行 python3 -E -s -B -m unittest discover -v 共 15 项通过。interop.py 以 Codex 0.178.0 三轮独立进程读合成历史，默认 2 条、显式 4 条，空档案 0，重开一致，文件字节未变，已加载 0→0。blank.py 复测通过。主线保护 31 项、静默 2 项通过。见 HANDOFF.md、INTEROP.md。",
-  "risks": "托管偏好告警。合成旧式历史不同线程可返回相同轮次 ID 和 completed，不能据此确认执行。原生并发写、真实账户、桌面互通、订阅、接管及真实断线对账未知，Orca、OpenCode ACP、Pi RPC 仅查源码和协议。",
-  "next": "独立复核 C2。00 在持久化派发入口验证单写、回放不触发恢复和丢回执不重发。03 先用手选报告，实测真实读取和运行另需许可。"
+  "evidence": "C3 见 engineering/p0/C/HANDOFF.md 与 C3.md。进入该目录执行 .venv/bin/python -EsB live.py。Codex 0.178.0 同一服务双连接、本机合成 SSE，连续三轮四场景模拟 POST 1/1/2/1。两种重连只读核对原线程轮次。15 项模拟及 C1、C2 探针复测通过。git work test 通过 38 项 Python 和 2 项 Node。",
+  "risks": "B 未订阅也能写到原轮次，同一 turnId 可有第二次输入。内存许可不能阻止外部直连。仅覆盖同一服务短断线，真实账户、真实模型、桌面互通、长断线、重启、持久单写、审批和取消未测。",
+  "next": "独立复核四场景。00 将连接凭据收在可信核心，验证持久单写、旧代次拒绝与丢回执不重发。03 只读按原线程轮次核对，未知退回手选报告。供 A4 和 #12 对照。"
 }

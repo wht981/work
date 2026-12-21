@@ -1,4 +1,21 @@
-# P0-C · C2 原生会话互通
+# P0-C · C3 同服双连接
+
+```sh
+cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && .venv/bin/python -EsB live.py
+```
+
+本机可直接复跑，预期四行 local POSTs 依次为 **1、1、2、1**，最后 PASS。全部使用临时档案、随机回环端口和本地合成响应。无真实账户或付费推理。[实验记录、复现条件与固定源码](C3.md) · [双连接脚本](live.py)
+
+**给 A、00 和 #12**　共享服务会广播线程创建与状态。B 读过快照也收不到 A 的逐段文本，显式恢复后两端都能收到后续文本。B 未恢复就能提交第二次输入，原轮次 ID 不变，模型侧多出一次请求。底层连接凭据应只归可信核心。核心按来源、身份、档案和线程限制写入者，在发送前持久登记尝试，核对授权代次，失联不自动重发。03 不靠恢复来观察。
+
+- **版本与反馈**　2026-12-21，#8 追加验证，分支 `p0/8-c-codex` 接续 C2 `2fe8d13f3a49d3b41f7342f157db71cc539ee9d1`，业务基线保留 C1，按规范 `ea649bc5d8ef6cb7afd4c943bb3b995161a6e550` 检查。macOS arm64，Codex 0.178.0，Python 3.14.4，websockets 15.0.1。本地提交 SHA 由工作树根 `git log -1 --format=%H -- engineering/p0/C/HANDOFF.md` 核对。
+- **实测**　四个场景连续三轮通过。A 关闭而 B 仍订阅、双端强断约 400 ms 两种情况下，新连接均只读匹配原线程与原轮次，从 active 和 inProgress 到 idle 和 completed，各只收到一次模拟请求。单写对照拒绝 B 和 A 的重复提交。每轮子进程退出，临时根移除。额外命令行参数在启动前被拒绝。
+- **回归**　下方 15 项模拟、`interop.py` 和 `blank.py` 通过。`git work test` 通过 38 项 Python 和 2 项 Node 测试，其中 focus 提示来自拒绝样例。无界面运行。未改公共契约。
+- **未测与下一步**　内存单写只约束参与检查的调用方。00 还需验证持久化去重和崩溃边界。未测真实档案、外部客户端、真实模型、长断线、审批及取消。进程重启留给 A4。无需本人决定，独立审查和本人验收待进行。下方交接按当时证据保留。
+
+---
+
+## C2 · 原生会话互通
 
 ```sh
 cd "$HOME/.codex/worktrees/p0-c-codex/work/engineering/p0/C" && python3 -E -s -B -m unittest discover -v && python3 -E -s -B interop.py
