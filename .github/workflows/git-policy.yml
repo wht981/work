@@ -8,18 +8,35 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   policy:
     name: work-git-policy
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the submitted history against the base policy
+      - name: Check history and review evidence with trusted main policy
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          policy="$RUNNER_TEMP/work-base"
+          mkdir -p "$policy"
+          git archive "$BASE" tools/git_guard | tar -x -C "$policy"
+          python3 "$policy/tools/git_guard/guard.py" range "$BRANCH" "$BASE" "$HEAD_SHA"
+          if test -f "$policy/tools/git_guard/review.py"; then
+            python3 "$policy/tools/git_guard/review.py"
+          fi
+      - name: Check candidate policy and merge diff
         if: github.event_name == 'pull_request'
         env:
           BRANCH: ${{ github.head_ref }}
@@ -27,11 +44,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          if git cat-file -e "$BASE:tools/git_guard/guard.py" 2>/dev/null; then
-            git show "$BASE:tools/git_guard/guard.py" > "$RUNNER_TEMP/base-guard.py"
-            python3 "$RUNNER_TEMP/base-guard.py" range "$BRANCH" "$BASE" "$HEAD_SHA"
-          fi
           python3 tools/git_guard/guard.py range "$BRANCH" "$BASE" "$HEAD_SHA"
           git diff --check "$BASE" HEAD
-      - name: Run isolated Git hook tests on the merge candidate
-        run: python3 tools/git_guard/test_guard.py
+      - name: Exercise Git hooks and lifecycle checks
+        run: python3 -m unittest discover -s tools/git_guard -v
+      - name: Validate records, links and application when present
+        run: python3 tools/git_guard/quality.py --app

@@ -1,13 +1,18 @@
 # Work 会话协议
 
-## 开工
+## 先定位
 
-- 先运行 `git status --short --branch`、`git worktree list` 和 `git rev-parse HEAD`。只读问题不改工作树。写入前读 [Git 规范](engineering/GIT.md)，运行 `python3 tools/git_guard/guard.py doctor`。全新克隆按规范安装。已有配置冲突先保留原状，报告冲突。
-- P0 读 [首批任务书](engineering/FIRST-WAVE.md) 的公共约定和本人分工。实施工作读 [开发计划](engineering/DELIVERY.md) 对应工作单。先确认分支、基线、唯一写入范围和验收条件。
-- 一个写入会话独占一个任务分支和工作树。主工作树留给主线同步与只读检查。从 main 开始时先创建独立工作树，再在新路径操作。遇到他人的改动，保留原样。跨范围需求交给集成会话，继续独立部分。
+运行 `git status --short --branch`、`git worktree list`、`git rev-parse HEAD`。只读咨询和独立审查不改工作树，审查按 [REVIEW](engineering/REVIEW.md) 绑定实际提交。产品语义见 [共同用语](design/CONTEXT.md)。
 
-## 提交与交接
+## 写入前
 
-- 只暂存本次改动的明确路径。检查暂存差异和敏感材料，跑相关测试。按独立结果做本地 Conventional Commits 提交。P0 同步维护自己目录的 HANDOFF.md。回复给出分支、提交 SHA、可试入口、实测与未知、需要本人决定的事项。
-- 不在 main 提交，不绕过检查、不擅改保护设置。未经明确授权不得重写历史、强推、丢弃改动、删分支或工作树、操作其他会话、推送、创建远程记录、合并或发布。冲突先保留现场并给出解决方案。
-- 只有得到本人对指定版本的验收及合并授权，集成会话才能在必需检查通过后合入。版本变化先重新核对。区分本地提交、远端交付、测试通过、本人验收和发布。
+1. 读 [Git 规范](engineering/GIT.md) 和 [任务归属](engineering/OWNERSHIP.md)。运行 `python3 tools/git_guard/guard.py doctor`。全新克隆从已核对主线安装。若有效规则与当前分支有差异，先核对主线版本，保留已有保护。
+2. P0 读 [任务书](engineering/FIRST-WAVE.md)，其余工作查 [开发计划](engineering/DELIVERY.md)、相关 [ADR](engineering/decisions/README.md) 和已确认反馈。先用 `python3 tools/git_guard/lifecycle.py list` 查活跃分工。
+3. 每个写入会话独占一个任务分支和工作树。主工作树只读或快进同步。按宿主要求从 main 创建并关联工作树，在新路径执行 `python3 tools/git_guard/lifecycle.py start --help`，按任务归属文档领取范围。接手已有任务读对应 JSON、提交、测试和未测项，保留他人的工作。范围冲突先协商，继续独立部分。
+
+## 实现与交付
+
+- 按 [质量规范](engineering/QUALITY.md) 测试。契约改变补 ADR 与兼容方案，迁移补恢复测试。修改保护规则需明确授权。在 [发布和回滚](engineering/RELEASE.md) 涉及的情形先核对目标、备份、恢复命令和独立授权。
+- 暂存自己的任务记录和明确路径，检查暂存差异和敏感材料，按独立结果本地提交。P0 维护本目录 HANDOFF.md。停工前更新接续点，交付前执行 `lifecycle.py finish`，随提交保存实际证据、风险和下一步。回复给分支、SHA、可试入口、实测、未知和待决定事项。
+- 禁止绕过保护、在 main 提交、擅改规则。未经授权不重写历史、强推、丢弃改动、删分支或工作树、接管其他会话、推送、创建远程记录、合并或发布。
+- 获准后开草稿 PR。按 [审查流程](engineering/REVIEW.md) 取得独立意见，不伪造审查人或验收。集成会话核对最新 HEAD、必需检查和本人对相应版本的合入授权，版本变化重新核对。合并不授予发布权限。

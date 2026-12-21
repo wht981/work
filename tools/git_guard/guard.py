@@ -55,6 +55,8 @@ def check_subject(subject):
 
 
 def check_path(branch, path):
+    if path == "engineering/tasks/" + branch + ".json":
+        return
     allowed = SCOPES.get(branch)
     if allowed:
         require(any(path.startswith(p) if p.endswith("/") else path == p for p in allowed),
@@ -73,6 +75,7 @@ def check_diff(branch, *revisions):
     args = ["diff", "--no-ext-diff", "--no-renames", *revisions]
     git(*args, "--check", "--")
     paths = git(*args, "--name-only", "-z", "--").split(b"\0")
+    changed = {os.fsdecode(p) for p in paths if p}
     for raw in filter(None, paths):
         check_path(branch, os.fsdecode(raw))
     for raw in filter(None, git(*args, "--name-only", "--diff-filter=ACMT", "-z", "--").split(b"\0")):
@@ -87,19 +90,23 @@ def check_diff(branch, *revisions):
     patch = git(*args, "--no-textconv", "--unified=0", "--")
     require(not any(line.startswith(b"+") and SECRET.search(line) for line in patch.splitlines()),
             "新增内容疑似包含令牌或私钥，请改为脱敏样例")
+    return changed
 
 
 def check_range(branch, base, head):
     check_branch(branch)
+    from lifecycle import validate
+    changes = set()
     start = value("merge-base", base, head)
     for sha in value("rev-list", "--no-merges", f"{start}..{head}", f"^{base}").splitlines():
         check_subject(value("show", "-s", "--format=%s", sha))
-        check_diff(branch, sha + "^", sha)
-    check_diff(branch, start, head)
+        changes.update(check_diff(branch, sha + "^", sha))
+    changes.update(check_diff(branch, start, head))
     if branch in P0:
         handoff = f"engineering/p0/{P0[branch]}/HANDOFF.md"
         require(exists(f"{head}:{handoff}") and git("show", f"{head}:{handoff}").strip(),
                 f"交付前请补齐 {handoff}")
+    validate(branch, base, head, changes)
 
 
 def check_push():
@@ -139,7 +146,8 @@ def install(verify):
     if not configured:
         hooks = common / "hooks"
         require(not any((hooks / h).exists() for h in HOOKS), "已有 Git Hooks，请先核对")
-    files = {"guard.py": Path(__file__).read_bytes()}
+    files = {name: Path(__file__).with_name(name).read_bytes()
+             for name in ("guard.py", "lifecycle.py")}
     for hook in HOOKS:
         files[hook] = f'#!/bin/sh\nexec python3 "$(dirname "$0")/guard.py" {hook} "$@"\n'.encode()
     if not verify:
@@ -164,7 +172,19 @@ def main(action, *args):
     elif action in ("pre-commit", "pre-merge-commit"):
         branch = value("branch", "--show-current")
         check_branch(branch)
-        check_diff(branch, "--cached")
+        # During a main sync, compare the candidate to the incoming main tree.
+        # Otherwise an unrelated change from main looks like a scope violation.
+        revisions = ["--cached"]
+        if action == "pre-merge-commit" or exists("MERGE_HEAD"):
+            upstream = "refs/remotes/origin/main"
+            require(exists(upstream), "请先获取 origin/main")
+            if exists("MERGE_HEAD"):
+                require(value("rev-parse", "MERGE_HEAD") == value("rev-parse", upstream),
+                        "任务分支仅允许同步 origin/main")
+            revisions.append(upstream)
+        paths = check_diff(branch, *revisions)
+        from lifecycle import staged
+        staged(branch, paths)
     elif action == "commit-msg":
         subject = Path(args[0]).read_text().split("\n", 1)[0]
         if not (exists("MERGE_HEAD") and subject.startswith("Merge ")):
