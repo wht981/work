@@ -3,9 +3,24 @@ const assert = require("node:assert/strict")
 const { mkdtempSync, writeFileSync, readFileSync, rmSync } = require("node:fs")
 const { tmpdir } = require("node:os")
 const { join } = require("node:path")
-const { incompatible } = require("./compat.cjs")
+const { baselines, incompatible } = require("./compat.cjs")
 const { apply, render } = require("./generate.cjs")
 const old = require("./compat/v1.json")
+test("archived v1 guards both common rejection codes on every original command", () => {
+  const [, archived] = baselines()[0]
+  const current = require("./desktop.schema.json")
+  assert.deepEqual(incompatible(archived, current), [])
+  for (const name of Object.keys(old.commands)) {
+    for (const code of ["sender", "invalid"]) {
+      const next = structuredClone(current)
+      const command = next.commands[name]
+      command.errors = command.errors.filter((value) => value !== code)
+      assert.deepEqual(incompatible(archived, next), [
+        name + " removed error " + code,
+      ])
+    }
+  }
+})
 function errors(change) {
   const next = structuredClone(old)
   change(next)

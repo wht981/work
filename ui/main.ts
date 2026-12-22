@@ -92,6 +92,8 @@ function connect(initial: WorkIPC.Reading) {
   const update = () => {
     group.report = selected
     group.stale = currentVersion !== selected.version
+    // Older hosts can return a decision without confirming the target version.
+    if (group.stale) decision = null
     group.status = group.stale ? 3 : 2
     group.owner = reports[index()].author
     reports[index()].proof = selected.evidence

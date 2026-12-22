@@ -200,6 +200,35 @@ async function queueTarget(page) {
   )
   console.log("PASS queue target, linked task, independent decisions")
 }
+async function legacyHeld(page) {
+  page.setDefaultTimeout(6000)
+  await load(page, { legacy: true, held: true })
+  await page.keyboard.press("Alt+j")
+  await page.click("#taskTab")
+  const row = page.locator('#trayRows .entry[data-event="design-c"]')
+  assert.equal(await row.count(), 1)
+  assert.equal(await row.locator("[data-action]").count(), 0)
+  await row.locator(".openEntry").click()
+  await page.waitForSelector("#modal[open]")
+  assert.equal(
+    await page
+      .locator('#modal [data-do="later"],#modal [data-do="reject"]')
+      .count(),
+    0,
+  )
+  await page.keyboard.press("Escape")
+  await page.fill("#draft", "旧核心仍可记笔记")
+  await page.evaluate(() => window.localBridge.checkpoint())
+  const writes = await page.evaluate(() => window.writes)
+  assert.equal(writes.at(-1).scene.draft, "旧核心仍可记笔记")
+  assert.equal(
+    writes.some((c) => c.decision),
+    false,
+  )
+  console.log(
+    "PASS legacy held report appears once, read-only with editable draft",
+  )
+}
 async function historical(page) {
   page.setDefaultTimeout(6000)
   await load(page, { currentVersion: "D" })
@@ -234,6 +263,10 @@ async function historical(page) {
   console.log("PASS historical report, no stale decision and editable draft")
 }
 ;(async () => {
+  await withPage(chromium, legacyHeld, {
+    viewport: { width: 820, height: 720 },
+    channel: "chrome",
+  })
   await withPage(chromium, historical, {
     viewport: { width: 820, height: 720 },
     channel: "chrome",

@@ -64,9 +64,12 @@ function incompatible(old, next) {
 // Keep the first v1 shape even in source archives. In a Git checkout also check
 // the previous public shape, so later additive changes gain protection on merge.
 function baselines() {
-  const list = [
-    ["v1", JSON.parse(readFileSync(__dirname + "/compat/v1.json", "utf8"))],
-  ]
+  const v1 = JSON.parse(readFileSync(__dirname + "/compat/v1.json", "utf8"))
+  // The original v1 manifest omitted the two rejections documented globally.
+  // Pin those historical wire values independently of today's Rust definitions.
+  for (const command of Object.values(v1.commands))
+    command.errors.push("sender", "invalid")
+  const list = [["v1", v1]]
   const git = (...args) =>
     execFileSync("git", args, { encoding: "utf8" }).trim()
   const exists = (ref) =>

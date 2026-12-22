@@ -16,6 +16,7 @@ exports.load = async (page, options = {}) => {
         paper: f.paper,
         decision: null,
       }
+      if (options.legacy) delete state.current_version
       const decisions = {}
       if (options.held)
         state.decision = decisions["design-c"] = {
@@ -41,7 +42,7 @@ exports.load = async (page, options = {}) => {
                 (options.currentVersion === "D" && item.event === "design-c")
               )
                 throw Error("unknown")
-              state.current_version = item.version
+              if (!options.legacy) state.current_version = item.version
               state.report = item
               state.decision = decisions[item.event] ?? null
               state.revision++
@@ -51,7 +52,9 @@ exports.load = async (page, options = {}) => {
                 scene,
                 revision,
                 decision,
-                current_version: state.current_version,
+                ...(!options.legacy && {
+                  current_version: state.current_version,
+                }),
               })
             }
             const c = args?.change
