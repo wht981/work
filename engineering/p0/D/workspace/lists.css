@@ -1,6 +1,13 @@
 /* Only the local combined trial loads this sheet. */
-.linkedTrial {--rail:296px}
-.linkedTrial #rail {--paper:#fafafa;background:#f0f1f0}
+.linkedTrial {
+  --rail:296px;
+  --list-strong:#383c40;
+  --list-text:#50555a;
+  --list-muted:#696f74;
+  --list-faint:#72777c;
+  --list-link:#336b61;
+}
+.linkedTrial #rail {--paper:#fafafa;background:#f0f1f0;color:var(--list-text)}
 .linkedTrial .trayTop,body:is([data-shape=mini],[data-shape=face],[data-shape=line]) #undoArchive {display:none}
 #undoArchive {display:flex;align-items:center;flex:none;background:var(--paper)}
 #undoArchive button {padding:5px;flex:none}
@@ -19,11 +26,26 @@
 .linkedTrial #sheets nav kbd {margin-left:3px;font-size:11px}
 #rail .listSection {padding:3px 0}
 #rail .sectionHead {display:flex;gap:2px;align-items:center;margin:1px 0}
-#rail .sectionHead .disclosure {flex:1;min-width:0;min-height:28px;justify-content:flex-start;gap:6px;padding:5px 6px;color:#646965;font-size:12px;font-weight:530;border-radius:7px}
-#rail .sectionHead .disclosure .ic {width:11px;height:11px;transition:transform .16s}
+#rail .sectionHead .disclosure {flex:1;min-width:0;min-height:28px;justify-content:flex-start;gap:6px;padding:5px 6px;color:var(--list-muted);font-size:12px;font-weight:480;border-radius:7px}
+#rail .sectionHead .disclosure:hover,#rail .sectionHead .tiny:hover {background:none;color:var(--list-strong)}
+#rail .sectionHead .disclosure .ic {width:11px;height:11px;transition:transform .16s,opacity .14s}
+#rail .sectionHead .tiny,#rail .sectionHead small {transition:opacity .14s}
+@media(hover:hover) and (pointer:fine){
+  #tree .sectionHead:not(:hover,:has(:focus-visible),:has([aria-expanded=true].tiny)) :is(.ic,small,.tiny) {opacity:0;pointer-events:none}
+  #trayRows .sectionHead:not(:hover,:focus-within) .tiny {opacity:0;pointer-events:none}
+}
+#rail .sectionHead [data-do=projectOptions] .ic {stroke-width:3.2}
+#rail .sectionHead:has([aria-controls=projectOptions][aria-expanded=true]) :is(.tiny,.ic,small) {opacity:1;pointer-events:auto}
+#rail .sectionHead .tiny {color:var(--list-muted)}
+#rail .sectionHead .tiny:hover {color:var(--list-strong)}
+#projectOptions {position:fixed;inset:auto;margin:0;padding:5px;min-width:168px;background:white;border:1px solid #e3e5e6;border-radius:12px;box-shadow:0 7px 20px #00000012,0 1px 4px #00000008;color:var(--list-text)}
+#projectOptions button {display:flex;width:100%;font-size:13px;justify-content:space-between;padding:7px 9px}
+#projectOptions button .ic {width:14px;height:14px}
+#projectOptions hr {border:none;border-top:1px solid #eee;margin:4px}
+
 #rail .sectionHead .disclosure[aria-expanded=true] .ic {transform:rotate(90deg)}
-#rail .sectionHead small {font:400 11px/1.4 system-ui;color:#787e7a;font-variant-numeric:tabular-nums}
-#rail .sectionHead .tiny {height:27px;width:27px;color:#676d69;padding:6px}
+#rail .sectionHead small {font:400 11px/1.4 system-ui;color:var(--list-faint);font-variant-numeric:tabular-nums}
+#rail .sectionHead .tiny {height:27px;width:27px;padding:6px}
 #rail .sectionHead .tiny .ic {width:15px;height:15px}
 #rail .sectionBody>.hint {font-size:12px;padding:2px 0 5px 22px;margin:0}
 #rail .sectionBody>.jump {font-size:13px;padding:6px 8px}
@@ -42,14 +64,10 @@
 #tree .chatLine {display:flex;position:relative;align-items:center;border-radius:8px;min-width:0}
 #tree .chatLine:is(:hover,:focus-within){background:#f0f0f0}
 #tree .chatLine.here {background:#e9e9e9}
-#tree .chatLine .session {display:flex;flex:1;min-width:0;gap:6px;min-height:32px;padding:5px 8px;font-size:13px;font-weight:460;color:#333;background:none}
-#tree .chatLine .session.selected {font-weight:570;color:#181818}
-#tree .chatLine .session .face {width:14px;height:14px;gap:2px;box-shadow:none;flex:none}
-#tree .chatLine .session .face:before,#tree .chatLine .session .face:after {width:1.5px;height:5px}
-#tree .chatLine .session>.ic {width:14px;height:14px;flex:none;color:#646965}
-#tree .chatLine:not(.here,:hover,:focus-within) :is(.face,.session>.ic) {visibility:hidden}
+#tree .chatLine .session {display:flex;flex:1;min-width:0;gap:6px;min-height:32px;padding:5px 8px;font-size:13px;font-weight:420;color:var(--list-text);background:none}
+#tree .chatLine .session.selected {font-weight:530;color:var(--list-strong)}
 #tree .chatLine .session .clip {line-height:1.5}
-#tree .chatLine .session small {font-weight:400;white-space:nowrap}
+#tree .chatLine .session small {font-weight:400;white-space:nowrap;color:var(--list-faint)}
 #tree .chatLine .session .ic {flex:none}
 #tree .chatTools {display:flex;position:absolute;right:3px;top:3px;opacity:0;pointer-events:none;border-radius:7px;background:inherit}
 #tree .chatLine:is(:hover,:focus-within) .chatTools {opacity:1;pointer-events:auto}
@@ -60,16 +78,36 @@
 #tree .chatTools .ic {width:14px}
 #tree #body-projects {padding-left:9px}
 #tree .projectHost {display:block}
-#tree .children {margin:0 0 3px 10px}
-#chatPreview {position:fixed;z-index:1000;display:grid;gap:6px;width:min(310px,100vw - 16px);padding:10px 13px;pointer-events:none;
- border:1px solid #d8d8d8;border-radius:12px;background:white;box-shadow:0 7px 20px #00000014,0 1px 4px #00000006;
- font:400 12px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#606060;overflow-wrap:anywhere;max-height:calc(100dvh - 16px);overflow:hidden}
-#chatPreview div {display:flex;align-items:baseline;gap:10px;justify-content:space-between}
-#chatPreview strong {font-size:13px;font-weight:550;color:#252525}
-#chatPreview small {font:inherit;flex:none;color:#717171}
-#chatPreview p,#chatPreview span {margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#chatPreview p {color:#343834}
-#chatPreview .ic {width:13px;height:13px;margin-right:5px;vertical-align:-2px}
+#tree .children {margin:0 0 3px 19px}
+#tree .plainFolder {background:transparent;font-size:13px;color:var(--list-strong)}
+#tree .plainFolder svg {width:16px;height:16px}
+
+#rowPreview {
+ position:fixed;inset:auto;margin:0;padding:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+ width:min(360px,100vw - 16px);background:white;color:var(--list-text);text-align:left;
+ border:1px solid #e1e3e5;border-radius:14px;box-shadow:0 9px 28px #161e2811,0 2px 6px #161e2809;
+ font:400 12px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow-wrap:anywhere
+}
+#rowPreview::backdrop {pointer-events:none;background:none}
+#rowPreview .previewMain {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:17px;padding:14px 15px 12px}
+#rowPreview strong {color:var(--list-strong);font-weight:550;font-size:13.5px}
+#rowPreview p {margin:6px 0 0;font-size:12.5px;line-height:1.58;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#rowPreview small {display:block;margin-top:6px;color:var(--list-muted);font-size:11.5px}
+#rowPreview .previewInfo {display:flex;flex-direction:column;align-items:flex-end;gap:7px;max-width:100px;color:var(--list-muted);text-align:right}
+#rowPreview time {font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--list-faint)}
+#rowPreview .previewProject,#rowPreview .pair,#rowPreview .references,#rowPreview .previewActions {display:flex;align-items:center;gap:5px}
+#rowPreview .previewProject {font-size:11.5px}
+#rowPreview .ic {width:14px;height:14px}
+#rowPreview .pair {gap:7px}
+#rowPreview .clientMark {display:flex;color:var(--list-text)}
+#rowPreview .clientMark .ic {width:17px;height:17px}
+#rowPreview .references {padding:0 14px 10px;gap:3px;color:var(--list-muted);font-size:11.5px;flex-wrap:wrap}
+#rowPreview .references span {margin-right:2px}
+#rowPreview button {font-size:12px;padding:6px 7px;gap:5px;border-radius:7px}
+#rowPreview .ref {padding:3px 5px;color:#41658d;font-variant-numeric:tabular-nums}
+#rowPreview .previewActions {justify-content:space-between;border-top:1px solid #eceeef;padding:6px 7px}
+#rowPreview .jumpLink {color:var(--list-link);font-weight:500}
+#rowPreview button:hover {background:#f3f5f5}
 .linkTools {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:12px 0}
 .linkTools button {font-size:12px}
 #modal .choice+.choice {margin-top:1px}
@@ -81,5 +119,5 @@
   #rail .help {min-height:30px;padding-block:4px}
 }
 @media(prefers-reduced-motion:no-preference){
- #chatPreview,.coordination .jobrow:nth-child(2) {animation:reveal .12s ease-out}
+ #rowPreview:popover-open,.coordination .jobrow:nth-child(2) {animation:reveal .12s ease-out}
 }

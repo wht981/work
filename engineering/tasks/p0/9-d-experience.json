@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D20 workspace/trial.html。node check-lists.cjs 三档通过五状态、扁平项目会话、悬停预览、归档恢复、键盘、500 项和分合，另测 D2 重连。D1 三档和热更新、稳定版锚点及工作台四档通过。组件快照、git work backend、quality、test 52+2 通过。",
-  "risks": "仅整体试验版。D2 工作副本由宿主裁剪材料按钮。合成数据刷新重置，未测真实调度、触控、系统输入法、读屏和其他浏览器。",
-  "next": "按 D20 HANDOFF 两条路径检查分区收展、会话预览、任务选择与验收返回。等待本人试用及独立审查。"
+  "evidence": "D21 workspace/trial.html。node check-preview.cjs 两档验证菜单、图标、斜移、可操作预览和模拟工单，另核对右侧浮动。check-lists 三档和 D2 重连、D1 三档与热更新、稳定版锚点四档通过。组件快照、git work backend、quality、test 52+2 通过。",
+  "risks": "文字颜色和客户端图标为试用值。仅本机样例，未测真实服务、系统输入法、读屏、触控与其他浏览器。",
+  "next": "按 D21 HANDOFF 试两种浮窗，从 UI.md 普通行开始确认文字颜色。等待本人试用和独立审查。"
 }

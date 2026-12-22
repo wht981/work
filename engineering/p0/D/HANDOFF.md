@@ -1,6 +1,32 @@
 # P0-D · 交互体验与协调
 
-## D20 · 用同样的方式浏览会话与任务
+## D21 · 项目收展和可操作的行预览
+
+[直接试用](workspace/trial.html) · [文字分区和试色](UI.md) · [浮窗实现](workspace/preview.js) · [复测入口](workspace/check-preview.cjs) · [稳定版](workspace/index.html)
+
+1. 点「会话列表」，把鼠标移到「项目」。试「…」调整排序、时间或批量收展，点 Work 或 Atlas 核对开合图标。在 Atlas 下悬停「搜索页与筛选条件」，查看右侧项目和 OpenCode、Qwen3 图标，进入浮窗试「关联任务」或「进入会话」。也可以从「最近」打开预览。
+2. 在「任务列表」悬停「确定输入框的回车行为」。沿斜线移进浮窗，点 #128 核对模拟工单，或从「关联会话」进入对话。键盘聚焦一行，按 → 进入浮窗，Tab 切换操作，Esc 返回来源行。
+
+**本轮取舍**　#9，分支 `p0/9-d-experience`，基线 `51794bd`。按本轮离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8` 执行。只改整体宿主与本目录资料，仍读取 D1 T10 和 D2 P4。原独立试样保持原有交互。整体试验页使用同一份浮窗替换两处预览。项目区标题静止时收起控件。会话行不再占用左侧显示客户端。左侧摘要、右侧项目与图标、底部关联和操作按内容显示，不展示未发送草稿。GitHub 编号只来自样例关联，点击不联网。文字色号见 UI.md，均待本人逐项确认。
+
+**验证**　工作树根目录下设置隔离环境，使用独立无头 Chrome 上下文。未操作用户窗口、输入或个人档案。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+export WORK_TEST_ROOT="$(mktemp -d -t work-d21)"
+export TMPDIR="$WORK_TEST_ROOT" TEMP="$WORK_TEST_ROOT" TMP="$WORK_TEST_ROOT"
+cd engineering/p0/D/workspace
+node check-preview.cjs && node check-lists.cjs
+node check-trial.cjs && node check-anchor.cjs
+rmdir "$WORK_TEST_ROOT"
+```
+
+1240×820 和 320×568 通过项目控件显示、菜单二次点击收回、排序、批量开合、时间切换、图标、移入操作、工单及双向关联。桌面慢速斜移曾误切邻行，窄窗关闭弹窗时曾在静止指针下打开其他行，均已修复复测。1080×750 另将小脸拖到右侧，核对向左浮出且移入后列表仍展开。1250、390 和 320 宽通过原列表回归，1200 宽检查 D2 重连、键盘进出、稳定入口隔离。D1 三档与热更新、稳定版小脸四档通过。同步快照、git work backend、git work quality 和 git work test（52 项 Python 与 2 项 Node）通过。未建立根应用，未运行应用构建。
+
+**接续**　请先看普通行文字的灰度，再依次核对强调文字、分区、时间、操作和编号。试色及图标为原型样例，未进行本人验收或独立审查。未测真实触控、读屏、系统输入法、其他浏览器和真实服务。页面设置在刷新后重置。
+
+## D20 · 用同样的方式浏览会话与任务（历史版本）
 
 [直接试用](workspace/trial.html) · [稳定入口](workspace/index.html) · [界面约定](UI.md) · [复测脚本](workspace/check-lists.cjs)
 

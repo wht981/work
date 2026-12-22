@@ -155,7 +155,7 @@ window.listDock=(()=>{
   });
   options.addEventListener('toggle',()=>{if(!options.matches(':popover-open'))keepPanel();});
   window.addEventListener('keydown',e=>{
-    if(e.key!=='Escape'||!floating()||modal.open||e.isComposing||options.matches(':popover-open'))return;
+    if(e.key!=='Escape'||window.listTrial?.previewOpen?.()||$('projectOptions')?.matches(':popover-open')||!floating()||modal.open||e.isComposing||options.matches(':popover-open'))return;
     e.preventDefault();e.stopPropagation();
     closePanel();
   },true);

@@ -37,7 +37,7 @@
   }
 
   let active=null, deferred=null, loading=false, lastCheck=0;
-  const busy=()=>modal.open||rows.matches(':hover')||rows.contains(document.activeElement);
+  const busy=()=>modal.open||window.listTrial?.previewOpen?.()||rows.matches(':hover')||rows.contains(document.activeElement);
   function label(warning=''){
     version.toggleAttribute('data-warning',!!warning);
     version.textContent=warning||(active?'试验 · '+active.api.revision:'稳定行');
@@ -48,7 +48,7 @@
     if(api?.api!==1||typeof api.create!=='function'||typeof api.css!=='string'||!api.css.trim()||
        typeof api.revision!=='string'||!api.revision.trim())throw Error('不兼容的 TaskRow');
     const sheet=new CSSStyleSheet();
-    sheet.replaceSync(api.css+(window.listTrial?' .task-line{position:relative} .task-line:focus-within .row-tools{opacity:1;pointer-events:auto} .task-line:focus-within .signal{visibility:hidden}':''));
+    sheet.replaceSync(api.css+(window.listTrial?' .entry strong{color:var(--list-text);font-weight:420} .entry[aria-current] strong{color:var(--list-strong);font-weight:530} .entry .change{display:none!important} .task-line{position:relative} .task-line:focus-within .row-tools{opacity:1;pointer-events:auto} .task-line:focus-within .signal{visibility:hidden}':''));
     if(!sheet.cssRules.length)throw Error('缺少任务行样式');
     return {api,sheet};
   }
@@ -59,6 +59,8 @@
       const data=props(el);
       const button=component.api.create(data);
       if(!(button instanceof HTMLButtonElement)||button.disabled)throw Error('任务行不可操作');
+      // The combined workspace provides one interactive card for both row types.
+      if(window.listTrial)button.querySelector('.change')?.removeAttribute('popover');
       const host=document.createElement('div');
       host.className='rowHost';
       const root=host.attachShadow({mode:'open',delegatesFocus:true});
@@ -80,7 +82,7 @@
       const next=build(component);
       const same=checkOnlyChanges&&active&&active.api.revision===component.api.revision&&
         active.api.css===component.api.css&&String(active.api.create)===String(component.api.create)&&
-        next.every(({previous,button})=>previous.shadowRoot?.firstElementChild?.isEqualNode(button));
+        next.every(({previous,button})=>previous.shadowRoot?.querySelector('button.entry')?.isEqualNode(button));
       if(same){deferred=null;label();return;}
       if(checkOnlyChanges&&busy()){
         deferred=component;

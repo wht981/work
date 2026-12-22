@@ -10,11 +10,10 @@
   const pageSizes=new Map();
   let projectAPI,projectSheet;
   const issueFor=t=>window.taskRowTrial?.issueFor(t);
-  // Same monochrome identity marks as D2 P4. Session rows belong to this host.
-  const marks={
-    Codex:'<path d="M5 17a4.8 4.8 0 0 1-.3-9.2A7 7 0 0 1 18 7a5.2 5.2 0 0 1 .7 10.3H5Z"/><path d="m8 9 2.6 2.5L8 14m5-.1h3"/>',
-    OpenCode:'<path stroke="none" fill="currentColor" fill-rule="evenodd" d="M3 2h18v20H3zm4 4v12h10V6z"/><path stroke="none" fill="currentColor" opacity=".5" d="M7 10h7v8H7z"/>'
-  };
+  let alphabetical=false, showTime=true;
+  const folderMark=open=>'<svg class="folder" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true">'+
+    (open?'<path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v1M2 19l3.2-8h17.6l-3.1 8a1.5 1.5 0 0 1-1.4 1H3.5Q2 20 2 19Z"/>':
+    '<path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/>')+'</svg>';
   const label=s=>s.agent===0?'Director':s.client;
   const smallAction=(name,id,glyph,title)=>act(name,id,icon(glyph),'tiny',title);
   const unique=xs=>[...new Set(xs)];
@@ -134,7 +133,7 @@
     const open=openSections.has(key);
     return '<section class="listSection"><div class="sectionHead">'+
       '<button class="disclosure" data-do="section" data-id="'+key+'" aria-expanded="'+open+'" aria-controls="body-'+key+'">'+
-      icon('right')+esc(title)+'<small>'+count+'</small></button>'+extra+'</div>'+
+      esc(title)+icon('right')+'<small>'+count+'</small></button>'+extra+'</div>'+
       '<div class="sectionBody" id="body-'+key+'"'+(open?'':' hidden')+'>'+content+'</div></section>';
   }
   function taskLine(t){
@@ -174,60 +173,51 @@
   // One chat can be reached from several tasks. Only its stable id owns a draft.
   function chatLine(s){
     const current=s.id===view.sid, tasks=related(s.id);
-    const mark=s.agent===0?brand:marks[s.client]?'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+marks[s.client]+'</svg>':icon('chat');
     const hint=[s.title,label(s),s.draft?'有草稿':s.time,tasks.length+' 个关联任务'].join('，');
     return '<div class="chatLine'+(current?' here':'')+'" data-chat="'+s.id+'">'+
       '<button data-do="session" data-id="'+s.id+'" class="session'+(current?' selected':'')+'" aria-label="'+esc(hint)+'"'+
-      (current?' aria-current="true"':'')+'>'+mark+short(s.title)+'<small>'+(s.draft?icon('pencil'):esc(s.time))+'</small></button>'+
+      (current?' aria-current="true"':'')+'>'+short(s.title)+'<small>'+(s.draft?icon('pencil'):showTime?esc(s.time):'')+'</small></button>'+
       '<div class="chatTools">'+smallAction('chatLinks',s.id,'link','查看关联任务 · '+tasks.length)+
       smallAction('archiveChat',s.id,'tray','归档会话')+'</div></div>';
   }
 
-  // Float outside the scroller, prefer the free side of the rail and never move its rows.
-  const tip=document.createElement('div');
-  tip.id='chatPreview';tip.setAttribute('role','tooltip');document.body.append(tip);tip.hidden=true;
-  let previewLine;
-  function hidePreview(){
-    previewLine?.querySelector('.session')?.removeAttribute('aria-describedby');
-    previewLine=null;tip.hidden=true;
+  const menuButton=()=>tree.querySelector('[data-do=projectOptions]');
+  const options=document.createElement('div');
+  options.id='projectOptions';options.popover='manual';
+  options.setAttribute('role','group');options.setAttribute('aria-label','项目列表选项');
+  rail.append(options);
+  function projectOptions(){
+    if(options.matches(':popover-open')){options.hidePopover();return;}
+    const item=(key,text,checked)=>'<button data-do="projectSetting" data-id="'+key+'"'+
+      (checked===undefined?'':' aria-pressed="'+checked+'"')+'>'+text+(checked?icon('check'):'')+'</button>';
+    options.innerHTML=item('sort','按项目名称排序',alphabetical)+item('time','显示会话时间',showTime)+
+      '<hr>'+item('expand','展开所有项目')+item('collapse','收起所有项目');
+    options.showPopover();
+    const r=menuButton().getBoundingClientRect(),b=options.getBoundingClientRect();
+    options.style.left=Math.max(8,r.right-b.width)+'px';
+    options.style.top=(r.bottom+b.height+10<innerHeight?r.bottom+4:r.top-b.height-4)+'px';
+    options.querySelector('button').focus({preventScroll:true});
   }
-  function preview(line){
-    if(!line||modal.open||line===previewLine)return;
-    hidePreview();
-    const s=sess(line.dataset.chat),tasks=related(s.id);
-    const ref=tasks.length===1&&issueFor(tasks[0]);
-    const latest=s.messages.at(-1);
-    const detail=latest?.question||'还没有消息';
-    const meta=unique([s.agent===0?'Director':s.client,s.client,s.model]).map(esc).join(' · ');
-    const linked=tasks.length?tasks[0].title+(tasks.length>1?' 等 '+tasks.length+' 项':'')+(ref?' · #'+ref:''):'未关联任务';
-    tip.innerHTML='<div><strong>'+esc(s.title)+'</strong><small>'+esc(s.time)+'</small></div>'+
-      '<span>'+esc(projectName(s.project))+' · '+meta+'</span><p>'+esc(detail)+'</p>'+
-      '<span>'+icon('link')+esc(linked)+(s.draft?' · 有草稿':'')+'</span>';
-    previewLine=line;tip.hidden=false;
-    line.querySelector('.session').setAttribute('aria-describedby',tip.id);
-    const rect=line.getBoundingClientRect(),edge=rail.getBoundingClientRect(),box=tip.getBoundingClientRect();
-    let x=edge.right+5,y=rect.top;
-    if(x+box.width>innerWidth-8){
-      x=edge.left-box.width-5;
-      if(x<8){
-        x=Math.max(8,Math.min(rect.left,innerWidth-box.width-8));
-        y=rect.top>=box.height+13?rect.top-box.height-5:rect.bottom+5;
-      }
-    }
-    tip.style.left=x+'px';tip.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))+'px';
-  }
-  tree.addEventListener('pointerover',e=>{
-    if(e.pointerType!=='touch')preview(e.target.closest('.chatLine'));
+  options.addEventListener('toggle',()=>{
+    const open=options.matches(':popover-open');
+    menuButton()?.setAttribute('aria-expanded',String(open));
+    if(!open)setTimeout(queuePanel.settle,0);
   });
-  tree.addEventListener('pointerout',e=>{if(previewLine&&!previewLine.contains(e.relatedTarget))hidePreview();});
-  tree.addEventListener('focusin',e=>{if(e.target.matches('.session:focus-visible'))preview(e.target.closest('.chatLine'));});
-  tree.addEventListener('focusout',hidePreview);
-  for(const event of ['scroll','pointerdown','resize','blur','click'])window.addEventListener(event,hidePreview,true);
-  window.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&previewLine&&!composition&&!e.isComposing){
-      hidePreview();e.preventDefault();e.stopPropagation();
+  function closeOptions(event){
+    if(options.matches(':popover-open')&&!options.contains(event.target)&&!menuButton()?.contains(event.target))options.hidePopover();
+  }
+  for(const event of ['pointerdown','focusin','scroll'])document.addEventListener(event,closeOptions,true);
+  window.addEventListener('resize',()=>options.hidePopover());
+  function projectSetting(key){
+    options.hidePopover();
+    if(key==='sort')alphabetical=!alphabetical;
+    else if(key==='time')showTime=!showTime;
+    else {
+      openSections.add('projects');
+      for(const p of projects)key==='expand'?expanded.add(p.id):expanded.delete(p.id);
     }
-  },true);
+    sidebar();menuButton()?.focus({preventScroll:true});
+  }
   function folder(p){
     const group=document.createElement('section');
     group.className='group';
@@ -245,8 +235,10 @@
         hint:list.length+' 个会话',controls:children.id,
         onToggle:()=>run('fold',String(p.id))});
       item.querySelector('[data-action=materials]')?.remove();
+      item.querySelector('.chevron')?.remove();
+      item.querySelector('.folder').outerHTML=folderMark(expanded.has(p.id));
       root.append(item);
-    }else holder.innerHTML=act('fold',p.id,icon('folder')+esc(p.name),'plainFolder');
+    }else holder.innerHTML=act('fold',p.id,folderMark(expanded.has(p.id))+esc(p.name),'plainFolder');
     // Native shadow events stay in D2. The host carries a locator for the existing dock.
     holder.dataset.do='fold';holder.dataset.id=p.id;holder.tabIndex=-1;
     holder.setAttribute('aria-expanded',String(expanded.has(p.id)));
@@ -256,15 +248,18 @@
     return group;
   }
   function sidebar(){
-    hidePreview();
+    window.listTrial?.hidePreview?.();
     const y=tree.scrollTop;
     const recent=sessions.filter(s=>!s.archived).sort((a,b)=>(b.order||0)-(a.order||0));
     const stored=sessions.filter(s=>s.archived);
-    tree.innerHTML=section('projects','项目',projects.length,'',smallAction('newProject','','plus','新建项目'))+
+    tree.innerHTML=section('projects','项目',projects.length,'',smallAction('projectOptions','','more','项目列表选项')+smallAction('newProject','','plus','新建项目'))+
       section('recent','最近',recent.length,recent.map(chatLine).join('')||note('没有最近会话'))+
       section('chatArchive','归档',stored.length,stored.map(s=>
         act('restoreChat',s.id,short(s.title)+icon('left'),'jump','恢复 '+s.title)).join('')||note('还没有归档会话'));
-    $('body-projects').append(...projects.map(folder));
+    const ordered=alphabetical?[...projects].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')):projects;
+    $('body-projects').append(...ordered.map(folder));
+    menuButton().setAttribute('aria-controls',options.id);
+    menuButton().setAttribute('aria-expanded',String(options.matches(':popover-open')));
     tree.scrollTop=y;
   }
   function revealSession(id){
@@ -285,6 +280,12 @@
     (selected?'checked':'')+'>'+esc(name)+'</label>';
   const done='<button class="primary" type="submit">保存关联</button>';
   function dialog({kind,id}){
+    if(kind==='issuePreview'){
+      const t=task(id);
+      return {title:'GitHub · #'+issueFor(t),body:note(projectName(t.project)+' · 本地模拟，未连接 GitHub')+
+        '<h2>'+esc(t.title)+'</h2><p>'+esc(t.condition||t.body)+'</p>'+note(statusText(t)+' · '+t.id+' · 第 '+t.rev+' 版'),
+        foot:act('pop','','返回','soft')+act('detail',t.id,'查看任务','primary')};
+    }
     if(kind==='editChats'){
       const t=task(id);
       return {title:'管理任务关联',body:note(t.title)+
@@ -297,6 +298,12 @@
       return {title:'管理会话关联',body:note(s.title)+jobs.map(t=>
         checkbox(t.id,t.id+' · '+t.title,t.links.includes(s.id))).join(''),foot:done};
     }
+    if(kind==='taskLinks'){
+      const t=task(id);
+      return {title:'关联会话 · '+t.links.length,body:note(t.title)+
+        (t.links.map(sid=>sessionRow(sess(sid))).join('')||note('这项任务尚未关联会话。')),
+        foot:act('editChats',t.id,'管理关联','soft')+act('detail',t.id,'查看任务','primary')};
+    }
     if(kind==='chatLinks'){
       const s=sess(id), list=related(s.id);
       return {title:'关联任务 · '+list.length,body:note(s.title+' · '+label(s))+
@@ -304,6 +311,8 @@
         foot:act('editTasks',s.id,'管理关联','soft')+act('session',s.id,'进入会话','primary')};
     }
     if(kind==='help')return {title:'试用统一列表',body:
+      '<p>悬停「项目」，点「…」调整排序和时间。点击文件夹展开会话。悬停会话或任务可以移入浮窗操作，键盘用 → 进入、Esc 返回。</p>'+
+      '<p>右侧图标依次表示客户端与模型，悬停图标可看全名。GitHub 编号仅打开本地模拟记录。</p>'+
       '<p>在「交互体验与协调」点「窄窗报告单独交付」，观察一项变两项。交付前可改成一起验收。</p>'+
       '<p>打开任务，核对交付条件，模拟交付后采纳或退回。已采纳的结果仍能从会话和全部任务找到。</p>'+
       '<p>在「核对样本去重规则」和「划分训练集和验证集」里打开同一段会话，检查草稿和选区。历史样例见「看板」。</p>'+
@@ -335,7 +344,9 @@
     const s=sess(id);
     const toggle=(set,key)=>set.has(key)?set.delete(key):set.add(key);
     const focusAction=()=>moveFocus(rail.querySelector('[data-do="'+action+'"][data-id="'+id+'"]'));
-    if(['chatLinks','editTasks','editChats'].includes(action)){openPage({kind:action,id});return true;}
+    if(action==='projectOptions'){projectOptions();return true;}
+    if(action==='projectSetting'){projectSetting(id);return true;}
+    if(['chatLinks','taskLinks','editTasks','editChats','issuePreview'].includes(action)){openPage({kind:action,id});return true;}
     if(action==='allBoard'){mode='board';openDesk();return true;}
     if(action==='requirement'){replan(id==='separate');return true;}
     if(action==='history500'){
@@ -387,7 +398,7 @@
         '第 '+t.rev+' 版 · 行高 32 px，状态图标可辨认。'+(task(report)?'窄窗验证另行提交。':'320 和 390 px 下操作按钮可见。');
     }
   }
-  const browsing=()=>tree.matches(':hover,:focus-within');
+  const browsing=()=>tree.matches(':hover,:focus-within')||window.listTrial?.previewOpen?.()||options.matches(':popover-open');
   for(const event of ['focusout','pointerleave']){
     tree.addEventListener(event,()=>setTimeout(queuePanel.settle,0));
   }
@@ -426,8 +437,9 @@
       if(api?.api!==1||!api.revision||!api.css||typeof api.create!=='function')throw Error();
       if(projectAPI&&projectAPI.revision===api.revision&&projectAPI.css===api.css&&
           String(projectAPI.create)===String(api.create)){queued=null;version.textContent=api.revision;return;}
-      if(modal.open||tree.matches(':hover,:focus-within')){queued=api;return;}
-      const sheet=new CSSStyleSheet();sheet.replaceSync(api.css);
+      if(modal.open||browsing()){queued=api;return;}
+      const sheet=new CSSStyleSheet();sheet.replaceSync(api.css+
+        ' .work-project:hover {background:transparent} .work-project strong{color:var(--list-strong);font-weight:500} .work-project svg{color:var(--list-muted)} .work-project [data-action=toggle]{gap:5px;padding-left:6px}');
       if(!sheet.cssRules.length||!api.create({id:0,title:'验证'}).querySelector('[data-action=toggle]'))throw Error();
       projectAPI=api;projectSheet=sheet;queued=null;version.textContent=api.revision;sidebar();
     }catch{version.textContent=projectAPI?'保留 '+projectAPI.revision:'项目行回退';}
@@ -450,6 +462,8 @@
   setInterval(()=>{if(!queuePanel.active&&!['face','line','mini'].includes(document.body.dataset.shape))loadProject();},4500);
   window.addEventListener('focus',loadProject);
   $('sessionTab').addEventListener('click',loadProject);
-  const taskScript=document.createElement('script');taskScript.src='trial.js';document.head.append(taskScript);
+  for(const src of ['preview.js','trial.js']){
+    const script=document.createElement('script');script.async=false;script.src=src;document.head.append(script);
+  }
   loadProject();
 })();

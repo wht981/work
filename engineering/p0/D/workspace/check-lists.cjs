@@ -35,7 +35,7 @@ async function verify(p){
   assert.equal(initial.length,11);
   const section=id=>action('section',id);
   const inState=(status,id)=>at('#body-state-'+status+' [data-key="'+id+'"]').count();
-  assert.deepEqual(await at('#trayRows .disclosure').evaluateAll(els=>els.map(el=>el.firstChild.nextSibling.textContent)),
+  assert.deepEqual(await at('#trayRows .disclosure').evaluateAll(els=>els.map(el=>el.firstChild.textContent)),
     ['进行中','待验收','待开始','阻塞','已完成']);
   assert.equal(await at('#chatMode,#taskMode,.advice,#delegatesToggle,[data-action=materials]').count(),0);
   assert.deepEqual(await at('#tray nav button:visible').allTextContents(),['新建任务','看板']);
@@ -126,20 +126,26 @@ async function verify(p){
   await click('#back');assert.deepEqual(await state(),original);
   await open();await click('#sessionTab');
   const work='[data-action=toggle][aria-controls=project-1]';
+  assert.equal(await at('#tree .chevron,.chatLine .session>.ic,.chatLine .session>.face').count(),0);
+  const folderPath=()=>at(work+' .folder path').getAttribute('d');
+  const openedIcon=await folderPath();
   await click(work);assert.ok(await at('#project-1').isHidden());
+  assert.notEqual(await folderPath(),openedIcon);
   await click(work);assert.ok(await at('#project-1').isVisible());
   assert.equal(await at('#project-1 > .chatLine').count(),6);
   assert.doesNotMatch(await at('#tree').textContent(),/其他会话|查看材料/);
   const secondRow='#project-1 [data-chat="2"] .session';
-  const preview=at('#chatPreview');
+  const preview=at('#rowPreview');
   await at('#project-1').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
   const initialBox=await at(secondRow).boundingBox();
   await at(secondRow).hover();
   await preview.waitFor({state:'visible'});
-  assert.match(await preview.innerText(),/输入框与快捷键[\s\S]+Codex[\s\S]+回车[\s\S]+有草稿/);
+  assert.match(await preview.innerText(),/输入框与快捷键[\s\S]+回车[\s\S]+有草稿/);
+  assert.doesNotMatch(await preview.innerText(),/切换后保留这些文字|Codex|GPT-5/);
+  assert.equal(await preview.locator('[aria-label=Codex]').count(),1);
   const box=await preview.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width);
   assert.equal((await at(secondRow).boundingBox()).y,initialBox.y);
-  await p.hover('#sessionTab');assert.ok(await preview.isHidden());
+  await p.hover('#sessionTab');await preview.waitFor({state:'hidden'});
   await click(section('projects'));assert.ok(await at('#project-1').isHidden());
   await click(section('recent'));assert.ok(await at('#body-recent [data-chat="12"]').isVisible());
   await click('#body-recent [data-chat="2"] .session');assert.deepEqual(await state(),second);
@@ -210,10 +216,13 @@ async function provider(p){
   assert.ok(await p.isVisible('#project-1'));
   await p.locator('#project-1 .session').first().focus();
   await p.keyboard.press('ArrowDown');
-  await p.waitForSelector('#chatPreview',{timeout:2200});
-  assert.match(await p.innerText('#chatPreview'),/输入框与快捷键/);
+  await p.waitForSelector('#rowPreview',{timeout:2200});
+  assert.match(await p.innerText('#rowPreview'),/输入框与快捷键/);
+  await p.keyboard.press('ArrowRight');
+  assert.ok(await p.locator('#rowPreview button:focus').count());
   await p.keyboard.press('Escape');
-  assert.ok(await p.isHidden('#chatPreview'));
+  assert.ok(await p.isHidden('#rowPreview'));
+  assert.ok(await p.locator('#project-1 [data-chat="2"] .session:focus').count());
   assert.ok(await p.isVisible('#project-1'));
   await p.click('#taskTab');
   await p.click('.coordination [data-id="WK-46"]');
