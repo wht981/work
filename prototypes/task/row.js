@@ -132,8 +132,6 @@ const subitems = subtasks.map(([title,status,client,hint,text,ref],i) => {
   return button
 })
 const archived = new Set()
-const priority = new Map()
-let sequence = 0
 const lineOf = item => item === entries[0] ? $('branch') : item.parentElement
 function mountActions(item) {
   let line = item.parentElement
@@ -143,27 +141,7 @@ function mountActions(item) {
     line.append(item)
   }
   line.classList.add('task-line')
-  line.append(taskRow.actions(item,{onPin:pinItem,onArchive:archiveItem}))
-}
-function placeItem(item) {
-  const group = subitems.includes(item) ? subitems : entries
-  const container = group === entries ? rows : $('subrows')
-  const rank = entry => priority.get(entry) || 0
-  const order = group.filter(entry => entry === item || lineOf(entry).parentElement === container)
-    .sort((a,b) => rank(b) - rank(a))
-  const next = order[order.indexOf(item)+1]
-  container.insertBefore(lineOf(item),next ? lineOf(next) : null)
-}
-function pinItem(item,control) {
-  const pinned = !priority.has(item)
-  if (pinned) priority.set(item,++sequence)
-  else priority.delete(item)
-  control.setAttribute('aria-pressed',pinned)
-  control.title = pinned ? '取消置顶' : '置顶'
-  control.setAttribute('aria-label',control.title+' '+item.querySelector('strong').textContent)
-  if (item.dataset.part !== 'child') placeItem(item)
-  control.focus({preventScroll:true})
-  control.scrollIntoView({block:'nearest'})
+  line.append(taskRow.actions(item,{onArchive:archiveItem}))
 }
 function refreshArchive() {
   const panel = $('archives')
@@ -277,6 +255,7 @@ function returnToRow() {
   const target = [anchor, toggle, $('scope'), $('sessionTab')]
     .find(control => control.getClientRects().length)
   target.focus({preventScroll:true})
+  taskRow.dismiss()
   if (passage) getSelection().setBaseAndExtent(...passage)
 }
 $('rail').onpointerdown = () => { if (!current && !getSelection().isCollapsed) rememberPassage() }
@@ -289,15 +268,16 @@ narrow.onchange = () => { $('rail').inert = narrow.matches && !!current }
 // The current child is one real button in either location. The parent and
 // its count remain separate targets, and the list keeps its original order.
 function syncCurrentChild() {
-  const pinned = $('branch').querySelector('[data-part=child]')
+  const folded = $('branch').querySelector('[data-part=child]')
   const active = children.hidden && subitems.find(item => item.hasAttribute('aria-current'))
-  if (pinned && pinned !== active) {
-    placeItem(pinned)
-    pinned.removeAttribute('data-part')
-    pinned.removeAttribute('aria-describedby')
+  if (folded && folded !== active) {
+    const next = subitems[subitems.indexOf(folded)+1]
+    $('subrows').insertBefore(lineOf(folded),next ? lineOf(next) : null)
+    folded.removeAttribute('data-part')
+    folded.removeAttribute('aria-describedby')
     $('task42').removeAttribute('data-part')
   }
-  if (active && active !== pinned) {
+  if (active && active !== folded) {
     $('task42').dataset.part = 'parent'
     active.dataset.part = 'child'
     active.setAttribute('aria-describedby','parentTitle')
@@ -329,6 +309,7 @@ function showChildren() {
   const selected = children.querySelector('[aria-current]')
   const target = selected || toggle
   target.focus({preventScroll:true})
+  taskRow.dismiss()
   // Keep the first child clear of the sticky parent after a partial scroll.
   const first = selected || children.querySelector('.task-line:not([hidden]) .entry')
   first.scrollIntoView({block:'nearest'})

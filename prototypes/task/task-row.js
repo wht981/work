@@ -1,11 +1,11 @@
 ;(function () {
   'use strict'
-  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T9') return
+  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T10') return
 
   const css = `
 .entry,.entry *,.row-tools,.row-tools * { box-sizing:border-box }
 .entry {
-  display:flex; align-items:center; gap:7px; width:100%; min-width:0; min-height:32px;
+  position:relative; display:flex; align-items:center; gap:7px; width:100%; min-width:0; min-height:32px;
   padding:5px 8px; appearance:none; cursor:pointer; border:0; border-radius:8px; background:transparent;
   font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
   text-align:left; color:#333; transition:background .13s;
@@ -13,15 +13,14 @@
 .entry[hidden] { display:none }
 .entry:hover,.entry:has(.change:popover-open),.task-line:hover>.entry { background:#f0f0f0 }
 .entry:focus-visible,.row-tools button:focus-visible { outline:2px solid #797979; outline-offset:-2px }
-.entry[aria-current],.task-line:hover>.entry[aria-current] { background:#e9e9e9; align-items:flex-start; padding-block:7px }
-.entry[aria-current] strong { color:#181818; font-weight:570; white-space:normal; overflow-wrap:anywhere }
+.entry[aria-current],.task-line:hover>.entry[aria-current] { background:#e9e9e9 }
+.entry[aria-current] strong { color:#181818; font-weight:570 }
 .entry .lines { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px }
-.entry strong { display:block; font-size:13px; font-weight:460; color:#333; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:var(--task-row-end,0px) }
-.entry .signal { display:inline-flex; flex:none; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; font:550 12px/1 system-ui; color:#616161 }
-.entry[aria-current] .signal { position:relative; top:2px }
-.entry .state { font-size:15px; color:#333; border:1.6px solid #555 }
+.entry strong { display:block; font-size:13px; font-weight:460; color:#333; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:var(--task-row-end,23px) }
+.entry .signal { position:absolute; right:15px; top:50%; translate:50% -50%; display:inline-flex; flex:none; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; font:550 12px/1 system-ui; color:#616161 }
+.entry .state { width:7px; height:7px; background:#161616 }
 .entry .unknown { font-size:11px; border:1px dashed #777 }
-.entry .running { width:12px; height:12px; margin:1.5px; border:1.5px solid #d9d9d9; border-top-color:#636363; border-left-color:#636363; animation:work-row-spin 2s linear infinite }
+.entry .running { width:12px; height:12px; border:1.5px solid #d9d9d9; border-top-color:#636363; border-left-color:#636363; animation:work-row-spin 2s linear infinite }
 .entry.ready .state { animation:work-row-arrive .26s ease-out }
 @keyframes work-row-spin { to { transform:rotate(360deg) } }
 @keyframes work-row-arrive { from { opacity:.2; transform:scale(.7) } }
@@ -54,17 +53,19 @@
 .entry .change:not([popover]) .project svg { display:none }
 .entry:not([aria-current])[data-density=peek] .github { display:none }
 .entry .action { display:flex; color:#737373 }
-.task-line { --task-row-end:46px; position:relative }
-.row-tools { position:absolute; top:3px; right:3px; display:flex; gap:0; align-items:center }
+.task-line { position:relative }
+.row-tools { position:absolute; top:3px; right:3px; display:flex; opacity:0; pointer-events:none }
 .row-tools button {
-  display:grid; place-items:center; appearance:none; width:23px; height:26px; padding:0; border:0;
+  display:grid; place-items:center; appearance:none; width:24px; height:26px; padding:0; border:0;
   background:transparent; border-radius:6px; color:#858585; cursor:pointer;
 }
 .row-tools svg { width:15px; height:15px }
 .row-tools button:hover,.row-tools button:focus-visible { background:#dedede; color:#262626 }
-.row-tools [aria-pressed=true] { color:#292929 }
-.row-tools [aria-pressed=true] svg { fill:currentColor }
-.entry[data-part=child] .signal { display:none }
+/* A host that only mounts create() always retains its status. */
+.task-line:has(>.row-tools):is(:hover,:has(.archive:focus-visible,.entry:focus-visible .change:popover-open)) {
+  & > .entry .signal { visibility:hidden }
+  & > .row-tools { opacity:1; pointer-events:auto }
+}
 .entry[data-part=child]::before { content:'↳'; width:15px; flex:none; text-align:center; font-size:14px }
 @media (prefers-reduced-motion:reduce) {
   .entry,.entry * { animation:none!important; transition:none!important }
@@ -76,7 +77,7 @@
     OpenCode: '<path stroke="none" fill="currentColor" fill-rule="evenodd" d="M3 2h18v20H3zm4 4v12h10V6z"/><path fill="currentColor" opacity=".5" d="M7 10h7v8H7z"/>'
   }
   const states = new Map([
-    ['进行中',['running','']], ['待验收',['state','•']], ['已暂缓',['paused','Ⅱ']],
+    ['进行中',['running','']], ['待验收',['state','']], ['已暂缓',['paused','Ⅱ']],
     ['已完成',['done','✓']], ['未知',['unknown','?']]
   ])
   function svg(path) {
@@ -150,7 +151,9 @@
         event.preventDefault()
         event.stopPropagation()
       },opts)
-      button.addEventListener('pointerleave',close,opts)
+      // Crossing to the adjacent archive control stays on the same task.
+      const line = button.closest('.task-line') || button
+      line.addEventListener('pointerleave',close,{signal:controller.signal})
       button.addEventListener('blur',close,opts)
       button.addEventListener('click',close,opts)
       tip.addEventListener('toggle',() => {
@@ -166,26 +169,19 @@
   }
 
   // Sibling buttons keep queue mutations separate from the row's native activation.
-  function actions(button, {onPin,onArchive}) {
+  function actions(button, {onArchive}) {
     const tools = document.createElement('span')
     tools.className = 'row-tools'
-    const title = button.querySelector('strong').textContent
-    function tool(name,label,path,handler) {
-      const control = document.createElement('button')
-      control.type = 'button'
-      control.className = name
-      control.title = label
-      control.setAttribute('aria-label',label+' '+title)
-      control.innerHTML = svg(path)
-      control.onclick = () => handler(button,control)
-      tools.append(control)
-      return control
-    }
-    tool('pin','置顶','<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM9 15l-6 6"/>',onPin).setAttribute('aria-pressed','false')
-    tool('archive','归档','<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',onArchive)
+    const control = document.createElement('button')
+    control.type = 'button'
+    control.className = 'archive'
+    control.title = '归档'
+    control.setAttribute('aria-label','归档 '+button.querySelector('strong').textContent)
+    control.innerHTML = svg('<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>')
+    control.onclick = () => onArchive(button,control)
+    tools.append(control)
     return tools
   }
-
 
   // Keep the native button, listeners and focus stable during background changes.
   function update(button, {status,hint,lead,density,hideProject}) {
@@ -194,7 +190,7 @@
     if (lead === false) button.removeAttribute('aria-current')
     if (hideProject !== undefined) button.toggleAttribute('data-hide-project',hideProject)
     const tip = button.querySelector('.change')
-    const floating = !button.hasAttribute('aria-current') && button.dataset.density === 'compact'
+    const floating = button.dataset.density === 'compact'
     if (floating !== tip.hasAttribute('popover')) {
       if (tip.matches(':popover-open')) closePreview?.()
       if (floating) tip.setAttribute('popover','manual')
@@ -251,5 +247,5 @@
     }
     return update(button,{status,hint,lead,density,hideProject:false})
   }
-  window.WorkTaskRow = {api:1,revision:'T9',css,create,update,actions,dismiss:() => closePreview?.()}
+  window.WorkTaskRow = {api:1,revision:'T10',css,create,update,actions,dismiss:() => closePreview?.()}
 })()
