@@ -324,7 +324,7 @@ window.listDock=(()=>{
   const tinySession=s=>act('session',s.id,icon(s.draft?'pencil':'chat')+short(s.title)+'<small>'+esc(s.time)+'</small>','tinyRow',s.title);
   function updateSessions(){
     const pid=view.sid?sess(view.sid).project:view.project>=0?view.project:lastProject;
-    const recent=sessions.slice().sort((a,b)=>Number(b.id===view.sid)-Number(a.id===view.sid)||(b.order||0)-(a.order||0));
+    const recent=sessions.filter(s=>!s.archived).sort((a,b)=>Number(b.id===view.sid)-Number(a.id===view.sid)||(b.order||0)-(a.order||0));
     const visible=scope==='recent'?recent.slice(0,3):recent.filter(s=>s.project===pid);
     $('shortSessions').innerHTML=choices('scope',scope,[['recent','最近 3 个'],['project','当前项目']])+
       (scope==='project'?'<p>'+esc(projectName(pid))+'</p>':'')+visible.map(tinySession).join('')+
@@ -362,7 +362,7 @@ window.listDock=(()=>{
     if(b.dataset.scope){scope=b.dataset.scope;refresh();}
     if(b.dataset.filter){filter=b.dataset.filter;arrived=[];refresh();}
     if(b.hasAttribute('data-full'))setShape('float');
-    if(b.dataset.project){scope='project';lastProject=Number(b.dataset.project);expand();queuePanel.select(0);
+    if(b.dataset.project){window.listTrial?.projectMode(true);scope='project';lastProject=Number(b.dataset.project);expand();queuePanel.select(0);
       const folder=treeButton(b.dataset.project);
       if(folder.getAttribute('aria-expanded')==='false')folder.click();
       treeButton(b.dataset.project).focus();

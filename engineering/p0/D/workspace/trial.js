@@ -2,7 +2,7 @@
 (() => {
   const rows=$('trayRows'), header=document.querySelector('#tray .trayTop');
   const version=header.querySelector('span');
-  document.title='试验版 · D1 任务行 · Work';
+  if(!window.listTrial)document.title='试验版 · D1 任务行 · Work';
   const css=document.createElement('link');
   css.rel='stylesheet';
   css.href='trial.css';
@@ -23,7 +23,7 @@
   let current='WK-42';
   rows.addEventListener('click',event=>{
     const host=event.target.closest('.rowHost');
-    if(host)current=host.parentElement.dataset.key;
+    if(host&&!event.composedPath().some(n=>n.classList?.contains('archive')))current=host.parentElement.dataset.key;
   },true);
   function props(el){
     const t=task(el.dataset.key);
@@ -33,7 +33,7 @@
       (waiting(t)?'320 px 按钮可见吗？':'正检查滚动和按钮'):
       waiting(t)?'查看第 '+t.rev+' 版':agents[t.owner]+' · '+statusText(t);
     return {id:t.id,title:t.title,project:t.project?projectName(t.project):'',clients,
-      issue:issues[t.id]||'',hint,status:statusText(t),lead:t.id===current,density:density.value};
+      issue:issues[t.id]||'',hint:window.listTrial?.taskHint(t)||hint,status:window.listTrial&&t.id==='WK-44'&&t.status===3?'未知':statusText(t),lead:t.id===current,density:density.value};
   }
 
   let active=null, deferred=null, loading=false, lastCheck=0;
@@ -42,19 +42,19 @@
     version.toggleAttribute('data-warning',!!warning);
     version.textContent=warning||(active?'试验 · '+active.api.revision:'稳定行');
     version.title=warning?warning+'。稍后自动重试。':'D1 本地工作副本，可能含未提交调整';
-    density.hidden=!active;
+    density.hidden=!active||!!window.listTrial;
   }
   function prepare(api){
     if(api?.api!==1||typeof api.create!=='function'||typeof api.css!=='string'||!api.css.trim()||
        typeof api.revision!=='string'||!api.revision.trim())throw Error('不兼容的 TaskRow');
     const sheet=new CSSStyleSheet();
-    sheet.replaceSync(api.css);
+    sheet.replaceSync(api.css+(window.listTrial?' .task-line{position:relative} .task-line:focus-within .row-tools{opacity:1;pointer-events:auto} .task-line:focus-within .signal{visibility:hidden}':''));
     if(!sheet.cssRules.length)throw Error('缺少任务行样式');
     return {api,sheet};
   }
   function build(component){
     const entries=[...rows.querySelectorAll('.entry[data-key]')];
-    if(!entries.some(el=>el.dataset.key===current))current=entries[0]?.dataset.key;
+    if(!window.listTrial&&!entries.some(el=>el.dataset.key===current))current=entries[0]?.dataset.key;
     return entries.map(el=>{
       const data=props(el);
       const button=component.api.create(data);
@@ -63,7 +63,13 @@
       host.className='rowHost';
       const root=host.attachShadow({mode:'open',delegatesFocus:true});
       root.adoptedStyleSheets=[component.sheet];
-      root.append(button);
+      if(window.listTrial&&component.api.actions){
+        const line=document.createElement('div');
+        line.className='task-line';
+        line.append(button,component.api.actions(button,{onArchive:()=>window.listTrial.archiveTask(data.id)}));
+        line.querySelector('.archive').addEventListener('click',e=>e.stopPropagation());
+        root.append(line);
+      }else root.append(button);
       return {previous:el.firstElementChild,host,button};
     });
   }
@@ -93,7 +99,7 @@
       else {active=null;label('回退 · 稳定行');}
     }
   }
-  window.taskRowTrial={mount:()=>mount()};
+  window.taskRowTrial={mount:()=>mount(),setCurrent:id=>{current=id;},issueFor:t=>issues[t.id]};
   density.onchange=()=>mount();
   function settle(){
     if(deferred&&!busy())mount(deferred,true);
@@ -130,6 +136,7 @@
   setInterval(()=>{
     if(!['face','line','mini'].includes(document.body.dataset.shape)&&!$('tray').hidden)reload();
   },4500);
+  if(window.listTrial)window.listTrial.ready(version,density);
   label('连接 D1…');
   reload();
 })();

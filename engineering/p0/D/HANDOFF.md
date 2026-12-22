@@ -1,5 +1,35 @@
 # P0-D · 交互体验与协调
 
+## D18 · 用大任务找回同一段会话
+
+[直接试用](workspace/trial.html) · [稳定入口](workspace/index.html) · [交互取舍](UI.md) · [组件来源](UI-INBOX.md) · [复测脚本](workspace/check-lists.cjs)
+
+**两条最短路线**
+
+1. 在「开发 Work」下打开「确定输入框的回车行为」，从关联会话进入「输入框与快捷键」。点右上「关联任务 → 管理关联」改变勾选，再从任务反查会话。详情中的「管理关联」也可跨项目关联、转组或新建大任务。点「模拟交付」观察 Director 建议和原来各行的位置。略过建议不暂缓任务。
+2. 点「搭建数据采集系统」右侧的会话图标，打开「样本口径与训练集划分」，输入半句并反向选几个字。展开「训练模型」，从第二个带链形标记的入口进入，检查原稿和选区。再从「试用说明 → 补到 500 项」看四个大任务和其他事项，展开、显示更多或切到「全部任务 → 看板」。刷新复原。
+
+**接入**　继续 #9 `p0/9-d-experience`，前一版本 `9237c7d`，本轮规范 `14f069e0b8f124980f238c3096bb8e8da01c03b9`。试验页从本机相邻工作树直接加载 #23 T10 `73f6f98` 的 TaskRow 和 #24 P4 `9cbd889` 的 ProjectRow，显示版本在左下。两者为受信任的工作副本，可能含本地未提交改动。组件载入失败时保留上次可用行或回退。D2 的会话列表逻辑与其独立页面绑定，本轮在 #9 工作台实现委托收展、固定、归档、找回与导航。未引入 D3。只有两份导出的行组件会在前台重新读取，独立页面的其他改动需联调。Git 快照仍按提交更新。
+
+**取舍**　任务独占一个主要归类，项目独立。一处改关联，另一处反查，不复制消息或草稿。共用会话有多个入口，在「最近」只出现一次。大任务是组织视图，不承接子项的验收。500 项由当前样例补入已完成历史，不代表并行度或实际业务吞吐。Director 在本地用待验收、当前归类、会话关联、解除阻塞和模拟交付选一条建议。它不发起真实调度。未改后端、根配置或公共契约。
+
+**验证**　旧试验入口只有 D1，未找到大任务、建议和 D2 项目行。联试发现，打开另一个分组时曾用旧选区把光标移到文末，已在列表按下时保存编辑位置并复测。按下列命令在专属工作树根运行，独立临时目录及非持久上下文，未开启可见预览或服务。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+export WORK_TEST_ROOT="$(mktemp -d -t work-d18)"
+export TMPDIR="$WORK_TEST_ROOT" TEMP="$WORK_TEST_ROOT" TMP="$WORK_TEST_ROOT"
+cd engineering/p0/D/workspace
+node check-lists.cjs && node check-trial.cjs
+node check.cjs && node check-director.cjs && node check-anchor.cjs && node check-brief.cjs
+rmdir "$WORK_TEST_ROOT"
+```
+
+无头 Chrome 在 1250×822、390×740、320×568 实测跨组草稿、反向选区、滚动与焦点、模拟组合输入、双向增删关联、转组、新建大任务和 OpenCode 会话、归档撤销、固定、暂留指针时延迟交付、建议与队列分离、B/C 版本、500 项折叠及看板。390 宽启用减少动效。1200×800 另测 D2 缺失、原地重连、按方向键收展委托、稳定版隔离。原 D1 单行试点三档与热更新、稳定版工作台、队列、小脸和阅读简报四档回归均通过。页面请求均为本机文件。同步快照检查与 19 项同步测试、仓库 46 项 Python 与 2 项 Node 检查通过。根应用不存在，未执行应用构建。
+
+**接续**　待本人试用及独立审查。重点比较同一会话跨组出现能否理解、是否需要把建议再收窄。仅合成数据，无跨刷新恢复。未测真实触控、系统输入法、读屏、其他浏览器、真实客户端和远程调度。原 D17 联试对照仍可通过 `workspace/index.html?trial=TaskRow` 打开。
+
 ## D17 · D1 和整体试验版复用同一份 TaskRow
 
 [试验版](workspace/trial.html) · [稳定版](workspace/index.html) · [任务行说明](components/TaskRow.md) · [联试检查](workspace/check-trial.cjs) · [来源快照](UI-INBOX.md)

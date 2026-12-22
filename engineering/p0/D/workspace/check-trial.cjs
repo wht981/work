@@ -31,7 +31,7 @@ async function actual(p) {
   const rev=await p.evaluate(()=>window.WorkTaskRow.revision);
   const first=await p.locator('#task42').evaluate(b=>[b.textContent,getComputedStyle(b).fontSize,b.offsetHeight]);
   files.length=0;
-  await p.goto(url(join(__dirname,'trial.html')));
+  await p.goto(url(join(__dirname,'index.html'))+'?trial=TaskRow');
   await waitVersion(p,rev);
   assert.ok(files.includes(shared));
   await p.hover('#awake');
@@ -92,7 +92,7 @@ async function editFixture(p,root,errors,files){
   }
   const code=fs.readFileSync(join(source,'task-row.js'),'utf8');
   const write=tail=>fs.writeFileSync(script,code+'\n'+tail);
-  await p.goto(url(join(dir,'trial.html')));
+  await p.goto(url(join(dir,'index.html'))+'?trial=TaskRow');
   await waitVersion(p,'回退');
   assert.equal(await p.locator('#trayRows .openEntry').count(),6);
   const start=p.url();

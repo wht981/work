@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D17 workspace/trial.html 和 index.html。试验版与 #23 T6 e2d7ada 直接加载同一 task-row.js。check-trial.cjs 三档无头 Chrome 加隔离热更新与回退通过。稳定版 check-anchor.cjs 与 check-director.cjs 各四档通过。同步 19 项，仓库 41+2 项和 git work quality 通过。",
-  "risks": "试验版直接使用可信本地 D1 工作副本，可能含未提交内容。仅完整任务行共用。两个工作树需要保持相邻路径。未测其他浏览器、触控、系统输入法、读屏或跨机器分发。",
-  "next": "从 engineering/p0/D/workspace/trial.html 展开任务列表，切换密度、打开任务、返回和调整顺序。与原 index.html 对照。核对 D1 工作副本和提交，更新契约时重跑联试。稳定版升级需另确认。"
+  "evidence": "D18 workspace/trial.html 接入 #23 T10 和 #24 P4。check-lists 三档无头 Chrome 验证双向关联、跨组同一草稿、组合事件、动态建议、500 项、看板、归档和独立重连。旧试点与稳定工作台、队列、小脸、简报通过。19 项同步测试与 git work test 46+2 通过，git work quality 通过。",
+  "risks": "仅合成数据与本地工作副本，D2 会话容器为宿主适配。500 项含模拟历史，无持久化。未测真实调度、系统输入法、触控、读屏和其他浏览器。",
+  "next": "按 D18 HANDOFF 两条路线试跨组共用会话及 Director 建议。核对 D1/D2 交付后更新快照。等待本人试用和独立审查。"
 }

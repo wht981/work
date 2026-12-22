@@ -7,5 +7,14 @@
     "root": "prototypes/task",
     "watch": ["row.html", "row.css", "row.js", "task-row.js"],
     "uses": []
+  },
+  {
+    "id": "ProjectRow",
+    "kind": "component",
+    "issue": 24,
+    "branch": "research/24-project-files",
+    "root": "prototypes/project-files",
+    "watch": ["row.html", "row.css", "row.js", "project-row.js"],
+    "uses": []
   }
 ]

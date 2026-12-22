@@ -67,7 +67,7 @@ window.queuePanel = (() => {
     if(animate&&!reduce.matches)for(const el of rows.querySelectorAll('.entry')){
       before.set(el.dataset.key,el.getBoundingClientRect().top);
     }
-    rows.innerHTML=taskRows();
+    rows.innerHTML=window.listTrial?.tasks()??taskRows();
     window.taskRowTrial?.mount();
     window.listDock?.reconcileArrivals();
     footer();
@@ -113,7 +113,7 @@ window.queuePanel = (() => {
 
   function settle(){
     if(!readyToDeliver||modal.open)return;
-    if(active===1&&(rows.matches(':hover')||rows.contains(document.activeElement))){
+    if(window.listTrial?.browsing()||active===1&&(rows.matches(':hover')||rows.contains(document.activeElement))){
       notice='交付已到 · 移出列表后更新';
       footer();
       return;
@@ -128,8 +128,8 @@ window.queuePanel = (() => {
     // Keep the item already being considered at the head of the queue.
     applyAction(t,'deliver');
     queue.splice(Math.min(queue.length,1),0,t.id);
-    notice=queue.length>1?'已交付 · 排在第二位':'已交付 · 等你验收';
-    taskScroll=0;
+    notice=window.listTrial?'已交付 · '+t.title:queue.length>1?'已交付 · 排在第二位':'已交付 · 等你验收';
+    taskScroll=window.listTrial?rows.scrollTop:0;
     save();
     render();
   }
@@ -202,6 +202,7 @@ window.queuePanel = (() => {
     paint();
     rows.querySelector('.rowHost,button').focus({preventScroll:true});
   }
+  rows.addEventListener('scroll',()=>{if(window.listTrial&&active===1)taskScroll=rows.scrollTop;});
   rows.addEventListener('click',e=>{
     const el=e.target.closest('.entry');
     if(!el)return;
@@ -247,11 +248,17 @@ window.queuePanel = (() => {
     }
   },true);
   reconcile();
-  return {select,navigate,refresh,resume,get active(){return active;},get queue(){return queue.map(task);},get pending(){return pending;}};
+  return {select,navigate,refresh,resume,settle,get active(){return active;},get queue(){return queue.map(task);},get pending(){return pending;}};
 })();
 
 // The original entry never loads D1's working copy.
-if(location.search==='?trial=TaskRow'){
+if(location.search==='?trial=Lists'){
+  document.addEventListener('DOMContentLoaded',()=>{
+    const lists=document.createElement('script');
+    lists.src='lists.js';
+    document.head.append(lists);
+  });
+}else if(location.search==='?trial=TaskRow'){
   const trial=document.createElement('script');
   trial.src='trial.js';
   document.head.append(trial);

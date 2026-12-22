@@ -1,0 +1,90 @@
+/* Only the local combined trial loads this sheet. */
+.linkedTrial {--rail:296px}
+.linkedTrial #rail {--paper:#fafafa;background:#f0f1f0}
+.linkedTrial .trayTop,body:is([data-shape=mini],[data-shape=face],[data-shape=line]) :is(#recommendation,#undoArchive,.listModes),
+#rail:has(#dailyTab[aria-selected=true],#projectsTab[aria-selected=true],#doneTab[aria-selected=true]) #recommendation {display:none}
+#recommendation,#undoArchive {display:flex;align-items:center;flex:none;background:var(--paper);padding:9px 12px 0}
+#recommendation {min-height:81px;gap:1px}
+#recommendation .advice {text-align:left;justify-content:flex-start;min-width:0;flex:1;gap:6px;padding:5px 8px}
+#recommendation .advice>span {display:grid;gap:2px;min-width:0}
+#recommendation .advice small {font-size:11px;color:#317361;font-weight:540}
+#recommendation .advice .clip {font-size:13px;font-weight:550;color:#202622}
+#recommendation em,.noAdvice {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-style:normal;font-size:11.5px;color:#747a77}
+#recommendation .tiny,#undoArchive button {padding:5px;flex:none}
+#undoArchive {gap:8px;justify-content:space-between;padding:7px 16px;font-size:12px;border-top:1px solid var(--line)}
+.linkedTrial #sheets nav {display:flex;padding:8px 0;margin:4px 13px;border-block:1px solid #e8eae9;gap:1px}
+.linkedTrial #sheets nav button {font-size:12px;flex:1;white-space:nowrap;min-height:29px;justify-content:center;padding:4px;gap:4px}
+.linkedTrial #sheets nav button svg {width:14px}
+.linkedTrial #count {margin-left:0;font-size:11px}
+.linkedTrial #sheets nav kbd {margin-left:3px;font-size:11px}
+.listModes {display:flex;flex:none;align-items:center;gap:2px;margin:4px 14px 6px}
+.listModes button {font-size:12px;padding:5px 9px;border-radius:7px;color:#707573}
+.listModes button[aria-pressed=true] {background:#e9ebe9;color:#1e2221;font-weight:540}
+.listModes .tiny {margin-left:auto;padding:4px}
+.listModes .ic {width:15px}
+.linkedTrial #tree,.linkedTrial #trayRows {overflow-anchor:none;padding:0 10px 15px;mask-image:none}
+.linkedTrial #tree .caption {margin:5px 0;padding:0 7px;font-size:11.5px}
+#rail .goalHead {display:flex;align-items:center;gap:2px;margin-top:3px}
+#rail .goalHead button:not(.tiny) {font-size:13px;min-height:32px;min-width:0;flex:1;justify-content:flex-start;text-align:left;gap:6px;font-weight:530;padding:5px 4px}
+.goalHead small {font-weight:400;color:#727974;font-size:11px;margin-left:auto;white-space:nowrap}
+.goalHead b {font:400 11.5px/1.4 system-ui;color:#747a77;min-width:15px;text-align:right}
+.goalHead .tiny {padding:6px;color:#838885}
+.goalHead .tiny .ic {width:15px;height:15px}
+.goalHead button:first-child .ic,#tree #delegatesToggle .ic {width:12px;height:12px;color:#747976;transition:transform .16s}
+.goalHead [aria-expanded=true] .ic,#tree #delegatesToggle[aria-expanded=true] .ic {transform:rotate(90deg)}
+.inGroup,.subChats {border-left:1px solid #dfe2df;padding-left:5px;margin:0 0 6px 10px}
+#tray .inGroup .entry+.entry {margin-top:0}
+#tray .openFallback {font-size:13px;justify-content:space-between;width:100%;text-align:left}
+#tray .moreRows {font-size:12px;color:var(--muted);width:100%}
+#tray #handoff {min-height:42px;padding:6px 14px}
+#rail .help {font-size:12px;padding:6px 18px 9px}
+#rail .help .ic {width:15px}
+#versionPair {display:flex;gap:6px}
+#versionPair span {font-size:11px}
+#tree .chatLine {display:flex;position:relative;align-items:center;border-radius:7px;min-width:0}
+#tree .chatLine:is(.here,:hover,:focus-within){background:#eceeec}
+#tree .chatLine.here {background:#e6e8e6}
+#tree .chatLine .session,#tree .resumeChat {display:flex;flex:1;min-width:0;gap:5px;min-height:28px;padding:4px 6px 4px 9px;font-size:13px;background:none}
+#tree .chatLine .session .face {width:14px;height:14px;gap:2px;box-shadow:none}
+#tree .chatLine .session .face:before,#tree .chatLine .session .face:after {width:1.5px;height:5px}
+#tree .chatLine .session>.ic {width:14px;height:14px}
+#tree .chatLine .session i {margin-left:auto;font-size:11px;font-style:normal;white-space:nowrap;color:#676e6a}
+#tree .chatLine:not(.here,:hover,:focus-within) :is(.face,.session>.ic) {visibility:hidden}
+#tree .chatLine:not(.here) .session i,#tree .chatLine.here .session small,#tree .chatLine:has(#delegatesToggle) .session :is(i,small) {display:none}
+#tree .chatLine:hover .session small,#tree .chatLine:focus-within .session small {visibility:hidden}
+#tree #delegatesToggle {width:auto;flex:none;font-size:11px;min-height:27px;white-space:nowrap;gap:3px;color:#616763;padding:4px}
+#tree .subChats {margin:1px 0 3px 16px;padding-left:1px}
+#tree .resumeChat {font-size:12px;background:#e8ebe9;padding-left:27px;color:#434846}
+#tree .chatTools {display:flex;position:absolute;right:0;top:1px;opacity:0;pointer-events:none;border-radius:7px;background:#eceeec}
+#tree .chatLine:has(#delegatesToggle) .chatTools {right:46px}
+#tree .chatLine:is(:hover,:focus-within) .chatTools {opacity:1;pointer-events:auto}
+#tree .chatLine:is(:hover,:focus-within) .session {padding-right:54px}
+#tree .chatLine:has([data-do=pinChat]):is(:hover,:focus-within) .session {padding-right:78px}
+#tree .chatLine:is(:hover,:focus-within) .session :is(small,i) {display:none}
+#tree .chatTools .tiny {width:25px;height:26px;padding:5px;color:#606863}
+#tree .chatTools .tiny:hover {background:#daddda}
+#tree .chatTools .ic {width:14px}
+#tree .projectHost{display:block}
+#tree .children {margin:0 0 4px}
+.linkTools {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:12px 0}
+.linkTools button {font-size:12px}
+#modal .choice+.choice {margin-top:1px}
+#modal .choice:hover {background:var(--hover);border-radius:6px}
+#modal .body .choice {font-size:13px}
+#modal .body .choice input {flex:none}
+@media(max-height:650px){
+  #recommendation {min-height:63px;padding-top:3px}
+  .linkedTrial #sheets nav {margin-block:2px;padding-block:3px}
+  #rail .help {min-height:30px;padding-block:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .inGroup,.subChats,.advice {animation:reveal .18s ease-out}
+}
+#tree .chatLine .external {color:#2a63a0}
+#tree .sharedChat {display:inline-flex;color:#44816f}
+#tree .sharedChat .ic {width:13px;height:13px}
+#tree .chatLine:has(.sharedChat) .session {gap:4px}
+#tree .chatLine .session .clip {line-height:1.5}
+#tree .chatLine .session .ic {flex:none}
+#tree .chatLine .session[aria-label] {overflow:hidden}
+#tree .chatLine .session .face {flex:none}
