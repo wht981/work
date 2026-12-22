@@ -2,29 +2,87 @@
 .linkedTrial {
   --rail:296px;
   /* Fallback before style-rules.js resolves inherited values. */
-  --list-project:#494d51; --list-project-size:13.5px; --list-project-weight:500;
-  --list-selected:#494d51; --list-selected-size:13.5px; --list-selected-weight:500;
-  --list-chat:#60666b; --list-chat-size:13.5px; --list-chat-weight:400;
-  --list-current:#494d51; --list-current-size:13.5px; --list-current-weight:500;
-  --list-task:#60666b; --list-task-size:13.5px; --list-task-weight:400;
-  --list-nav:#60666b; --list-nav-size:13.5px; --list-nav-weight:400;
-  --list-muted:#8f9397; --list-muted-size:12px; --list-muted-weight:500;
-  --list-faint:#8c9094; --list-faint-size:11.5px; --list-faint-weight:400;
-  --list-strong:#494d51; --list-strong-size:13.5px; --list-strong-weight:500;
-  --list-text:#60666b; --list-text-size:12.5px; --list-text-weight:400;
-  --list-status:#8f9397; --list-status-size:11.5px; --list-status-weight:400;
-  --list-link:#1b3933; --list-link-size:12px; --list-link-weight:500;
-  --list-ref:#41658d; --list-ref-size:12px; --list-ref-weight:400;
-  --list-project-height:31px; --list-chat-height:31px; --list-task-height:31px;
-  --list-nav-height:31px; --list-project-gap:3px;
-  --list-pad:15px; --list-gap:8px; --list-section:6px;
+  --list-chat:#84898D;
+  --list-chat-size:13.5px;
+  --list-chat-weight:390;
+  --list-selected:#2B2C2D;
+  --list-selected-size:13.5px;
+  --list-selected-weight:400;
+  --list-project:#818487;
+  --list-project-size:13.5px;
+  --list-project-weight:510;
+  --list-task:#84898D;
+  --list-task-size:13.5px;
+  --list-task-weight:390;
+  --list-current:#2B2C2D;
+  --list-current-size:13.5px;
+  --list-current-weight:400;
+  --list-tabOn:#2B2C2D;
+  --list-tabOn-size:13.5px;
+  --list-tabOn-weight:510;
+  --list-tabOff:#818487;
+  --list-tabOff-size:13.5px;
+  --list-tabOff-weight:400;
+  --list-nav:#5A6065;
+  --list-nav-size:13.5px;
+  --list-nav-weight:400;
+  --list-muted:#898D91;
+  --list-muted-size:12px;
+  --list-muted-weight:510;
+  --list-faint:#868A8E;
+  --list-faint-size:11.5px;
+  --list-faint-weight:400;
+  --list-strong:#818487;
+  --list-strong-size:13.5px;
+  --list-strong-weight:510;
+  --list-text:#84898D;
+  --list-text-size:12.5px;
+  --list-text-weight:390;
+  --list-status:#888C90;
+  --list-status-size:11.5px;
+  --list-status-weight:400;
+  --list-link:#7F908C;
+  --list-link-size:11.5px;
+  --list-link-weight:550;
+  --list-ref:#41658D;
+  --list-ref-size:12px;
+  --list-ref-weight:400;
+  --list-project-height:31px;
+  --list-chat-height:31px;
+  --list-task-height:31px;
+  --list-nav-height:31px;
+  --list-pad:19px;
+  --list-gap:9px;
+  --list-section:6px;
+  --list-project-gap:7px;
+  --list-tab-height:34px;
+  --list-tab-radius:8px;
+  --list-tab-space:2px;
+  --list-nav-pad:6px;
+  --list-preview-pad:15px;
+  --list-strip:#F0F1F0;
+  --list-paper:#FAFAFA;
+  --list-chosen:#E9E9E9;
+  --list-card:#FFFFFF;
   --column:calc(16px + var(--list-gap));
   --inset:calc(var(--list-pad) - 8px);
 }
-.linkedTrial #rail {--paper:#fafafa;background:#f0f1f0;color:#60666b}
+.linkedTrial #rail {--paper:var(--list-paper);background:var(--list-strip);color:var(--list-nav)}
+.linkedTrial #switcher {gap:var(--list-tab-space);height:var(--list-tab-height);margin-inline:var(--inset)}
 .linkedTrial #switcher button::before,.linkedTrial #switcher button::after {content:none}
-.linkedTrial #switcher button {border-radius:10px 10px 0 0;font-size:13.5px;color:#73787c}
-.linkedTrial #switcher button[aria-selected=true] {color:#494d51;font-weight:530}
+.linkedTrial #switcher button {
+  height:100%;border-radius:var(--list-tab-radius) var(--list-tab-radius) 0 0;
+  --fill:transparent;color:var(--list-tabOff);font-size:var(--list-tabOff-size);font-weight:var(--list-tabOff-weight)
+}
+.linkedTrial #switcher button[aria-selected=false]:is(:hover,:focus-visible) {
+  --fill:color-mix(in srgb,var(--paper) 60%,transparent);color:var(--list-tabOn)
+}
+.linkedTrial #switcher button[aria-selected=true] {
+  --fill:var(--paper);color:var(--list-tabOn);font-size:var(--list-tabOn-size);font-weight:var(--list-tabOn-weight)
+}
+.linkedTrial #switcher .ic {width:16px;height:16px}
+.linkedTrial #switcher button.hasText span {margin-left:6px}
+.linkedTrial #taskTab.lit[aria-selected=false] b {width:5px;height:5px;top:6px;right:7px}
 .linkedTrial .trayTop,body:is([data-shape=mini],[data-shape=face],[data-shape=line]) #undoArchive {display:none}
 #undoArchive {display:flex;align-items:center;flex:none;background:var(--paper)}
 #undoArchive button {padding:5px;flex:none}
@@ -36,15 +94,16 @@
 #modal .criteria {display:grid;gap:3px;border-left:2px solid #bcd5cb;padding:0 12px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 #modal .criteria small {color:#527267}
 #undoArchive {gap:8px;justify-content:space-between;padding:7px 16px;font-size:12px;border-top:1px solid var(--line)}
-.linkedTrial #sheets nav {display:flex;padding:8px 0;margin:4px 13px;border-block:1px solid #e8eae9;gap:1px}
-.linkedTrial #sheets nav button {font-size:12px;flex:1;white-space:nowrap;min-height:29px;justify-content:center;padding:4px;gap:4px}
-.linkedTrial #sheets nav button svg {width:14px}
-.linkedTrial #count {margin-left:0;font-size:11px}
-.linkedTrial #sheets #sessionSheet nav {flex-direction:column;gap:0;margin-inline:var(--inset);border-top:0;padding:5px 0 7px}
-.linkedTrial #sheets #sessionSheet nav button {flex:none;width:100%;justify-content:flex-start;gap:var(--list-gap);padding:3px 8px;min-height:var(--list-nav-height);color:var(--list-nav);font-size:var(--list-nav-size);font-weight:var(--list-nav-weight)}
-.linkedTrial #sheets #sessionSheet nav .ic {width:16px;height:16px}
+.linkedTrial #sheets nav {
+  display:flex;flex-direction:column;gap:0;flex:none;margin:4px var(--inset);
+  border:0;border-bottom:1px solid color-mix(in srgb,var(--list-nav) 13%,transparent);padding:var(--list-nav-pad) 0
+}
+.linkedTrial #sheets nav button {
+  flex:none;width:100%;justify-content:flex-start;gap:var(--list-gap);padding:3px 8px;white-space:nowrap;
+  min-height:var(--list-nav-height);color:var(--list-nav);font-size:var(--list-nav-size);font-weight:var(--list-nav-weight)
+}
+.linkedTrial #sheets nav .ic {width:16px;height:16px;flex:none}
 .linkedTrial #sheets nav kbd {margin-left:auto;color:var(--list-faint);font-size:var(--list-faint-size);font-weight:var(--list-faint-weight)}
-.linkedTrial #sheets #tray nav button {min-height:var(--list-nav-height);color:var(--list-nav);font-size:var(--list-nav-size);font-weight:var(--list-nav-weight)}
 #rail .listSection {padding:var(--list-section) 0}
 #rail .sectionHead {display:flex;gap:2px;align-items:center;margin:1px 0}
 #rail .sectionHead .disclosure {flex:1;min-width:0;min-height:28px;justify-content:flex-start;gap:6px;padding:5px 8px;color:var(--list-muted);font-size:var(--list-muted-size);font-weight:var(--list-muted-weight);border-radius:7px}
@@ -83,7 +142,7 @@
 #versionPair span {font-size:11px}
 #tree .chatLine {display:flex;position:relative;align-items:center;border-radius:8px;min-width:0}
 #tree .chatLine:is(:hover,:focus-within){background:#f0f0f0}
-#tree .chatLine.here {background:#e9e9e9}
+#tree .chatLine.here {background:var(--list-chosen)}
 #tree .chatLine .session {display:flex;flex:1;min-width:0;gap:6px;min-height:var(--list-chat-height);padding:2px 8px;color:var(--list-chat);font-size:var(--list-chat-size);font-weight:var(--list-chat-weight);background:none}
 #tree .chatLine .session.selected {color:var(--list-selected);font-size:var(--list-selected-size);font-weight:var(--list-selected-weight)}
 #tree .chatLine .session .clip {line-height:1.5}
@@ -103,12 +162,12 @@
 
 #rowPreview {
  position:fixed;inset:auto;margin:0;padding:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
- width:min(360px,100vw - 16px);background:white;color:#60666b;text-align:left;
+ width:min(360px,100vw - 16px);background:var(--list-card);color:#60666b;text-align:left;
  border:1px solid #e1e3e5;border-radius:14px;box-shadow:0 9px 28px #161e2811,0 2px 6px #161e2809;
  font:400 12px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow-wrap:anywhere
 }
 #rowPreview::backdrop {pointer-events:none;background:none}
-#rowPreview .previewMain {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:17px;padding:14px 15px 12px}
+#rowPreview .previewMain {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:17px;padding:var(--list-preview-pad)}
 #rowPreview strong {color:var(--list-strong);font-size:var(--list-strong-size);font-weight:var(--list-strong-weight)}
 #rowPreview p {margin:6px 0 0;color:var(--list-text);font-size:var(--list-text-size);font-weight:var(--list-text-weight);line-height:1.58;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 #rowPreview small {display:block;margin-top:6px;color:var(--list-status);font-size:var(--list-status-size);font-weight:var(--list-status-weight)}
@@ -119,11 +178,11 @@
 #rowPreview .pair {gap:7px}
 #rowPreview .clientMark {display:flex;color:#60666b}
 #rowPreview .clientMark .ic {width:17px;height:17px}
-#rowPreview .references {padding:0 14px 10px;gap:3px;color:var(--list-status);font-size:var(--list-status-size);font-weight:var(--list-status-weight);flex-wrap:wrap}
+#rowPreview .references {padding:0 var(--list-preview-pad) 10px;gap:3px;color:var(--list-status);font-size:var(--list-status-size);font-weight:var(--list-status-weight);flex-wrap:wrap}
 #rowPreview .references span {margin-right:2px}
 #rowPreview button {color:var(--list-link);font-size:var(--list-link-size);font-weight:var(--list-link-weight);padding:6px 7px;gap:5px;border-radius:7px}
 #rowPreview .ref {padding:3px 5px;color:var(--list-ref);font-size:var(--list-ref-size);font-weight:var(--list-ref-weight);font-variant-numeric:tabular-nums}
-#rowPreview .previewActions {justify-content:space-between;border-top:1px solid #eceeef;padding:6px 7px}
+#rowPreview .previewActions {justify-content:space-between;border-top:1px solid #eceeef;padding:6px calc(var(--list-preview-pad) - 7px)}
 #rowPreview button:hover {background:#f3f5f5}
 .linkTools {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:12px 0}
 .linkTools button {font-size:12px}
@@ -132,7 +191,7 @@
 #modal .body .choice {font-size:13px}
 #modal .body .choice input {flex:none}
 @media(max-height:650px){
-  .linkedTrial #sheets nav {margin-block:2px;padding-block:3px}
+  .linkedTrial #sheets nav {margin-block:2px}
   #rail .help {min-height:30px;padding-block:4px}
 }
 @media(prefers-reduced-motion:no-preference){

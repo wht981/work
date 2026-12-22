@@ -34,7 +34,7 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
 #stylePanel [data-clear] .ic {width:14px;height:14px}
 #stylePanel [data-clear]:disabled {visibility:hidden}
 #stylePanel .tuneScroll {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 18px 12px;flex:1}
-#stylePanel .styleSample {border-radius:12px;padding:12px 14px;background:#f8f9f9;border:1px solid #eceeee;color:var(--list-text)}
+#stylePanel .styleSample {border-radius:12px;padding:var(--list-preview-pad);background:var(--list-card);border:1px solid #eceeee;color:var(--list-text)}
 #stylePanel .styleSample div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #stylePanel .styleSample strong {color:var(--list-strong);font-size:var(--list-strong-size);font-weight:var(--list-strong-weight)}
 #stylePanel .styleSample time {color:var(--list-faint);font-size:var(--list-faint-size);font-weight:var(--list-faint-weight);margin-left:auto}
@@ -100,8 +100,18 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
   #stylePanel h3 {margin:6px 0 3px}
   .tuning[data-shape=dock] #rail {height:calc(100dvh - var(--tune-size));width:100%}
   .tuning[data-shape=dock] #rail :is(.help,#handoff) {display:none}
-  .tuning[data-shape=dock] #sessionSheet nav {padding-block:2px}
   #stylePanel textarea {min-height:120px}
 }
 /* A moving slider must track the actual color without the default button fade. */
 .tuning #tree .session,.tuning #sheets nav button,.tuning .sectionHead .disclosure,.tuning #rowPreview button {transition-property:background-color}
+#stylePanel .areaOptions {border-top:1px solid var(--panel-line);padding-top:14px;margin-top:14px}
+#stylePanel .surfaceLine {grid-template-columns:22px 54px minmax(28px,1fr) 73px 22px}
+#stylePanel .styleSample {padding:var(--list-preview-pad);background:var(--list-card)}
+#stylePanel .inherit {margin:6px 0 12px;border-top:0;padding:0}
+#stylePanel .areaOptions h3 {margin:0 0 5px}
+@media(max-height:740px){
+  #stylePanel .areaOptions {padding-top:8px;margin-top:7px}
+}
+#topOptions {display:flex;gap:2px;padding:3px;background:#f1f3f2;border-radius:9px}
+#topOptions button {flex:1;padding:7px 1px;border-radius:6px;white-space:nowrap;color:#666d70}
+#topOptions [aria-pressed=true] {background:white;color:#2b302f;font-weight:520;box-shadow:0 1px 3px #0001}

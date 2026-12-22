@@ -51,6 +51,7 @@
     sheet.replaceSync(api.css+(window.listTrial?`
       .entry {min-height:var(--list-task-height);padding:2px 8px}
       .entry strong {color:var(--list-task);font-size:var(--list-task-size);font-weight:var(--list-task-weight)}
+      .entry[aria-current] {background:var(--list-chosen)}
       .entry[aria-current] strong {color:var(--list-current);font-size:var(--list-current-size);font-weight:var(--list-current-weight)}
       .entry .change {display:none!important}
       .task-line {position:relative}

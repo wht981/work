@@ -1,25 +1,41 @@
 'use strict';
 (()=>{
-  const {basics,layout,parts,roles,attributes,ranges,heights,field,heightKey,format,fresh,resolve,restore,report,validColor}=window.listStyleRules;
-  const key='work.d24.list-trial.appearance';
-  let state=fresh(),undo=null,comparing=false,exporting=false,view='home',target,origin;
+  const {basics,layout,surfaces,parts,roles,attributes,ranges,heights,field,heightKey,format,fresh,resolve,restore,report,validColor}=window.listStyleRules;
+  const key='work.d25.list-trial.appearance';
+  let state=fresh(),undo=null,comparing=false,exporting=false,view='home',target;
   const load=k=>{try{return JSON.parse(sessionStorage.getItem(k));}catch{return null;}};
   state=restore(load(key));
   const regular=resolve(fresh()).values;
-  // Offer previous edits explicitly. Importing all 47 resolved values would freeze inheritance.
-  const previous=load('work.d23.list-trial.appearance');
-  const previousDefaults={...regular,'selected-weight':530,'current-weight':530,
-    'strong-weight':550,'nav-weight':450,'muted-weight':480};
-  const oldEdits=restore({local:previous,shared:Object.fromEntries(Object.keys(layout).map(k=>[k,previous?.[k]]))});
-  for(const group of [oldEdits.local,oldEdits.shared])for(const k of Object.keys(group)){
-    if(group[k]===previousDefaults[k])delete group[k];
+  // D24 recorded only edits. Ignore values already folded into the new baseline.
+  const previous=restore(load('work.d24.list-trial.appearance'));
+  const oldEdits={base:{},shared:{},local:{}};
+  const baseline=resolve(fresh()).common;
+  const oldBase={font:13.5,tone:0,emphasis:500,density:31};
+  for(const [k,v] of Object.entries(previous.base)){
+    if(v!==oldBase[k]&&v!==basics[k][4])oldEdits.base[k]=v;
   }
-  const hasPrevious=Object.keys(oldEdits.shared).length+Object.keys(oldEdits.local).length>0;
+  for(const [k,v] of Object.entries(previous.shared))if(v!==baseline[k])oldEdits.shared[k]=v;
+  oldEdits.local=previous.local;
+  const hasPrevious=Object.values(oldEdits).some(values=>Object.keys(values).length);
   const sections={
-    text:['文字层级','list',['main','heading','active','sectionName','secondary']],
-    spacing:['布局与间距','rail',[]],
-    actions:['状态与操作','link',['controls','status','action','reference']],
+    top:['页签与顶部操作','rail',['tabOn','tabOff','controls']],
+    list:['列表与分区','list',['main','heading','active','sectionName','secondary']],
+    preview:['悬浮预览','bubble',['heading','main','status','secondary','action','reference']],
     custom:['单独调整组件','tune',Object.keys(parts)]
+  };
+  const areaOptions={
+    tabs:['页签外观','tab-height','tab-radius','tab-space','strip','paper'],
+    controls:['顶部操作区','nav-height','nav-pad','pad','gap'],
+    list:['列表与分组','pad','gap','section','project-gap','paper','chosen'],
+    preview:['浮窗外观','preview-pad','card']
+  };
+  const sharedHint='左侧留白和图文间距同时影响顶部操作、文件夹和会话标题。';
+  const hints={tabs:'选中页签与列表共用底色，两个列表的页签等高。',controls:sharedHint,list:sharedHint,preview:''};
+  const whereUsed={
+    tabOn:'当前打开的列表页签',tabOff:'其他列表页签，切换后跟随选择',
+    controls:'新建会话、搜索、新建任务和看板',
+    secondary:'列表和浮窗的时间、数量及搜索快捷键',
+    status:'浮窗中的项目、状态和来源说明'
   };
   const sample=`<div class="styleSample" aria-label="浮窗配色预览">
     <div><strong>打磨任务列表</strong><time>10:32</time></div>
@@ -55,60 +71,66 @@
       <input type="range" min="${min}" max="${max}" step="${step}" id="size-${id}">
       <output for="size-${id}"></output>${undoButton(id,label)}</div>`;
   }
-  const swatch=id=>`<div class="colorLine" data-field="${id}">
-    <input type="color" aria-label="取色" title="选择颜色">
-    <label for="hex-${id}">颜色</label>
-    <input type="range" min="0" max="255" step="1" aria-label="颜色明暗" title="调整明暗">
-    <input type="text" id="hex-${id}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="色号">
-    ${undoButton(id,'颜色')}</div>`;
+  const swatch=(id,label='颜色')=>`<div class="colorLine${surfaces[id]?' surfaceLine':''}" data-field="${id}">
+    <input type="color" aria-label="${label}取色" title="选择${label}">
+    <label for="hex-${id}">${label}</label>
+    <input type="range" min="0" max="255" step="1" aria-label="${label}明暗" title="调整明暗">
+    <input type="text" id="hex-${id}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="${label}色号">
+    ${undoButton(id,label)}</div>`;
   const entries=Object.entries;
   const nav=id=>`<button class="tuneNav" data-view="${id}">${icon(sections[id][1])}
     ${sections[id][0]}<small id="count-${id}"></small>${icon('right')}</button>`;
   const home=()=>`<h3>共用样式<small>会话与任务列表</small></h3>
     ${entries(basics).map(([id,spec])=>metric(id,spec)).join('')}
-    <div class="navBlock">${nav('text')}${nav('spacing')}${nav('actions')}</div>
+    <div class="navBlock"><h3>按区域调整</h3>${nav('top')}${nav('list')}${nav('preview')}</div>
     <div class="navBlock"><h3>高级</h3>${nav('custom')}</div>`;
-  const layoutPage=()=>`<h3>共用对齐</h3>${metric('pad',layout.pad)}${metric('gap',layout.gap)}
-    <p class="roleHint">项目名、会话标题和上方操作保持左对齐。</p>
-    <h3>分组</h3>${metric('section',layout.section)}${metric('project-gap',layout['project-gap'])}
-    <p class="roleHint">分区上下各留一份。组尾间距只在项目展开时生效。</p>`;
+  function areaPage(){
+    if(view==='custom')return '';
+    const area=view==='top'?(target==='controls'?'controls':'tabs'):view;
+    const [title,...ids]=areaOptions[area];
+    return `<section class="areaOptions"><h3>${title}</h3>
+      ${ids.map(k=>surfaces[k]?swatch(k,surfaces[k][0]):metric(k,layout[k])).join('')}
+      ${hints[area]?'<p class="roleHint">'+hints[area]+'</p>':''}</section>`;
+  }
   function editPage(){
     const local=view==='custom',table=local?parts:roles;
     const role=local?parts[target][1]:target;
     const picker=sections[view][2].map(id=>`<option value="${id}" ${target===id?'selected':''}>${table[id][0]}</option>`).join('');
-    const where=entries(parts).filter(([,v])=>v[1]===role).map(([,v])=>v[0]).join('、');
+    const chooser=view==='top'?`<div id="topOptions" role="group" aria-label="页签与顶部操作">${sections.top[2].map(id=>
+      `<button data-top="${id}" aria-pressed="${id===target}">${roles[id][0]}</button>`).join('')}</div>`:
+      `<select id="styleTarget" aria-label="${local?'选择组件':'选择共用样式'}">${picker}</select>`;
+    const where=whereUsed[role]||entries(parts).filter(([,v])=>v[1]===role).map(([,v])=>v[0]).join('、');
     const height=local&&heightKey(target);
-    const preview=['strong','text','status','link','ref'].includes(target)||(!local&&['action','status','reference'].includes(role));
-    return `<select id="styleTarget" aria-label="${local?'选择组件':'选择共用样式'}">${picker}</select>
+    const preview=view==='preview'||(local&&['strong','text','status','link','ref'].includes(target));
+    return `${chooser}
       <p class="roleHint">${local?'继承自「'+roles[role][0]+'」':'用于'+where}${target==='text'||target==='main'?'，摘要字号小 1 px':''}</p>
       ${swatch(target)}${metric(target+'-size',ranges.size)}${metric(target+'-weight',ranges.weight)}
       ${height?metric(height,[heights[parts[target][3]],28,42,1]):''}
       ${height&&['chat','task'].includes(parts[target][3])?'<p class="roleHint">选中行和普通行共用行高，切换时位置不变。</p>':''}
       <div class="inherit"><small id="inheritNote"></small><button id="inheritAll">${local?'恢复继承':'恢复默认'}</button></div>
-      ${preview?sample:''}
+      ${preview?sample:''}${areaPage()}
       <div id="overrides"></div>
       ${local&&hasPrevious?'<button id="restorePrevious">载入上版微调</button>':''}`;
   }
   function render(){
     $('tuneHeading').textContent=view==='home'?'调样式':sections[view][0];
     $('tuneBack').hidden=view==='home';
-    inputs.innerHTML=view==='home'?home():view==='spacing'?layoutPage():editPage();
+    inputs.innerHTML=view==='home'?home():editPage();
     scroll.scrollTop=0;
     sync();
   }
+  const focusPicker=()=>($('styleTarget')||inputs.querySelector('[data-top][aria-pressed=true]')).focus({preventScroll:true});
   function selectPart(id){
     target=id;
     if(view==='custom'&&Number.isInteger(parts[id][2]))queuePanel.select(parts[id][2]);
     render();
-    $('styleTarget').focus({preventScroll:true});
+    focusPicker();
   }
   function navigate(id){
     const previous=view;view=id;
     if(view==='home'){
       render();
       inputs.querySelector('[data-view="'+previous+'"]')?.focus({preventScroll:true});
-    }else if(view==='spacing'){
-      render();$('tuneBack').focus({preventScroll:true});
     }else selectPart(view==='custom'&&queuePanel.active===1?'task':sections[view][2][0]);
   }
   const rgb=hex=>hex.slice(1).match(/../g).map(n=>parseInt(n,16));
@@ -120,6 +142,7 @@
     return '#'+rgb(hex).map(c=>Math.round(c+(end-c)*(v-start)/(end-start)).toString(16).padStart(2,'0')).join('').toUpperCase();
   }
   const names=()=>[...inputs.querySelectorAll('[data-field]')].map(line=>line.dataset.field);
+  const targetKeys=()=>names().filter(k=>view==='custom'||(!layout[k]&&!surfaces[k]));
   function customKeys(id){
     return [...Object.keys(attributes).map(attr=>field(id,attr)),heightKey(id)].filter(k=>k&&Object.hasOwn(state.local,k));
   }
@@ -127,14 +150,14 @@
     if(view==='home'){
       for(const [id,[,,ids]] of entries(sections)){
         const count=id==='custom'?Object.keys(state.local).length:Object.keys(state.shared).filter(k=>
-          id==='spacing'?Object.hasOwn(layout,k):ids.includes(k.split('-')[0])).length;
+          ids.includes(k.split('-')[0])||(id==='top'?['controls','tabs']:[id]).some(area=>areaOptions[area].slice(1).includes(k))).length;
         $('count-'+id).textContent=count?count+' 项':'';
       }
-    }else if(view!=='spacing'){
-      const changed=names().filter(k=>Object.hasOwn(state[level()],k));
+    }else{
+      const changed=targetKeys().filter(k=>Object.hasOwn(state[level()],k));
       $('inheritNote').textContent=changed.length?changed.length+' 项已调整':view==='custom'?'全部跟随共用样式':'跟随基础设置';
       $('inheritAll').disabled=!changed.length;
-      for(const option of $('styleTarget').options){
+      for(const option of $('styleTarget')?.options||[]){
         const id=option.value,custom=view==='custom';
         const edited=custom?customKeys(id).length:Object.keys(attributes).some(a=>Object.hasOwn(state.shared,field(id,a)));
         const caption=(custom?parts:roles)[id][0]+(edited?' · 已调整':'');
@@ -150,6 +173,8 @@
   function sync(source){
     const {common,values}=resolve(state),layer=level();
     for(const [id,value] of entries(comparing?regular:values))document.body.style.setProperty('--list-'+id,format(id,value));
+    // Gap and inset can change without resizing the rail or a font probe.
+    if(!source||['pad','tab-space'].includes(source.closest('[data-field]')?.dataset.field))window.listDock.fit();
     const shown=layer==='base'?state.base:layer==='local'?values:common;
     for(const k of names()){
       const line=row(k),v=shown[k],range=line.querySelector('[type=range]');
@@ -159,7 +184,7 @@
         const text=$('hex-'+k);
         if(text!==source)text.value=v;
         text.removeAttribute('aria-invalid');
-        if(range!==source){origin=v;range.value=light(v);}
+        if(range!==source){range.dataset.origin=v;range.value=light(v);}
         line.querySelector('[type=color]').value=v;
         range.setAttribute('aria-valuetext',v);
       }else{
@@ -185,14 +210,15 @@
     const b=e.target.closest('button');
     if(!b)return;
     if(b.dataset.view)navigate(b.dataset.view);
+    else if(b.dataset.top)selectPart(b.dataset.top);
     else if(b.dataset.part)selectPart(b.dataset.part);
     else if(b.dataset.clear){clear([b.dataset.clear]);row(b.dataset.clear).querySelector('[type=range]').focus({preventScroll:true});}
     else if(b.id==='restorePrevious'){
       undo={before:state,fromPrevious:true};
-      state={base:{...state.base},shared:{...state.shared,...oldEdits.shared},local:{...state.local,...oldEdits.local}};
+      state={base:{...state.base,...oldEdits.base},shared:{...state.shared,...oldEdits.shared},local:{...state.local,...oldEdits.local}};
       save();
     }
-    else if(b.id==='inheritAll'){clear(names());$('styleTarget').focus({preventScroll:true});}
+    else if(b.id==='inheritAll'){clear(targetKeys());focusPicker();}
   });
   inputs.addEventListener('change',e=>{if(e.target.id==='styleTarget')selectPart(e.target.value);});
   inputs.addEventListener('input',e=>{
@@ -203,7 +229,7 @@
     if(input.type==='text'||input.type==='color'){
       value='#'+input.value.trim().replace(/^#/,'').toUpperCase();
       if(!validColor(value)){input.setAttribute('aria-invalid','true');return;}
-    }else if(line.classList.contains('colorLine'))value=tint(origin,value);
+    }else if(line.classList.contains('colorLine'))value=tint(input.dataset.origin,value);
     state[level()][k]=value;
     undo=null;save(input);
   });

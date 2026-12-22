@@ -535,7 +535,7 @@ window.listDock=(()=>{
   document.fonts.ready.then(fit);
   document.fonts.addEventListener('loadingdone',fit);
   window.addEventListener('resize',()=>{fit();place();});
-  return {refresh,resumePreview,updateSessions,expand,setShape,reading,compare,deliver,navigated,reconcileArrivals};
+  return {fit,refresh,resumePreview,updateSessions,expand,setShape,reading,compare,deliver,navigated,reconcileArrivals};
 })();
 if(location.hash==='#chat'||(location.hash==='#tune'&&location.search==='?trial=Lists'))listDock.setShape('dock',false);
 else {
