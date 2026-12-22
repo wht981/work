@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>任务列表 · 适配窄窗任务布局</title>
+  <link rel="stylesheet" href="row.css">
+  <script src="row.js" defer></script>
+</head>
+<body>
+  <main id="brief" tabindex="0" aria-label="每日研究简报">
+    <header><i data-icon="paper"></i>每日研究简报</header>
+    <article class="paper">
+      <div class="kicker">记忆与学习　·　2026 年 12 月 22 日</div>
+      <h1>隔一天再复习，记得更久吗？</h1>
+      <p>同样用二十分钟复习，把时间拆成两次，和一口气读完有什么区别？把视线从当天移到一周后，两组的差距才逐渐显现。</p>
+      <figure>
+        <div><b>回忆正确率 · %</b><span>间隔复习</span><span>集中复习</span></div>
+        <svg id="chart" viewBox="0 0 600 222" role="img" aria-label="第七天，间隔复习组 69%，集中复习组 48%"></svg>
+        <figcaption>一周后，两组相差 21 个百分点。<small>合成数据</small></figcaption>
+      </figure>
+      <h2>把测验放远一点</h2>
+      <p>如果只看当天的测验，集中复习组还略高一些。把同一份题目留到第七天，两组的位置就交换了。比较学习方法时，先问自己想在什么时候记得。</p>
+      <p>两组的总复习时间相同。示例只改变复习间隔，测验材料和计分口径保持一致。</p>
+    </article>
+  </main>
+
+  <aside id="rail" aria-label="任务列表">
+    <div class="handle"><i class="face" aria-hidden="true"></i><span>Director</span><small>本地模拟</small></div>
+    <div class="tab"><i data-icon="tasks"></i>任务列表</div>
+    <section>
+      <div class="trayTop"><i data-icon="tray"></i>待我处理 <span id="count">1</span></div>
+      <div id="rows">
+        <div class="entry lead">
+          <i class="state" aria-hidden="true">•</i>
+          <span class="lines"><strong>确定输入框的回车行为</strong><small>两份建议 · 一次验收</small></span>
+        </div>
+        <button id="task46" class="entry" aria-haspopup="dialog" aria-controls="result" aria-labelledby="taskName status" aria-describedby="hint">
+          <i id="signal" class="running" aria-hidden="true"></i>
+          <span class="lines">
+            <strong id="taskName">适配窄窗任务布局</strong>
+            <span class="change"><small id="status"></small><small id="hint"></small></span>
+          </span>
+          <span class="action" aria-hidden="true"><span id="verb">查看</span><i data-icon="right"></i></span>
+        </button>
+        <div class="entry">
+          <i class="running" aria-hidden="true"></i>
+          <span class="lines"><strong>对照主动回忆研究</strong><small>研究助手 · 进行中</small></span>
+        </div>
+        <div class="entry">
+          <i class="running" aria-hidden="true"></i>
+          <span class="lines"><strong>在搜索结果和详情之间切换时保留筛选条件</strong><small>前端 · 进行中</small></span>
+        </div>
+      </div>
+      <footer><span>适配窄窗任务布局</span><button id="simulate"></button></footer>
+    </section>
+  </aside>
+
+  <dialog id="result" aria-labelledby="heading">
+    <div class="bar"><button id="back" autofocus><i data-icon="left"></i>返回列表</button><small>本地模拟</small></div>
+    <div class="body">
+      <small id="version"></small>
+      <h2 id="heading">适配窄窗任务布局</h2>
+      <p id="summary"></p>
+      <div id="delivery" hidden>
+        <div class="sizes" role="group" aria-label="试看列表宽度">
+          <button id="size320" aria-pressed="true">320 px</button>
+          <button id="size390" aria-pressed="false">390 px</button>
+          <small id="scale"></small>
+        </div>
+        <div id="frame">
+          <div id="sample">
+            <div class="example">
+              <i class="running" aria-hidden="true"></i>
+              <span id="longName">在搜索结果和详情之间切换时保留筛选条件</span>
+              <button id="expand" aria-expanded="false" aria-controls="longName">展开</button>
+            </div>
+            <div class="example"><i class="state" aria-hidden="true">•</i>精简移动端导航</div>
+          </div>
+        </div>
+        <p class="note">前端报告已检查两种宽度。试着展开长标题，看看右侧按钮是否始终可见。</p>
+        <small>查看不会自动通过验收。</small>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

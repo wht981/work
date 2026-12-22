@@ -1,0 +1,124 @@
+/* Shared visual values from P0-D workspace 876a6e3, scoped to this standalone sample. */
+* { box-sizing:border-box }
+:root {
+  --muted:#737679; --line:#e9eae9; --paper:#fafbfa; --ease:cubic-bezier(.2,.77,.24,1);
+  color:#202221; font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+[hidden] { display:none!important }
+body { margin:0; height:100dvh; display:flex; align-items:center; overflow:hidden }
+button {
+  font:inherit; color:inherit; cursor:pointer; border:0; border-radius:8px; background:transparent;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:8px 11px;
+  line-height:1.35; transition:background .16s,color .16s;
+}
+button:hover { background:#eceeed }
+:focus-visible { outline:2px solid #499c89; outline-offset:-2px }
+.ic { display:block; width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+small { font-size:12px; font-weight:400; color:var(--muted) }
+h2,p { margin:0 }
+header,.handle,.tab,.trayTop,.entry,footer,.bar,.sizes,.example { display:flex; align-items:center; gap:8px }
+#brief { min-width:0; flex:1; height:100%; overflow:auto; overscroll-behavior:contain }
+#brief:focus-visible { outline:1px solid #b4ccc5 }
+header { height:62px; padding:0 28px; font-size:15px; font-weight:530; border-bottom:1px solid #efefef }
+header .ic { color:#4b5d56 }
+.paper { width:min(100% - 68px,680px); margin:auto; padding:clamp(35px,9vh,108px) 0 78px; color:#262c29; line-height:1.8; font-size:16px }
+.kicker { font-size:12px; color:#74807b }
+h1 { font:650 clamp(25px,2.5vw,34px)/1.45 "Songti SC","STSong",serif; letter-spacing:-.6px; margin:8px 0 15px; color:#18241f; text-wrap:balance }
+.paper p { margin-bottom:14px; color:#414b45 }
+.paper h2 { font-size:19px; letter-spacing:-.25px; margin:31px 0 10px }
+figure { margin:24px 0 0; padding:20px 22px 16px; border-radius:15px; background:#f6f8f6; border:1px solid #e9edea }
+figure>div,figcaption { display:flex; align-items:center; gap:16px; font-size:12px; color:#63726a }
+figure b { margin-right:auto; color:#34453b; font-weight:530 }
+figure span:before { content:""; display:inline-block; margin:0 6px 3px 0; width:13px; height:3px; border-radius:3px; background:#177563 }
+figure span:last-child:before { background:#a58c68 }
+figure svg { display:block; width:100%; margin:10px 0 13px }
+figure text { font:12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif }
+figure text:not([fill]) { fill:#79877e }
+figcaption { gap:10px; font-size:13px; color:#32473d; border-top:1px solid #e1e7e3; padding-top:13px }
+figcaption small { margin-left:auto; white-space:nowrap }
+
+#rail {
+  order:-1; flex:none; width:min(288px,100vw - 16px); margin-left:clamp(10px,2vw,32px);
+  display:flex; flex-direction:column; overflow:hidden; max-height:calc(100dvh - 24px);
+  background:#eef0ef; border:1px solid #dfe5e1; border-radius:20px;
+  box-shadow:0 10px 36px #1b3c2910,0 2px 7px #13291c0a;
+}
+.handle { height:46px; flex:none; font-weight:560; padding:0 16px 0 7px; font-size:13px }
+.handle small,.bar small,.sizes small,.trayTop span { margin-left:auto }
+.face { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; gap:4px; border-radius:50%; background:#222523 }
+.face:before,.face:after { content:""; width:3px; height:10px; border-radius:3px; background:#fff }
+.tab { position:relative; flex:none; height:39px; width:132px; justify-content:center; margin-left:10px; border-radius:12px 12px 0 0; background:var(--paper); font-size:13px; font-weight:570 }
+.tab:before,.tab:after { content:""; position:absolute; bottom:0; width:10px; height:10px; background:radial-gradient(circle at top left,transparent 9.5px,var(--paper) 10px) }
+.tab:before { right:100% }
+.tab:after { left:100%; transform:scaleX(-1) }
+section { display:flex; flex-direction:column; min-height:0; background:var(--paper) }
+.trayTop { padding:14px 20px; font-weight:460; font-size:13px; border-bottom:1px solid var(--line) }
+.trayTop span { color:var(--muted); font-size:12px }
+#rows { overflow:auto; padding:10px 10px 12px; scrollbar-width:none; overscroll-behavior:contain }
+.entry { width:100%; border-radius:12px; padding:10px 8px; text-align:left; justify-content:flex-start; line-height:1.45 }
+.entry+.entry { margin-top:2px }
+.lines { min-width:0; display:flex; flex:1; flex-direction:column; gap:3px }
+.lines strong,.lines small,.clip { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.lines strong { font-size:13px; font-weight:460; color:#343c38 }
+.lines small { font-size:11.5px; color:#68736d }
+.lead { background:#eaf3ef; padding-block:12px }
+.lead strong { color:#174f42; font-weight:570; font-size:14px }
+.lead small { color:#447266; font-size:12px }
+.lead .lines { gap:5px }
+.state,.running { display:inline-flex; flex:none; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50% }
+.state { font:600 15px/1 system-ui; color:#b07920; border:1.6px solid #ca9134 }
+.running { width:12px; height:12px; margin:1.5px; border:1.5px solid #c9deda; border-top-color:#197964; border-left-color:#197964; animation:spin 2s linear infinite }
+@keyframes spin { to { transform:rotate(360deg) } }
+
+/* One fixed text slot. The pointer never has to move to follow an action. */
+.change { display:grid; min-width:0 }
+.change small { grid-area:1 / 1; transition:opacity .16s,transform .22s var(--ease) }
+#hint { opacity:0; transform:translateY(4px); color:#276554 }
+.ready #status { color:#865711 }
+.ready #signal { animation:arrive .26s var(--ease) }
+@keyframes arrive { from { opacity:.2; transform:scale(.7) } }
+.action { display:flex; align-items:center; gap:2px; color:#276554; font-size:12px; opacity:.58; transition:opacity .16s }
+#verb { opacity:0; transform:translateX(-4px); transition:opacity .16s,transform .22s var(--ease) }
+.action .ic { width:15px; height:15px }
+#task46:is(:hover,:focus-visible) { background:#edf2ef }
+#task46:is(:hover,:focus-visible) #hint { opacity:1; transform:none }
+#task46:is(:hover,:focus-visible) #status { opacity:0; transform:translateY(-4px) }
+#task46:is(:hover,:focus-visible) .action, #task46:is(:hover,:focus-visible) #verb { opacity:1; transform:none }
+footer { border-top:1px solid var(--line); padding:10px 14px; justify-content:space-between; color:#626d67; font-size:11.5px }
+#simulate,.sizes button,#expand { font-size:12px; background:#eef3f0; color:#225e4f; border-radius:9px }
+#simulate:hover,.sizes button:hover,#expand:hover { background:#e1ede6 }
+
+dialog { border:0; box-shadow:0 24px 98px #10201527,0 2px 8px #1020150d; padding:0; width:min(470px,100% - 24px); max-height:92dvh; border-radius:18px; color:inherit }
+dialog[open] { animation:reveal .16s ease-out }
+@keyframes reveal { from { opacity:0; transform:translateY(5px) } }
+dialog::backdrop { background:#20272129 }
+.bar { border-bottom:1px solid var(--line); padding:10px 16px }
+.body { padding:18px 22px 24px; line-height:1.7 }
+.body h2 { font-size:21px; margin:4px 0 10px }
+.sizes { margin:17px 0 12px }
+.sizes [aria-pressed=true] { color:white; background:#215f51 }
+#frame { position:relative; overflow:hidden }
+#sample { position:absolute; left:50%; translate:-50% 0; transform-origin:top center; border:1px solid #dfe5e1; border-radius:12px; background:#fafbfa; padding:0 12px }
+.example { min-height:52px; font-size:13px; padding:8px 0 }
+.example+.example { border-top:1px solid var(--line) }
+#expand { flex:none; margin-left:auto }
+.note { color:#515d56; font-size:13px; margin:16px 0 10px }
+@media (max-width:740px) {
+  body { flex-direction:column; gap:8px }
+  #rail { order:0; margin:0 auto 8px; max-height:min(448px,68dvh) }
+  #brief { width:100%; border-bottom:1px solid var(--line) }
+  header { height:38px; font-size:13px; padding:0 16px }
+  .paper { width:calc(100% - 32px); padding:12px 0 28px; font-size:14px }
+  h1 { font-size:21px; margin:4px 0 8px }
+  figure { padding:10px }
+  figure>div { gap:6px; flex-wrap:wrap }
+  .body { padding:14px }
+  .bar { padding:7px 12px }
+  .trayTop { padding-block:9px }
+  .handle { height:40px }
+  .face { width:28px; height:28px }
+  footer { padding-block:7px }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important }
+}
