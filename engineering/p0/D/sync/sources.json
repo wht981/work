@@ -1,0 +1,11 @@
+[
+  {
+    "id": "TaskRow",
+    "kind": "component",
+    "issue": 23,
+    "branch": "research/23-task",
+    "root": "prototypes/task",
+    "watch": ["row.html", "row.css", "row.js"],
+    "uses": []
+  }
+]

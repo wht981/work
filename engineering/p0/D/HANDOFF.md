@@ -1,5 +1,19 @@
 # P0-D · 交互体验与协调
 
+## D15 · 从一次真实调整同步设计记录
+
+[交接快照](UI-INBOX.md) · [来源接入与复测](sync/README.md) · [通用规范](UI.md) · [TaskRow T4 对照](components/TaskRow.md)
+
+本人指定 D1 先试，后续还要可用于设置、用户资料、定时任务等界面。沿用 #9 的工作树、分支及 D13 所列基线。前版 `808ef6b0f454dff95593358b3dd6abc96704166d`，规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。本轮只在 #9 增加本地试点工具和设计记录，未修改公共接口、保护规则、工作台或其他工作树。#23 由 D1 自行维护。D2、D3 未接入。
+
+**试用**　从本工作树根运行 `python3 -B engineering/p0/D/sync/sync_ui.py` 查看来源，追加 `--check` 核对快照。打开 `/Users/hotan/.codex/worktrees/d-task/work/prototypes/task/row.html`，对照第二行的项目名、提示与返回位置。单选 Work 后不重复显示项目名。观察图形变化是否足以辨认待验收。
+
+**真实联调**　#23 的 T3 首份契约 `fb372304b620292d8c1183887136824890ad0fa0` 已纳入来源。初次联试从子目录查错了相对路径，改为按仓库根读取并补回归。T4 尚未提交时读取仍为 T3。执行 `python3 -B engineering/p0/D/sync/sync_ui.py --write --wait 600`，捕获同一工单 T4 `53419ebd5df0ab6318a31b335b336a2cb73996e2`，自动更新快照后退出。再次检查一致。没有将候选改为本人确认。按 D14 的隔离步骤换用 T4 的四个文件，复跑 check-row.cjs，1200×820、320×568、390×680 无头 Chrome 均通过，外部请求为零。
+
+**复测与下一步**　`python3 -B engineering/p0/D/sync/test_sync_ui.py` 通过 13 项，包括跨页面间接影响、未提交草稿、过时确认、缺失来源和并发编辑保留。git work test 通过 41 项 Python 和 2 项 Node。git work quality 通过，未运行根应用。设置、用户资料、定时任务与跨页流程仅用合成样例验证。未测跨机器、真实触屏、读屏或整体集成。无阻塞决定，待本人体验与独立审查。
+
+接续 UI 工作先查来源差异。联调时可等待一份新提交，平时按需读取。无定时唤醒、常驻监听或自动提交。来源要随实现维护记录。受影响的条目取决于登记完整度，不能自动认定试用反馈或推广通用规则。
+
 ## D14 · UI 设计规范与第一个组件契约
 
 [设计规范与模板](UI.md) · [TaskRow 示例](components/TaskRow.md) · [统一原型](workspace/index.html) · [#9](https://github.com/wht981/work/issues/9)

@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D14 engineering/p0/D/UI.md 与 components/TaskRow.md。复跑 #23 T3 9dc556f 的 check-row.cjs，三档无头 Chrome 通过原位更新、键盘鼠标、选区和焦点返回，外部请求 0。核对文档链接、文案与样式，git work test 41+2 通过，git work quality 通过。D13 统一入口及此前实测见 HANDOFF.md。",
-  "risks": "组件设计记录，未调整产品接口。T3 独立试样尚未串联 D13，未测多项同时到达时的行序、读屏、真实触控、大字号、系统输入法与宿主。独立审查及本人验收待记录。",
-  "next": "从 UI.md 打开 TaskRow 示例，对照 #23 row.html 观察第二行从进行中转为待验收，打开 v2 后 Esc 回行。先看静止时能否发现交付，再试并发排序和两层返回。"
+  "evidence": "D15 engineering/p0/D/UI-INBOX.md。同步试点从 #23 T3 fb37230 自动捕获 T4 53419eb，--check 与提交一致。test_sync_ui.py 13 项通过。T4 check-row.cjs 三档无头 Chrome 通过，零外部请求。git work test 41+2 通过，git work quality 通过。原统一原型和历史结果见 HANDOFF.md。",
+  "risks": "只接入 D1。页面、流程为合成复用关系。无常驻任务，非联调时按需刷新。来源需维护记录，不能推断用户确认。未测真实读屏、触控、跨机器或整体集成。",
+  "next": "接续时运行 python3 -B engineering/p0/D/sync/sync_ui.py --check。先对照 T4 的项目归属、图标和返回路径。按需用 --write --wait 600 观察下一轮提交，另行核对通用候选。"
 }
