@@ -25,3 +25,9 @@ async function roundTrip() {
   return { protocol, revision, evidence: selected.report.evidence }
 }
 void roundTrip
+
+// Real v1 wire codes remain command-specific.
+const stale: WorkIPC.DesktopErrors["select_report"] = "stale selection"
+// @ts-expect-error Selecting a report cannot return a window-hiding failure.
+const wrong: WorkIPC.DesktopErrors["select_report"] = "hide"
+void [stale, wrong]

@@ -12,6 +12,7 @@ exports.load = async (page, options = {}) => {
         revision: 0,
         scene: f.scene,
         report: f.reports[0],
+        current_version: options.currentVersion ?? "C",
         paper: f.paper,
         decision: null,
       }
@@ -35,12 +36,23 @@ exports.load = async (page, options = {}) => {
               const item = f.reports
                 .slice(0, 2)
                 .find((r) => r.event === args.event)
-              if (!item) throw Error("unknown")
+              if (
+                !item ||
+                (options.currentVersion === "D" && item.event === "design-c")
+              )
+                throw Error("unknown")
+              state.current_version = item.version
               state.report = item
               state.decision = decisions[item.event] ?? null
               state.revision++
               const { report, scene, revision, decision } = state
-              return structuredClone({ report, scene, revision, decision })
+              return structuredClone({
+                report,
+                scene,
+                revision,
+                decision,
+                current_version: state.current_version,
+              })
             }
             const c = args?.change
             if (

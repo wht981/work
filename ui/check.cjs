@@ -154,7 +154,94 @@ async function check(page, width) {
     "PASS D13 report, selection, IME events, focus, decisions, conflict, zero network",
   )
 }
+async function queueTarget(page) {
+  page.setDefaultTimeout(5500)
+  await load(page)
+  await page.keyboard.press("Meta+Period")
+  await page.click('#modal .report[data-id="1"]')
+  await page.waitForFunction(() =>
+    document.getElementById("dialogTitle").textContent.includes("WK-43"),
+  )
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Alt+j")
+  await page.click("#taskTab")
+  if (await page.isVisible("#clearArrivals")) await page.click("#clearArrivals")
+  const row = page
+    .locator("#trayRows .entry")
+    .filter({ hasText: "确定输入框的回车行为" })
+  assert.match(await row.textContent(), /WK-43/)
+  assert.equal(await row.getAttribute("data-event"), "ime-c")
+  await row.locator('[data-action="hold"]').click()
+  await page.waitForFunction(() => window.writes.some((c) => c.decision))
+  assert.deepEqual(
+    await page.evaluate(() => window.writes.find((c) => c.decision).decision),
+    {
+      target: "WK-43",
+      event: "ime-c",
+      version: "C",
+      action: "defer",
+      reason: "",
+    },
+  )
+  assert.equal(await page.textContent("#stream .jobrow .meta"), "WK-43")
+  assert.match(await page.textContent("#stream .jobrow .status"), /已暂缓/)
+  assert.match(await row.textContent(), /WK-43/)
+  await page.keyboard.press("Meta+Period")
+  await page.click('#modal .report[data-id="0"]')
+  await page.waitForFunction(() =>
+    document.getElementById("dialogTitle").textContent.includes("WK-42"),
+  )
+  assert.equal(await page.textContent('#modal [data-do="later"]'), "暂缓")
+  await page.keyboard.press("Escape")
+  assert.equal(await page.textContent("#stream .jobrow .meta"), "WK-42")
+  assert.doesNotMatch(
+    await page.textContent("#stream .jobrow .status"),
+    /已暂缓/,
+  )
+  console.log("PASS queue target, linked task, independent decisions")
+}
+async function historical(page) {
+  page.setDefaultTimeout(6000)
+  await load(page, { currentVersion: "D" })
+  assert.match(await page.textContent("#stream .jobrow .status"), /已过时/)
+  assert.doesNotMatch(await page.textContent("#awake"), /1 项新交付/)
+  await page.keyboard.press("Meta+Period")
+  assert.match(await page.textContent("#modal"), /当前为 D 版/)
+  assert.equal(
+    await page
+      .locator('#modal [data-do="later"],#modal [data-do="reject"]')
+      .count(),
+    0,
+  )
+  await page.click('#modal .report[data-id="1"]')
+  await page.waitForFunction(() =>
+    document.getElementById("dialogTitle").textContent.includes("WK-43"),
+  )
+  await page.click('#modal .report[data-id="0"]')
+  await page.waitForSelector('#modal [role="alert"]')
+  assert.match(await page.textContent("#dialogTitle"), /WK-43/)
+  await page.keyboard.press("Escape")
+  await page.fill("#draft", "换版仍然可以继续写")
+  await page.evaluate(() => window.localBridge.checkpoint())
+  assert.equal(
+    await page.evaluate(() => window.writes.at(-1).scene.draft),
+    "换版仍然可以继续写",
+  )
+  assert.equal(
+    await page.evaluate(() => window.writes.some((c) => c.decision)),
+    false,
+  )
+  console.log("PASS historical report, no stale decision and editable draft")
+}
 ;(async () => {
+  await withPage(chromium, historical, {
+    viewport: { width: 820, height: 720 },
+    channel: "chrome",
+  })
+  await withPage(chromium, queueTarget, {
+    viewport: { width: 1360, height: 860 },
+    channel: "chrome",
+  })
   for (const [width, height] of [
     [820, 720],
     [340, 500],

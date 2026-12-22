@@ -164,27 +164,39 @@ pub fn read(db: &Connection) -> Result<Snapshot> {
         })?;
     let scene = serde_json::from_str(&json)?;
     validate(&scene)?;
-    let payload: String = db.query_row(
-        "SELECT payload FROM reports JOIN tasks ON target=tasks.id
+    // Version drift makes a delivery historical. It must not invalidate the
+    // independent reading scene, nor turn old evidence into a new report.
+    let (payload, target, version, event, current_version): (String, String, String, String, String) = db.query_row(
+        "SELECT payload, target, version, reports.event, current_version FROM reports JOIN tasks ON target=tasks.id
          JOIN selection ON reports.event=selection.event
-         WHERE source='manual' AND account='sample' AND version=current_version",
+         WHERE source='manual' AND account='sample' AND selection.id=1",
         [],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     let report: Report = serde_json::from_str(&payload)?;
-    ensure!(sample().reports[..2].contains(&report), "unverified");
-    let last: Option<String> = db
-        .query_row(
+    ensure!(
+        sample().reports[..2].contains(&report)
+            && report.target == target
+            && report.version == version
+            && report.event == event,
+        "unverified"
+    );
+    let last: Option<String> = if report.version == current_version {
+        db.query_row(
             "SELECT payload FROM decisions WHERE target=? AND version=? AND event=?
          ORDER BY revision DESC LIMIT 1",
             params![report.target, report.version, report.event],
             |r| r.get(0),
         )
-        .optional()?;
+        .optional()?
+    } else {
+        None
+    };
     Ok(Snapshot {
         revision,
         scene,
         report,
+        current_version,
         // A resume remains in the audit log, but clears the effective decision.
         // Older readers only know defer and return.
         decision: last
@@ -214,7 +226,10 @@ pub fn select(db: &mut Connection, expected: i64, event: &str) -> Result<Snapsho
     );
     tx.execute("UPDATE selection SET event=? WHERE id=1", [event])?;
     let next = read(&tx)?;
-    ensure!(next.report == *report, "stale report");
+    ensure!(
+        next.report == *report && next.current_version == report.version,
+        "stale report"
+    );
     tx.commit()?;
     Ok(next)
 }
@@ -239,6 +254,7 @@ pub fn save(
     if let Some(d) = decision {
         let current = read(&tx)?;
         let r = current.report;
+        ensure!(r.version == current.current_version, "stale report");
         ensure!(
             (&d.target, &d.version, &d.event) == (&r.target, &r.version, &r.event),
             "stale"

@@ -108,3 +108,62 @@ fn resume_only_applies_to_previous_deferral() -> anyhow::Result<()> {
     assert!(save(&mut db, 2, &s.scene, Some(&d)).is_err());
     Ok(())
 }
+
+#[test]
+fn stale_delivery_keeps_draft_readable_across_reopen() -> anyhow::Result<()> {
+    let root = std::env::temp_dir().join(format!(
+        "work-stale-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    std::fs::create_dir(&root)?;
+    let path = root.join("sample.sqlite");
+    let result = (|| -> anyhow::Result<()> {
+        let mut db = open(&path)?;
+        let mut scene = read(&db)?.scene;
+        scene.draft.push_str("写到一半");
+        scene.focus = "draft".into();
+        scene.note.start = 2;
+        scene.note.end = 6;
+        scene.note.direction = "backward".into();
+        let mut choice = Decision {
+            target: "WK-42".into(),
+            version: "C".into(),
+            event: "design-c".into(),
+            action: "defer".into(),
+            reason: String::new(),
+        };
+        save(&mut db, 0, &scene, Some(&choice))?;
+        db.execute("UPDATE tasks SET current_version='D' WHERE id='WK-42'", [])?;
+        drop(db);
+        let mut db = open(&path)?;
+        let restored = read(&db)?;
+        assert_eq!(restored.scene, scene);
+        assert_eq!(restored.revision, 1);
+        assert_eq!(restored.report.version, "C");
+        assert_eq!(restored.current_version, "D");
+        assert!(restored.decision.is_none());
+        for action in ["defer", "resume", "return"] {
+            choice.action = action.into();
+            assert!(save(&mut db, 1, &sample().scene, Some(&choice)).is_err());
+            assert_eq!(read(&db)?, restored);
+        }
+        scene.draft.push_str("继续");
+        assert_eq!(save(&mut db, 1, &scene, None)?, 2);
+        drop(db);
+        let mut db = open(&path)?;
+        assert_eq!(read(&db)?.scene, scene);
+        assert_eq!(select(&mut db, 2, "ime-c")?.report.target, "WK-43");
+        assert!(select(&mut db, 3, "design-c").is_err());
+        assert_eq!(read(&db)?.revision, 3);
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM decisions", [], |r| r.get::<_, i64>(0))?,
+            1
+        );
+        Ok(())
+    })();
+    std::fs::remove_dir_all(root)?;
+    result
+}

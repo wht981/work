@@ -108,3 +108,23 @@ test("check is read-only, generation repairs missing and stale outputs and is id
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("common and per-command errors flow into declarations, reference and manifest", () => {
+  const schema = {
+    protocol: 1,
+    types: { NoArgs: { fields: {}, description: "无参数。" } },
+    commands: {
+      example: {
+        input: "NoArgs",
+        output: "()",
+        description: "示例。",
+        errors: ["rejected sender", "test refusal"],
+      },
+    },
+  }
+  for (const content of Object.values(render(schema))) {
+    assert.match(content, /rejected sender/)
+    assert.match(content, /test refusal/)
+    assert.doesNotMatch(content, /`sender`|`invalid`/)
+  }
+})

@@ -320,7 +320,7 @@ window.listDock=(()=>{
   function choices(key,current,items){
     return `<div class="filters">${items.map(([id,title])=>`<button data-${key}="${id}" aria-pressed="${current===id}">${title}</button>`).join('')}</div>`;
   }
-  const tinyJob=t=>act('detail',t.id,symbol(t.status)+short(t.title)+`<small>${t.issueDay?'v'+t.rev:agents[t.owner]}</small>`,'tinyRow',t.title+' · '+statusText(t));
+  const tinyJob=t=>act('detail',t.id,symbol(t.status)+short(taskLabel(t))+`<small>${t.issueDay?'v'+t.rev:agents[t.owner]}</small>`,'tinyRow',taskLabel(t)+' · '+statusText(t));
   const tinySession=s=>act('session',s.id,icon(s.draft?'pencil':'chat')+short(s.title)+'<small>'+esc(s.time)+'</small>','tinyRow',s.title);
   function updateSessions(){
     const pid=view.sid?sess(view.sid).project:view.project>=0?view.project:lastProject;

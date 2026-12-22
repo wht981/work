@@ -6,6 +6,26 @@ use serde_json::{json, Value};
 pub const PROTOCOL: u32 = 1;
 type Protocol = u32;
 
+// Preserve the v1 error strings on the wire. These variants are also serialized
+// into the public descriptor, so the host and generated clients share codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum IpcError {
+    #[serde(rename = "sender")]
+    Sender,
+    #[serde(rename = "invalid")]
+    Invalid,
+    #[serde(rename = "locked")]
+    Locked,
+    #[serde(rename = "unavailable")]
+    Unavailable,
+    #[serde(rename = "stale selection")]
+    StaleSelection,
+    #[serde(rename = "conflict or invalid change")]
+    InvalidChange,
+    #[serde(rename = "hide")]
+    Hide,
+}
+
 macro_rules! desktop_records {
     ($( $name:ident { $($key:ident : $ty:ty),* $(,)? } => $doc:literal; )*) => {
         $(record!($name { $($key: $ty),* });)*
@@ -29,8 +49,8 @@ desktop_records! {
         "手选报告由核心提供。按来源、身份和事件去重，不能用迟到的旧版证明当前版本通过。";
     Decision { target: String, version: String, event: String, action: String, reason: String } =>
         "决定绑定所选任务、版本和事件。defer 暂缓，return 退回，resume 仅恢复已暂缓项且意见须为空。意见上限 500 个 UTF-16 码元。";
-    Snapshot { revision: i64, scene: Scene, report: Report, decision: Option<Decision> } =>
-        "档案修订号、现场、所选报告和有效决定。恢复处理保留记录，之后有效决定为 null。";
+    Snapshot { revision: i64, scene: Scene, report: Report, current_version: String, decision: Option<Decision> } =>
+        "current_version 是目标现行版本。与 report.version 不同时报告仅供查阅，decision 为 null，仍可保存现场。恢复处理后有效决定也为 null。";
     Change { expected: i64, scene: Scene, decision: Option<Decision> } =>
         "expected 为上次成功的修订号。decision 为 null 或省略时只保存现场。";
     Selection { expected: i64, event: String } =>
@@ -64,19 +84,19 @@ macro_rules! extend_record {
 macro_rules! desktop_commands {
     ($emit:ident) => {
         $emit! {
-            read(NoArgs) -> Reading, "打开时先读。协议不支持时禁止写入。", ["unavailable", "locked"];
-            select_report(Selection) -> Snapshot, "在受信目录换选报告。修订加一，返回该报告的有效决定。", ["stale selection", "locked"];
-            save(SaveArgs) -> i64, "现场与可选决定同一事务写入。成功返回加一后的修订号，冲突整笔拒绝。", ["conflict or invalid change", "locked"];
-            finish(FinishArgs) -> (), "先完成输入并等保存队列清空。保存失败时保留窗口。", ["hide"];
+            read(NoArgs) -> Reading, "打开时先读。协议不支持时禁止写入。", [Unavailable, Locked];
+            select_report(Selection) -> Snapshot, "在受信目录换选报告。修订加一，返回该报告的有效决定。", [StaleSelection, Locked];
+            save(SaveArgs) -> i64, "现场与可选决定同一事务写入。成功返回加一后的修订号，冲突整笔拒绝。", [InvalidChange, Locked];
+            finish(FinishArgs) -> (), "先完成输入并等保存队列清空。保存失败时保留窗口。", [Hide];
         }
     };
 }
 
 macro_rules! describe {
-    ($( $cmd:ident($input:ident) -> $output:ty, $doc:literal, [$($error:literal),*]; )*) => {
+    ($( $cmd:ident($input:ident) -> $output:ty, $doc:literal, [$($error:ident),*]; )*) => {
         json!({ $(stringify!($cmd): {
             "input": stringify!($input), "output": stringify!($output),
-            "description": $doc, "errors": [$($error),*]
+            "description": $doc, "errors": [IpcError::Sender, IpcError::Invalid, $(IpcError::$error),*]
         }),* })
     }
 }

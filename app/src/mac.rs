@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use handoff::{FinishArgs, NoArgs, Reading, SaveArgs, Selection, Snapshot};
+use handoff::{FinishArgs, IpcError, NoArgs, Reading, SaveArgs, Selection, Snapshot};
 use std::{env, fs, sync::Mutex};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{
@@ -18,22 +18,22 @@ fn local(url: &tauri::Url) -> bool {
         && url.query().is_none()
         && url.fragment().is_none()
 }
-fn trusted(w: &WebviewWindow) -> Result<(), String> {
+fn trusted(w: &WebviewWindow) -> Result<(), IpcError> {
     if w.label() == "main" && w.url().is_ok_and(|u| local(&u)) {
         Ok(())
     } else {
-        Err("sender".into())
+        Err(IpcError::Sender)
     }
 }
 // Native registration, parameter decoding and return types all follow the
 // same command table as the renderer. Only the private test probe is extra.
 macro_rules! bind {
-    ($( $cmd:ident($input:ident) -> $output:ty, $doc:literal, [$($error:literal),*]; )*) => {
+    ($( $cmd:ident($input:ident) -> $output:ty, $doc:literal, [$($error:ident),*]; )*) => {
         $(
             #[tauri::command]
-            fn $cmd(window: WebviewWindow, app: AppHandle, state: State<Local>, request: Request<'_>) -> Result<$output, String> {
+            fn $cmd(window: WebviewWindow, app: AppHandle, state: State<Local>, request: Request<'_>) -> Result<$output, IpcError> {
                 trusted(&window)?;
-                let InvokeBody::Json(body) = request.body() else { return Err("invalid".into()) };
+                let InvokeBody::Json(body) = request.body() else { return Err(IpcError::Invalid) };
                 let args: $input = handoff::decode(body)?;
                 Host { window: &window, app: &app, state: &state }.$cmd(args)
             }
@@ -51,42 +51,42 @@ struct Host<'a> {
     state: &'a Local,
 }
 impl Host<'_> {
-    fn read(&self, _: NoArgs) -> Result<Reading, String> {
-        let db = self.state.db.lock().map_err(|_| "locked")?;
-        let snapshot = records::read(&db).map_err(|_| "unavailable")?;
+    fn read(&self, _: NoArgs) -> Result<Reading, IpcError> {
+        let db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
+        let snapshot = records::read(&db).map_err(|_| IpcError::Unavailable)?;
         Ok(Reading {
             snapshot,
             protocol: handoff::PROTOCOL,
             paper: handoff::sample().paper,
         })
     }
-    fn select_report(&self, input: Selection) -> Result<Snapshot, String> {
-        let mut db = self.state.db.lock().map_err(|_| "locked")?;
-        records::select(&mut db, input.expected, &input.event).map_err(|_| "stale selection".into())
+    fn select_report(&self, input: Selection) -> Result<Snapshot, IpcError> {
+        let mut db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
+        records::select(&mut db, input.expected, &input.event).map_err(|_| IpcError::StaleSelection)
     }
-    fn save(&self, args: SaveArgs) -> Result<i64, String> {
+    fn save(&self, args: SaveArgs) -> Result<i64, IpcError> {
         let input = args.change;
-        let mut db = self.state.db.lock().map_err(|_| "locked")?;
+        let mut db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
         records::save(
             &mut db,
             input.expected,
             &input.scene,
             input.decision.as_ref(),
         )
-        .map_err(|_| "conflict or invalid change".into())
+        .map_err(|_| IpcError::InvalidChange)
     }
-    fn finish(&self, args: FinishArgs) -> Result<(), String> {
+    fn finish(&self, args: FinishArgs) -> Result<(), IpcError> {
         if self.state.testing
             && (self.window.is_visible().unwrap_or(true)
                 || self.window.is_focused().unwrap_or(true))
         {
             self.app.exit(2);
-            return Err("visible".into());
+            return Err(IpcError::Hide);
         }
         if args.quit {
             self.app.exit(0)
         } else {
-            self.window.hide().map_err(|_| "hide")?
+            self.window.hide().map_err(|_| IpcError::Hide)?
         }
         Ok(())
     }
@@ -100,6 +100,8 @@ fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: boo
         if matches!(
             stage.as_str(),
             "read"
+                | "stale"
+                | "held"
                 | "reject"
                 | "choose"
                 | "switch"
@@ -122,7 +124,7 @@ fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: boo
 }
 pub fn run() -> Result<()> {
     let mode = env::var("WORK_PROBE").unwrap_or_default();
-    let testing = matches!(mode.as_str(), "write" | "verify");
+    let testing = matches!(mode.as_str(), "write" | "verify" | "stale" | "held");
     let root = if testing {
         ensure!(env::var("WORK_QUIET").as_deref() == Ok("1"), "quiet only");
         std::path::PathBuf::from(

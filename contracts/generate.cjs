@@ -90,6 +90,15 @@ function render(schema) {
     "// Generated from contracts/src/desktop.rs. Do not edit.",
     "declare namespace WorkIPC {",
     ...types,
+    "  interface DesktopErrors {",
+    ...Object.entries(schema.commands).map(
+      ([name, c]) =>
+        "    " +
+        name +
+        ": " +
+        (c.errors.map((code) => JSON.stringify(code)).join(" | ") || "never"),
+    ),
+    "  }",
     "  interface DesktopCommands {",
     ...commands,
     "  }",
@@ -101,11 +110,11 @@ function render(schema) {
     "",
     "由 [Rust 契约](src/desktop.rs) 自动生成。修改源定义后运行 `npm run web`。请勿手改本文件。",
     "",
-    "只有内置主页面可以调用。参数列是交给 Tauri invoke 的整个对象，返回列是 Promise 的成功值。所有命令均可能拒绝非可信来源（`sender`）或非法参数（`invalid`）。隐藏测试探针不属于产品协议。",
+    "只有内置主页面可以调用。参数列是交给 Tauri invoke 的整个对象，返回列是 Promise 的成功值。错误列列出该命令可返回的业务错误码，传输异常另行处理。隐藏测试探针不属于产品协议。",
     "",
     "## 命令",
     "",
-    "| 命令 | 参数 | 返回 | 行为 | 其他错误 |",
+    "| 命令 | 参数 | 返回 | 行为 | 错误码 |",
     "| --- | --- | --- | --- | --- |",
     ...rows,
     "",

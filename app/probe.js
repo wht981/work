@@ -13,11 +13,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   const assert = (value) => {
     if (!value) throw Error("mismatch")
   }
-  const rejects = async (command, args) =>
+  // Pin the externally observable v1 strings independently of the generator.
+  const rejects = async (command, args, code = "invalid") =>
     assert(
       await invoke(command, args).then(
         () => false,
-        () => true,
+        (actual) => code === null || actual === code,
       ),
     )
   let stage = "read"
@@ -26,16 +27,39 @@ window.addEventListener("DOMContentLoaded", async () => {
     const draft = el("draft"),
       log = el("log")
     const read = () => invoke("read")
-    const open = () => click('#stream [data-do="detail"][data-id="WK-42"]')
+    const open = () =>
+      click('#stream [data-do="detail"][data-id="manual-enter"]')
     const switchTo = async (index, id) => {
       click('#modal .report[data-id="' + index + '"]')
       await wait(() => el("dialogTitle").textContent.includes(id))
+    }
+    const linked = () => document.querySelector("#stream .jobrow")
+    if (window.checkMode === "held") {
+      stage = "held"
+      const state = await read()
+      assert(
+        state.report.target === "WK-43" && state.decision.action === "defer",
+      )
+      assert(
+        linked().querySelector(".meta").textContent === "WK-43" &&
+          linked().textContent.includes("已暂缓"),
+      )
+      assert(draft.value === "换版后继续写")
+      open()
+      assert(el("dialogTitle").textContent.includes("WK-43"))
+      click('#modal .report[data-id="0"]')
+      await wait(() => el("modal").querySelector('[role="alert"]'))
+      assert((await read()).report.target === "WK-43")
+      click('#modal [data-do="close"]')
+      await invoke("probe", { passed: true, stage })
+      await window.finishWork(true)
+      return
     }
     if (window.checkMode === "write") {
       stage = "reject"
       const current = await read()
       assert(current.protocol === 1 && current.report.event === "design-c")
-      await rejects("dispatch", { grant: true })
+      await rejects("dispatch", { grant: true }, null)
       await rejects("read", { grant: true })
       await rejects("select_report", {
         expected: current.revision,
@@ -56,11 +80,19 @@ window.addEventListener("DOMContentLoaded", async () => {
           grant: true,
         },
       })
-      await rejects("select_report", {
-        expected: current.revision,
-        event: "test-b",
-      })
-      await rejects("save", { change: { expected: -1, scene: current.scene } })
+      await rejects(
+        "select_report",
+        {
+          expected: current.revision,
+          event: "test-b",
+        },
+        "stale selection",
+      )
+      await rejects(
+        "save",
+        { change: { expected: -1, scene: current.scene } },
+        "conflict or invalid change",
+      )
       stage = "choose"
       el("awake").click()
       click("#arrivals .tinyRow")
@@ -112,6 +144,47 @@ window.addEventListener("DOMContentLoaded", async () => {
     assert(document.activeElement === draft)
     stage = "scroll"
     assert(log.scrollTop === 84)
+    if (window.checkMode === "stale") {
+      stage = "stale"
+      assert(
+        result.current_version === "D" &&
+          result.report.version === "C" &&
+          result.decision === null,
+      )
+      assert(linked().textContent.includes("已过时"))
+      open()
+      assert(el("modal").textContent.includes("当前为 D 版"))
+      assert(!el("modal").querySelector('[data-do="later"],[data-do="reject"]'))
+      await rejects(
+        "save",
+        {
+          change: {
+            expected: result.revision,
+            scene: result.scene,
+            decision: {
+              target: "WK-42",
+              event: "design-c",
+              version: "C",
+              action: "defer",
+              reason: "",
+            },
+          },
+        },
+        "conflict or invalid change",
+      )
+      assert((await read()).revision === result.revision)
+      click('#modal [data-do="close"]')
+      draft.value = "换版后继续写"
+      draft.dispatchEvent(new Event("input", { bubbles: true }))
+      await window.localBridge.checkpoint()
+      assert((await read()).scene.draft === draft.value)
+      open()
+      await switchTo(1, "WK-43")
+      click('#modal [data-do="close"]')
+      await invoke("probe", { passed: true, stage })
+      await window.finishWork(true)
+      return
+    }
     stage = "saved"
     assert(
       result.scene.paper.start === 9 &&

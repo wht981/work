@@ -23,3 +23,4 @@
 - [0003 首条交接的本地接口与失败恢复](0003-handoff-v1.md)
 - [0004 D13 工作台使用可校验的桌面 IPC](0004-desktop-ipc.md)
 - [0005 桌面命令、前端类型和 API 参考共用 Rust 定义](0005-desktop-contract.md)
+- [0006 过期交付只读，笔记仍可恢复](0006-stale-reports.md)

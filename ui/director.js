@@ -8,7 +8,7 @@ window.queuePanel = (() => {
   let active=0, treeScroll=0, taskScroll=0, returnId, returnScroll;
   let queue=[], notice='', pending=null, readyToDeliver=false;
   const currentProject=()=>view.sid?sess(view.sid).project:view.project;
-  const linkCount=t=>Number(t.id==='WK-42'&&task('DEMO-43').status===3);
+  const linkCount=t=>Number(t.id===HANDOFF_ID&&task('DEMO-43').status===3);
   const handover=()=>jobs.find(t=>t.status===1&&t.id==='WK-46')||jobs.find(t=>t.status===1);
   const orderByContext=(a,b)=>Number(b.project===currentProject())-Number(a.project===currentProject());
 
@@ -22,9 +22,10 @@ window.queuePanel = (() => {
   }
   function reason(t) {
     if(t.issueDay)return '简报 · 第 '+t.rev+' 版 · '+statusText(t);
+    if(t.stale)return '已过时 · 仅供查阅';
     if(t.held)return '已暂缓 · 可恢复处理';
-    if(t.id==='WK-42'&&t.history.length)return t.history[0];
-    if(t.id==='WK-42'&&t.status===2) {
+    if(t.id===HANDOFF_ID&&t.history.length)return t.history[0];
+    if(t.id===HANDOFF_ID&&t.status===2) {
       const n=reports.filter(r=>!r.returned).length;
       return n===2?'两份建议 · 一次验收':'一份建议已退回 · 另一份仍可查看';
     }
@@ -32,7 +33,7 @@ window.queuePanel = (() => {
     return projectName(t.project)+' · '+agents[t.owner]+' · v'+t.rev;
   }
   function entry(id,title,meta,mark,classes='',button='') {
-    return `<div class="entry ${classes}" data-key="${id}">
+    return `<div class="entry ${classes}" data-key="${id}" data-event="${esc(task(id)?.report?.event??'')}">
       <button class="openEntry" aria-label="${esc(title+'，'+meta)}">${mark}
         <span class="lines"><strong>${esc(title)}</strong><small>${esc(meta)}</small></span>
       </button>${button}</div>`;
@@ -43,14 +44,14 @@ window.queuePanel = (() => {
     const action=(key,text,svg)=>`<button class="queueAction" data-action="${key}" aria-label="${text}" title="${text}">${svg}</button>`;
     const ready=queue.map((id,i)=>{
       const t=task(id);
-      return entry(id,t.title,reason(t),symbol(2),i?'queued':'lead',
+      return entry(id,taskLabel(t),reason(t),symbol(2),i?'queued':'lead',
         i?action('first','移到最前',icon('send')):action('hold','暂缓',icon('clock')));
     }).join('');
     const group=(name,items)=>items.length?`<h3>${name}<small>${items.length}</small></h3>`+items.map(t=>
-      entry(t.id,t.title,reason(t),t.held?icon('clock'):'<i class="signal running"></i>',t===pending?'arriving':'',
+      entry(t.id,taskLabel(t),reason(t),t.held?icon('clock'):'<i class="signal running"></i>',t===pending?'arriving':'',
         t.held?action('restore','恢复处理',icon('left')):'')).join(''):'';
     return (ready||'<p class="free">没有需要你验收的结果</p>')+
-      group('后台进行',underway)+group('已暂缓',later);
+      group('后台进行',underway)+group('已暂缓',later)+group('历史交付',jobs.filter(t=>t.stale));
   }
   function footer() {
     const available=handover();
@@ -186,7 +187,7 @@ window.queuePanel = (() => {
   function resume() {
     if(!returnId||active!==1)return false;
     const t=task(returnId);
-    notice=t.status===4?(t.id==='WK-42'?'已采纳 · 快捷键说明已继续':'已采纳，队列已更新'):
+    notice=t.status===4?(t.id===HANDOFF_ID?'已采纳 · 快捷键说明已继续':'已采纳，队列已更新'):
       t.held?'已暂缓，其他工作照常继续':t.status===1?'已交回后台继续处理':'';
     taskScroll=returnScroll;
     paint();
@@ -209,7 +210,10 @@ window.queuePanel = (() => {
     const action=e.target.closest('[data-action]')?.dataset.action;
     const t=task(id);
     if(action==='first')return prioritize(t);
-    if(action&&id==='WK-42')return localBridge.decide('later','');
+    if(action&&id===HANDOFF_ID){
+      if(!t.stale && el.dataset.event===t.report.event && action===(t.held?'restore':'hold'))return localBridge.decide('later','');
+      return;
+    }
     if(action){
       notice=action==='hold'?'已暂缓，其他工作照常继续':'已回到验收队列';
       applyAction(t,'later');

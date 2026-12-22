@@ -5,6 +5,8 @@
       "input": "FinishArgs",
       "output": "()",
       "errors": [
+        "sender",
+        "invalid",
         "hide"
       ]
     },
@@ -12,6 +14,8 @@
       "input": "NoArgs",
       "output": "Reading",
       "errors": [
+        "sender",
+        "invalid",
         "unavailable",
         "locked"
       ]
@@ -20,6 +24,8 @@
       "input": "SaveArgs",
       "output": "i64",
       "errors": [
+        "sender",
+        "invalid",
         "conflict or invalid change",
         "locked"
       ]
@@ -28,6 +34,8 @@
       "input": "Selection",
       "output": "Snapshot",
       "errors": [
+        "sender",
+        "invalid",
         "stale selection",
         "locked"
       ]
@@ -57,6 +65,7 @@
     },
     "NoArgs": {},
     "Reading": {
+      "current_version": "String",
       "decision": "Option<Decision>",
       "paper": "String",
       "protocol": "Protocol",
@@ -91,6 +100,7 @@
       "expected": "i64"
     },
     "Snapshot": {
+      "current_version": "String",
       "decision": "Option<Decision>",
       "report": "Report",
       "revision": "i64",

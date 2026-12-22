@@ -8,7 +8,20 @@ const root = mkdtempSync(
   join(process.env.WORK_TEST_ROOT || tmpdir(), "work-desktop-"),
 )
 try {
-  for (const mode of ["write", "verify"]) {
+  for (const mode of ["write", "verify", "stale", "held"]) {
+    if (mode === "stale") {
+      // Only mutate the private fixture while the desktop is fully stopped.
+      const update = spawnSync(
+        "/usr/bin/sqlite3",
+        [
+          join(root, "desktop", "work.sqlite"),
+          "UPDATE tasks SET current_version='D' WHERE id='WK-42'; SELECT changes();",
+        ],
+        { encoding: "utf8" },
+      )
+      assert.equal(update.status, 0, update.stderr)
+      assert.equal(update.stdout.trim(), "1")
+    }
     const result = spawnSync("target/debug/work-desktop", [], {
       timeout: 30000,
       encoding: "utf8",

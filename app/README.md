@@ -27,8 +27,8 @@ git work quality --app
 ```
 
 - test:contract 检查 [IPC v1](../contracts/API.md) 声明、调用和存储。test:anchor 在四档窗口验证 D13 机器人脸、拖动、键盘和展开锚点。
-- test 运行 Rust 工作区和两档无头 Chrome。visual 另存截图，路径由命令输出。浏览器只使用模拟页面响应。
-- e2e 在同一临时档案里运行两次真正的隐藏、不可聚焦的 Tauri 进程。第一次换选、暂缓、拒绝伪授权并退回，第二次检查恢复。两次都须输出 PASS。探针走页面 IPC 和 SQLite，未模拟系统菜单或输入法。临时档案运行后自动移除，手动试用保存在本工作树的 `.local/preview/work.sqlite`。
+- test 运行 Rust 工作区和三档无头 Chrome。visual 另存截图，路径由命令输出。浏览器只使用模拟页面响应。
+- e2e 在同一临时档案里依次运行四个隐藏、不可聚焦的 Tauri 进程。write 和 verify 验证错误码、换选、决定与重开。应用退出后用 macOS 的 /usr/bin/sqlite3 只更新临时样本中 WK-42 的目标版本。stale 验证 C 版只读、拒绝旧决定和草稿续写，held 再次重开验证 WK-43 的暂缓状态与最新草稿。四次均须输出 PASS。探针走页面 IPC 和 SQLite，未模拟系统菜单或输入法。临时档案运行后自动移除，手动试用保存在本工作树的 `.local/preview/work.sqlite`。
 - [各模块独立命令与预期](../contracts/README.md) · [接口与兼容决定](../engineering/decisions/0003-handoff-v1.md) · [开发计划](../engineering/DELIVERY.md)
 
 ## 恢复演练

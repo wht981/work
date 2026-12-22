@@ -6,10 +6,11 @@ interface WorkspaceSession {
   range: [number, number, string]
   scroll: number
 }
+declare const HANDOFF_ID: string
 declare const draft: HTMLTextAreaElement,
   modal: HTMLDialogElement,
   view: { sid?: number }
-declare const reports: { proof: string; returned?: boolean }[]
+declare const reports: { author: number; proof: string; returned?: boolean }[]
 declare const stack: {
   id?: string
   kind: string
@@ -21,6 +22,10 @@ declare function task(id: string): {
   id: string
   links: number[]
   held: boolean
+  report?: WorkIPC.Report
+  stale: boolean
+  status: number
+  owner: number
   history: string[]
   body: string
 }
@@ -54,7 +59,7 @@ function connect(initial: WorkIPC.Reading) {
   const log = document.getElementById("log")!
   const footer = document.getElementById("saveState")!
   const recovery = document.getElementById("recovery")!
-  const group = task("WK-42")
+  const group = task(HANDOFF_ID)
   const reader = session(
     3,
     "点积为什么要缩放？",
@@ -68,6 +73,7 @@ function connect(initial: WorkIPC.Reading) {
   const isPaper = () => view.sid === reader.id
   let scene = initial.scene,
     selected = initial.report,
+    currentVersion = initial.current_version,
     decision = initial.decision,
     revision = initial.revision
   let failed = false,
@@ -84,10 +90,19 @@ function connect(initial: WorkIPC.Reading) {
     selected.time +
     " · 只记录在本机"
   const update = () => {
+    group.report = selected
+    group.stale = currentVersion !== selected.version
+    group.status = group.stale ? 3 : 2
+    group.owner = reports[index()].author
     reports[index()].proof = selected.evidence
     reports[index()].returned = decision?.action === "return"
     group.held = decision?.action === "defer"
-    group.body = "手选一份 C 版报告查看依据。暂缓或退回只对当前报告生效。"
+    group.body = group.stale
+      ? selected.version +
+        " 版报告已过时，当前为 " +
+        (currentVersion ?? "未知") +
+        " 版。可继续写笔记或选择另一份交付。"
+      : "手选一份 C 版报告查看依据。暂缓或退回只对当前报告生效。"
     group.history = decision
       ? [
           selected.target +
@@ -251,8 +266,10 @@ function connect(initial: WorkIPC.Reading) {
         throw Error("selection")
       revision = next.revision
       selected = next.report
+      currentVersion = next.current_version
       decision = next.decision
       update()
+      render()
       if (modal.open && page === stack.at(-1)) {
         page.which = which
         showPage()
@@ -260,17 +277,38 @@ function connect(initial: WorkIPC.Reading) {
           .querySelector<HTMLButtonElement>(".report.active")
           ?.focus({ preventScroll: true })
       } else {
-        render()
         resume()
       }
     } catch {
-      failure()
+      // A refused selection leaves the old revision and draft usable. Never
+      // retry the switch or apply a decision to an unconfirmed target.
+      try {
+        const actual = await call("read", undefined)
+        if (
+          actual.revision !== revision ||
+          actual.report.event !== selected.event
+        )
+          throw Error("unconfirmed selection")
+        const warning = document.createElement("p")
+        warning.role = "alert"
+        warning.textContent = "这份报告已过时或不可用，仍保留原选择。"
+        if (!modal.querySelector('[role="alert"]'))
+          modal.querySelector(".body")?.prepend(warning)
+      } catch {
+        failure()
+      }
     } finally {
       busy = false
     }
   }
   async function decide(action: string, reason: string) {
-    if (busy || failed || composition || !["later", "reject"].includes(action))
+    if (
+      group.stale ||
+      busy ||
+      failed ||
+      composition ||
+      !["later", "reject"].includes(action)
+    )
       return
     const { target, version, event } = selected
     const kind =
@@ -369,7 +407,7 @@ function connect(initial: WorkIPC.Reading) {
     update()
     document.body.inert = false
     go({ sid: reader.id, y: scene.paper.scroll }, false)
-    if (!decision) listDock.deliver([group])
+    if (!decision && !group.stale) listDock.deliver([group])
     document.body.dataset.ready = "yes"
   }
   return {

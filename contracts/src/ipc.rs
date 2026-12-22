@@ -1,9 +1,10 @@
+use crate::IpcError;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 // IPC v1 has only named records and scalar leaves. Serde also accepts positional
 // arrays for structs. Reject those at every depth, before decoding a command.
-pub fn decode<T: DeserializeOwned>(body: &Value) -> Result<T, String> {
+pub fn decode<T: DeserializeOwned>(body: &Value) -> Result<T, IpcError> {
     fn named(v: &Value) -> bool {
         match v {
             Value::Array(_) => false,
@@ -12,9 +13,9 @@ pub fn decode<T: DeserializeOwned>(body: &Value) -> Result<T, String> {
         }
     }
     if !body.is_object() || !named(body) {
-        return Err("invalid".into());
+        return Err(IpcError::Invalid);
     }
-    serde_json::from_value(body.clone()).map_err(|_| "invalid".into())
+    serde_json::from_value(body.clone()).map_err(|_| IpcError::Invalid)
 }
 
 #[cfg(test)]
@@ -59,7 +60,10 @@ mod tests {
         payload["change"].as_object_mut().unwrap().remove("grant");
         payload["change"]["scene"]["note"] = json!([0, 0, "none", 0]);
         assert!(decode::<SaveArgs>(&payload).is_err());
-        assert!(decode::<NoArgs>(&json!({"grant":true})).is_err());
+        assert_eq!(
+            decode::<NoArgs>(&json!({"grant":true})),
+            Err(IpcError::Invalid)
+        );
         assert!(decode::<Selection>(&json!({"expected":1})).is_err());
     }
 }

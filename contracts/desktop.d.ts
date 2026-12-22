@@ -4,12 +4,18 @@ declare namespace WorkIPC {
   type Change = { decision?: Decision | null; expected: number; scene: Scene }
   type Decision = { action: string; event: string; reason: string; target: string; version: string }
   type FinishArgs = { quit: boolean }
-  type Reading = { decision: Decision | null; paper: string; protocol: 1; report: Report; revision: number; scene: Scene }
+  type Reading = { current_version: string; decision: Decision | null; paper: string; protocol: 1; report: Report; revision: number; scene: Scene }
   type Report = { account: string; attempt: string | null; event: string; evidence: string; source: string; target: string; time: string; title: string; version: string }
   type SaveArgs = { change: Change }
   type Scene = { draft: string; focus: string; material: string; note: Anchor; paper: Anchor; version: string }
   type Selection = { event: string; expected: number }
-  type Snapshot = { decision: Decision | null; report: Report; revision: number; scene: Scene }
+  type Snapshot = { current_version: string; decision: Decision | null; report: Report; revision: number; scene: Scene }
+  interface DesktopErrors {
+    finish: "sender" | "invalid" | "hide"
+    read: "sender" | "invalid" | "unavailable" | "locked"
+    save: "sender" | "invalid" | "conflict or invalid change" | "locked"
+    select_report: "sender" | "invalid" | "stale selection" | "locked"
+  }
   interface DesktopCommands {
     finish: [FinishArgs, void]
     read: [undefined, Reading]
