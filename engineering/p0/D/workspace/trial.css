@@ -1,0 +1,8 @@
+#tray .rowHost{display:block;min-width:0;flex:1}
+#tray .entry:has(.rowHost){background:none}
+#tray .entry:has(.rowHost) .queueAction{margin:0 0 0 1px;padding:5px 3px}
+#tray .trayTop{margin-inline:17px;gap:5px}
+#tray .trayTop #trialVersion{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#68736e}
+#tray .trayTop #trialVersion[data-warning]{color:#946017}
+#trialDensity{margin-left:auto;font-size:11.5px;color:#4d5b54;border-radius:6px;padding:4px 1px}
+#trialDensity:hover{background:#eef2ef}

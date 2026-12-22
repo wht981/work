@@ -1,5 +1,31 @@
 # P0-D · 交互体验与协调
 
+## D17 · D1 和整体试验版复用同一份 TaskRow
+
+[试验版](workspace/trial.html) · [稳定版](workspace/index.html) · [任务行说明](components/TaskRow.md) · [联试检查](workspace/check-trial.cjs) · [来源快照](UI-INBOX.md)
+
+本人要求在 D1 调整任务行后让整体试验版自动跟进，保留稳定版。#9 继续使用 `/Users/hotan/.codex/worktrees/p0-d-experience/work` 和 `p0/9-d-experience`。原基线 `e0341d11ca1b000a43853b5f1812c8a70ca1d73e`，前版 `baba7dfca3f57b04f0926db9d4dbaad6ea9b7c58`，规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。D1 在 #23 的 `research/23-task` 独立交付 T6 `e2d7adacdc79636888fe9b298a656db99c16d38b`。本地 P0 试验，未改正式接口或公共配置。
+
+**试用**　打开试验版，悬停小脸，在任务列表观察「试验 · T6」。从「仅标题」切到「常显工单」，打开「适配窄窗任务布局」，Esc 回行。把另一项移到最前，观察当前项仍保留归属。再从稳定入口打开同一队列，保留 D13 行。D1 入口为 `/Users/hotan/.codex/worktrees/d-task/work/prototypes/task/row.html`。
+
+**跟随边界**　两个试验入口实际使用同一个 `prototypes/task/task-row.js`。完整列表展开时在前台约每 4.5 秒重读，切回窗口或打开入口也会检查。当前工作副本可含未提交调整。页面只应在受信任的本机工作树运行。共享脚本管理行内显示和交互，宿主各自管理数据和操作。D1 的子任务面板、项目筛选，以及整体原型的看板和精简预览不参与本次共享。稳定版不加载 D1。设计同步另按 Git 提交运行，已将新来源文件加入跟踪。
+
+**复测**　从 #9 根目录运行以下命令。检查使用现有全局 Playwright 与主线的无头入口。临时档案每轮独占。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+export WORK_TEST_ROOT="$(mktemp -d -t work-p0-d17)"
+export TMPDIR="$WORK_TEST_ROOT" TEMP="$WORK_TEST_ROOT" TMP="$WORK_TEST_ROOT"
+cd engineering/p0/D/workspace
+node check-trial.cjs && node check-director.cjs && node check-anchor.cjs
+rmdir "$WORK_TEST_ROOT"
+```
+
+无头 Chrome 在 1360×860、390×740、320×568 核对脚本来源、首行样式与尺寸、密度、队列操作、焦点恢复、模拟交付、页签切换，390 宽启用减少动效。另在 1200×800 隔离副本复现文件缺失、首次接入、保持聚焦、样式原位更新、版本号不变的样式更新、指针保护、接口不兼容和稳定版隔离。首次测试修改了低优先级样式，未覆盖当前行样式。修正测试选择器后全套通过。稳定队列和小脸回归各四档通过，均无外部页面请求。19 项同步测试、41 项仓库 Python 测试、2 项 Node 测试及 git work quality 通过。未建根应用。
+
+**接续**　工作树移动或来源文件删除时，试验版初次加载回退到稳定行，已有版本保留上次可用行。仅测当前 Mac 无头 Chrome。未测 Safari、真实触控、系统输入法、读屏和跨机器分发。下轮先查 #23 提交及工作树差异，运行同步检查，复试交互并单独记录稳定版升级决定。暂无阻塞决定。待本人体验和独立审查。
+
 ## D16 · 按配置增减设计对象类型
 
 [类型表](sync/kinds.json) · [增减与迁移方法](sync/README.md) · [来源清单](sync/sources.json) · [现有交接快照](UI-INBOX.md)

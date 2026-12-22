@@ -5,7 +5,7 @@
     "issue": 23,
     "branch": "research/23-task",
     "root": "prototypes/task",
-    "watch": ["row.html", "row.css", "row.js"],
+    "watch": ["row.html", "row.css", "row.js", "task-row.js"],
     "uses": []
   }
 ]

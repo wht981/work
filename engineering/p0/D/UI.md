@@ -1,7 +1,7 @@
 # Work UI 设计规范与组件契约
 
-P0-D · [#9](https://github.com/wht981/work/issues/9) · D16 · 2026-12-22
-[试用统一原型](workspace/index.html) · [第一个组件 · TaskRow](components/TaskRow.md) · [组件关系与共同场景](COMPONENTS.md) · [验证记录](HANDOFF.md)
+P0-D · [#9](https://github.com/wht981/work/issues/9) · D17 · 2026-12-22
+[试验版 · D1 任务行](workspace/trial.html) · [稳定版 · D13](workspace/index.html) · [第一个组件 · TaskRow](components/TaskRow.md) · [组件关系与共同场景](COMPONENTS.md) · [验证记录](HANDOFF.md)
 
 **先让人能继续做手头的事。** 加一条信息前，先回答两个问题。此刻看见它，能帮人做出什么判断？现在藏起来，会不会让人认错对象、误点或错过必须处理的事？
 
@@ -65,6 +65,12 @@ P0-D · [#9](https://github.com/wht981/work/issues/9) · D16 · 2026-12-22
 
 先用同一任务在另一个场景试一次。两处行为相同才提取共享实现。仅外观相似时先共用设计变量。改共享行为前列出调用方，以相同样例复测旧入口和新入口。仅影响本组件的调味留在组件页。跨模块公共契约变更交由集成会话补决策、兼容顺序、契约测试和回退方案。
 
+## 同一份组件实现 · 本地试点
+
+[试验版](workspace/trial.html) 与 D1 独立试样共同使用 #23 的 `prototypes/task/task-row.js`。只在完整任务列表的行内复用。内容、队列、详情和返回由各自的宿主提供。试验版会读取 D1 本机工作副本，包含尚未提交的调整。[稳定版](workspace/index.html) 保持 D13 的原有任务行，独立运行。试验版更新不改变稳定版，也不代表本人认可。
+
+[任务行的接入和故障处理](components/TaskRow.md)区分两个时点。页面上看到的是工作副本，设计交接快照只记录已提交版本。两者可能不同。替换稳定行需要另行确认对应版本并复测整体工作台。
+
 ## 组件和页面如何同步
 
 [查看来源快照](UI-INBOX.md) · [接入办法和复测命令](sync/README.md) · [类型表](sync/kinds.json) · [登记清单](sync/sources.json)
@@ -79,7 +85,7 @@ P0-D · [#9](https://github.com/wht981/work/issues/9) · D16 · 2026-12-22
 
 | 组件 | 对照版本 | 当前可核对 | 下一次重点 |
 | --- | --- | --- | --- |
-| [TaskRow · 任务行](components/TaskRow.md) | #23 T4 · `53419eb` | 项目筛选、环境提示、原位交付与返回 | 简化状态文字后，能否看出哪一项需要验收 |
+| [TaskRow · 任务行](components/TaskRow.md) | #23 T6 · `e2d7ada` | 共用任务行、三档密度、队列与焦点返回 | 当前项和队首不同时，能否认出各自用途 |
 
 ### 下一件组件怎么记录
 

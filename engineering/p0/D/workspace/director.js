@@ -68,6 +68,7 @@ window.queuePanel = (() => {
       before.set(el.dataset.key,el.getBoundingClientRect().top);
     }
     rows.innerHTML=taskRows();
+    window.taskRowTrial?.mount();
     window.listDock?.reconcileArrivals();
     footer();
     rows.scrollTop=taskScroll;
@@ -190,7 +191,7 @@ window.queuePanel = (() => {
     taskScroll=returnScroll;
     paint();
     const target=[...rows.querySelectorAll('.entry')].find(el=>el.dataset.key===returnId);
-    (target?.querySelector('button')||tabs[active]).focus({preventScroll:true});
+    (target?.querySelector('.rowHost,button')||tabs[active]).focus({preventScroll:true});
     returnId=null;
     return true;
   }
@@ -199,7 +200,7 @@ window.queuePanel = (() => {
     taskScroll=0;
     notice='已把「'+t.title+'」移到最前';
     paint();
-    rows.querySelector('button').focus({preventScroll:true});
+    rows.querySelector('.rowHost,button').focus({preventScroll:true});
   }
   rows.addEventListener('click',e=>{
     const el=e.target.closest('.entry');
@@ -248,3 +249,10 @@ window.queuePanel = (() => {
   reconcile();
   return {select,navigate,refresh,resume,get active(){return active;},get queue(){return queue.map(task);},get pending(){return pending;}};
 })();
+
+// The original entry never loads D1's working copy.
+if(location.search==='?trial=TaskRow'){
+  const trial=document.createElement('script');
+  trial.src='trial.js';
+  document.head.append(trial);
+}
