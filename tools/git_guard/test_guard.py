@@ -106,6 +106,7 @@ class GitPolicy(unittest.TestCase):
         self.assertIn("usage", other("work", "issues", "--help"))
         self.assertIn("usage", other("work", "quiet", "--help"))
         self.assertIn("usage", other("work", "ego", "--help"))
+        self.assertIn("后端静态检查通过", other("work", "backend"))
         import json
         output = json.loads(other("work", "prompt"))["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "UserPromptSubmit")

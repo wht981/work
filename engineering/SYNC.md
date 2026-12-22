@@ -13,6 +13,8 @@ policy="$(git work root)" && cat "$policy/engineering/QUIET.md"
 git work lifecycle list
 ```
 
+旧任务分支缺少新版新增的规范文档时，共享质量检查使用已验证的快照。若任务 HEAD 已有该文件却在本地删除，或合并候选缺少必需文档，检查仍会失败。
+
 工具作用于调用它的工作树。进入该工作树根目录后执行。不要把候选分支的代码复制到共享目录。
 
 | 工作 | 主线入口 |

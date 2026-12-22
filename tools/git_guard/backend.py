@@ -107,21 +107,21 @@ def inspect_files(files):
                    "页面不能直接调用 Node 系统模块")
             forbid(r"@tauri-apps/plugin-(?:sql|shell|fs|http)|\b(?:fetch|WebSocket|XMLHttpRequest|EventSource)\s*\(|\bplugin:(?:shell|sql|fs|http)\|",
                    "页面只使用受控 IPC，不能直接操作系统资源或网络")
-            forbid(r"""\binvoke\s*\(\s*['"`](?:dispatch|approve|grant|execute|spawn|reconcile|send|sql)['"`]""",
-                   "页面不能直接授予权限、派发或执行 SQL")
+            for call in re.finditer(r"""\binvoke\s*(?:<[^;()]*?>\s*)?\(\s*['"`]([^'"`]*)""", code):
+                require(call[1] in COMMANDS, f"{path} 页面只能调用已登记的桌面命令")
             if path != "ui/main.ts":
                 forbid(r"__TAURI(?:__|_INTERNALS__)|@tauri-apps/api/core", "桌面桥接集中到 ui/main.ts")
         elif path.endswith(".rs"):
             if not path.startswith("core/"):
-                forbid(r"\b(?:rusqlite|sqlx|diesel|sqlite)\s*::|(?i:\b(?:INSERT\s+INTO|DELETE\s+FROM|CREATE\s+TABLE|UPDATE\s+\w+\s+SET|SELECT\s+[^;\n\"]+\s+FROM)\s+\w+)",
+                forbid(r"\b(?:rusqlite|sqlx|diesel|sqlite)\s*::|(?i:\b(?:(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO|DELETE\s+FROM|CREATE\s+TABLE|UPDATE\s+\w+\s+SET|SELECT\s+[^;\n\"]+\s+FROM)\s+\w+)",
                        "SQL 和数据库访问归 core")
             if not path.startswith("runtime/process-pool/"):
                 forbid(r"\b(?:std|tokio)\s*::\s*process\s*::\s*(?:Command|\{[^}]*\bCommand)|\bCommand\s*::\s*new\s*\(",
                        "服务进程只由统一进程池启动")
             if path.startswith("app/"):
-                forbid(r"#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(?!probe\b)\w+",
+                forbid(r"#\s*\[\s*tauri\s*::\s*command\b[^\]]*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?fn\s+(?!probe\b)\w+",
                        "产品命令须由共享命令表注册")
-                forbid(r"(?:\bfn\s+|\.\s*)(?:dispatch|mock_approve|reconcile|acquire)\s*\(",
+                forbid(r"(?:\bfn\s+|(?:\.|::)\s*)(?:dispatch|mock_approve|reconcile|acquire)\s*\(",
                        "宿主只装配，授权与派发归 core")
             if path.startswith("core/"):
                 if path == "core/src/lib.rs" and re.search(r"use\s+rusqlite\s*::[^;]*\bConnection\b", code):
