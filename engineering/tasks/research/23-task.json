@@ -10,7 +10,7 @@
     "prototypes/task/"
   ],
   "depends": [],
-  "evidence": "T3 维护。ui/TaskRow.json 的 UTF-8、字段集合与类型、相对入口及空确认已核对，页面、脚本、样式和测试与 9dc556f 一致。git work quiet test 两组、e2e 原任务卡和任务行各三档通过，页面外部请求 0。git work test 41+2 通过。",
-  "risks": "仅登记 T3 原有行为，无本人确认。固定顺序、合成数据，未测真实触控、屏幕阅读器、其他浏览器、多任务并发和统一原型集成。",
-  "next": "由 #9 读取 prototypes/task/ui/TaskRow.json，并对照 row.html 验证 T3。后续调整随实现更新唯一契约和修订号，候选待复核。"
+  "evidence": "T4 入口 prototypes/task/row.html，ui/TaskRow.json 已核验并同步 T4，confirmation 为 null。git work quiet test 两组、e2e 与 visual 新旧各三档通过。项目省略、双图标、筛选、键鼠提示和原位返回已核对，页面外部请求 0，git work test 41+2 通过。",
+  "risks": "图标为本地简化示意。仅 WK-46 可打开结果。未测系统读屏、真实触控、其他浏览器、多任务并发或统一原型集成。",
+  "next": "在 row.html 切换全部项目、Work 与无项目查看省略效果，悬浮图标核对名称，待本人试用和独立复核。由 #9 按本次提交读取 T4。"
 }

@@ -36,6 +36,53 @@ const result = $('result')
 let timer
 let ready = false
 
+// Monochrome shorthand for the two simulated clients. Keep the icon hit area
+// in place when the project label changes to a progress or review prompt.
+const clientMarks = {
+  Codex: '<path d="M5 17a4.8 4.8 0 0 1-.3-9.2A7 7 0 0 1 18 7a5.2 5.2 0 0 1 .7 10.3H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/><path d="m8 9 2.6 2.5L8 14m5-.1h3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+  OpenCode: '<path fill="currentColor" fill-rule="evenodd" d="M3 2h18v20H3zm4 4v12h10V6z"/><path fill="currentColor" opacity=".5" d="M7 10h7v8H7z"/>'
+}
+const entries = [...document.querySelectorAll('#rows .entry')]
+for (const item of entries) {
+  const label = document.createElement('span')
+  label.className = 'change'
+  const hint = item.querySelector('.hint')
+  hint.replaceWith(label)
+  for (const name of item.dataset.clients.split(' ')) {
+    const icon = document.createElement('span')
+    icon.className = 'harness'
+    icon.setAttribute('role', 'img')
+    icon.setAttribute('aria-label',name)
+    icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + clientMarks[name] + '</svg>'
+    label.append(icon)
+  }
+  const slot = document.createElement('span')
+  slot.className = 'slot'
+  const project = document.createElement('small')
+  project.className = 'project'
+  slot.append(project,hint)
+  label.append(slot)
+}
+
+function refreshScope() {
+  const scope = $('scope').value
+  let count = 0
+  for (const item of entries) {
+    const {project,clients} = item.dataset
+    item.hidden = scope !== 'all' && (project || 'none') !== scope
+    item.querySelector('.project').textContent = scope === 'all' ? project || '' : ''
+    const waiting = item.querySelector('.state') !== null
+    if (waiting && !item.hidden) count++
+    const status = waiting ? '待验收' : '进行中'
+    item.firstElementChild.title = status
+    item.setAttribute('aria-label', [item.querySelector('strong').textContent, status,
+      project, clients, item.querySelector('.hint').textContent].filter(Boolean).join('，'))
+  }
+  $('count').textContent = count
+  $('simulate').parentElement.hidden = row.hidden
+}
+$('scope').onchange = refreshScope
+
 function update(delivered) {
   clearTimeout(timer)
   ready = delivered
@@ -43,9 +90,8 @@ function update(delivered) {
   row.classList.toggle('ready', ready)
   $('signal').className = ready ? 'state' : 'running'
   $('signal').textContent = ready ? '•' : ''
-  $('count').textContent = ready ? '2' : '1'
-  $('status').textContent = ready ? '待验收 · 前端' : '前端 · 进行中'
-  $('hint').textContent = ready ? '320 像素宽时，按钮能看全吗？' : '正在检查滚动和按钮位置'
+  $('hint').textContent = ready ? '320 px 下按钮能看全吗？' : '正在检查滚动和按钮位置'
+  refreshScope()
   $('simulate').textContent = ready ? '重新演示' : '模拟交付'
   $('version').textContent = ready ? 'Work / WK-46 · v2 · 待验收' : 'Work / WK-46 · 进行中'
   $('summary').textContent = ready ? '窄窗下，长标题会挤掉操作按钮吗？' : '前端已检查布局，正在验证滚动。交付后可在这里试看。'

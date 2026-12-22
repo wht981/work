@@ -47,6 +47,9 @@ figcaption small { margin-left:auto; white-space:nowrap }
 .handle small,.bar small,.sizes small,.trayTop span { margin-left:auto }
 .face { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; gap:4px; border-radius:50%; background:#222523 }
 .face:before,.face:after { content:""; width:3px; height:10px; border-radius:3px; background:#fff }
+.tabs { display:flex; align-items:center; justify-content:space-between; padding-right:14px }
+#scope { font:inherit; font-size:12px; padding:6px 3px; border:0; border-radius:6px; background:transparent; color:#56645d; cursor:pointer }
+#scope:hover { background:#e1e5e3 }
 .tab { position:relative; flex:none; height:39px; width:132px; justify-content:center; margin-left:10px; border-radius:12px 12px 0 0; background:var(--paper); font-size:13px; font-weight:570 }
 .tab:before,.tab:after { content:""; position:absolute; bottom:0; width:10px; height:10px; background:radial-gradient(circle at top left,transparent 9.5px,var(--paper) 10px) }
 .tab:before { right:100% }
@@ -63,7 +66,7 @@ section { display:flex; flex-direction:column; min-height:0; background:var(--pa
 .lines small { font-size:11.5px; color:#68736d }
 .lead { background:#eaf3ef; padding-block:12px }
 .lead strong { color:#174f42; font-weight:570; font-size:14px }
-.lead small { color:#447266; font-size:12px }
+.lead small { font-size:12px }
 .lead .lines { gap:5px }
 .state,.running { display:inline-flex; flex:none; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50% }
 .state { font:600 15px/1 system-ui; color:#b07920; border:1.6px solid #ca9134 }
@@ -71,18 +74,26 @@ section { display:flex; flex-direction:column; min-height:0; background:var(--pa
 @keyframes spin { to { transform:rotate(360deg) } }
 
 /* One fixed text slot. The pointer never has to move to follow an action. */
-.change { display:grid; min-width:0 }
-.change small { grid-area:1 / 1; transition:opacity .16s,transform .22s var(--ease) }
-#hint { opacity:0; transform:translateY(4px); color:#276554 }
-.ready #status { color:#865711 }
+.change { display:flex; align-items:center; gap:5px; min-width:0; color:#737c77 }
+.harness { position:relative; flex:none; width:16px; display:grid; place-items:center }
+.harness svg { width:16px; height:16px }
+.harness:hover { color:#205949 }
+.harness:hover::after {
+  content:attr(aria-label); position:absolute; z-index:1; bottom:calc(100% + 4px); left:-6px;
+  padding:3px 7px; background:#27342e; color:white; border-radius:5px; font:12px/1.5 -apple-system,sans-serif;
+}
+.slot { display:grid; flex:1; min-width:0; grid-template-columns:minmax(0,1fr) }
+.slot small { grid-area:1 / 1; transition:opacity .16s,transform .22s var(--ease) }
+.slot .hint { opacity:0; transform:translateY(4px); color:#276554 }
+.slot .project { color:#707973 }
+.entry:is(:hover,:focus-visible) .hint { opacity:1; transform:none }
+.entry:is(:hover,:focus-visible) .project { opacity:0; transform:translateY(-4px) }
 .ready #signal { animation:arrive .26s var(--ease) }
 @keyframes arrive { from { opacity:.2; transform:scale(.7) } }
 .action { display:flex; align-items:center; gap:2px; color:#276554; font-size:12px; opacity:.58; transition:opacity .16s }
 #verb { opacity:0; transform:translateX(-4px); transition:opacity .16s,transform .22s var(--ease) }
 .action .ic { width:15px; height:15px }
 #task46:is(:hover,:focus-visible) { background:#edf2ef }
-#task46:is(:hover,:focus-visible) #hint { opacity:1; transform:none }
-#task46:is(:hover,:focus-visible) #status { opacity:0; transform:translateY(-4px) }
 #task46:is(:hover,:focus-visible) .action, #task46:is(:hover,:focus-visible) #verb { opacity:1; transform:none }
 footer { border-top:1px solid var(--line); padding:10px 14px; justify-content:space-between; color:#626d67; font-size:11.5px }
 #simulate,.sizes button,#expand { font-size:12px; background:#eef3f0; color:#225e4f; border-radius:9px }
@@ -103,6 +114,10 @@ dialog::backdrop { background:#20272129 }
 .example+.example { border-top:1px solid var(--line) }
 #expand { flex:none; margin-left:auto }
 .note { color:#515d56; font-size:13px; margin:16px 0 10px }
+@media (min-width:741px) {
+  /* Keep the project picker anchored when filtering down to a single task. */
+  #rail { align-self:flex-start; margin-top:max(12px, (100dvh - 520px) / 2) }
+}
 @media (max-width:740px) {
   body { flex-direction:column; gap:8px }
   #rail { order:0; margin:0 auto 8px; max-height:min(448px,68dvh) }
