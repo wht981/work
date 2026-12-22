@@ -34,6 +34,7 @@ class Relay(unittest.TestCase):
         self.call(root, 'git', '-c', 'user.name=x', '-c', 'user.email=x@example.org',
                   'commit', '-qm', 'base', '--allow-empty')
         sha = self.call(root, 'git', 'rev-parse', 'HEAD')
+        reviewer, admin = 'a' + self.thread[1:], 'b' + self.thread[1:]
         paths = [root / 'tester', root / 'owner']
         tool = Path(relay.__file__)
         for path, branch, owner in zip(paths, (self.src, self.dst), ('tester', 'owner')):
@@ -42,9 +43,16 @@ class Relay(unittest.TestCase):
                       '--offline', '--owner', owner, '--goal', 'test', '--acceptance', 'test',
                       '--scope', owner + '/', thread=self.thread if owner == 'owner' else None)
         def cli(path, *args, **kwargs):
+            kwargs.setdefault('thread', {root: admin, paths[0]: reviewer, paths[1]: self.thread}[path])
             return self.call(path, sys.executable, '-EsB', str(tool), *args, **kwargs)
         src, dst = paths
         args = ('report', '13', 'lost', 'block', sha, 'untrusted payload')
+        cli(root, 'bind', '0', admin)
+        for command in [('bind', '77', reviewer), ('import', '77', *args[1:])]:
+            self.assertIn('主规划', cli(root, *command, thread=self.thread, bad=True))
+        self.assertIn('绑定', cli(src, *args, bad=True))
+        cli(src, 'bind', '77', reviewer)
+        self.assertIn('归属', cli(src, *args, thread=None, bad=True))
         key = cli(src, *args)
         self.assertEqual(cli(src, *args), key)
         self.assertIn('同名', cli(src, *args[:-1], 'another note', bad=True))
@@ -55,6 +63,7 @@ class Relay(unittest.TestCase):
         self.assertNotIn('payload', str(pending))
         self.assertIn(key, cli(root, 'inbox', thread=self.thread))
         self.assertIn('不匹配', cli(root, 'sent', m['token'], 'wrong', bad=True))
+        self.assertIn('主规划', cli(root, 'sent', m['token'], self.thread, thread=reviewer, bad=True))
         cli(root, 'sent', m['token'], self.thread)
         self.assertEqual(json.loads(cli(root, 'due')), [])
         self.assertIn(key, cli(dst, 'inbox'))
@@ -93,7 +102,8 @@ class Relay(unittest.TestCase):
             relay.update(item, self.src, 5, 'pass', self.a, 'stale')
 
     def test_atomic_abort_and_missing_ledger(self):
-        with patch('relay.location', return_value=self.root):
+        root = self.root / 'work-relay'
+        with patch('relay.location', return_value=root):
             with relay.ledger(True) as data:
                 relay.bind(data, 77, self.src, self.thread)
             with self.assertRaises(ValueError), relay.ledger(True) as data:
@@ -101,9 +111,40 @@ class Relay(unittest.TestCase):
                 raise ValueError('interrupted')
             with relay.ledger() as data:
                 self.assertIn('77', data['routes'])
-            (self.root / 'ledger.json').unlink()
+            backup = self.root / 'backup'
+            root.rename(backup)
             with self.assertRaises(SystemExit), relay.ledger():
                 pass
+            (backup / 'ledger.json').rename(root / 'ledger.json')
+            (root / 'ledger.json').unlink()
+            with self.assertRaises(SystemExit), relay.ledger():
+                pass
+
+    @patch('relay.archived', return_value=True)
+    @patch('relay.head')
+    def test_followup_and_roles(self, head, archived):
+        head.return_value = self.b
+        data = dict(routes={}, cases={})
+        relay.bind(data, 77, self.src, self.thread)
+        relay.bind(data, 13, self.dst, self.thread)
+        with self.assertRaises(SystemExit):
+            relay.parties(data, self.src, self.dst)
+        followup = 'feature/13-app-followup'
+        for action in ('pass', 'fixed'):
+            data['cases'][action] = dict(source=self.src, target=self.dst, level='block',
+                                         events=[dict(action=action, sha=self.a)])
+        with self.assertRaises(SystemExit):
+            relay.gate(data, followup, self.b)
+        relay.bind(data, 13, followup, 'a' + self.thread[1:])
+        self.assertEqual(data['cases']['pass']['target'], self.dst)
+        pending = data['cases']['fixed']
+        self.assertEqual(pending['target'], followup)
+        self.assertEqual(pending['events'][-1]['action'], 'report')
+        with self.assertRaises(SystemExit):
+            relay.gate(data, followup, self.b)
+        relay.update(pending, followup, 2, 'fixed', self.b, 'new evidence')
+        relay.update(pending, self.src, 3, 'pass', self.b, 'verified')
+        self.assertIn('clear', relay.gate(data, followup, self.b))
 
     @patch('issues.live')
     def test_ci_receipt(self, live):

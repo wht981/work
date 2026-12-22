@@ -9,9 +9,9 @@ import re
 import tempfile
 import time
 
-from guard import ancestor, require, value
+from guard import ancestor, exists, require, value
 from issues import number
-from lifecycle import active, SHA
+from lifecycle import active, record, SHA
 
 THREAD = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,47}')
@@ -35,7 +35,7 @@ def ledger(write=False):
             data = json.loads(path.read_text())
             require(data['v'] == 1 and isinstance(data['cases'], dict), '协作记录版本异常')
         else:
-            require(not (root / 'initialized').exists(), '协作记录丢失，先恢复备份')
+            require(not (root.with_name('work-relay-initialized')).exists(), '协作记录丢失，先恢复备份')
             data = dict(v=1, routes={}, cases={}, sent={})
         yield data
         if write:
@@ -44,7 +44,7 @@ def ledger(write=False):
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(f.name, path)
-            (root / 'initialized').touch()
+            (root.with_name('work-relay-initialized')).touch()
 
 
 def bind(data, issue, branch, thread):
@@ -52,7 +52,33 @@ def bind(data, issue, branch, thread):
     route = dict(thread=thread, branch=branch)
     old = data['routes'].get(str(issue))
     require(not old or old == route or old['branch'] != branch, '同一任务已绑定其他聊天，先核实交接')
+    if old and old != route:
+        previous = old['branch']
+        require(archived(previous), '原任务未合入，不能更换绑定')
+        for item in data['cases'].values():
+            for field in ('source', 'target'):
+                if item[field] == previous and not closed(item):
+                    item.setdefault('history', []).append(dict(field=field, branch=previous, rev=len(item['events'])))
+                    item[field] = branch
+                    item['events'].append(dict(action='report', sha=head(item['target']), note='续单交接，请重新核对原问题'))
     data['routes'][str(issue)] = route
+
+
+def archived(branch):
+    return exists('refs/heads/main:' + record(branch))
+
+
+def closed(item):
+    return item['events'][-1]['action'] in ('pass', 'agree') and archived(item['target'])
+
+
+def parties(data, source, target):
+    ids = []
+    for branch in (source, target):
+        route = data['routes'].get(str(number(branch)))
+        require(route and route['branch'] == branch and route['thread'], '请先绑定双方任务聊天')
+        ids.append(route['thread'])
+    require(ids[0] != ids[1], '同一聊天不能独立复验自己的交付')
 
 
 def register(task):
@@ -116,7 +142,8 @@ def state(item, sha):
 
 def gate(data, branch, sha):
     blocked = [name for name, item in data['cases'].items() if number(item['target']) == number(branch)
-               and item['level'] == 'block' and state(item, sha) != 'pass']
+               and item['level'] == 'block' and not (item['target'] != branch and closed(item))
+               and (item['target'] != branch or state(item, sha) != 'pass')]
     require(not blocked, '尚未通过独立复验 ' + ', '.join(blocked))
     return f'Work-Relay: #{number(branch)} {sha} clear'
 
@@ -125,6 +152,8 @@ def messages(data, due=False):
     heads = {}
     for name, item in data['cases'].items():
         target = item['target']
+        if closed(item) and data['routes'].get(str(number(target)), {}).get('branch') != target:
+            continue
         if target not in heads:
             heads[target] = value('for-each-ref', '--format=%(objectname)', 'refs/heads/' + target) or None
         sha = heads[target]
@@ -155,13 +184,19 @@ def inbox(data, branch, thread):
         issues.add(number(branch))
     if branch == 'main' and not issues:
         issues.add(0)
-    return [m for m in messages(data) if m['issue'] in issues and
-            (m['action'] not in ('pass', 'agree', 'accept') or m['token'] not in data['sent'])]
+    rows = []
+    for m in messages(data):
+        if m['issue'] in issues and (m['action'] not in ('pass', 'agree', 'accept') or m['token'] not in data['sent']):
+            rows.append(m)
+        owner = number(data['cases'][m['id']]['target'])
+        if m['action'] == 'accept' and owner in issues:
+            rows.append(dict(id=m['id'], issue=owner, action='pending', level=m['level'], rev=m['rev'], head=m['head']))
+    return rows
 
 
 def prompt():
     # No free-form report content in hooks, even when a task runs from main.
-    if not location().exists():
+    if not location().exists() and not location().with_name('work-relay-initialized').exists():
         return ''
     with ledger() as data:
         rows = inbox(data, value('branch', '--show-current'), os.environ.get('CODEX_THREAD_ID'))
@@ -188,8 +223,9 @@ def run(a, data):
         target = a.branch or branch
         number(target)
         return gate(data, target, head(target))
+    coordinator = branch == 'main' and thread and data['routes'].get('0') == dict(thread=thread, branch=None)
     if cmd == 'sent':
-        require(branch == 'main', '仅在主工作树确认通知')
+        require(coordinator, '仅主规划聊天可确认通知')
         match = next((m for m in messages(data) if m['token'] == a.token), None)
         require(match and match['thread'] == a.thread, '消息已变化或目标不匹配')
         data['sent'][a.token] = dict(thread=a.thread, time=int(time.time()))
@@ -202,27 +238,26 @@ def run(a, data):
             return 'ok'
         require(a.issue in tasks, '找不到在办任务')
         task = tasks[a.issue]
-        require(branch == 'main' or (branch == task['branch'] and thread == a.thread), '请在本人任务或主规划聊天登记')
+        require(coordinator or (branch == task['branch'] and thread == a.thread), '请在本人任务或主规划聊天登记')
         bind(data, a.issue, task['branch'], a.thread)
         return 'ok'
     if cmd == 'import':
-        require(branch == 'main' and a.source in tasks, '仅主规划聊天可转录既有审查')
+        require(coordinator and a.source in tasks, '仅主规划聊天可转录既有审查')
         branch = tasks[a.source]['branch']
     else:
         n = number(branch)
-        require(n in tasks and tasks[n]['branch'] == branch, '请在原任务工作树操作')
+        # The original reviewer may still verify after their own delivery was merged.
+        retained = cmd == 'reply' and a.action in RESULTS and archived(branch)
+        require(retained or (n in tasks and tasks[n]['branch'] == branch), '请在原任务工作树操作')
         route = data['routes'].get(str(n))
-        if thread and route:
-            require(route == dict(thread=thread, branch=branch), '当前聊天与任务归属不符')
+        require(thread and route == dict(thread=thread, branch=branch), '当前聊天与任务归属不符，请先绑定')
     if cmd in ('report', 'import'):
         require(a.target in tasks, '找不到目标任务')
+        parties(data, branch, tasks[a.target]['branch'])
         return report(data, branch, tasks[a.target]['branch'], a.key, a.level, a.sha, a.note, cmd == 'import')
     require(a.id in data['cases'], '问题不存在')
     item = data['cases'][a.id]
-    if a.action in RESULTS:
-        owner = data['routes'].get(str(number(item['target'])), {}).get('thread')
-        reviewer = data['routes'].get(str(number(item['source'])), {}).get('thread')
-        require(not owner or owner not in (thread, reviewer), '同一聊天不能独立复验自己的交付')
+    parties(data, item['source'], item['target'])
     update(item, branch, a.rev, a.action, a.sha, a.note)
     return 'ok'
 
