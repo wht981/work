@@ -39,7 +39,7 @@ document.adoptedStyleSheets = [...document.adoptedStyleSheets,sheet]
 
 const entries = [
   {id:'task42', title:'确定输入框的回车行为', project:'Work', clients:['Codex','OpenCode'], issue:'128', hint:'发送还是换行？', status:'待验收', lead:true},
-  {id:'task46', title:'适配窄窗任务布局', project:'Work', clients:['OpenCode'], issue:'136', action:true},
+  {id:'task46', title:'适配窄窗任务布局', project:'Work', clients:['OpenCode'], issue:'136'},
   {id:'study', title:'对照主动回忆研究', project:'论文阅读', clients:['Codex'], hint:'正在对比样本和延迟测验'},
   {id:'search', title:'保留搜索页筛选条件', project:'Atlas', clients:['OpenCode'], issue:'37', hint:'返回时还保留筛选吗？'},
   {id:'weekend', title:'整理周末阅读清单', clients:['Codex'], hint:'正在挑选注意力研究'}
@@ -57,11 +57,18 @@ function refreshScope() {
   let count = 0
   for (const item of entries) {
     const {project} = item.dataset
-    item.hidden = scope !== 'all' && (project || 'none') !== scope
+    item.hidden = archived.has(item) || (scope !== 'all' && (project || 'none') !== scope)
+    lineOf(item).hidden = item.hidden
     taskRow.update(item,{hideProject:scope !== 'all'})
     if (!item.hidden && item.querySelector('.state')) count++
   }
   $('parent').hidden = $('task42').hidden
+  const remaining = subitems.filter(item => !archived.has(item)).length
+  for (const item of subitems) lineOf(item).hidden = archived.has(item)
+  toggle.hidden = !remaining
+  $('subCount').textContent = remaining+' 项'
+  toggle.setAttribute('aria-label',remaining+' 项分任务')
+  if (!remaining) closeChildren(false)
   $('count').textContent = count
   $('simulate').parentElement.hidden = row.hidden
 }
@@ -124,6 +131,76 @@ const subitems = subtasks.map(([title,status,client,hint,text,ref],i) => {
   button.onclick = () => selectItem(button)
   return button
 })
+const archived = new Set()
+const priority = new Map()
+let sequence = 0
+const lineOf = item => item === entries[0] ? $('branch') : item.parentElement
+function mountActions(item) {
+  let line = item.parentElement
+  if (line !== $('parent')) {
+    line = document.createElement('div')
+    item.replaceWith(line)
+    line.append(item)
+  }
+  line.classList.add('task-line')
+  line.append(taskRow.actions(item,{onPin:pinItem,onArchive:archiveItem}))
+}
+function placeItem(item) {
+  const group = subitems.includes(item) ? subitems : entries
+  const container = group === entries ? rows : $('subrows')
+  const rank = entry => priority.get(entry) || 0
+  const order = group.filter(entry => entry === item || lineOf(entry).parentElement === container)
+    .sort((a,b) => rank(b) - rank(a))
+  const next = order[order.indexOf(item)+1]
+  container.insertBefore(lineOf(item),next ? lineOf(next) : null)
+}
+function pinItem(item,control) {
+  const pinned = !priority.has(item)
+  if (pinned) priority.set(item,++sequence)
+  else priority.delete(item)
+  control.setAttribute('aria-pressed',pinned)
+  control.title = pinned ? '取消置顶' : '置顶'
+  control.setAttribute('aria-label',control.title+' '+item.querySelector('strong').textContent)
+  if (item.dataset.part !== 'child') placeItem(item)
+  control.focus({preventScroll:true})
+  control.scrollIntoView({block:'nearest'})
+}
+function refreshArchive() {
+  const panel = $('archives')
+  panel.hidden = archived.size === 0
+  if (panel.hidden) panel.open = false
+  $('archiveCount').textContent = '已归档 · '+archived.size
+  $('restoreList').replaceChildren()
+  for (const item of archived) {
+    const restore = document.createElement('button')
+    restore.textContent = '恢复 '+item.querySelector('strong').textContent
+    restore.onclick = () => {
+      archived.delete(item)
+      refreshScope()
+      refreshArchive()
+      if (subitems.includes(item) && children.hidden && !$('branch').hidden) showChildren()
+      const target = item.getClientRects().length ? item : $('scope')
+      target.focus({preventScroll:true})
+      target.scrollIntoView({block:'nearest'})
+    }
+    $('restoreList').prepend(restore)
+  }
+}
+function archiveItem(item) {
+  const group = item === entries[0]
+  const affects = node => node && (node === item || (group && subitems.includes(node)))
+  if (affects(current)) returnToRow()
+  const lead = rows.querySelector('.entry[aria-current]')
+  if (affects(lead)) taskRow.update(lead,{lead:false})
+  if (group) closeChildren(false)
+  archived.add(item)
+  syncCurrentChild()
+  refreshScope()
+  refreshArchive()
+  $('archiveCount').focus({preventScroll:true})
+}
+for (const item of [...entries,...subitems]) mountActions(item)
+
 function makeChat(id,title,subtitle,detail) {
   const button = document.createElement('button')
   button.id = id
@@ -171,10 +248,11 @@ function renderDetail(item) {
   fit()
 }
 function selectItem(item, source = item) {
+  taskRow.dismiss()
   $('chats').querySelector('[aria-current]')?.removeAttribute('aria-current')
   // A task stays current when its detail closes or a conversation is previewed.
   if (item.classList.contains('entry')) {
-    const previous = document.querySelector('.entry[aria-current]')
+    const previous = rows.querySelector('.entry[aria-current]')
     if (previous) taskRow.update(previous,{lead:false})
     taskRow.update(item,{lead:true})
     syncCurrentChild()
@@ -211,11 +289,10 @@ narrow.onchange = () => { $('rail').inert = narrow.matches && !!current }
 // The current child is one real button in either location. The parent and
 // its count remain separate targets, and the list keeps its original order.
 function syncCurrentChild() {
-  const pinned = $('parent').querySelector('[data-part=child]')
+  const pinned = $('branch').querySelector('[data-part=child]')
   const active = children.hidden && subitems.find(item => item.hasAttribute('aria-current'))
   if (pinned && pinned !== active) {
-    const next = subitems[subitems.indexOf(pinned)+1]
-    $('subrows').insertBefore(pinned,next || null)
+    placeItem(pinned)
     pinned.removeAttribute('data-part')
     pinned.removeAttribute('aria-describedby')
     $('task42').removeAttribute('data-part')
@@ -224,11 +301,12 @@ function syncCurrentChild() {
     $('task42').dataset.part = 'parent'
     active.dataset.part = 'child'
     active.setAttribute('aria-describedby','parentTitle')
-    toggle.before(active)
+    $('parent').after(lineOf(active))
   }
 }
 let savedScroll
 function setExpandedBranch(expanded) {
+  taskRow.dismiss()
   children.hidden = !expanded
   toggle.setAttribute('aria-expanded',expanded)
   toggle.title = expanded ? '收起分任务' : '展开分任务'
@@ -239,8 +317,8 @@ function closeChildren(restore = true) {
   setExpandedBranch(false)
   rows.scrollTop = savedScroll
   if (restore) {
-    if ($('parent').querySelector('[data-part=child]')) {
-      $('parent').scrollIntoView({block:'nearest'})
+    if ($('branch').querySelector('[data-part=child]')) {
+      $('branch').scrollIntoView({block:'nearest'})
     }
     toggle.focus({preventScroll:true})
   }
@@ -252,7 +330,7 @@ function showChildren() {
   const target = selected || toggle
   target.focus({preventScroll:true})
   // Keep the first child clear of the sticky parent after a partial scroll.
-  const first = selected || subitems[0]
+  const first = selected || children.querySelector('.task-line:not([hidden]) .entry')
   first.scrollIntoView({block:'nearest'})
 }
 toggle.onclick = () => children.hidden ? showChildren() : closeChildren()

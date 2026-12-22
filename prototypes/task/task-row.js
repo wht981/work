@@ -1,74 +1,71 @@
 ;(function () {
   'use strict'
-  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T8') return
+  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T9') return
 
   const css = `
-.entry, .entry * { box-sizing:border-box }
+.entry,.entry *,.row-tools,.row-tools * { box-sizing:border-box }
 .entry {
-  --ease:cubic-bezier(.2,.77,.24,1);
-  display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:10px var(--task-row-end,8px) 10px 8px;
-  appearance:none; cursor:pointer; border:0; border-radius:10px; background:transparent; box-shadow:none;
+  display:flex; align-items:center; gap:7px; width:100%; min-width:0; min-height:32px;
+  padding:5px 8px; appearance:none; cursor:pointer; border:0; border-radius:8px; background:transparent;
   font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-  text-align:left; color:#333; transition:background .16s;
+  text-align:left; color:#333; transition:background .13s;
 }
 .entry[hidden] { display:none }
-.entry:hover { background:#f1f1f1 }
-.entry:focus-visible { outline:2px solid #777; outline-offset:-2px }
-.entry[aria-current] { background:#e9e9e9 }
-.entry[aria-current] strong { color:#161616; font-weight:570 }
+.entry:hover,.entry:has(.change:popover-open),.task-line:hover>.entry { background:#f0f0f0 }
+.entry:focus-visible,.row-tools button:focus-visible { outline:2px solid #797979; outline-offset:-2px }
+.entry[aria-current],.task-line:hover>.entry[aria-current] { background:#e9e9e9; align-items:flex-start; padding-block:7px }
+.entry[aria-current] strong { color:#181818; font-weight:570; white-space:normal; overflow-wrap:anywhere }
 .entry .lines { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px }
-.entry strong,.entry small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.entry strong { font-size:13px; font-weight:460; color:#393939 }
-.entry small { font-size:11.5px; font-weight:400; color:#606060 }
+.entry strong { display:block; font-size:13px; font-weight:460; color:#333; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:var(--task-row-end,0px) }
 .entry .signal { display:inline-flex; flex:none; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; font:550 12px/1 system-ui; color:#616161 }
+.entry[aria-current] .signal { position:relative; top:2px }
 .entry .state { font-size:15px; color:#333; border:1.6px solid #555 }
 .entry .unknown { font-size:11px; border:1px dashed #777 }
 .entry .running { width:12px; height:12px; margin:1.5px; border:1.5px solid #d9d9d9; border-top-color:#636363; border-left-color:#636363; animation:work-row-spin 2s linear infinite }
-.entry.ready .state { animation:work-row-arrive .26s var(--ease) }
+.entry.ready .state { animation:work-row-arrive .26s ease-out }
 @keyframes work-row-spin { to { transform:rotate(360deg) } }
 @keyframes work-row-arrive { from { opacity:.2; transform:scale(.7) } }
-.entry .change { display:flex; align-items:center; gap:5px; min-width:0; min-height:17px; color:#696969 }
-.entry .harness { position:relative; flex:none; width:16px; display:grid; place-items:center }
-.entry .harness svg { width:16px; height:16px }
-.entry .harness:hover { color:#404040 }
-.entry .harness:hover::after {
-  content:attr(aria-label); position:absolute; z-index:1; bottom:calc(100% + 4px); left:-6px;
-  padding:3px 7px; background:#303030; color:white; border-radius:5px; font:12px/1.5 -apple-system,sans-serif;
+.entry .ic,.row-tools svg { display:block; width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+.entry .change { color:#606060; font:400 11.5px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; overflow-wrap:anywhere; text-align:left }
+.entry .change:not([popover]),.entry .change:popover-open { display:flex; flex-direction:column; gap:3px }
+.entry .change[popover]:not(:popover-open) { display:none }
+.entry .change[popover] {
+  position:fixed; inset:auto; margin:0; width:min(310px,100vw - 16px); padding:10px 13px;
+  border:1px solid #d8d8d8; border-radius:12px; background:#fff;
+  font-size:12px;
+  pointer-events:none; max-height:calc(100dvh - 16px); overflow:hidden;
 }
-.entry .slot { display:grid; flex:1; min-width:0; grid-template-columns:minmax(0,1fr) }
-.entry .slot small { grid-area:1 / 1; transition:opacity .16s,transform .22s var(--ease) }
-.entry .hint { opacity:0; transform:translateY(4px); color:#575757 }
-.entry:not([aria-current]):is(:hover,:focus-visible) .hint:not(:empty) { opacity:1; transform:none }
-.entry:not([aria-current]):is(:hover,:focus-visible) .slot:has(.hint:not(:empty)) .project { opacity:0; transform:translateY(-4px) }
-.entry[aria-current] .slot { flex:0 1 auto }
-.entry[aria-current] .hint { display:none }
-.entry .ic { width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
-.entry .github { display:none; align-items:center; gap:3px; flex:none; max-width:45%; font-variant-numeric:tabular-nums }
-.entry .issue { color:#245fa5 }
-.entry .merge { color:#7846ae }
-.entry[data-density=always] .github,.entry:is([aria-current],:hover,:focus-visible) .github { display:inline-flex }
-.entry[aria-current] .github { order:1 }
-.entry .action { display:flex; color:#575757; opacity:.58; transition:opacity .16s }
-.entry .action .ic { width:15px; height:15px }
-.entry:is(:hover,:focus-visible) .action { opacity:1 }
-.entry[data-density=compact] { padding-block:3px; min-height:44px }
-.entry[data-density=compact] .lines { gap:1px }
-.entry[data-density=compact] .change { transition:opacity .15s }
-.entry[data-density=compact] strong { transition:transform .18s var(--ease) }
-.entry[data-density=compact]:not([data-part],[aria-current],:hover,:focus-visible) strong { transform:translateY(9px) }
-.entry[data-density=compact]:not([data-part],[aria-current],:hover,:focus-visible) .change { opacity:0; pointer-events:none }
-/* A folded branch uses the same 44px slot. Both names stay actionable. */
-.entry[data-part][data-density=compact] { min-height:0; height:22px; padding-block:0; border-radius:6px }
-.entry[data-part=parent] { align-items:flex-end }
-.entry[data-part=parent] .change { display:none }
-.entry[data-part=parent] .signal { align-self:center; margin-top:3px }
-.entry[data-part=child] { gap:4px; background:transparent; color:#505050 }
+.entry .change[popover]::backdrop { background:none; pointer-events:none }
+.entry .change:popover-open { box-shadow:0 7px 20px #00000014,0 1px 4px #00000006; gap:6px; animation:work-row-tip .12s ease-out }
+@keyframes work-row-tip { from { opacity:0 } }
+.entry .change small { font:inherit; color:inherit }
+.entry .tip-header,.entry .meta,.entry .harness,.entry .project,.entry .github { display:flex; align-items:center }
+.entry .tip-header { justify-content:space-between; gap:10px; align-items:baseline }
+.entry .tip-name { font-weight:550; color:#252525; font-size:13px }
+.entry .tip-state { flex:none; color:#717171 }
+.entry .meta { flex-wrap:wrap; column-gap:7px; row-gap:3px }
+.entry .harness,.entry .github,.entry .project { gap:3px; min-width:0 }
+.entry .meta .ic { flex:none; width:13px; height:13px }
+.entry .harness .ic { width:15px; height:15px }
+.entry .change .issue { color:#245fa5 }
+.entry .change .merge { color:#7846ae }
+.entry .project:empty,.entry .hint:empty,.entry .change:not([popover]) .tip-header { display:none }
+.entry .change:not([popover]) .hint:not(:empty)::before { content:attr(data-status) " · " }
+.entry .change:not([popover]) .project svg { display:none }
+.entry:not([aria-current])[data-density=peek] .github { display:none }
+.entry .action { display:flex; color:#737373 }
+.task-line { --task-row-end:46px; position:relative }
+.row-tools { position:absolute; top:3px; right:3px; display:flex; gap:0; align-items:center }
+.row-tools button {
+  display:grid; place-items:center; appearance:none; width:23px; height:26px; padding:0; border:0;
+  background:transparent; border-radius:6px; color:#858585; cursor:pointer;
+}
+.row-tools svg { width:15px; height:15px }
+.row-tools button:hover,.row-tools button:focus-visible { background:#dedede; color:#262626 }
+.row-tools [aria-pressed=true] { color:#292929 }
+.row-tools [aria-pressed=true] svg { fill:currentColor }
+.entry[data-part=child] .signal { display:none }
 .entry[data-part=child]::before { content:'↳'; width:15px; flex:none; text-align:center; font-size:14px }
-.entry[data-part=child] .lines,.entry[data-part=child] .change { display:contents }
-.entry[data-part=child] .signal,.entry[data-part=child] .slot { display:none }
-.entry[data-part=child] strong { font-size:11.5px; font-weight:500; order:1; color:#373737 }
-.entry[data-part=child] .github { order:2 }
-.entry[data-part]:hover { background:#e2e2e2 }
 @media (prefers-reduced-motion:reduce) {
   .entry,.entry * { animation:none!important; transition:none!important }
 }
@@ -102,8 +99,93 @@
     icon.setAttribute('aria-label',name)
     const path = Object.hasOwn(clientMarks,name) ? clientMarks[name] : '<path d="m4 6 6 6-6 6m9 0h7"/>'
     icon.innerHTML = svg(path)
+    icon.append(name)
     return icon
   }
+
+  // Use the browser's top layer to escape clipped lists and shadow hosts.
+  let closePreview = null
+  function installPreview(button) {
+    const tip = button.querySelector('.change')
+    function show() {
+      if (!tip.hasAttribute('popover') || !button.isConnected || tip.matches(':popover-open')) return
+      closePreview?.()
+      const controller = new AbortController()
+      const opts = {signal:controller.signal,capture:true}
+      function close() {
+        controller.abort()
+        if (tip.matches(':popover-open')) tip.hidePopover()
+        closePreview = null
+      }
+      closePreview = close
+      tip.showPopover()
+      function place() {
+        const row = button.getBoundingClientRect()
+        const edge = (button.closest('[data-task-rail]') || button).getBoundingClientRect()
+        const {width,height} = tip.getBoundingClientRect()
+        let x = edge.right + 5
+        let y = row.top
+        if (x + width > innerWidth - 8) {
+          x = edge.left - width - 5
+          if (x < 8) {
+            x = Math.max(8,Math.min(row.left,innerWidth-width-8))
+            y = row.top > height + 12 ? row.top-height-5 : row.bottom+5
+          }
+        }
+        tip.style.left = x+'px'
+        tip.style.top = Math.max(8,Math.min(y,innerHeight-height-8))+'px'
+      }
+      place()
+      window.addEventListener('scroll',place,opts)
+      button.getRootNode().addEventListener('scroll',place,opts)
+      const observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting && !controller.signal.aborted) close()
+      })
+      observer.observe(button)
+      controller.signal.addEventListener('abort',() => observer.disconnect())
+      for (const type of ['resize','pointerdown','blur']) window.addEventListener(type,close,opts)
+      window.addEventListener('keydown',event => {
+        if (event.key !== 'Escape' || event.isComposing) return
+        close()
+        event.preventDefault()
+        event.stopPropagation()
+      },opts)
+      button.addEventListener('pointerleave',close,opts)
+      button.addEventListener('blur',close,opts)
+      button.addEventListener('click',close,opts)
+      tip.addEventListener('toggle',() => {
+        if (!tip.matches(':popover-open')) close()
+      },opts)
+    }
+    button.addEventListener('pointerenter',event => {
+      if (event.pointerType !== 'touch') show()
+    })
+    button.addEventListener('focus',() => {
+      if (button.matches(':focus-visible')) show()
+    })
+  }
+
+  // Sibling buttons keep queue mutations separate from the row's native activation.
+  function actions(button, {onPin,onArchive}) {
+    const tools = document.createElement('span')
+    tools.className = 'row-tools'
+    const title = button.querySelector('strong').textContent
+    function tool(name,label,path,handler) {
+      const control = document.createElement('button')
+      control.type = 'button'
+      control.className = name
+      control.title = label
+      control.setAttribute('aria-label',label+' '+title)
+      control.innerHTML = svg(path)
+      control.onclick = () => handler(button,control)
+      tools.append(control)
+      return control
+    }
+    tool('pin','置顶','<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM9 15l-6 6"/>',onPin).setAttribute('aria-pressed','false')
+    tool('archive','归档','<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',onArchive)
+    return tools
+  }
+
 
   // Keep the native button, listeners and focus stable during background changes.
   function update(button, {status,hint,lead,density,hideProject}) {
@@ -111,10 +193,21 @@
     if (lead === true) button.setAttribute('aria-current','true')
     if (lead === false) button.removeAttribute('aria-current')
     if (hideProject !== undefined) button.toggleAttribute('data-hide-project',hideProject)
-    if (hideProject !== undefined || lead !== undefined) {
-      const fallback = button.hasAttribute('aria-current') ? button.dataset.clients : ''
-      button.querySelector('.project').textContent = button.hasAttribute('data-hide-project')
-        ? '' : button.dataset.project || fallback
+    const tip = button.querySelector('.change')
+    const floating = !button.hasAttribute('aria-current') && button.dataset.density === 'compact'
+    if (floating !== tip.hasAttribute('popover')) {
+      if (tip.matches(':popover-open')) closePreview?.()
+      if (floating) tip.setAttribute('popover','manual')
+      else tip.removeAttribute('popover')
+    }
+    const project = button.querySelector('.project')
+    const name = !floating && button.hasAttribute('data-hide-project') ? '' : button.dataset.project
+    if (project.textContent !== name) {
+      project.replaceChildren()
+      if (name) {
+        project.innerHTML = svg('<path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 9h18"/>')
+        project.append(name)
+      }
     }
     if (hint !== undefined) button.querySelector('.hint').textContent = hint
     const signal = button.querySelector('.signal')
@@ -122,13 +215,15 @@
       const [kind,symbol] = states.get(status) || ['other','…']
       button.classList.toggle('ready',signal.title === '进行中' && status === '待验收')
       signal.title = status
+      tip.querySelector('.tip-state').textContent = status
+      tip.querySelector('.hint').dataset.status = status
       signal.className = 'signal '+kind
       signal.textContent = symbol
     }
     const ref = button.querySelector('.github')
-    const {project,clients} = button.dataset
+    const {clients} = button.dataset
     button.setAttribute('aria-label',[button.querySelector('strong').textContent,signal.title,
-      project,clients,ref && ref.title+ref.textContent,
+      button.dataset.project,clients,ref && ref.title+ref.textContent,
       button.querySelector('.hint').textContent].filter(Boolean).join('，'))
     return button
   }
@@ -139,11 +234,15 @@
     button.className = 'entry'
     button.dataset.project = project
     button.dataset.clients = clients.join(' ')
-    button.innerHTML = '<i class="signal" aria-hidden="true"></i><span class="lines"><strong></strong><span class="change"><span class="slot"><small class="project"></small><small class="hint"></small></span></span></span>'
+    button.innerHTML = '<i class="signal" aria-hidden="true"></i><span class="lines"><strong></strong>' +
+      '<span class="change" aria-hidden="true"><span class="tip-header"><span class="tip-name"></span><span class="tip-state"></span></span>' +
+      '<span class="meta"><small class="project"></small></span><small class="hint"></small></span></span>'
     button.querySelector('strong').textContent = title
-    const slot = button.querySelector('.slot')
-    for (const name of clients) slot.before(harness(name))
-    if (issue || merge) slot.before(reference({issue,merge}))
+    button.querySelector('.tip-name').textContent = title
+    const meta = button.querySelector('.meta')
+    for (const name of clients) meta.append(harness(name))
+    if (issue || merge) meta.append(reference({issue,merge}))
+    installPreview(button)
     if (action) {
       const arrow = document.createElement('span')
       arrow.className = 'action'
@@ -152,5 +251,5 @@
     }
     return update(button,{status,hint,lead,density,hideProject:false})
   }
-  window.WorkTaskRow = {api:1,revision:'T8',css,create,update}
+  window.WorkTaskRow = {api:1,revision:'T9',css,create,update,actions,dismiss:() => closePreview?.()}
 })()

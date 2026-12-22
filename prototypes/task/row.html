@@ -27,7 +27,7 @@
     </article>
   </main>
 
-  <aside id="rail" aria-label="Director">
+  <aside id="rail" data-task-rail aria-label="Director">
     <div class="handle">
       <i class="face" aria-hidden="true"></i>Director<small>本地模拟</small>
     </div>
@@ -52,13 +52,17 @@
       <div id="rows">
         <div id="branch">
           <div id="parent">
-            <button id="childrenToggle" aria-label="8 项分任务" title="展开分任务" aria-expanded="false" aria-controls="children">8 项<i data-icon="right"></i></button>
+            <button id="childrenToggle" aria-label="8 项分任务" title="展开分任务" aria-expanded="false" aria-controls="children"><span id="subCount">8 项</span><i data-icon="right"></i></button>
           </div>
           <div id="children" role="group" aria-labelledby="parentTitle" hidden>
             <div id="subrows"></div>
           </div>
         </div>
       </div>
+      <details id="archives" hidden>
+        <summary id="archiveCount">已归档</summary>
+        <div id="restoreList"></div>
+      </details>
       <footer><span>适配窄窗任务布局</span><button id="simulate"></button></footer>
     </section>
   </aside>
