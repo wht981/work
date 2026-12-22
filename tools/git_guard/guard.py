@@ -16,6 +16,7 @@ SCOPES.update({
     "feature/14-return-to-reading": ("ui/",),
     "feature/15-evidence-and-decisions": ("core/",),
     "integration/16-codex-read-only": ("adapters/codex/",),
+    "feature/26-process-pool": ("runtime/process-pool/",),
     "docs/12-p0-review": ("engineering/p0/REVIEW.md",),
 })
 BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci|research)/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -124,6 +125,8 @@ def check_range(branch, base, head):
         require(exists(f"{head}:{handoff}") and git("show", f"{head}:{handoff}").strip(),
                 f"交付前请补齐 {handoff}")
     validate(branch, base, head, changes)
+    from backend import check
+    check(head)
 
 
 def check_push():
@@ -179,6 +182,9 @@ def main(action, *args):
         paths = check_diff(branch, *revisions)
         from lifecycle import staged
         staged(branch, paths)
+        from backend import check, relevant as backend_path
+        if any(map(backend_path, paths)):
+            check("")
     elif action == "commit-msg":
         path = Path(args[0])
         message = path.read_text()

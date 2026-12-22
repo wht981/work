@@ -106,6 +106,7 @@ class GitPolicy(unittest.TestCase):
         self.assertIn("usage", other("work", "issues", "--help"))
         self.assertIn("usage", other("work", "quiet", "--help"))
         self.assertIn("usage", other("work", "ego", "--help"))
+        self.assertIn("后端静态检查通过", other("work", "backend"))
         import json
         output = json.loads(other("work", "prompt"))["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "UserPromptSubmit")
@@ -310,6 +311,20 @@ exec git-upload-pack "$@"
         self.git("commit", "--allow-empty", "-m", "chore: detached", error="detached HEAD")
         self.git("switch", "-c", "p0/wrong")
         self.git("commit", "--allow-empty", "-m", "chore: spelling", error="禁止在 p0/wrong")
+
+    def test_backend_reads_index_and_committed_blobs(self):
+        self.git("switch", "-qc", "feature/14-return-to-reading")
+        self.task("ui/")
+        self.stage("ui/view.ts", "fetch(url)\n")
+        (self.repo / "ui/view.ts").write_text("render()\n")
+        self.git("commit", "-m", "feat: renderer", error="页面只使用受控")
+        self.git("add", "ui/view.ts")
+        self.git("commit", "-m", "feat: renderer")
+        self.guard("range", "feature/14-return-to-reading", "main", "HEAD")
+        self.stage("ui/view.ts", "fetch(url)\n")
+        tree = self.git("write-tree")
+        bad = self.git("commit-tree", tree, "-p", "HEAD", "-m", "feat: bad\n\nRefs #14")
+        self.guard("range", "feature/14-return-to-reading", "main", bad, error="页面只使用受控")
 
     def test_scope_and_rename(self):
         self.git("switch", "-c", "p0/6-a-desktop")

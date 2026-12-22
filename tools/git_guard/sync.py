@@ -15,15 +15,16 @@ from guard import ancestor, exists, git, require, value
 
 HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 ALIAS = '!python3 -EsB "$(git rev-parse --git-common-dir)/work-policy/current/tools/git_guard/sync.py"'
-TOOLS = {"relay": "git_guard/relay.py", "guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
+TOOLS = {"backend": "git_guard/backend.py", "relay": "git_guard/relay.py", "guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
          "quality": "git_guard/quality.py", "issues": "git_guard/issues.py",
          "quiet": "quiet/run.py", "ego": "quiet/ego.py"}
-DOCS = ("engineering/COLLABORATION.md", "AGENTS.md", "engineering/SYNC.md", "engineering/QUALITY.md", "engineering/GIT.md",
+DOCS = ("engineering/BACKEND-PLAN.md", "engineering/ARCHITECTURE.md", "engineering/decisions/0007-backend-boundaries.md",
+        "engineering/COLLABORATION.md", "AGENTS.md", "engineering/SYNC.md", "engineering/QUALITY.md", "engineering/GIT.md",
         "engineering/OWNERSHIP.md", "engineering/ISSUES.md", "engineering/QUIET.md",
         "engineering/REVIEW.md", "engineering/RELEASE.md", "engineering/FIRST-WAVE.md")
 SUPPORT = ("README.md", "design/", "engineering/", ".codex/hooks.json",
            ".github/main-ruleset.json", ".github/workflows/git-policy.yml")
-DEPENDENCIES = ("git_guard/test_relay.py", "git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
+DEPENDENCIES = ("git_guard/test_backend.py", "git_guard/test_relay.py", "git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
                 "git_guard/quiet-cases.json", "git_guard/test_guard.py", "git_guard/test_quiet.py",
                 "git_guard/test_lifecycle.py", "git_guard/test_issues.py", "quiet/runtime.test.cjs",
                 "quiet/electron.cjs", "quiet/probe.cjs", "quiet/web.cjs")
