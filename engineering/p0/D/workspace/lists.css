@@ -1,16 +1,16 @@
 /* Only the local combined trial loads this sheet. */
 .linkedTrial {
   --rail:296px;
-  /* Equal initial values are independent unless the same role is reused. */
+  /* Fallback before style-rules.js resolves inherited values. */
   --list-project:#494d51; --list-project-size:13.5px; --list-project-weight:500;
-  --list-selected:#494d51; --list-selected-size:13.5px; --list-selected-weight:530;
+  --list-selected:#494d51; --list-selected-size:13.5px; --list-selected-weight:500;
   --list-chat:#60666b; --list-chat-size:13.5px; --list-chat-weight:400;
-  --list-current:#494d51; --list-current-size:13.5px; --list-current-weight:530;
+  --list-current:#494d51; --list-current-size:13.5px; --list-current-weight:500;
   --list-task:#60666b; --list-task-size:13.5px; --list-task-weight:400;
-  --list-nav:#60666b; --list-nav-size:13.5px; --list-nav-weight:450;
-  --list-muted:#8f9397; --list-muted-size:12px; --list-muted-weight:480;
+  --list-nav:#60666b; --list-nav-size:13.5px; --list-nav-weight:400;
+  --list-muted:#8f9397; --list-muted-size:12px; --list-muted-weight:500;
   --list-faint:#8c9094; --list-faint-size:11.5px; --list-faint-weight:400;
-  --list-strong:#494d51; --list-strong-size:13.5px; --list-strong-weight:550;
+  --list-strong:#494d51; --list-strong-size:13.5px; --list-strong-weight:500;
   --list-text:#60666b; --list-text-size:12.5px; --list-text-weight:400;
   --list-status:#8f9397; --list-status-size:11.5px; --list-status-weight:400;
   --list-link:#1b3933; --list-link-size:12px; --list-link-weight:500;

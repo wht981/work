@@ -15,14 +15,24 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
 #stylePanel #compareStyles {color:var(--panel-accent);background:#f2f6f4}
 #stylePanel #compareStyles[aria-pressed=true] {background:var(--panel-accent);color:#fff}
 #stylePanel #hideStyles {padding:6px}
-#styleGroups {display:flex;gap:2px;flex:none;margin:0 16px 4px;padding:3px;background:#f2f3f3;border-radius:9px}
-#styleGroups button {flex:1;justify-content:center;padding:6px 1px;color:#697074;border-radius:6px}
-#styleGroups [aria-pressed=true] {background:white;box-shadow:0 1px 3px #0001;color:#263d37;font-weight:550}
-#stylePanel .roleBlock {padding:8px 0 13px}
-#stylePanel .roleBlock+.roleBlock {border-top:1px solid var(--panel-line);padding-top:14px}
-#stylePanel .colorLine label {font-weight:550;font-size:13px;color:#353a3d}
-#stylePanel .roleBlock .sizeLine {grid-template-columns:64px 1fr 52px}
-#stylePanel .roleHint {display:block;line-height:1.5;margin-top:4px;color:#777d80}
+#stylePanel #tuneBack {padding:5px;margin-left:-5px}
+#stylePanel #tuneBack .ic {width:15px;height:15px}
+#stylePanel .navBlock {margin-top:17px;border-top:1px solid var(--panel-line);padding-top:8px}
+#stylePanel .navBlock h3 {margin:8px 8px 3px;font-weight:450;color:#737a7b;font-size:12px}
+#stylePanel .tuneNav {width:100%;justify-content:flex-start;gap:12px;font-size:13px;padding:12px 8px}
+#stylePanel .tuneNav small {margin-left:auto;color:var(--panel-accent)}
+#stylePanel .tuneNav .ic {color:#686f70;width:16px;height:16px}
+#stylePanel .tuneNav .ic:last-child {color:#92989b;width:13px;height:13px}
+#stylePanel .roleHint {font-size:12px;line-height:1.6;margin:7px 0 15px;color:#717679}
+#styleTarget {width:100%;padding:9px;border-radius:8px;border:1px solid #dde2e0;color:#343d3a;font-size:13px;background:#fafbfa}
+#stylePanel .inherit {display:flex;align-items:center;justify-content:space-between;margin:10px 0 18px;border-top:1px solid var(--panel-line);padding-top:10px}
+#stylePanel .inherit button {color:var(--panel-accent);background:#f1f5f3}
+#stylePanel .inherit button:disabled {background:none;opacity:.55}
+#stylePanel #overrides button {margin:0 6px 6px 0;background:#f5f6f6}
+#stylePanel #overrides .ic {width:11px;height:11px}
+#stylePanel [data-clear] {padding:4px;color:var(--panel-accent)}
+#stylePanel [data-clear] .ic {width:14px;height:14px}
+#stylePanel [data-clear]:disabled {visibility:hidden}
 #stylePanel .tuneScroll {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 18px 12px;flex:1}
 #stylePanel .styleSample {border-radius:12px;padding:12px 14px;background:#f8f9f9;border:1px solid #eceeee;color:var(--list-text)}
 #stylePanel .styleSample div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -33,14 +43,14 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
 #stylePanel .styleSample span:nth-child(2) {color:var(--list-ref);font-size:var(--list-ref-size);font-weight:var(--list-ref-weight)}
 #stylePanel .styleSample span:last-child {color:var(--list-link);font-size:var(--list-link-size);font-weight:var(--list-link-weight);display:flex;align-items:center;gap:3px;margin-left:auto}
 #stylePanel .styleSample svg {width:13px;height:13px}
-#stylePanel h3 {font-size:13px;font-weight:560;color:#353a3d;gap:8px;margin:19px 0 7px}
+#stylePanel h3 {font-size:13px;font-weight:560;color:#353a3d;gap:8px;margin:3px 0 10px}
 #stylePanel h3:not(:first-child) {padding-top:16px;margin-top:12px;border-top:1px solid var(--panel-line)}
 #stylePanel small {font-size:11px;color:#797f81;font-weight:400}
 #stylePanel h3 small {margin-left:auto}
 #styleInputs[inert] {opacity:.48}
-#stylePanel :is(.colorLine,.sizeLine) {display:grid;align-items:center;gap:10px;font-size:12.5px;height:36px}
-#stylePanel .colorLine {grid-template-columns:22px 87px minmax(32px,1fr) 73px}
-#stylePanel .sizeLine {grid-template-columns:85px 1fr 52px}
+#stylePanel :is(.colorLine,.sizeLine) {display:grid;align-items:center;gap:8px;font-size:12.5px;height:44px}
+#stylePanel .colorLine {grid-template-columns:22px 32px minmax(32px,1fr) 73px 22px}
+#stylePanel .sizeLine {grid-template-columns:76px minmax(30px,1fr) 49px 22px}
 #stylePanel label {cursor:pointer;white-space:nowrap}
 #stylePanel input {min-width:0;width:100%;border-radius:6px;padding:0;margin:0}
 #stylePanel input[type=color] {height:22px;cursor:pointer;background:none;overflow:hidden;border-radius:6px}
@@ -52,7 +62,7 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
 #stylePanel output {text-align:right;color:#586063}
 #stylePanel input[type=range] {appearance:none;cursor:ew-resize;height:25px;accent-color:var(--panel-accent)}
 #stylePanel input[type=range]::-webkit-slider-runnable-track {height:3px;border-radius:3px;background:#dce2df}
-#stylePanel .colorLine input[type=range]::-webkit-slider-runnable-track {background:linear-gradient(90deg,#52595b,#e7e9ea)}
+#stylePanel :is(.colorLine input[type=range],#size-tone)::-webkit-slider-runnable-track {background:linear-gradient(90deg,#52595b,#e7e9ea)}
 #stylePanel input[type=range]::-webkit-slider-thumb {appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;border:1px solid #adb6b4;background:white;box-shadow:0 1px 2px #0002}
 #stylePanel input[type=range]:active::-webkit-slider-thumb {background:var(--panel-accent);border-color:var(--panel-accent)}
 #stylePanel :is(input,textarea):focus-visible {outline:2px solid #549782;outline-offset:1px}
@@ -80,10 +90,12 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
   #stylePanel {position:fixed;bottom:0;inset-inline:0;height:var(--tune-size);border:0;border-top:1px solid #dde2df;box-shadow:0 -4px 24px #15251e0a}
   #stylePanel :is(.tuneHead,.tuneFoot) {min-height:0;padding:5px 10px}
   #stylePanel .tuneScroll {padding:2px 14px 10px}
-  #styleGroups {margin:0 10px 2px}
-  #styleGroups button {padding:3px 1px}
-  #stylePanel .roleBlock {padding-top:0}
   #stylePanel .colorLine {gap:7px}
+  #stylePanel .navBlock {margin-top:8px}
+  #stylePanel .tuneNav {padding:8px}
+  #stylePanel .sizeLine {height:30px}
+  #stylePanel .roleHint {margin:5px 0}
+  #styleTarget {padding:6px}
   #stylePanel .styleSample {padding:5px 8px}
   #stylePanel h3 {margin:6px 0 3px}
   .tuning[data-shape=dock] #rail {height:calc(100dvh - var(--tune-size));width:100%}
@@ -93,7 +105,3 @@ body[data-side=right] #stylePanel {order:-1;border-left:0;border-right:1px solid
 }
 /* A moving slider must track the actual color without the default button fade. */
 .tuning #tree .session,.tuning #sheets nav button,.tuning .sectionHead .disclosure,.tuning #rowPreview button {transition-property:background-color}
-@media(min-width:781px) and (min-height:580px){
-  #stylePanel .styleSample {position:sticky;top:0;z-index:1;box-shadow:0 -18px white,0 6px white}
-  #tune-preview input {scroll-margin-top:135px}
-}

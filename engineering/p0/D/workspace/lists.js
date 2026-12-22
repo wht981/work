@@ -472,7 +472,7 @@
   function loadScript(src){
     const script=document.createElement('script');script.async=false;script.src=src;document.head.append(script);
   }
-  loadScript('preview.js');loadScript('trial.js');
+  loadScript('preview.js');loadScript('trial.js');loadScript('style-rules.js');
   // The inspector reads its defaults from the host stylesheet on first paint.
   if(style.sheet)loadScript('tuner.js');
   else style.addEventListener('load',()=>loadScript('tuner.js'),{once:true});

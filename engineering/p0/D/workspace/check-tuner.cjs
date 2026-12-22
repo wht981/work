@@ -35,97 +35,99 @@ async function check(p){
     assert.deepEqual(await by(id).evaluate(el=>['::before','::after'].map(p=>getComputedStyle(el,p).content)),['none','none']);
   }
   const selected='#project-1 .session.selected .clip',current='#trayRows button.entry[aria-current] strong';
-  const group=id=>by('[data-group="'+id+'"]').click();
-  const font=async s=>by(s).evaluate(el=>{
-    const css=getComputedStyle(el);return [css.color,css.fontSize,css.fontWeight];
-  });
+  const home=()=>by('#tuneBack').click(),group=id=>by('[data-view="'+id+'"]').click();
+  const select=id=>by('#styleTarget').selectOption(id);
   const range=async(id,key)=>by('#size-'+id).press(key);
-  const change=async (id,color,size,weight)=>{
-    await by('#hex-'+id).fill(color);
-    await range(id+'-size',size);await range(id+'-weight',weight);
-  };
+  const expectFont=async(s,values)=>assert.deepEqual(await by(s).evaluate(el=>{
+    const css=getComputedStyle(el);return [css.color,css.fontSize,css.fontWeight];
+  }),values,s);
   const normal='rgb(96, 102, 107)',dark='rgb(73, 77, 81)',edited='rgb(138, 103, 97)';
   const green='rgb(40, 121, 107)',blue='rgb(52, 93, 159)';
-  const regular=[normal,'13.5px','400'],active=[dark,'13.5px','530'];
-  const expectFont=async(s,values)=>assert.deepEqual(await font(s),values,s);
-  await expectFont(chat,regular);await expectFont(selected,active);await expectFont(project,[dark,'13.5px','500']);
-  await change('project','#28796B','End','Home');
-  await expectFont(project,[green,'18px','300']);await expectFont(chat,regular);await expectFont(selected,active);
-  await change('selected','#345D9F','Home','End');
-  await expectFont(selected,[blue,'10px','800']);await expectFont(chat,regular);
-  await change('chat','8a6761','End','End');
-  await expectFont(chat,[edited,'18px','800']);await expectFont(project,[green,'18px','300']);
-  await expectFont(selected,[blue,'10px','800']);
+  const regular=[normal,'13.5px','400'],active=[dark,'13.5px','500'];
+  assert.equal(await p.locator('#styleInputs input:visible').count(),4);
+  await expectFont(chat,regular);await expectFont(project,active);await expectFont(selected,active);
+  await range('tone','Home');assert.equal(await style(chat,'color'),'rgb(66, 72, 77)');
+  await by('[data-clear=tone]').click();await expectFont(chat,regular);
+  await range('emphasis','End');await expectFont(project,[dark,'13.5px','700']);
+  await expectFont(chat,regular);await by('[data-clear=emphasis]').click();
+  await group('text');await by('#hex-main').fill('#28796B');
+  await expectFont(chat,[green,'13.5px','400']);await expectFont(selected,active);
+  await by('#taskTab').click();await by(task).waitFor();
+  await expectFont(task,[green,'13.5px','400']);await expectFont(current,active);
+  await select('active');await by('#hex-active').fill('#345D9F');
+  await expectFont(current,[blue,'13.5px','500']);await by('#sessionTab').click();
+  await expectFont(selected,[blue,'13.5px','500']);await expectFont(project,active);
+  await by('#hex-active').press('Escape');await group('custom');
+  assert.equal(await by('#styleTarget').inputValue(),'chat');
   await by('#hex-chat').fill('#xx');assert.equal(await by('#hex-chat').getAttribute('aria-invalid'),'true');
-  await by('#hex-chat').press('Enter');assert.equal(await by('#hex-chat').inputValue(),'#8A6761');
-  const slider=by('[data-field=chat] input[type=range]');
+  await by('#hex-chat').press('Enter');assert.equal(await by('#hex-chat').inputValue(),'#28796B');
+  const slider=by('.colorLine input[type=range]');
   await slider.press('Home');assert.equal(await style(chat,'color'),'rgb(0, 0, 0)');
   await slider.press('End');assert.equal(await style(chat,'color'),'rgb(255, 255, 255)');
-  await by('[data-field=chat] input[type=color]').evaluate(el=>{
+  await by('.colorLine input[type=color]').evaluate(el=>{
     el.value='#8a6761';el.dispatchEvent(new Event('input',{bubbles:true}));
   });
-  await by('#compareStyles').click();await expectFont(chat,regular);await expectFont(selected,active);
-  await by('#compareStyles').click();await expectFont(chat,[edited,'18px','800']);
-  await group('tasks');await by(task).waitFor();
-  await expectFont(task,regular);await expectFont(current,active);
-  await change('current','#28796B','End','Home');await expectFont(task,regular);
-  await change('task','#345D9F','Home','End');
-  await expectFont(current,[green,'18px','300']);await expectFont(task,[blue,'10px','800']);
-  await by('#sessionTab').click();await by('#hex-chat').waitFor();
-  await expectFont(chat,[edited,'18px','800']);await expectFont(selected,[blue,'10px','800']);
-  await group('shared');
-  const heading='#tree .disclosure',time='#project-1 .session small',nav='#sessionSheet nav button';
-  await expectFont(heading,['rgb(143, 147, 151)','12px','480']);
-  await expectFont(time,['rgb(140, 144, 148)','11.5px','400']);
-  await change('muted','#28796B','End','Home');await change('nav','#345D9F','End','End');
-  await change('faint','#8A6761','Home','Home');
-  await expectFont(heading,[green,'18px','300']);await expectFont(nav,[blue,'18px','800']);
-  await expectFont(time,[edited,'10px','300']);
-  await group('preview');
-  assert.equal(await by('#hex-ref').inputValue(),'#41658D');
-  assert.equal(await by('#hex-link').inputValue(),'#1B3933');
-  for(const [id,selector] of Object.entries({text:'p',strong:'strong',status:'span',link:'span:last-child',ref:'span:nth-child(2)'})){
-    await change(id,'#8A6761','End','Home');
-    await expectFont('.styleSample '+selector,[edited,'18px','300']);
-  }
-  await expectFont('.styleSample time',[edited,'10px','300']);
-  await expectFont(heading,[green,'18px','300']);
-  await group('spacing');
-  assert.equal(await style('#tree .children','marginBottom'),'3px');
-  assert.equal(await style('#tree .listSection','paddingTop'),'6px');
-  await range('project-height','End');await range('project-gap','End');
-  assert.equal(await style('#tree .children','marginBottom'),'16px');
+  await expectFont(chat,[edited,'13.5px','400']);
+  await home();await range('font','End');await range('density','End');
+  await expectFont(chat,[edited,'16px','400']);await expectFont(selected,[blue,'16px','500']);
+  await expectFont(project,[dark,'16px','500']);
+  await group('text');await by('#hex-main').fill('#345D9F');
+  await expectFont(chat,[edited,'16px','400']);await home();
+  await group('custom');await range('chat-weight','End');await range('chat-height','Home');
+  await expectFont(chat,[edited,'16px','800']);await select('task');await by(task).waitFor();
+  await expectFont(task,[blue,'16px','400']);
+  assert.equal(await style('#trayRows button.entry','minHeight'),'42px');
+  await by('[data-part=chat]').click();await by(chat).waitFor();
+  assert.equal(await style('#project-1 .session','minHeight'),'28px');
   assert.equal(await style('#tree .work-project [data-action=toggle]','minHeight'),'42px');
-  assert.equal(await style('#project-1 .session','minHeight'),'31px');
+  await by('[data-clear=chat]').click();await expectFont(chat,[blue,'16px','800']);
+  await by('#inheritAll').click();await expectFont(chat,[blue,'16px','400']);
+  assert.equal(await style('#project-1 .session','minHeight'),'42px');
+  await select('project');await range('project-weight','Home');await expectFont(project,[dark,'16px','300']);
+  await by('#compareStyles').click();await expectFont(chat,regular);await expectFont(project,active);
+  await by('#compareStyles').click();await expectFont(project,[dark,'16px','300']);
+  await home();await group('spacing');
   for(const end of [false,true]){
-    for(const id of ['chat-height','section','pad','gap','nav-height'])await range(id,end?'End':'Home');
+    for(const id of ['section','pad','gap','project-gap'])await range(id,end?'End':'Home');
     await align(end?26:12,end?14:4);
-    assert.equal(await style('#project-1 .session','minHeight'),end?'42px':'28px');
+    assert.equal(await style('#tree .children','marginBottom'),end?'16px':'0px');
   }
-  await by('#taskTab').click();await by(task).waitFor();
-  assert.equal(await style('#trayRows button.entry','minHeight'),'31px');
-  await range('task-height','Home');assert.equal(await style('#trayRows button.entry','minHeight'),'28px');
-  await by('#resetStyles').click();await expectFont(task,regular);
-  await by('#resetStyles').click();await expectFont(task,[blue,'10px','800']);
+  await home();await group('actions');await select('reference');
+  await by('#hex-reference').fill('8A6761');await range('reference-size','End');
+  await expectFont('.styleSample span:nth-child(2)',[edited,'18px','400']);
+  await by('#resetStyles').click();await expectFont(chat,regular);
+  await by('#resetStyles').click();await expectFont(chat,[blue,'16px','400']);
   await p.reload();await by('#stylePanel').waitFor();await by(project).waitFor();
-  await expectFont(chat,[edited,'18px','800']);await align(26,14);
+  await expectFont(project,[dark,'16px','300']);await align(26,14);
   await by('#exportStyles').click();
   const data=await by('#downloadStyle').evaluate(el=>JSON.parse(decodeURIComponent(el.href.split(',')[1])));
-  assert.equal(Object.keys(data).length,47);assert.equal(data['普通会话颜色'],'#8A6761');
-  assert.equal(data['项目名字号'],'18px');assert.equal(data['选中会话字重'],800);
-  assert.equal(data['任务行高'],'28px');assert.equal(data['会话行高'],'42px');
-  assert.ok(await by('#styleText').evaluate(el=>el.selectionStart===0&&el.selectionEnd===el.value.length&&el.value.split('\n').length===47));
-  await p.keyboard.press('Escape');await by('#hex-chat').waitFor();
+  assert.equal(Object.keys(data['实际样式']).length,47);
+  assert.equal(data['实际样式']['普通会话颜色'],'#345D9F');
+  assert.equal(data['共用调整']['主要内容颜色'],'#345D9F');
+  assert.deepEqual(data['组件微调'],{'项目名字重':300});
+  assert.ok(await by('#styleText').evaluate(el=>el.selectionStart===0&&el.selectionEnd===el.value.length&&el.value.includes('项目名字重')));
+  await p.keyboard.press('Escape');await by('#size-font').waitFor();
   await by('#hideStyles').click();await by('#stylePanel').waitFor({state:'hidden'});
+  if(width===1270){
+    await p.evaluate(()=>{
+      sessionStorage.removeItem('work.d24.list-trial.appearance');
+      sessionStorage.setItem('work.d23.list-trial.appearance',JSON.stringify({chat:'#28796B','selected-weight':530,pad:20,task:'broken'}));
+    });
+    await p.reload();await by('#stylePanel').waitFor();await by(project).waitFor();
+    await expectFont(chat,regular);
+    await group('custom');await by('#restorePrevious').click();await expectFont(chat,[green,'13.5px','400']);
+    await expectFont(selected,active);await align(20,8);
+    await by('#resetStyles').click();await expectFont(chat,regular);
+  }
   await go('trial.html');await by('#tuneStyle').waitFor({state:'attached'});
   assert.ok(await by('#stylePanel').isHidden());
   if(width>780){
     await by('#tuneStyle').click();await by('#stylePanel').waitFor();
-    await by('#styleInputs input[type=text]:visible').press('Escape');assert.ok(await by('#stylePanel').isHidden());
+    await by('#size-font').press('Escape');assert.ok(await by('#stylePanel').isHidden());
   }
   await go('index.html');assert.equal(await p.locator('#tuneStyle,#stylePanel').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS',width,'alignment, tabs, 13 independent text roles, 8 spacing controls, compare, undo, reload, export payload, stable isolation');
+  console.log('PASS',width,'alignment, 4 basics, shared styles, property overrides, inheritance, compare, undo, reload, export payload, stable isolation');
 }
 (async()=>{
   assert.ok(process.env.WORK_TEST_ROOT&&process.env.WORK_QUIET==='1');
