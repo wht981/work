@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>任务列表 · 适配窄窗任务布局</title>
+  <title>任务列表 · 分任务与工单</title>
   <link rel="stylesheet" href="row.css">
   <script src="row.js" defer></script>
 </head>
@@ -26,53 +26,86 @@
     </article>
   </main>
 
-  <aside id="rail" aria-label="任务列表">
-    <div class="handle"><i class="face" aria-hidden="true"></i><span>Director</span><small>本地模拟</small></div>
-    <div class="tabs">
-      <div class="tab"><i data-icon="tasks"></i>任务列表</div>
-      <select id="scope" aria-label="按项目查看">
-        <option value="all">全部项目</option>
-        <option>Work</option>
-        <option>论文阅读</option>
-        <option>Atlas</option>
-        <option value="none">无项目</option>
+  <aside id="rail" aria-label="Director">
+    <div class="handle">
+      <i class="face" aria-hidden="true"></i><small>本地模拟</small>
+      <select id="layout" aria-label="分任务展示方式">
+        <option value="drill">原栏下钻</option>
+        <option value="inline">行下展开</option>
+        <option value="side">侧边展开</option>
+      </select>
+      <select id="metadata" aria-label="任务行小字显示方式">
+        <option value="peek">工单按需</option>
+        <option value="always">常显工单</option>
+        <option value="compact">仅标题</option>
       </select>
     </div>
-    <section>
-      <div class="trayTop"><i data-icon="tray"></i>待我处理 <span id="count">1</span></div>
+    <div class="tabs" role="tablist" aria-label="切换列表">
+      <button class="tab" id="sessionTab" role="tab" aria-controls="sessions" aria-selected="false" tabindex="-1"><i data-icon="chat"></i>会话列表</button>
+      <button class="tab" id="taskTab" role="tab" aria-controls="tasks" aria-selected="true"><i data-icon="tasks"></i>任务列表</button>
+    </div>
+    <section id="sessions" role="tabpanel" aria-labelledby="sessionTab" hidden>
+      <div class="trayTop">最近会话 <small>本地节选</small></div>
+      <div id="chats"></div>
+    </section>
+    <section id="tasks" role="tabpanel" aria-labelledby="taskTab">
+      <div class="trayTop"><i data-icon="tray"></i>待我处理 <span id="count">1</span>
+        <select id="scope" aria-label="按项目查看">
+          <option value="all">全部项目</option>
+          <option>Work</option>
+          <option>论文阅读</option>
+          <option>Atlas</option>
+          <option value="none">无项目</option>
+        </select>
+      </div>
       <div id="rows">
-        <div id="task42" class="entry lead" tabindex="0" role="group" data-project="Work" data-clients="Codex OpenCode">
-          <i class="state" aria-hidden="true">•</i>
-          <span class="lines"><strong>确定输入框的回车行为</strong><small class="hint">回车发送，还是换行？</small></span>
+        <div id="parent">
+          <button id="task42" class="entry lead" data-issue="128" data-project="Work" data-clients="Codex OpenCode">
+            <i class="state" aria-hidden="true">•</i>
+            <span class="lines"><strong>确定输入框的回车行为</strong><small class="hint">发送还是换行？</small></span>
+          </button>
+          <button id="childrenToggle" aria-label="8 项分任务" title="查看分任务" aria-expanded="false" aria-controls="children">8 项<i data-icon="right"></i></button>
         </div>
-        <button id="task46" class="entry" aria-haspopup="dialog" aria-controls="result" data-project="Work" data-clients="OpenCode">
+        <button id="task46" class="entry" data-issue="136" data-project="Work" data-clients="OpenCode">
           <i id="signal" class="running" aria-hidden="true"></i>
           <span class="lines"><strong>适配窄窗任务布局</strong><small id="hint" class="hint"></small></span>
-          <span class="action" aria-hidden="true"><span id="verb">查看</span><i data-icon="right"></i></span>
+          <span class="action" aria-hidden="true"><i data-icon="right"></i></span>
         </button>
-        <div class="entry" tabindex="0" role="group" data-project="论文阅读" data-clients="Codex">
+        <button id="study" class="entry" data-project="论文阅读" data-clients="Codex">
           <i class="running" aria-hidden="true"></i>
           <span class="lines"><strong>对照主动回忆研究</strong><small class="hint">正在对比样本和延迟测验</small></span>
-        </div>
-        <div class="entry" tabindex="0" role="group" data-project="Atlas" data-clients="OpenCode">
+        </button>
+        <button id="search" class="entry" data-issue="37" data-project="Atlas" data-clients="OpenCode">
           <i class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>保留搜索页筛选条件</strong><small class="hint">正在验证返回搜索页后的筛选项</small></span>
-        </div>
-        <div class="entry" tabindex="0" role="group" data-clients="Codex">
+          <span class="lines"><strong>保留搜索页筛选条件</strong><small class="hint">返回时还保留筛选吗？</small></span>
+        </button>
+        <button id="weekend" class="entry" data-clients="Codex">
           <i class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>整理周末阅读清单</strong><small class="hint">正在挑选视觉注意力的相关阅读</small></span>
-        </div>
+          <span class="lines"><strong>整理周末阅读清单</strong><small class="hint">正在挑选注意力研究</small></span>
+        </button>
       </div>
       <footer><span>适配窄窗任务布局</span><button id="simulate"></button></footer>
     </section>
   </aside>
 
-  <dialog id="result" aria-labelledby="heading">
-    <div class="bar"><button id="back" autofocus><i data-icon="left"></i>返回列表</button><small>本地模拟</small></div>
+  <section id="children" aria-labelledby="parentTitle" hidden>
+    <div class="subbar">
+      <button id="up"><i data-icon="left"></i>任务列表</button>
+      <small id="subcount">8 项分任务</small>
+    </div>
+    <strong id="parentTitle">确定输入框的回车行为</strong>
+    <div id="subrows"></div>
+    <button id="more" hidden>显示其余 5 项</button>
+  </section>
+
+  <section id="result" aria-labelledby="heading" hidden>
+    <div class="bar"><button id="back"><i data-icon="left"></i>返回列表</button><small>本地模拟</small></div>
     <div class="body">
       <small id="version"></small>
       <h2 id="heading">适配窄窗任务布局</h2>
       <p id="summary"></p>
+      <p id="origin"></p>
+      <button id="parentLink" hidden>回到父任务</button>
       <div id="delivery" hidden>
         <div class="sizes" role="group" aria-label="试看列表宽度">
           <button id="size320" aria-pressed="true">320 px</button>
@@ -93,6 +126,6 @@
         <small>查看不会自动通过验收。</small>
       </div>
     </div>
-  </dialog>
+  </section>
 </body>
 </html>
