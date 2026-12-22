@@ -45,6 +45,7 @@ const entries = [
   {id:'weekend', title:'整理周末阅读清单', clients:['Codex'], hint:'正在挑选注意力研究'}
 ].map(props => taskRow.create(props))
 $('parent').prepend(entries[0])
+$('task42').querySelector('strong').id = 'parentTitle'
 $('rows').append(...entries.slice(1))
 const row = $('task46')
 const result = $('result')
@@ -102,7 +103,6 @@ $('brief').onkeydown = event => {
 const children = $('children')
 const toggle = $('childrenToggle')
 const rows = $('rows')
-const wide = matchMedia('(min-width: 960px)')
 const narrow = matchMedia('(max-width: 740px)')
 const subtasks = [
   ['核对中文候选词上屏','进行中','Codex','正在复核事件顺序','候选词确认时，回车只用于上屏。正在复核事件顺序。',{issue:'129'}],
@@ -196,7 +196,7 @@ function returnToRow() {
   $('rail').inert = false
   if ($('chats').contains(current)) current.removeAttribute('aria-current')
   current = null
-  const target = [anchor, toggle, $('up'), $('scope'), $('sessionTab')]
+  const target = [anchor, toggle, $('scope'), $('sessionTab')]
     .find(control => control.getClientRects().length)
   target.focus({preventScroll:true})
   if (passage) getSelection().setBaseAndExtent(...passage)
@@ -228,47 +228,34 @@ function syncCurrentChild() {
   }
 }
 let savedScroll
+function setExpandedBranch(expanded) {
+  children.hidden = !expanded
+  toggle.setAttribute('aria-expanded',expanded)
+  toggle.title = expanded ? '收起分任务' : '展开分任务'
+  syncCurrentChild()
+}
 function closeChildren(restore = true) {
   if (children.hidden) return
-  children.hidden = true
-  $('rail').after(children)
-  toggle.setAttribute('aria-expanded','false')
-  $('tasks').classList.remove('drilled')
-  document.body.removeAttribute('data-mode')
-  syncCurrentChild()
+  setExpandedBranch(false)
   rows.scrollTop = savedScroll
   if (restore) {
-    // A previously clipped title now shares its slot with the selected child.
     if ($('parent').querySelector('[data-part=child]')) {
       $('parent').scrollIntoView({block:'nearest'})
     }
     toggle.focus({preventScroll:true})
   }
 }
-function showChildren(focus = true) {
-  const previous = document.activeElement
-  const list = $('subrows')
-  const offset = list.scrollTop
-  if (children.hidden) savedScroll = rows.scrollTop
-  document.body.dataset.mode = wide.matches ? 'side' : 'narrow'
-  $('tasks').classList.toggle('drilled',!wide.matches)
-  if (wide.matches) $('rail').after(children)
-  else $('tasks').append(children)
-  children.hidden = false
-  syncCurrentChild()
-  toggle.setAttribute('aria-expanded','true')
-  if (wide.matches) rows.scrollTop = savedScroll
-  const selected = list.querySelector('[aria-current]')
-  list.scrollTop = focus && !selected ? 0 : offset
-  const target = focus ? selected || $('up') : previous
-  if (children.contains(target)) {
-    target.focus({preventScroll:true})
-    if (list.contains(target)) target.scrollIntoView({block:'nearest'})
-  }
+function showChildren() {
+  savedScroll = rows.scrollTop
+  setExpandedBranch(true)
+  const selected = children.querySelector('[aria-current]')
+  const target = selected || toggle
+  target.focus({preventScroll:true})
+  // Keep the first child clear of the sticky parent after a partial scroll.
+  const first = selected || subitems[0]
+  first.scrollIntoView({block:'nearest'})
 }
 toggle.onclick = () => children.hidden ? showChildren() : closeChildren()
-$('up').onclick = () => closeChildren()
-wide.onchange = () => { if (!children.hidden) showChildren(false) }
 
 const tabs = [$('sessionTab'),$('taskTab')]
 let taskScroll = 0

@@ -1,6 +1,6 @@
 ;(function () {
   'use strict'
-  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T7') return
+  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T8') return
 
   const css = `
 .entry, .entry * { box-sizing:border-box }
@@ -152,5 +152,5 @@
     }
     return update(button,{status,hint,lead,density,hideProject:false})
   }
-  window.WorkTaskRow = {api:1,revision:'T7',css,create,update}
+  window.WorkTaskRow = {api:1,revision:'T8',css,create,update}
 })()

@@ -50,22 +50,18 @@
         </select>
       </div>
       <div id="rows">
-        <div id="parent">
-          <button id="childrenToggle" aria-label="8 项分任务" title="查看分任务" aria-expanded="false" aria-controls="children">8 项<i data-icon="right"></i></button>
+        <div id="branch">
+          <div id="parent">
+            <button id="childrenToggle" aria-label="8 项分任务" title="展开分任务" aria-expanded="false" aria-controls="children">8 项<i data-icon="right"></i></button>
+          </div>
+          <div id="children" role="group" aria-labelledby="parentTitle" hidden>
+            <div id="subrows"></div>
+          </div>
         </div>
       </div>
       <footer><span>适配窄窗任务布局</span><button id="simulate"></button></footer>
     </section>
   </aside>
-
-  <section id="children" aria-labelledby="parentTitle" hidden>
-    <div class="subbar">
-      <button id="up"><i data-icon="left"></i>任务列表</button>
-      <small id="subcount">8 项分任务</small>
-    </div>
-    <strong id="parentTitle">确定输入框的回车行为</strong>
-    <div id="subrows"></div>
-  </section>
 
   <section id="result" aria-labelledby="heading" hidden>
     <div class="bar"><button id="back"><i data-icon="left"></i>返回列表</button><small>本地模拟</small></div>

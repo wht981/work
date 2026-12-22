@@ -32,7 +32,7 @@ async function checkProvider(page) {
       getComputedStyle(item).boxShadow,getComputedStyle(item.querySelector('.change')).opacity]
   })
   const literal = '<span>文字</span>'
-  assert.deepEqual(values,[1,'T7','BUTTON','button',246,literal,literal,literal,'已暂缓',0,'none','1'])
+  assert.deepEqual(values,[1,'T8','BUTTON','button',246,literal,literal,literal,'已暂缓',0,'none','1'])
   const byId = id => page.locator('#'+id)
   assert.equal(await byId('plain').locator('.harness,.github').count(),0)
   assert.match(await byId('plain').getAttribute('aria-label'),/等待回复/)
@@ -89,9 +89,9 @@ async function run(page) {
   await exposed('task42',1)
   await exposed('task46',0)
   assert.ok(await at('task42').locator('.issue').isVisible())
-  const projects = () => page.locator('#rows .entry:not([hidden]) .project').allInnerTexts()
+  const projects = () => page.locator('#rows .entry:visible .project').allInnerTexts()
   assert.deepEqual(await projects(),['Work','Work','论文阅读','Atlas',''])
-  assert.deepEqual(await page.locator('#rows .entry .harness').evaluateAll(icons =>
+  assert.deepEqual(await page.locator('#rows .entry:visible .harness').evaluateAll(icons =>
     icons.map(icon => icon.getAttribute('aria-label'))),
     ['Codex','OpenCode','OpenCode','Codex','OpenCode','Codex'])
   assert.match(await row.getAttribute('aria-label'),/进行中.*Work.*OpenCode/)
@@ -212,7 +212,6 @@ async function run(page) {
   assert.equal(await page.locator('.entry:visible .harness').count(),1)
   await at('scope').selectOption('all')
   assert.equal(await at('count').innerText(),'2')
-  const mode = () => page.evaluate(() => document.body.dataset.mode)
   const open = () => at('childrenToggle').getAttribute('aria-expanded')
   const checkRow = async () => {
     const overflow = await page.locator('#rows button:visible, #subrows button:visible, .handle, .tabs').evaluateAll(nodes =>
@@ -284,8 +283,15 @@ async function run(page) {
   }
   const original = await location()
   await openAtCenter()
-  assert.equal(await mode(),width >= 960 ? 'side' : 'narrow')
-  await focus('up')
+  assert.ok(await at('parent').evaluate(el => el.nextElementSibling?.id === 'children'
+    && el.closest('#rows') === document.getElementById('children').closest('#rows')),
+    '分任务必须紧跟父任务，并共用任务列表')
+  assert.ok(await at('parent').isVisible())
+  assert.ok(await at('scope').isVisible())
+  assert.ok(await at('task46').isVisible())
+  assert.equal(await at('result').isVisible(),false)
+  assert.equal(await open(),'true')
+  await focus('childrenToggle')
   assert.deepEqual(await selected(),['study'])
   assert.match(await at('sub2').getAttribute('aria-label'),/未知/)
   assert.equal(await page.locator('#subrows .harness').count(),8)
@@ -311,7 +317,7 @@ async function run(page) {
   assert.match(await at('origin').innerText(),/已合并.*#133/)
   await key('Escape')
   await focus('sub4')
-  await at('up').focus()
+  await at('childrenToggle').focus()
   await page.mouse.move(1,1)
   await exposed('sub4',1)
   await shot('children')
@@ -329,7 +335,7 @@ async function run(page) {
   await shot('folded-merge')
   await key('Space')
   await focus('sub4')
-  await at('up').focus()
+  await at('childrenToggle').focus()
   await key('Tab')
   await focus('sub0')
   assert.equal(await at('sub0').locator('.issue').innerText(),'#129')
@@ -346,19 +352,33 @@ async function run(page) {
   assert.match(await at('version').innerText(),/WK-42/)
   await key('Escape')
   await focus('sub0')
-  await at('up').click()
+  await at('childrenToggle').click()
   await focus('childrenToggle')
 
   await openAtCenter()
-  assert.equal(await mode(),width >= 960 ? 'side' : 'narrow')
-  if (width >= 960) {
-    const rail = await at('rail').boundingBox()
-    assert.equal((await at('children').boundingBox()).x - rail.x - rail.width,6)
+  assert.ok(await at('parent').isVisible())
+  assert.ok(await at('scope').isVisible())
+  assert.ok(await at('task46').isVisible())
+  assert.equal(await at('result').isVisible(),false)
+  assert.equal(await open(),'true')
+  const inline = async () => {
+    const bounds = await page.evaluate(() => {
+      const rect = id => document.getElementById(id).getBoundingClientRect()
+      return [rect('sub0').top - rect('parent').bottom, rect('sub0').left - rect('parent').left,
+        rect('task46').top - rect('sub7').bottom,rect('sub7').right - rect('parent').right,
+        document.getElementById('brief').scrollTop,document.getElementById('subrows').scrollTop]
+    })
+    assert.ok(Math.abs(bounds[0]) < 1 && bounds[1] > 0 && bounds[2] >= 0 && bounds[2] < 8 && bounds[3] <= 0,JSON.stringify(bounds))
+    assert.equal(bounds[4],start[0])
+    assert.equal(bounds[5],0)
   }
+  await inline()
   assert.equal(await page.locator('#subrows button:visible').count(),8)
   await checkRow()
   await shot('expanded')
   await at('sub7').scrollIntoViewIfNeeded()
+  assert.ok(await at('parent').evaluate(el =>
+    el.getBoundingClientRect().top >= document.getElementById('rows').getBoundingClientRect().top - 1))
   const subPosition = () => page.evaluate(() => ['rows','subrows','brief'].map(id => document.getElementById(id).scrollTop))
   const last = await subPosition()
   await at('sub7').click()
@@ -393,8 +413,9 @@ async function run(page) {
   assert.deepEqual(await page.locator('#subrows button').evaluateAll(items => items.map(b=>b.id)),
     Array.from({length:8},(_,i) => 'sub'+i))
   assert.ok(await at('sub7').evaluate(el => {
-    const item = el.getBoundingClientRect(), list = el.parentElement.getBoundingClientRect()
-    return item.top >= list.top && item.bottom <= list.bottom + 1
+    const item = el.getBoundingClientRect(), list = el.closest('#rows').getBoundingClientRect()
+    return item.top >= document.getElementById('parent').getBoundingClientRect().bottom - 1 &&
+      item.bottom <= list.bottom + 1
   }))
   await at('sub2').click()
   if (width >= 960) {
@@ -403,7 +424,7 @@ async function run(page) {
     await key('Escape')
   } else {
     await key('Escape')
-    await at('up').click()
+    await at('childrenToggle').click()
   }
   assert.ok(await at('sub2').isVisible())
   assert.match(await at('sub2').getAttribute('aria-label'),/未知/)
@@ -419,10 +440,7 @@ async function run(page) {
   assert.deepEqual(await selected(),['task42'])
   assert.equal(await at('sub2').isVisible(),false)
   await at('childrenToggle').click()
-  if (width < 960) {
-    assert.ok(!await at('scope').isVisible())
-    await at('up').click()
-  }
+  assert.ok(await at('scope').isVisible())
   await at('scope').selectOption('Atlas')
   assert.equal(await open(),'false')
   assert.equal(await at('parent').isVisible(),false)
@@ -435,14 +453,14 @@ async function run(page) {
   if (width === 1200) {
     await at('sub7').focus()
     await page.setViewportSize({width:959,height:680})
-    await page.waitForFunction(() => document.body.dataset.mode === 'narrow')
+    assert.ok(await at('parent').isVisible())
     await focus('sub7')
     await page.setViewportSize({width:1200,height:820})
-    await page.waitForFunction(() => document.body.dataset.mode === 'side')
+    assert.ok(await at('scope').isVisible())
     await focus('sub7')
   }
   assert.equal(await page.locator('#children:visible').count(),1)
-  await at('up').click()
+  await at('childrenToggle').click()
   // A folded item must fit next to the independent disclosure target.
   for (let i = 0; i < 8; i++) {
     await at('childrenToggle').click()
@@ -466,7 +484,7 @@ async function run(page) {
   assert.equal(await page.locator('#parent .entry').count(),1)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width)
   assert.deepEqual(errors,[])
-  console.log(width,'任务切换、工单、分任务收起定位、键鼠、交付与原位返回通过，外部请求 0')
+  console.log(width,'任务切换、工单、行下展开与收起定位、键鼠、交付与原位返回通过，外部请求 0')
 }
 
 async function main() {
