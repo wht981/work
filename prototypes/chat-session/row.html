@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Work · 会话行试样</title>
+  <title>Work · 会话列表</title>
   <link rel="stylesheet" href="row.css">
   <script src="session-row.js" defer></script>
   <script src="row.js" defer></script>
@@ -20,11 +20,42 @@
       </select>
     </header>
     <section aria-labelledby="project">
+      <div class="tools">
+        <div class="search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="m12 12 5 5"/></svg>
+          <input id="search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off">
+        </div>
+        <div class="create">
+          <button id="new" title="新建 Director 对话" aria-label="新建 Director 对话">＋ 新建</button>
+          <button id="choose" aria-label="选择新建对话的对象" aria-expanded="false" aria-controls="choices">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+          </button>
+          <div id="choices" hidden role="group" aria-label="新建对话">
+            <button>Director</button><button>Codex</button><button>OpenCode</button>
+          </div>
+        </div>
+      </div>
       <h2 id="project">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6V4a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 2h16"/></svg>
         Work
       </h2>
-      <div id="rows"></div>
+      <div id="rows">
+        <div id="created"></div>
+        <div id="branch">
+          <div id="parent">
+            <button id="resume" hidden></button>
+            <button id="toggle" aria-controls="delegates" aria-expanded="false">
+              <span>3 项</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"/></svg>
+            </button>
+          </div>
+          <div id="delegates" role="group" aria-label="可接续的委托会话" inert>
+            <div id="children"></div>
+          </div>
+        </div>
+        <div id="pinned"></div>
+        <div id="recent"></div>
+        <small id="empty" hidden>没有匹配的会话</small>
+      </div>
     </section>
     <footer><small>本地模拟</small><button id="simulate" type="button">模拟后台回复</button></footer>
   </aside>
@@ -35,7 +66,7 @@
       <div id="messages"></div>
       <label for="draft">草稿</label>
       <textarea id="draft" rows="3" placeholder="想做点什么？" spellcheck="false"></textarea>
-      <small class="help">Esc 回到当前行，↑ ↓ 浏览，Enter 切换。草稿仅保留在本页。</small>
+      <small class="help">Esc 回到列表，↑ ↓ 浏览，← → 收展委托，Enter 进入对话。</small>
     </article>
   </main>
 </body>

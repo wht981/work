@@ -10,7 +10,7 @@
     "prototypes/chat-session/"
   ],
   "depends": [],
-  "evidence": "D3 SessionRow S1 入口 prototypes/chat-session/row.html，R2 保留。当前规范 9e88d9b。quiet test 6 项、e2e、visual 两入口通过，无头 Chrome 159.0.8154.113 验证键鼠、反向选区、组合、后台更新、独立 ShadowRoot、重复加载、320/390 窄窗与减少动效。页面外部请求 0。git work test 41+2、quality 通过。",
-  "risks": "仅合成数据和静态项目标题。未测 #9 实际集成、系统输入法、真实触控、读屏、其他浏览器和真实执行环境。",
-  "next": "按 HANDOFF.md 试 Esc、方向键与 Enter 切回原草稿。#9 可按 ui/SessionRow.json 登记来源并接入试验版，独立审查与本人验收待进行。"
+  "evidence": "D3 Chat List / SessionRow S2 在 prototypes/chat-session/row.html。R2 独立入口保留。quiet test 6 项、e2e 和 visual 双入口通过。无头 Chrome 159.0.8154.113 在 1200、390、320 验证连续收展、键鼠定位、反向选区、同一按钮固定与撤回、搜索、新建及后台更新，独立 ShadowRoot、重复加载、零外部请求。主线规范 9e88d9b，git work test 41+2、quality 通过。",
+  "risks": "单个静态项目、单层委托、页内合成数据，刷新重置。未测真实服务、系统输入法、触控、读屏、其他浏览器和 #9 实际联试。",
+  "next": "按 HANDOFF.md 试交互体验与协调的 3 项、固定和重开。#9 可读取 ui/SessionRow.json 和 API 1 的 S2，按范围复核。独立审查与本人验收待进行。"
 }

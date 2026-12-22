@@ -1,3 +1,26 @@
+# D3 · Chat List 与 SessionRow S2
+
+[会话列表](row.html) · [R2 对话与路由](index.html) · [可复用会话行](session-row.js) · [来源记录](ui/SessionRow.json)
+
+1. 在「交互体验与协调」草稿中选几个字，点右侧「3 项」。在同一区域展开 TaskRow、ProjectRow 和 SessionRow，正文焦点与选区应保持原状。进入 SessionRow 写半句，收起后仍可见「当前 · SessionRow」。重开可接着写。点 Director 标题回到原选区。
+2. 悬浮或聚焦一条委托，点图钉，收起来源。固定项可直接进入，正文保留来源。再点图钉回原位置。搜索「ProjectRow」按 Enter 可从收起状态进入。点「＋ 新建」默认建 Director 对话，旁边下拉直接建 Codex 或 OpenCode。
+
+## 边界与接入
+
+- 分支 `research/25-chat-session`，工作树 `/Users/hotan/.codex/worktrees/d-chat-session/work`。S1 `8b45f0d` 上续作。基线 `ea649bc`，本轮联网核对主线规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。只读对照 #23 T8 `94c7b2b` 的原位展开与 44 像素行，#9 D17 的来源格式。
+- 原入口升级到 S2。经典脚本 `window.WorkSessionRow` 保持 `api:1`、`css`、`create(props)`、`update(button, patch)`，`revision` 为 `S2`。新增可选字符串 `identity` 表示 Director、Codex 或 OpenCode 入口，图标仅取白名单。未提供时沿用原有状态图形。`clients` 仍表示对话关联的零个或多个执行环境，不能据此推断下次执行。宿主可继续用 S1 参数与 ShadowRoot 接入。所有密度正常行高 44 像素。
+- 列表的排序、新建、搜索、折叠和固定在 [row.js](row.js) 内。宿主把标题和计数分成独立按钮，悬浮或聚焦计数时用 `data-reveal` 显示摘要。收起当前委托时用 `data-folded` 把来源标题和独立的当前入口各放在 22 像素内。按剩余的未固定委托计数。固定会移动原按钮，沿用同一份正文、草稿和选区。取消后按原顺序放回。三项全固定后隐藏空组计数。列表仅展示可接续的对话，模拟运行只更新所属行。
+- ↑ ↓、Home、End 移动浏览焦点，Enter 或空格激活标题或计数。来源行按 → 展开，已展开时进入第一项。编辑区 Esc 回当前行，再按 Esc 或 ← 收起并聚焦计数。再次展开优先定位当前委托。收起后的当前入口也可直接进入。输入法组合期间不截获 Esc。搜索按标题、身份、环境、状态或「草稿」匹配，Esc 清除，未创建任何真实执行。减少动效时立即收展。
+- #9 可沿用原 `watch` 的 row.html、row.js、row.css 与 session-row.js。每次变更同步维护 ui/SessionRow.json，确认仅按本人针对具体版本的结论另记。S2 未经本人验收或独立审查。当前无阻塞决定。
+
+## S2 复现与证据
+
+沿用下方命令。首轮回归确认 S1 无委托组。联试发现搜索 Enter 会覆盖刚恢复的选区，已阻止该键的默认输入。窄窗曾随展开滚动正文，调整可见行数和消息节选后，已核对页面与列表位置不变。无头 Chrome 159.0.8154.113 在 1200×820、390×680、320×568 检查快速反向收展、同区缩进、移开保持、当前项定位、固定和撤回、选择与新建、反向选区及焦点。另测全部固定、乱序撤回、按下期间回复、组合事件、减少动效、独立 ShadowRoot 和重复加载。截图目录 `/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-visual-3zrut2yi`，重点看 row-delegates-390、row-folded-320、row-pinned-320。页面外部请求为零。quiet 独立临时档案自动清理，无常驻服务。
+
+单项目、单层委托与所有消息均为合成样例。列表新建只生成页内草稿，刷新重置。窄窗保留最近一条消息，短窄窗只保留标题与编辑区。未测真实服务、触摸、系统输入法、读屏、其他浏览器或 #9 正式接入。下方历史记录只适用于对应提交。
+
+---
+
 # D3 · 会话行 SessionRow · S1
 
 [直接试用会话行](row.html) · [R2 对话与路由](index.html) · [来源记录](ui/SessionRow.json)
