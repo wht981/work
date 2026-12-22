@@ -313,6 +313,7 @@
     if(kind==='help')return {title:'试用统一列表',body:
       '<p>悬停「项目」，点「…」调整排序和时间。点击文件夹展开会话。悬停会话或任务可以移入浮窗操作，键盘用 → 进入、Esc 返回。</p>'+
       '<p>右侧图标依次表示客户端与模型，悬停图标可看全名。GitHub 编号仅打开本地模拟记录。</p>'+
+      '<p>点输入框展开，点对话对象切换 Director 或直接对话。＋ 可引用关联任务。Enter 在本页模拟发送，Shift + Enter 换行。点放大图标写长文，Esc 收回。</p>'+
       '<p>在「交互体验与协调」点「窄窗报告单独交付」，观察一项变两项。交付前可改成一起验收。</p>'+
       '<p>打开任务，核对交付条件，模拟交付后采纳或退回。已采纳的结果仍能从会话和全部任务找到。</p>'+
       '<p>在「核对样本去重规则」和「划分训练集和验证集」里打开同一段会话，检查草稿和选区。历史样例见「看板」。</p>'+
@@ -473,6 +474,7 @@
     const script=document.createElement('script');script.async=false;script.src=src;document.head.append(script);
   }
   loadScript('preview.js');loadScript('trial.js');loadScript('style-rules.js');
+  loadScript('composer.js');
   // The inspector reads its defaults from the host stylesheet on first paint.
   if(style.sheet)loadScript('tuner.js');
   else style.addEventListener('load',()=>loadScript('tuner.js'),{once:true});

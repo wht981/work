@@ -106,6 +106,7 @@ function save() {
 function restoreDraft(focus=true) {
   const s=sess(view.sid);
   if(draft.value!==s.draft) draft.value=s.draft;
+  window.listTrial?.composer?.restore(s);
   if(focus) draft.focus({preventScroll:true});
   draft.setSelectionRange(...s.range);
   draft.scrollTop=s.scroll;
@@ -161,15 +162,18 @@ function chatView() {
   const history=s.messages.map((m,i)=>{
     const coordination=s.id===1&&i===0&&window.listTrial?.coordination();
     const inline = i===0&&group.length;
-    return `<div class="ask">${esc(m.question)}</div>
-      <div class="author">${m.agent===0?brand:avatar(m.agent)}${agents[m.agent]}<small>${m.time}</small></div>
+    const author=window.listTrial?.composer?.author(m)??((m.agent===0?brand:avatar(m.agent))+agents[m.agent]);
+    return `<div class="ask">${m.reference?'<small class="quoted">'+esc(m.reference)+'</small>':''}${esc(m.question)}</div>
+      <div class="author">${author}<small>${m.time}</small></div>
       ${coordination||`<p>${esc(m.answer)}</p>${inline?`<div class="linked">${group.map(jobRow).join('')}</div>`:''}
       ${s.id===1&&i===0?`<p class="follow">${task('WK-42').status===4?'快捷键说明已解除阻塞。':'两份回车建议都针对 C 版。'} 输入法调查失联，${act('detail','WK-44','查看最后进展'+icon('arrow'),'text')}</p>`:''}
       `}<small class="source">${esc(m.client)} · ${esc(m.model)} · 模拟回复</small>`;
   }).join('');
   $('stream').innerHTML=history||`<div class="empty">${brand}<h2>${esc(s.title)}</h2>${group.length?group.map(jobRow).join(''):'从这里开始一段对话。'}</div>`;
-  $('route').innerHTML=agents[s.agent]+'<span>·</span>'+s.client+icon('down');
-  $('route').title=s.client+' / '+s.model;
+  if(!window.listTrial?.composer){
+    $('route').innerHTML=(s.direct?'直接对话':agents[s.agent])+'<span>·</span>'+s.client+icon('down');
+    $('route').title=s.client+' / '+s.model;
+  }
   restoreDraft(false);
   $('log').scrollTop=view.y??$('log').scrollHeight;
 }
@@ -177,9 +181,10 @@ function send() {
   if(!draft.value.trim()||composition) return;
   const s=sess(view.sid), text=draft.value.trim();
   const group=related(s.id);
-  const answer=group.length ? group.map(t=>t.id+' '+t.title+' · '+statusText(t)).join('。')+'。' :
-    '已在本会话记录这条消息。需要持续跟进时，可以用输入框左下角的加号创建任务。';
-  s.messages.push({question:text,answer,time:'刚刚',client:s.client,agent:s.agent,model:s.model});
+  const reply=window.listTrial?.composer?.reply(s);
+  const answer=reply?.answer??(group.length ? group.map(t=>t.id+' '+t.title+' · '+statusText(t)).join('。')+'。' :
+    '已在本会话记录这条消息。需要持续跟进时，可以用输入框左下角的加号创建任务。');
+  s.messages.push({...reply,question:text,answer,time:'刚刚',client:s.client,agent:s.agent,model:s.model});
   if(s.fresh){s.title=text.slice(0,24);s.fresh=false;}
   s.time='刚刚';s.order=Date.now();
   s.draft=''; s.range=[0,0,'none']; s.scroll=0;
@@ -250,7 +255,7 @@ function pop() {
 }
 const note = txt=>`<p class="hint">${esc(txt)}</p>`;
 function sessionRow(s) {
-  return act('session',s.id,`${icon('chat')}<span>${short(s.title)}<small>${esc(projectName(s.project))} · ${agents[s.agent]} · ${s.client}</small></span>${icon('arrow')}`,'jump');
+  return act('session',s.id,`${icon('chat')}<span>${short(s.title)}<small>${esc(projectName(s.project))} · ${s.direct?'直接对话':agents[s.agent]} · ${s.client}</small></span>${icon('arrow')}`,'jump');
 }
 function showPage() {
   const page=stack.at(-1);
@@ -279,7 +284,7 @@ function showPage() {
     foot=actions('开始对话');
   }else if(kind==='route'){
     title='会话路由';
-    body=`<label>Agent<select id="agent">${agents.map((a,i)=>option(i,a,s.agent===i)).join('')}</select></label>
+    body=`<label>Agent<select id="agent">${window.listTrial?option('direct','直接对话',s.direct):''}${agents.map((a,i)=>option(i,a,!s.direct&&s.agent===i)).join('')}</select></label>
       <label>执行环境<select id="client">${Object.keys(clients).map(x=>option(x,x,s.client===x)).join('')}</select></label>
       <label>模型<select id="model">${clients[s.client].map(x=>option(x,x,x===s.model)).join('')}</select></label>${note('仅模拟当前会话的路由。历史消息保留原来的来源。')}`;
     foot=actions('应用');
@@ -328,7 +333,7 @@ function results(q) {
   const matches=str=>str.toLowerCase().includes(q.trim().toLowerCase());
   const grouped=[
     ['项目',projects.filter(p=>matches(p.name)).map(p=>act('findProject',p.id,icon('folder')+short(p.name),'jump'))],
-    ['会话',sessions.filter(s=>matches(s.title+' '+agents[s.agent]+' '+projectName(s.project))).map(sessionRow)],
+    ['会话',sessions.filter(s=>matches(s.title+' '+(s.direct?s.client:agents[s.agent])+' '+projectName(s.project))).map(sessionRow)],
     ['任务',jobs.filter(t=>matches(t.id+' '+t.title+' '+projectName(t.project))).map(jobRow)]
   ];
   $('results').innerHTML=grouped.map(([name,items])=>items.length?`<div class="caption">${name}</div>${items.join('')}`:'').join('')||note('没有匹配结果。');
@@ -471,7 +476,8 @@ function run(action,id){
   else if(action==='newJob'||action==='fromChat'){
     openPage({kind:'newJob',project:view.sid?sess(view.sid).project:view.project===-1?lastProject:view.project,sid:view.sid});
   }else if(action==='send'){
-    if(draft.value.trim()&&!composition)openPage({kind:'preview'});
+    if(window.listTrial?.composer)send();
+    else if(draft.value.trim()&&!composition)openPage({kind:'preview'});
   }else if(action==='version'||action==='report'){
     stack.at(-1)[action==='version'?'version':'which']=action==='version'?id:Number(id);
     showPage();
@@ -523,7 +529,8 @@ modal.addEventListener('submit',e=>{
     toast('项目已创建，可以开始新会话');
   }else if(kind==='newChat'){
     const route=$('newRoute')?.value;
-    const s=route&&route!=='Director'?session(pid,value||'新会话',1,route):session(pid,value||'新会话');
+    const s=route&&route!=='Director'?session(pid,value||'新会话',null,route):session(pid,value||'新会话');
+    if(route&&route!=='Director')s.direct=true;
     s.order=Date.now();s.fresh=!value;navigateSession(s.id);
   }else if(kind==='newJob'){
     const ids=[...modal.querySelectorAll('input:checked')].map(b=>Number(b.value));
@@ -534,7 +541,9 @@ modal.addEventListener('submit',e=>{
     else render();
     openDetail(t.id);toast('已创建 '+t.id);
   }else if(kind==='route'){
-    Object.assign(sess(view.sid),{client:$('client').value,model:$('model').value,agent:Number($('agent').value)});
+    const direct=$('agent').value==='direct';
+    Object.assign(sess(view.sid),{client:$('client').value,model:$('model').value,direct,agent:direct?null:Number($('agent').value)});
+    if(window.listTrial)sidebar();
     chatView();closeModal();
   }else if(kind==='rename'){
     const s=sess(view.sid);s.title=value;s.fresh=false;render();closeModal();

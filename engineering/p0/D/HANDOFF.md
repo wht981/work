@@ -1,5 +1,18 @@
 # P0-D · 交互体验与协调
 
+## D27 · 对话输入框与 Agent 切换
+
+[直接试用](workspace/trial.html) · [组件契约](components/ChatComposer.md) · [设计总纲](DESIGN.md) · [回归脚本](workspace/check-composer.cjs) · [稳定版对照](workspace/index.html#chat)
+
+1. 点底部输入框，写“如果两个会话都在等……”，选中“两个会话”。点 Director 切到 OpenCode，再点左下角的放大图标。按 Esc 收回，继续输入。只切换对象无需另开会话，也不会发送。
+2. 点 ＋ 引用 WK-42，Shift + Enter 换行。去看另一段会话，用页面左上角后退，检查文字、引用和光标。按 Enter 在本页模拟发送。换成 Codex 再发一条，核对两条消息的原始来源。
+
+**范围**　#9 · `p0/9-d-experience` · 基于 `66ff039` · 离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8`。只改 D 原型、文档与本工单记录。D27 把试验版的发送预览合并到本地模拟发送，稳定入口保留原来的确认步骤。直接选择客户端不隐含“前端”角色。未接后端、客户端或账号，刷新重置。
+
+**实测**　按 D21 隔离环境改用 work-d27 临时目录，无头 Chrome 在 workspace 运行 `node check-composer.cjs`（1240×820、390×740 减少动效、320×568）。核对三种高度、方向键选择及取消、模型切换和记忆、长文菜单、引用和移除、反向选区、输入框滚动、焦点、切会话再返回、组词模拟事件、换行、历史署名、颜色继承与刷新清空。修复了焦点切换提前关闭菜单、窄屏对象名截断、长文菜单裁切和引用版本歧义。另运行 check-lists、check-preview、check-tuner、check-anchor、check（均为 node 执行同名 .cjs），均通过。各自临时上下文关闭，无常驻服务。来源快照、git work backend、quality、test（52 项 Python、2 项 Node）通过。根应用尚未建立。
+
+**接续**　本人先试一键切换、工具出现的时机和长文收放。未测系统输入法、触控、软键盘、读屏、其他浏览器、附件、真实路由和断线、跨重启恢复。未进行独立审查和本人验收。候选规则留在组件内。
+
 ## D26 · Work Design System v0.1
 
 [设计总纲](DESIGN.md) · [契约模板](components/CONTRACT.md) · [TaskRow 实例](components/TaskRow.md) · [分区与实值](UI.md)

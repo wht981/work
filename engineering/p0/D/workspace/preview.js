@@ -24,6 +24,7 @@
     return '<span class="clientMark" role="img" aria-label="'+esc(name)+'" title="'+esc(name)+'">'+
       '<svg aria-hidden="true" class="ic" viewBox="0 0 24 24">'+marks[key]+'</svg></span>';
   }
+  window.listTrial.glyph=glyph;
   function context(sessions){
     const pairs=new Map(sessions.map(s=>[s.client+' / '+s.model,s]));
     return [...pairs.values()].map(s=>'<span class="pair">'+glyph(s.client)+glyph(s.model)+'</span>').join('');

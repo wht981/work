@@ -1,0 +1,124 @@
+/* Only the combined trial loads this editor. The writing surface stays anchored
+   to the bottom while its top edge moves. The input itself never gets cloned. */
+#composer.conversation {
+  --compose-ink:var(--work-active,#2b2c2d);
+  --compose-tool:var(--work-controls,#5a6065);
+  --compose-meta:#70777a;
+  --compose-rule:#e8eae9;
+  container-type:inline-size;
+  padding-top:8px;
+}
+.conversation .editor {
+  --compose-ease:cubic-bezier(.18,.76,.2,1);
+  --quote-space:0px;
+  position:relative;
+  height:54px;
+  border:1px solid #dadcdb;
+  border-radius:27px;
+  background:white;
+  box-shadow:0 2px 5px #15231d05,0 6px 22px #1b302306;
+  transition:height .24s var(--compose-ease),border-radius .22s,border-color .16s,box-shadow .22s;
+}
+.conversation .editor.writing {
+  border-radius:21px;
+  height:calc(64px + var(--writing-height,48px) + var(--quote-space));
+}
+.conversation .editor:has(#contextLine:not([hidden])) {--quote-space:34px}
+.conversation .editor:focus-within {
+  border-color:#b4bbb8;
+  box-shadow:0 2px 5px #16272006,0 8px 30px #172a200a;
+}
+.conversation #draft {
+  position:absolute;
+  inset:14px 190px auto 49px;
+  padding:0;
+  width:auto;
+  margin:0;
+  line-height:24px;
+  font-size:15px;
+  color:var(--compose-ink);
+  caret-color:#1b3933;
+  scrollbar-width:thin;
+  background:none;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.conversation #draft::placeholder {color:var(--work-status,#888c90);font-weight:390}
+.conversation .writing #draft {inset:calc(12px + var(--quote-space)) 16px auto 17px}
+.conversation .writing #draft:placeholder-shown {animation:composePrompt .21s var(--compose-ease)}
+@keyframes composePrompt {from{transform:translateX(12px)} to{transform:translateX(0)}}
+.conversation .tools {position:absolute;inset:auto 9px 9px;gap:3px;pointer-events:none}
+.conversation .tools button {height:34px;min-width:34px;flex:none;border-radius:50%;color:var(--compose-tool);pointer-events:auto}
+.conversation .tools button:where(:hover,[aria-expanded=true]) {background:#f0f2f1}
+.conversation .tools>button:first-child .ic {width:20px;height:20px}
+.conversation #send {margin:0;background:#252827;color:white;transition:background .18s,opacity .18s,transform .14s}
+.conversation #send:disabled {opacity:1;background:#e9ebea;color:#a2a8a6}
+.conversation #send:not(:disabled):active {transform:scale(.91)}
+.conversation #send .ic {stroke-width:2}
+.conversation #route {
+  margin:0 3px 0 auto;gap:7px;padding:0 9px;
+  border-radius:10px;white-space:nowrap;font-size:13px;
+}
+.conversation #route .clientMark {color:var(--compose-tool)}
+.conversation #route .recipient {color:var(--compose-ink);font-weight:510}
+.conversation #route>.ic {width:12px;height:12px;color:var(--compose-meta);transition:transform .18s}
+.conversation #route[aria-expanded=true]>.ic {transform:rotate(180deg)}
+.conversation .face {width:17px;height:17px;gap:3px;box-shadow:none}
+.conversation .face::before,.conversation .face::after {width:2px;height:6px}
+.conversation .clientMark,#stream .author .clientMark {display:inline-flex;align-items:center;color:#4a514f}
+.conversation .clientMark .ic {width:17px;height:17px}
+#stream .author .clientMark .ic {width:21px;height:21px}
+#stream .ask .quoted {display:block;margin-bottom:5px;white-space:normal;font-size:12px}
+.conversation #route .routeInfo,#composeHint {color:var(--compose-meta);font-size:11.5px;font-weight:400}
+.conversation #composeHint {margin-left:6px}
+.conversation #writeSize .ic {width:16px;height:16px}
+.conversation .editor:not(.writing) :is(#writeSize,#composeHint) {display:none}
+.conversation #route .routeInfo {max-width:110px;overflow:hidden;transition:max-width .22s var(--compose-ease),margin .22s var(--compose-ease)}
+.conversation .editor:not(.writing) #route .routeInfo {max-width:0;margin-left:-7px}
+.conversation .writing :is(#writeSize,#composeHint),#contextLine:not([hidden]) {
+  animation:composeIn .2s var(--compose-ease) both;
+}
+#contextLine {position:absolute;top:11px;left:16px;right:16px;display:flex}
+#contextLine>span {max-width:100%;background:#f3f5f4;color:var(--compose-tool);font-size:12px;display:flex;align-items:center;gap:7px;border-radius:8px;padding-left:9px}
+#contextLine .ic {width:14px;height:14px}
+#contextLine button {padding:6px}
+#composeMenu {
+  position:absolute;z-index:4;left:0;bottom:calc(100% + 8px);
+  width:min(296px,100%);max-height:min(360px,54dvh);overflow:auto;
+  padding:6px;background:white;border:1px solid var(--compose-rule);
+  border-radius:16px;box-shadow:0 4px 12px #14241e06,0 14px 42px #17241f14;
+  animation:composeIn .16s var(--compose-ease) both;
+}
+/* With the desk in long-form mode, place the menu just above its trigger. */
+.large #composeMenu {bottom:52px;max-height:calc(100dvh - 106px)}
+@media(max-height:540px){
+  .conversation #composeMenu {bottom:52px;max-height:calc(100dvh - 106px)}
+}
+#composeMenu.pickAgent {left:auto;right:10px;width:min(260px,100% - 10px)}
+#composeMenu button {
+  width:100%;justify-content:flex-start;gap:10px;padding:9px 11px;
+  color:var(--compose-ink);font-size:13.5px;text-align:left;min-height:38px;
+}
+#composeMenu button:hover,#composeMenu button:focus-visible {background:#f2f4f3}
+#composeMenu button[aria-checked=true] {font-weight:510}
+#composeMenu button[aria-checked=true]>.ic {width:15px;height:15px;color:#1b3933;stroke-width:2}
+#composeMenu small {margin-left:auto;color:var(--compose-meta);font-size:11.5px;white-space:nowrap}
+#composeMenu .menuLabel {color:var(--compose-meta);font-size:11.5px;padding:7px 11px 4px}
+#composeMenu button:last-child:not(:first-child) {margin-top:9px;position:relative;color:var(--compose-tool)}
+#composeMenu button:last-child:not(:first-child)::before {content:'';position:absolute;top:-5px;left:6px;right:6px;height:1px;background:var(--compose-rule)}
+@keyframes composeIn {from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:none}}
+@container (max-width:460px) {
+  .conversation #composeHint {display:none}
+  .conversation #draft {font-size:16px}
+  .conversation .editor:not(.writing) #draft {right:177px;left:43px;font-size:14px}
+  .conversation .editor:not(.writing) #route .routeInfo {margin-left:-5px}
+  .conversation #route {gap:5px;padding-inline:6px;font-size:12px}
+}
+@container (max-width:340px) {
+  .conversation .editor:not(.writing) #route :is(.clientMark,.face) {display:none}
+  .conversation .editor:not(.writing) #draft {right:154px}
+  .conversation #route .routeInfo {display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  #composer.conversation * {animation:none;transition:none}
+}

@@ -2,7 +2,7 @@
 
 [Design System v0.1](DESIGN.md) 说明跨组件的设计原则和候选规则。本页保留 D25 的实际取值、分区与实现边界。新组件从[契约模板](components/CONTRACT.md)开始。
 
-P0-D · [#9](https://github.com/wht981/work/issues/9) · D25 · 2026-12-23
+P0-D · [#9](https://github.com/wht981/work/issues/9) · D27 · 2026-12-23
 [调样式](workspace/tune.html) · [试验版 · 任务与会话](workspace/trial.html) · [稳定版 · D13](workspace/index.html) · [第一个组件 · TaskRow](components/TaskRow.md) · [组件关系与共同场景](COMPONENTS.md) · [验证记录](HANDOFF.md)
 
 **先让人能继续做手头的事。** 加一条信息前，先回答两个问题。此刻看见它，能帮人做出什么判断？现在藏起来，会不会让人认错对象、误点或错过必须处理的事？
@@ -178,6 +178,7 @@ P0-D · [#9](https://github.com/wht981/work/issues/9) · D25 · 2026-12-23
 
 | 组件 | 对照版本 | 当前可核对 | 下一次重点 |
 | --- | --- | --- | --- |
+| [ChatComposer · 对话输入框](components/ChatComposer.md) | #9 D27 | 同一编辑器动态展开，直接选择对话对象，保留每个会话的输入 | 切换目标、引用和返回时是否仍知道消息发给谁 |
 | [TaskRow · 任务行](components/TaskRow.md) | #23 T10 · `73f6f98` + D25 | 完整列表共用行，宿主适配高度、归档和预览 | 选中项、队首和待验收能否分别辨认 |
 | [ProjectRow · 项目行](UI-INBOX.md) | #24 P4 · `9cbd889` + D25 | 来源提供项目行，宿主适配文件夹和收展 | 收起后是否仍能找到当前会话 |
 | [会话行](workspace/lists.js) | #9 D25 · `7384dc0` | 整体宿主实现，与任务行共用预览。尚无单独登记的来源 | 从项目或最近进入，能否认出同一对象 |

@@ -173,6 +173,10 @@
   function sync(source){
     const {common,values}=resolve(state),layer=level();
     for(const [id,value] of entries(comparing?regular:values))document.body.style.setProperty('--list-'+id,format(id,value));
+    // The conversation inherits semantic colors, never a list row's overrides.
+    for(const role of ['active','controls','status']){
+      document.body.style.setProperty('--work-'+role,(comparing?baseline:common)[role]);
+    }
     // Gap and inset can change without resizing the rail or a font probe.
     if(!source||['pad','tab-space'].includes(source.closest('[data-field]')?.dataset.field))window.listDock.fit();
     const shown=layer==='base'?state.base:layer==='local'?values:common;

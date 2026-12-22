@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D26 engineering/p0/D/DESIGN.md、components/CONTRACT.md 与 TaskRow.md。无头 Chrome 测调样式、浮窗、列表、小脸至 320 px，核对 11 个语义角色、局部覆盖与恢复、文档链接。快照、同步测试 19 项、backend、quality、test 52+2 通过。见 HANDOFF.md。",
-  "risks": "L0–L4 与五档间距需第二场景复测。浅灰可读性待验证。真实输入法、触控、读屏、跨浏览器及本轮 D1 热更新专测未测。",
-  "next": "用对话输入框验证输入中交付、短对话展开、路由切换、窄窗附件和输入法断连。待独立审查与本人验收。"
+  "evidence": "D27 workspace/trial.html，components/ChatComposer.md。Chrome 1240、390、320 宽无头实测三种高度、键鼠切换 Agent 与模型、引用、光标和滚动、组词模拟事件、历史来源、颜色继承。稳定入口、列表、浮窗、调样式、小脸回归及快照、backend、quality、test 52+2 通过。见 engineering/p0/D/HANDOFF.md。",
+  "risks": "仅本页合成数据，刷新清空。未测真实输入法、触屏、读屏、其他浏览器、文件、真实 Agent、断线或持久化。",
+  "next": "请本人试用 D27 的动态展开、路由切换和回车行为。独立审查与本人验收待进行。"
 }
