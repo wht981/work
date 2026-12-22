@@ -10,7 +10,7 @@
     "prototypes/task/"
   ],
   "depends": [],
-  "evidence": "T5 入口 prototypes/task/row.html，ui/TaskRow.json 字段、入口与文档链接核对通过，confirmation 为 null。静默 test 两组、e2e 和 visual 新旧各三档通过，页面外部请求 0。核对三种布局逐层返回、窄窗侧栏回退、三种小字显隐、任务切换、会话页签、工单来源、交付和阅读选区，修复收起偏移 2 像素。git work test 41+2 通过。",
-  "risks": "一层 8 个合成子项，会话和工单是本地示例。未测真实触控、读屏、系统输入法、其他浏览器、深层列表、实际服务与统一原型集成。",
-  "next": "在 row.html 点 8 项对照原栏下钻、行下展开和侧边展开，再切换工单按需、常显工单与仅标题。待本人选择默认方案及独立复核。#9 可按提交读取 T5。"
+  "evidence": "T6 入口 prototypes/task/row.html，task-row.js 的 API 1 和契约修订一致，confirmation 为 null。静默 test、e2e 和 visual 通过，新旧试样各三档，页面外部请求 0。独立 ShadowRoot 检查重复加载、纯文本、键盘、密度和状态，列表实测横向展开、灰阶与 GitHub 标记、当前主子项常驻与原位返回。git work test 通过。",
+  "risks": "一层八个合成子项。未测 #9 实际接入、真实触控、系统输入法、读屏、其他浏览器及真实客户端。",
+  "next": "打开 row.html，点 8 项切换子项并返回，核对常驻信息和 Issue、合并记录的颜色。统一原型按本提交读取 task-row.js 和 ui/TaskRow.json。待本人试用和独立复核。"
 }

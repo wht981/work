@@ -4,6 +4,51 @@ const { pathToFileURL } = require('node:url')
 const { chromium } = require('playwright')
 const { withPage } = require('../../tools/quiet/web.cjs')
 
+// A second host only receives the classic script and its CSS, with no page rules.
+async function checkProvider(page) {
+  const path = join(__dirname,'task-row.js')
+  await page.addScriptTag({path})
+  await page.addScriptTag({path})
+  const values = await page.evaluate(() => {
+    const {api,revision,create,css} = window.WorkTaskRow
+    const host = document.createElement('div')
+    host.style.width = '246px'
+    document.body.append(host)
+    const root = host.attachShadow({mode:'open'})
+    const style = document.createElement('style')
+    style.textContent = css
+    root.append(style)
+    const text = '<span>文字</span>'
+    const item = create({id:'foreign',title:text,project:text,clients:['Codex',text],
+      issue:'712',hint:text,status:'已暂缓',lead:true,density:'compact'})
+    item.onclick = () => item.dataset.clicked = 'yes'
+    root.append(item)
+    root.append(create({id:'plain',title:'普通行',clients:[],hint:'更多内容',status:'等待回复',density:'compact'}))
+    root.append(create({id:'quiet',title:'进行中示例',clients:['OpenCode'],status:'进行中',issue:'22',density:'peek'}))
+    root.append(create({id:'shown',title:'常显示例',clients:[],issue:'23',status:'待验收',density:'always'}))
+    return [api,revision,item.tagName,item.type,item.offsetWidth,item.querySelector('strong').textContent,
+      item.querySelector('.project').textContent,item.querySelector('.hint').textContent,
+      item.querySelector('.paused').title,item.querySelectorAll('strong span,small span,.harness span').length,
+      getComputedStyle(item).boxShadow,getComputedStyle(item.querySelector('.change')).opacity]
+  })
+  const literal = '<span>文字</span>'
+  assert.deepEqual(values,[1,'T6','BUTTON','button',246,literal,literal,literal,'已暂缓',0,'none','1'])
+  const byId = id => page.locator('#'+id)
+  assert.equal(await byId('plain').locator('.harness,.github').count(),0)
+  assert.match(await byId('plain').getAttribute('aria-label'),/等待回复/)
+  assert.equal(await byId('quiet').locator('.issue').isVisible(),false)
+  assert.equal(await byId('shown').locator('.issue').innerText(),'#23')
+  assert.equal(await byId('plain').locator('.change').evaluate(el => getComputedStyle(el).opacity),'0')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  assert.equal(await byId('foreign').getAttribute('data-clicked'),'yes')
+  await page.keyboard.press('Tab')
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('div').shadowRoot.querySelector('#plain .change')).opacity === '1')
+  await byId('quiet').hover()
+  assert.ok(await byId('quiet').locator('.issue').isVisible())
+  assert.equal(await byId('quiet').locator('.running').evaluate(el => el.getAnimations().length),page.viewportSize().width === 390 ? 0 : 1)
+}
+
 async function run(page) {
   const { width } = page.viewportSize()
   const errors = []
@@ -27,19 +72,30 @@ async function run(page) {
     }
   }
   const hint = visible => page.waitForFunction(show =>
-    Number(getComputedStyle(document.getElementById('hint')).opacity) === Number(show), visible)
+    Number(getComputedStyle(document.querySelector('#task46 .hint')).opacity) === Number(show), visible)
+  await checkProvider(page)
   await page.clock.install()
   await page.goto(pathToFileURL(join(__dirname,'row.html')).href)
+  await page.addScriptTag({url:pathToFileURL(join(__dirname,'task-row.js')).href})
+  assert.equal(await at('layout').inputValue(),'side')
+  assert.equal(await at('metadata').inputValue(),'compact')
+  const selected = () => page.locator('.entry[aria-current=true]').evaluateAll(items => items.map(item => item.id))
+  assert.deepEqual(await selected(),['task42'])
   assert.equal((await at('rail').boundingBox()).width,288)
   assert.equal((await row.boundingBox()).width,266)
-  assert.ok(Math.abs((await row.boundingBox()).height - 58.52) < 1)
-  const projects = () => page.locator('.entry:not([hidden]) .project').allInnerTexts()
+  assert.ok(Math.abs((await row.boundingBox()).height - 47.52) < 1)
+  const exposed = (id,value) => page.waitForFunction(([id,value]) =>
+    Number(getComputedStyle(document.querySelector('#'+id+' .change')).opacity) === value,[id,value])
+  await exposed('task42',1)
+  await exposed('task46',0)
+  assert.ok(await at('task42').locator('.issue').isVisible())
+  const projects = () => page.locator('#rows .entry:not([hidden]) .project').allInnerTexts()
   assert.deepEqual(await projects(),['Work','Work','论文阅读','Atlas',''])
-  assert.deepEqual(await page.locator('.entry .harness').evaluateAll(icons =>
+  assert.deepEqual(await page.locator('#rows .entry .harness').evaluateAll(icons =>
     icons.map(icon => icon.getAttribute('aria-label'))),
     ['Codex','OpenCode','OpenCode','Codex','OpenCode','Codex'])
   assert.match(await row.getAttribute('aria-label'),/进行中.*Work.*OpenCode/)
-  assert.equal(await at('hint').evaluate(el => getComputedStyle(el).opacity),'0')
+  assert.equal(await row.locator('.hint').evaluate(el => getComputedStyle(el).opacity),'0')
   await at('brief').focus()
   await at('brief').evaluate(el => {
     el.scrollTop = 36
@@ -58,7 +114,7 @@ async function run(page) {
   assert.match(await row.getAttribute('aria-label'),/待验收.*Work.*OpenCode/)
   assert.deepEqual(await projects(),['Work','Work','论文阅读','Atlas',''])
   assert.deepEqual(await location(),before)
-  await at('signal').evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)))
+  await row.locator('.signal').evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)))
   await shot('ready')
   if (process.argv.includes('--visual')) {
     await at('rail').screenshot({path:join(process.env.WORK_ARTIFACTS,width + '-task-list.png')})
@@ -69,9 +125,9 @@ async function run(page) {
   await page.mouse.move(1,1)
   await row.hover()
   await hint(true)
-  assert.match(await at('hint').innerText(),/320.*按钮/)
+  assert.match(await row.locator('.hint').innerText(),/320.*按钮/)
   assert.deepEqual(await location(),before)
-  assert.ok(await at('hint').evaluate(el => el.scrollWidth <= el.clientWidth))
+  assert.ok(await row.locator('.hint').evaluate(el => el.scrollWidth <= el.clientWidth))
   assert.equal(await row.locator('.action').evaluate(el => getComputedStyle(el).opacity),'1')
   await shot('hover')
   await page.mouse.move(1,1)
@@ -97,7 +153,8 @@ async function run(page) {
   await focus('childrenToggle')
   await key('Tab')
   await focus('task46')
-  await hint(true)
+  await hint(false)
+  assert.deepEqual(await selected(),['task46'])
   // Tabbing to a clipped neighbour can scroll it into view. Return to
   // the exact position at which Enter opened the result.
   const keyboardPosition = await location()
@@ -161,7 +218,6 @@ async function run(page) {
   assert.equal(await at('count').innerText(),'2')
   const mode = () => page.evaluate(() => document.body.dataset.mode)
   const open = () => at('childrenToggle').getAttribute('aria-expanded')
-  const selected = () => page.locator('[aria-current=true]').evaluateAll(items => items.map(item => item.id))
   const checkRow = async () => {
     const overflow = await page.locator('#rows button:visible, #subrows button:visible, .handle, .tabs').evaluateAll(nodes =>
       nodes.flatMap(node => [node,...node.querySelectorAll('strong,small')])
@@ -190,9 +246,13 @@ async function run(page) {
   }
   await key('Escape')
   await page.mouse.move(1,1)
+  if (width !== 1200) {
+    await at('study').click()
+    await key('Escape')
+  }
   await at('metadata').focus()
   await at('metadata').selectOption('always')
-  assert.equal(await page.locator('.issue:visible').count(),3)
+  assert.equal(await page.locator('#rows .issue:visible').count(),3)
   await checkRow()
   await shot('numbers')
   await at('metadata').selectOption('compact')
@@ -212,6 +272,9 @@ async function run(page) {
   assert.deepEqual(await location(),compact)
   await checkRow()
   await at('metadata').selectOption('peek')
+  await exposed('task46',1)
+  await at('metadata').selectOption('compact')
+  await exposed('task46',0)
   await at('scope').selectOption('Work')
   await at('taskTab').focus()
   await key('ArrowLeft')
@@ -228,11 +291,36 @@ async function run(page) {
   if (width === 320) await at('rows').evaluate(el => { el.scrollTop = 18 })
   const start = await location()
   await at('childrenToggle').click()
-  assert.equal(await mode(),'drill')
+  assert.equal(await mode(),width >= 960 ? 'side' : 'drill')
   await focus('up')
-  assert.deepEqual(await selected(),[])
-  assert.equal(await at('sub2').locator('small').last().innerText(),'未知')
-  await shot('drill')
+  assert.deepEqual(await selected(),['study'])
+  assert.match(await at('sub2').getAttribute('aria-label'),/未知/)
+  assert.equal(await page.locator('#subrows .harness').count(),8)
+  await exposed('sub0',0)
+  await at('sub4').hover()
+  await exposed('sub4',1)
+  assert.equal(await at('sub4').locator('.merge').innerText(),'#133')
+  assert.notEqual(await at('sub4').locator('.merge').evaluate(el=>getComputedStyle(el).color),
+    await at('task42').locator('.issue').evaluate(el=>getComputedStyle(el).color))
+  assert.deepEqual(await page.evaluate(() => {
+    const all = document.querySelectorAll('#rail *,#children *')
+    return [...all].filter(el => !el.closest('.github')).filter(el => {
+      const style = getComputedStyle(el)
+      return ['color','backgroundColor','borderTopColor'].some(key => {
+        const rgb = style[key].match(/[0-9]+/g)
+        return rgb && (rgb[0] !== rgb[1] || rgb[0] !== rgb[2])
+      }) || style.boxShadow !== 'none'
+    }).map(el => el.tagName)
+  }),[])
+  await shot('merge')
+  await at('sub4').click()
+  assert.match(await at('origin').innerText(),/已合并.*#133/)
+  await key('Escape')
+  await focus('sub4')
+  await at('up').focus()
+  await page.mouse.move(1,1)
+  await exposed('sub4',1)
+  await shot('children')
   await key('Escape')
   await focus('childrenToggle')
   assert.deepEqual(await location(),start)
@@ -245,6 +333,11 @@ async function run(page) {
   assert.match(await at('origin').innerText(),/demo\/work#129/)
   await at('back').dispatchEvent('keydown',{key:'Escape',isComposing:true,bubbles:true})
   assert.equal(await at('result').isVisible(),true)
+  assert.deepEqual(await selected(),['sub0'])
+  await exposed('sub0',1)
+  assert.equal(await at('sub0').locator('.project').innerText(),'Codex')
+  assert.ok(await at('sub0').locator('.issue').isVisible())
+  await shot('child-current')
   await at('parentLink').click()
   assert.match(await at('version').innerText(),/WK-42/)
   await key('Escape')
@@ -253,9 +346,10 @@ async function run(page) {
   await focus('childrenToggle')
 
   for (const layout of ['inline','side','drill']) {
+    const pinned = await selected()
     await at('layout').selectOption(layout)
     assert.equal(await mode(),layout === 'side' && width < 960 ? 'drill' : layout)
-    assert.deepEqual(await selected(),[])
+    assert.deepEqual(await selected(),pinned)
     await checkRow()
     await shot(layout)
     if (layout === 'inline') {
@@ -273,6 +367,11 @@ async function run(page) {
     await shot(layout+'-detail')
     await key('Escape')
     await focus('sub7')
+    await page.mouse.move(1,1)
+    await at(layout === 'inline' ? 'childrenToggle' : 'up').evaluate(el => el.focus({preventScroll:true}))
+    await exposed('sub7',1)
+    assert.deepEqual(await selected(),['sub7'])
+    assert.equal(await at('sub7').locator('.harness').getAttribute('aria-label'),'OpenCode')
     assert.deepEqual(await subPosition(),last)
     await key('Escape')
     await focus('childrenToggle')

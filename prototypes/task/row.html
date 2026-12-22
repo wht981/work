@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
   <title>任务列表 · 分任务与工单</title>
   <link rel="stylesheet" href="row.css">
+  <script src="task-row.js" defer></script>
   <script src="row.js" defer></script>
 </head>
 <body>
@@ -32,12 +33,12 @@
       <select id="layout" aria-label="分任务展示方式">
         <option value="drill">原栏下钻</option>
         <option value="inline">行下展开</option>
-        <option value="side">侧边展开</option>
+        <option value="side" selected>横向展开</option>
       </select>
       <select id="metadata" aria-label="任务行小字显示方式">
         <option value="peek">工单按需</option>
         <option value="always">常显工单</option>
-        <option value="compact">仅标题</option>
+        <option value="compact" selected>仅标题</option>
       </select>
     </div>
     <div class="tabs" role="tablist" aria-label="切换列表">
@@ -60,29 +61,8 @@
       </div>
       <div id="rows">
         <div id="parent">
-          <button id="task42" class="entry lead" data-issue="128" data-project="Work" data-clients="Codex OpenCode">
-            <i class="state" aria-hidden="true">•</i>
-            <span class="lines"><strong>确定输入框的回车行为</strong><small class="hint">发送还是换行？</small></span>
-          </button>
           <button id="childrenToggle" aria-label="8 项分任务" title="查看分任务" aria-expanded="false" aria-controls="children">8 项<i data-icon="right"></i></button>
         </div>
-        <button id="task46" class="entry" data-issue="136" data-project="Work" data-clients="OpenCode">
-          <i id="signal" class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>适配窄窗任务布局</strong><small id="hint" class="hint"></small></span>
-          <span class="action" aria-hidden="true"><i data-icon="right"></i></span>
-        </button>
-        <button id="study" class="entry" data-project="论文阅读" data-clients="Codex">
-          <i class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>对照主动回忆研究</strong><small class="hint">正在对比样本和延迟测验</small></span>
-        </button>
-        <button id="search" class="entry" data-issue="37" data-project="Atlas" data-clients="OpenCode">
-          <i class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>保留搜索页筛选条件</strong><small class="hint">返回时还保留筛选吗？</small></span>
-        </button>
-        <button id="weekend" class="entry" data-clients="Codex">
-          <i class="running" aria-hidden="true"></i>
-          <span class="lines"><strong>整理周末阅读清单</strong><small class="hint">正在挑选注意力研究</small></span>
-        </button>
       </div>
       <footer><span>适配窄窗任务布局</span><button id="simulate"></button></footer>
     </section>

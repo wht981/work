@@ -17,11 +17,11 @@ function drawBrief() {
   const x = i => 44 + 124 * i
   const y = v => 184 - 1.64 * v
   const grid = [0,25,50,75,100].map(v =>
-    `<text x="28" y="${y(v)+4}" text-anchor="end">${v}</text><path d="M44 ${y(v)}H550" stroke="#dfe5e1" stroke-dasharray="3 4"/>`)
+    `<text x="28" y="${y(v)+4}" text-anchor="end">${v}</text><path d="M44 ${y(v)}H550" stroke="#dfdfdf" stroke-dasharray="3 4"/>`)
   const labels = ['当天','第 1 天','第 3 天','第 5 天','第 7 天'].map((label,i) =>
     `<text x="${x(i)}" y="208" text-anchor="middle">${label}</text>`)
   const lines = [[91,84,77,72,69],[94,76,62,54,48]].map((values,n) => {
-    const color = n ? '#a58c68' : '#177563'
+    const color = n ? '#888888' : '#303030'
     const points = values.map((v,i) => x(i)+','+y(v)).join(' ')
     const dots = values.map((v,i) =>
       `<circle cx="${x(i)}" cy="${y(v)}" r="3.7" fill="#fff" stroke="${color}" stroke-width="2"/>`)
@@ -32,56 +32,33 @@ function drawBrief() {
 }
 drawBrief()
 
+const taskRow = window.WorkTaskRow
+const sheet = new CSSStyleSheet()
+sheet.replaceSync(taskRow.css)
+document.adoptedStyleSheets = [...document.adoptedStyleSheets,sheet]
+
+const entries = [
+  {id:'task42', title:'确定输入框的回车行为', project:'Work', clients:['Codex','OpenCode'], issue:'128', hint:'发送还是换行？', status:'待验收', lead:true},
+  {id:'task46', title:'适配窄窗任务布局', project:'Work', clients:['OpenCode'], issue:'136', action:true},
+  {id:'study', title:'对照主动回忆研究', project:'论文阅读', clients:['Codex'], hint:'正在对比样本和延迟测验'},
+  {id:'search', title:'保留搜索页筛选条件', project:'Atlas', clients:['OpenCode'], issue:'37', hint:'返回时还保留筛选吗？'},
+  {id:'weekend', title:'整理周末阅读清单', clients:['Codex'], hint:'正在挑选注意力研究'}
+].map(props => taskRow.create({...props,density:$('metadata').value}))
+$('parent').prepend(entries[0])
+$('rows').append(...entries.slice(1))
 const row = $('task46')
 const result = $('result')
 let timer
 let ready = false
 
-// Monochrome shorthand for the two simulated clients. Keep the icon hit area
-// in place when the project label changes to a progress or review prompt.
-const clientMarks = {
-  Codex: '<path d="M5 17a4.8 4.8 0 0 1-.3-9.2A7 7 0 0 1 18 7a5.2 5.2 0 0 1 .7 10.3H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/><path d="m8 9 2.6 2.5L8 14m5-.1h3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
-  OpenCode: '<path fill="currentColor" fill-rule="evenodd" d="M3 2h18v20H3zm4 4v12h10V6z"/><path fill="currentColor" opacity=".5" d="M7 10h7v8H7z"/>'
-}
-const entries = [...document.querySelectorAll('#rows .entry')]
-for (const item of entries) {
-  const label = document.createElement('span')
-  label.className = 'change'
-  const hint = item.querySelector('.hint')
-  hint.replaceWith(label)
-  for (const name of item.dataset.clients.split(' ')) {
-    const icon = document.createElement('span')
-    icon.className = 'harness'
-    icon.setAttribute('role', 'img')
-    icon.setAttribute('aria-label',name)
-    icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + clientMarks[name] + '</svg>'
-    label.append(icon)
-  }
-  const slot = document.createElement('span')
-  slot.className = 'slot'
-  const project = document.createElement('small')
-  project.className = 'project'
-  const issue = document.createElement('small')
-  issue.className = 'issue'
-  issue.textContent = item.dataset.issue ? '#' + item.dataset.issue : ''
-  slot.append(project,hint)
-  label.append(issue)
-  label.append(slot)
-}
-
 function refreshScope() {
   const scope = $('scope').value
   let count = 0
   for (const item of entries) {
-    const {project,clients,issue} = item.dataset
+    const {project} = item.dataset
     item.hidden = scope !== 'all' && (project || 'none') !== scope
-    item.querySelector('.project').textContent = scope === 'all' ? project || '' : ''
-    const waiting = item.querySelector('.state') !== null
-    if (waiting && !item.hidden) count++
-    const status = waiting ? '待验收' : '进行中'
-    item.firstElementChild.title = status
-    item.setAttribute('aria-label', [item.querySelector('strong').textContent, status,
-      project, clients, issue && '工单 #' + issue, item.querySelector('.hint').textContent].filter(Boolean).join('，'))
+    taskRow.update(item,{hideProject:scope !== 'all'})
+    if (!item.hidden && item.querySelector('.state')) count++
   }
   $('parent').hidden = $('task42').hidden
   $('count').textContent = count
@@ -91,18 +68,22 @@ $('scope').onchange = () => {
   closeChildren(false)
   refreshScope()
 }
-$('metadata').onchange = () => {
-  document.body.dataset.text = $('metadata').value
+function setDensity() {
+  for (const item of document.querySelectorAll('.entry')) {
+    taskRow.update(item,{density:$('metadata').value})
+  }
 }
+
+$('metadata').onchange = setDensity
 
 function update(delivered) {
   clearTimeout(timer)
   ready = delivered
   // Update the existing elements. Delivery must never replace a focused row or change its slot.
-  row.classList.toggle('ready', ready)
-  $('signal').className = ready ? 'state' : 'running'
-  $('signal').textContent = ready ? '•' : ''
-  $('hint').textContent = ready ? '320 px 按钮可见吗？' : '正检查滚动和按钮'
+  taskRow.update(row,{
+    status:ready ? '待验收' : '进行中',
+    hint:ready ? '320 px 按钮可见吗？' : '正检查滚动和按钮'
+  })
   refreshScope()
   $('simulate').textContent = ready ? '重新演示' : '模拟交付'
   if (current === row) renderDetail(row)
@@ -132,40 +113,38 @@ const rows = $('rows')
 const wide = matchMedia('(min-width: 960px)')
 const narrow = matchMedia('(max-width: 740px)')
 const subtasks = [
-  ['核对中文候选词上屏','进行中','候选词确认时，回车只用于上屏。正在复核事件顺序。',129],
-  ['比较发送与换行方案','进行中','C 版已有两份相反建议，最终选择留在父任务。'],
-  ['复测组合结束后的回车','未知','尚未收到 C 版测试结果。B 版迟到的测试只留在 B 版。',130],
-  ['检查英文直输','已完成','直接输入时的回车路径已记录。'],
-  ['核对 Shift + Enter','已完成','已记录换行行为。'],
-  ['检查多行粘贴','已完成','已核对粘贴多行文本时不会触发提交。'],
-  ['整理键盘操作说明','进行中','等回车方案确定后再补齐操作说明。'],
-  ['汇总复现步骤','已完成','已记录输入、选词、确认上屏和再次回车四步。',134]
+  ['核对中文候选词上屏','进行中','Codex','正在复核事件顺序','候选词确认时，回车只用于上屏。正在复核事件顺序。',{issue:'129'}],
+  ['比较发送与换行方案','进行中','OpenCode','正在对照两份建议','C 版已有两份相反建议，最终选择留在父任务。'],
+  ['复测组合结束后的回车','未知','Codex','未知 · 未收到 C 版','尚未收到 C 版测试结果。B 版迟到的测试只留在 B 版。',{issue:'130'}],
+  ['检查英文直输','已完成','OpenCode','已记录回车路径','直接输入时的回车路径已记录。'],
+  ['核对 Shift + Enter','已完成','Codex','已合并测试用例','已合并换行测试用例，未改动输入行为。',{merge:'133'}],
+  ['检查多行粘贴','已完成','OpenCode','已排除误发','已核对粘贴多行文本时不会触发提交。'],
+  ['整理键盘操作说明','进行中','Codex','等待确定默认行为','等回车方案确定后再补齐操作说明。'],
+  ['汇总复现步骤','已完成','OpenCode','已记录四步操作','已记录输入、选词、确认上屏和再次回车四步。',{issue:'134'}]
 ]
 const details = new Map()
-function makeItem(container, id, title, subtitle, detail) {
+subtasks.forEach(([title,status,client,hint,text,ref],i) => {
+  const button = taskRow.create({
+    id:'sub'+i,title,status,clients:[client],hint,...ref,density:$('metadata').value
+  })
+  $('subrows').append(button)
+  details.set(button,{title,version:'WK-42 / 分任务 '+(i+1)+' · '+status,text})
+  button.onclick = () => selectItem(button)
+})
+function makeChat(id,title,subtitle,detail) {
   const button = document.createElement('button')
   button.id = id
   button.innerHTML = '<span></span><small></small>'
   button.firstChild.textContent = title
   button.lastChild.textContent = subtitle
-  if (detail.issue) {
-    const reference = document.createElement('small')
-    reference.className = 'issue'
-    reference.textContent = '#' + detail.issue
-    button.lastChild.before(reference)
-    button.setAttribute('aria-label',[title,subtitle,'工单 '+reference.textContent].join('，'))
-  }
-  $(container).append(button)
+  $('chats').append(button)
   details.set(button,{title,...detail})
   button.onclick = () => selectItem(button)
 }
-subtasks.forEach(([title,status,text,issue],i) => {
-  makeItem('subrows','sub'+i,title,status,{version:'WK-42 / 分任务 '+(i+1)+' · '+status,text,issue})
-})
-makeItem('chats','chat1','中文输入法排查','Work · Codex',{
+makeChat('chat1','中文输入法排查','Work · Codex',{
   version:'会话节选 · Codex',text:'帮我看下中文输入法回车误发，只查原因，先别改。', related:true
 })
-makeItem('chats','chat2','隔多久再测一次？','论文阅读 · Codex',{
+makeChat('chat2','隔多久再测一次？','论文阅读 · Codex',{
   version:'会话节选 · Codex',text:'把当天和第七天的测验分开看。两组的复习总时长一样吗？'
 })
 
@@ -174,9 +153,8 @@ let anchor
 function renderDetail(item) {
   const detail = details.get(item)
   const child = $('subrows').contains(item)
-  const issue = detail?.issue || item.dataset.issue
   const repo = item.dataset.project === 'Atlas' ? 'demo/atlas' : 'demo/work'
-  const origin = [item.dataset.clients?.replace(' ',' · '), issue && '关联工单 '+repo+'#'+issue]
+  const ref = item.querySelector('.github')?.cloneNode(true)
   const version = item === row ? 'Work / WK-46' + (ready ? ' · v2 · 待验收' : ' · 进行中')
     : item === $('task42') ? 'Work / WK-42 · C 版 · 待验收'
     : [item.dataset.project, '进行中'].filter(Boolean).join(' · ')
@@ -189,16 +167,27 @@ function renderDetail(item) {
     search:'返回搜索页后，正在核对已选项目和时间范围是否保持不变。',
     weekend:'正在挑选与视觉注意力相关的文章，准备按预计阅读时间排列。'
   })[item.id]
-  $('origin').textContent = origin.filter(Boolean).join('　')
+  $('origin').textContent = item.dataset.clients?.replace(' ',' · ') || ''
+  if (ref) {
+    ref.lastChild.textContent = ref.title+' '+repo+ref.textContent
+    $('origin').append(ref)
+  }
   $('parentLink').hidden = !child && !detail?.related
   $('parentLink').textContent = child ? '父任务 · 确定输入框的回车行为' : '关联任务 · 确定输入框的回车行为'
   $('delivery').hidden = item !== row || !ready
   fit()
 }
 function selectItem(item, source = item) {
-  current?.removeAttribute('aria-current')
+  $('chats').querySelector('[aria-current]')?.removeAttribute('aria-current')
+  // A task stays current when its detail closes or a conversation is previewed.
+  if (item.classList.contains('entry')) {
+    const previous = document.querySelector('.entry[aria-current]')
+    if (previous) taskRow.update(previous,{lead:false})
+    taskRow.update(item,{lead:true})
+  } else {
+    item.setAttribute('aria-current','true')
+  }
   current = item
-  current.setAttribute('aria-current','true')
   anchor = source
   result.hidden = false
   $('brief').inert = true
@@ -211,7 +200,7 @@ function returnToRow() {
   result.hidden = true
   $('brief').inert = false
   $('rail').inert = false
-  current.removeAttribute('aria-current')
+  if ($('chats').contains(current)) current.removeAttribute('aria-current')
   current = null
   const target = [anchor, toggle, $('up'), $('scope'), $('sessionTab')]
     .find(control => control.getClientRects().length)
