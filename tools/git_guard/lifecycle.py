@@ -10,7 +10,7 @@ from issues import association, claim, number
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
+POLICY = ("engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
 CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
@@ -39,7 +39,9 @@ def schema(data, branch, ready=False, archived=False):
         association(data, branch)
     for name in ("owner", "goal", "acceptance", "base"):
         text(data, name)
-    fixed = fixed_branch(branch) if "issue" in data else branch
+    # The planning PR for #26 predates the fixed implementation scope.
+    legacy = archived and branch == "docs/26-pool-plan"
+    fixed = fixed_branch(branch) if "issue" in data and not legacy else branch
     scopes = data.get("scope")
     require(isinstance(scopes, list) and scopes, "需要明确的文件或目录范围")
     for s in scopes:

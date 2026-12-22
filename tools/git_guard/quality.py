@@ -28,6 +28,8 @@ def validate_package(pkg):
 
 
 def check():
+    from backend import check as check_backend
+    check_backend()
     files = [Path(p.decode()) for p in git("ls-files", "-z").split(b"\0") if p]
     if Path("tools/git_guard/sync.py") in files:
         from sync import DOCS

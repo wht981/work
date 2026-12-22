@@ -19,6 +19,7 @@ git work lifecycle list
 | --- | --- |
 | 规范、运行检查 | `git work sync`、`git work doctor`、`git work root` |
 | 工单及任务记录 | `git work issues 编号`、`git work lifecycle start --help`、`git work lifecycle finish --help` |
+| 后端分工与静态检查 | `git work backend`，见[后端开发计划](BACKEND-PLAN.md)与[质量检查](QUALITY.md) |
 | 验证与范围 | `git work test`、`git work quality`、`git work guard range "$(git branch --show-current)" origin/main HEAD` |
 | 桌面、Web 与浏览器 | `git work quiet --help`、`git work ego --help` |
 

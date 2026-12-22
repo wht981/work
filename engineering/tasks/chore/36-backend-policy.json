@@ -1,0 +1,27 @@
+{
+  "branch": "chore/36-backend-policy",
+  "issue": 36,
+  "status": "ready",
+  "base": "14f069e0b8f124980f238c3096bb8e8da01c03b9",
+  "owner": "backend-policy",
+  "goal": "确立 Rust 内嵌核心职责和跨模块检查，交接 P1-A 返工及后续开发",
+  "acceptance": "隔离样本和真实旧版验证通过与拒绝，受信基线和候选均检查，更新架构、阶段计划和现有工单",
+  "scope": [
+    "tools/git_guard/",
+    "AGENTS.md",
+    "engineering/ARCHITECTURE.md",
+    "engineering/STAGES.md",
+    "engineering/decisions/0007-backend-boundaries.md",
+    "engineering/GIT.md",
+    "engineering/QUALITY.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/SYNC.md"
+  ],
+  "depends": [],
+  "authorization": "本人要求固定后端规范、自动检查、更新开发计划和工单、同步 P1-A，并在 CI 通过后合入规范",
+  "evidence": "主线 git work test 46 个 Python 和 2 个 Node 测试通过。候选 51 项 Python 测试通过，含隔离 Git 暂存区和提交、Rust 依赖别名、目标平台、IPC 能力和 #26 归属。旧 #13 的 44579b3 正确拒绝 app 依赖 rusqlite，返工工作树抽查通过。git work quality 和候选 quality.py --app 通过，主线尚无根应用。",
+  "risks": "静态扫描不能证明宏和动态行为。当前主线没有产品代码，#13 独立返工、复验和本人验收。含 Cargo 的检查需 Python 3.11+ TOML 解析器。",
+  "next": "按当前 SHA 独立复审并验证必需 CI。合入后重装主线，核对旧工作树、#13 新版和后续工单。",
+  "rollback": "如有误判保留失败样例，经授权另开 PR 回退规范和工具，从对应 main 重装并复测。",
+  "compatibility": "ADR 0007 明确约束，不修改现有产品数据和 v1 命令。#13 先增量输出并跑旧客户端测试，才切换页面。#26 保留只读旧规划。新权限与接口先单独评审。"
+}
