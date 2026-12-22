@@ -1,5 +1,7 @@
 # Work 组件试验 · 第一轮
 
+后续逐件打磨从 [UI 设计规范与组件索引](UI.md) 进入，首例为 [TaskRow 任务行](components/TaskRow.md)。以下保留第一轮的共同场景和试验分工。
+
 [协调工单 #9](https://github.com/wht981/work/issues/9) · [试用 Director](face/index.html) · [工作台](index.html) · [交接](HANDOFF.md)
 
 **先保住人正在想的那件事。** 阅读、写架构草稿、做题时，人应该能忽略一条更新，也能用一个动作深入，处理完接着写。评判一个细节时先问，它帮人更快理解了什么？去掉后会不会误判？只在需要时给出答案。

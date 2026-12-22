@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D13 engineering/p0/D/workspace/index.html 和 anchor.mp4。check-anchor.cjs、check-edge.cjs、check-presence.cjs、check-brief.cjs、check-director.cjs、check.cjs 四档无头 Chrome 通过。实测同一元素原位展开、拖脸换边、移开收回、三项交付、阅读和键盘焦点。git work test 41+2 项通过。",
-  "risks": "本地模拟，刷新重置。简报 1360 宽有一次断言后进程未退出，分档复跑全部通过。未测 Safari、真实触屏、系统输入法和原生窗口手势。尚待独立审查和本人反馈。",
-  "next": "悬停小脸切换到会话列表，移开再拖脸换边，检验入口和列表是否连贯，点模拟多项交付对比短提示和完整列表。"
+  "evidence": "D14 engineering/p0/D/UI.md 与 components/TaskRow.md。复跑 #23 T3 9dc556f 的 check-row.cjs，三档无头 Chrome 通过原位更新、键盘鼠标、选区和焦点返回，外部请求 0。核对文档链接、文案与样式，git work test 41+2 通过，git work quality 通过。D13 统一入口及此前实测见 HANDOFF.md。",
+  "risks": "组件设计记录，未调整产品接口。T3 独立试样尚未串联 D13，未测多项同时到达时的行序、读屏、真实触控、大字号、系统输入法与宿主。独立审查及本人验收待记录。",
+  "next": "从 UI.md 打开 TaskRow 示例，对照 #23 row.html 观察第二行从进行中转为待验收，打开 v2 后 Esc 回行。先看静止时能否发现交付，再试并发排序和两层返回。"
 }

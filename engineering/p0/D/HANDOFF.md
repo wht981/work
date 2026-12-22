@@ -1,5 +1,17 @@
 # P0-D · 交互体验与协调
 
+## D14 · UI 设计规范与第一个组件契约
+
+[设计规范与模板](UI.md) · [TaskRow 示例](components/TaskRow.md) · [统一原型](workspace/index.html) · [#9](https://github.com/wht981/work/issues/9)
+
+本人对 D13 反馈整体方向可用，本轮指定由 P0-D 整理 UI 规范和组件契约，按件完善。已确定的方向、原型观察、待验证取舍分别记录。延续本工作树与分支，基线见 D13。前版 `876a6e3363f991a689dd2ee11a76d345dd46ebbc`，规范快照 `9e88d9b1ae31c91014019a71a9878298f2f30468`。本轮仅文档与任务记录，未改页面、公共接口、D1 或其他工作树。D14 实际提交见交付回复。
+
+**试用**　打开 `/Users/hotan/.codex/worktrees/d-task/work/prototypes/task/row.html`。等第二行交付，悬停看问题，按行打开 v2，Esc 返回。预期任务保持在第二位、阅读选区保留，焦点回到该行。任务行属于 #23 独立试样，打开上方统一原型仍是 D13。
+
+**复核**　用 `git archive` 从 #23 的 `9dc556f0eabc257e9239b9baaa935f78d29610fb` 取 `prototypes/task/` 下的 row.html、row.css、row.js 和 check-row.cjs 到专属临时目录。沿用 D6 的 WORK_QUIET、CI、PORT 与 NODE_PATH，另将 WORK_TEST_ROOT、TMPDIR、TMP 和 TEMP 指向临时目录。将主线快照的 tools/quiet/web.cjs 放在副本同一相对位置，运行 `node prototypes/task/check-row.cjs`。无头 Chrome 的 1200×820、320×568、390×680 全部通过。覆盖交付不抢焦点、原位换字、键盘与鼠标返回、反向选区和滚动恢复、预览按钮位置。390 宽启用减少动效。外部请求为零，临时副本已清理。仓库检查 git work test 通过 41 项 Python 和 2 项 Node 测试。git work quality 通过，根应用检查未运行。
+
+**接续**　先试第二行的变化能否被注意到，再核对同时交付时的顺序稳定性。T3 与 D13 还未串联，未测多项并发、真实触控、读屏、大字号、系统输入法和原生宿主。无阻塞决定。T3 的可发现性和 D14 的规则仍待本人体验与独立审查。后续组件按 UI.md 末尾的六项记录。
+
 ## D13 · 小脸就是列表入口
 
 [直接试用](workspace/index.html) · [16 秒换边实录](workspace/anchor.mp4) · [同一张脸的回归检查](workspace/check-anchor.cjs) · [#9](https://github.com/wht981/work/issues/9)
