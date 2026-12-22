@@ -5,42 +5,43 @@ body {
 }
 aside {
   display:flex; flex-direction:column; width:min(288px,100vw - 16px);
-  margin-top:max(12px,(100dvh - 580px)/2); max-height:min(580px,100dvh - 24px);
-  overflow:hidden; border:1px solid #e3e3e3; border-radius:20px; background:#f0f0f0;
+  margin-top:max(12px,(100dvh - 520px)/2); max-height:min(560px,100dvh - 24px);
+  border:1px solid #ebebeb; border-radius:14px; background:#f8f8f8; overflow:hidden;
 }
-header,.bar,h1,footer { display:flex; align-items:center; gap:8px; flex:none }
-header { height:46px; padding:0 16px 0 7px; font-size:13px; font-weight:560 }
-header small { margin-left:auto }
-i { display:flex; align-items:center; justify-content:center; gap:4px; width:32px; height:32px; background:#242424; border-radius:50% }
-i::before,i::after { content:""; width:3px; height:10px; background:white; border-radius:3px }
-.bar,footer { justify-content:space-between }
-aside .bar { padding:0 10px }
-h1 {
-  position:relative; justify-content:center; width:132px; height:39px; margin:0;
-  font-size:13px; font-weight:570; background:#fbfbfb; border-radius:12px 12px 0 0;
+header,.bar { display:flex; align-items:center; gap:8px; flex:none }
+header { padding:10px 10px 4px 16px }
+h1 { margin:0 auto 0 0; font-size:12px; font-weight:550; color:#626262 }
+header small { color:#777; font-size:11px }
+.settings { position:relative; display:grid; place-items:center; width:26px; height:26px; border-radius:6px }
+.settings svg { width:16px; height:16px; stroke:#606060; fill:none; stroke-width:1.65; stroke-linecap:round }
+select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.settings:has(:focus-visible),:focus-visible { outline:2px solid #777; outline-offset:-2px }
+.settings:hover,dialog button:hover { background:#e9e9e9 }
+#rows { padding:0 8px 10px; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:none }
+ul { list-style:none; margin:0; padding:0 }
+#rows ul { margin:0 0 4px }
+.session {
+  position:relative; display:flex; align-items:center; width:100%; height:28px; gap:6px; padding:0 7px 0 35px;
+  border:none; border-radius:7px; color:#353535; background:transparent;
+  font:inherit; font-size:13px; cursor:pointer; text-align:left;
 }
-h1::before,h1::after {
-  content:""; position:absolute; bottom:0; width:10px; height:10px;
-  background:radial-gradient(circle at top left, transparent 9.5px,#fbfbfb 10px)
+.session:hover { background:#efefef }
+.session[aria-current=true] { background:#e8e8e8; color:#171717 }
+.session .title { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.session small { font-size:11px; line-height:16px; white-space:nowrap; color:#737373; font-variant-numeric:tabular-nums }
+.session .meta { color:#555 }
+.session:not([data-reveal]) .meta,.session[data-reveal] .age { display:none }
+.session[data-float] .meta {
+  position:absolute; right:4px; z-index:1; padding:4px 8px;
+  border-radius:6px; background:#303030; color:white; pointer-events:none;
 }
-h1::before { right:100% }
-h1::after { left:100%; transform:scaleX(-1) }
-svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round }
-small,select,dialog button { font:inherit; font-weight:400; font-size:12px; color:#686868 }
-select,dialog button { border:none; background:transparent; cursor:pointer; border-radius:6px; padding:6px 4px }
-select:hover,dialog button:hover { background:#e4e4e4 }
-:focus-visible { outline:2px solid #777; outline-offset:-2px }
-#rows,footer { background:#fbfbfb }
-#rows { padding:10px 10px 12px; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:none }
-ul { padding:0; margin:0; list-style:none }
-#rows ul { margin:2px 0 6px 15px; border-left:1px solid #ddd; padding-left:15px; color:#565656; font-size:13px }
-li { padding:7px 0 }
-footer { color:#686868; padding:10px 14px; font-size:11.5px; border-top:1px solid #eaeaea }
-dialog { width:min(288px,100vw - 16px); border:1px solid #e3e3e3; border-radius:16px; padding:14px 18px 18px; color:inherit }
+.session[data-float=above] .meta { bottom:calc(100% + 3px) }
+.session[data-float=below] .meta { top:calc(100% + 3px) }
+.bar { justify-content:space-between }
+dialog { width:min(288px,100vw - 16px); border:1px solid #e3e3e3; border-radius:14px; padding:14px 18px 18px; color:inherit }
+dialog small,dialog button { color:#686868; font:inherit; font-size:12px }
+dialog button { border:none; background:transparent; cursor:pointer; border-radius:6px; padding:6px 4px }
 dialog::backdrop { background:#0002 }
 h2 { font-size:16px; margin:12px 0; overflow-wrap:anywhere }
 dialog ul { padding:7px 0; margin-bottom:14px; border-block:1px solid #eee; font-size:13px }
-@media(max-width:740px) {
-  header { height:40px }
-  i { width:28px; height:28px }
-}
+dialog li { padding:7px 0 }

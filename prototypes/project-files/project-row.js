@@ -1,55 +1,48 @@
 ;(function () {
   'use strict'
-  const revision = 'P1'
+  const revision = 'P2'
   if (window.WorkProjectRow?.api === 1 && window.WorkProjectRow.revision === revision) return
 
   const css = `
 .work-project, .work-project * { box-sizing:border-box }
 .work-project {
-  --ease:cubic-bezier(.2,.77,.24,1);
-  display:flex; align-items:center; min-width:0; width:100%; border-radius:10px;
-  font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-  color:#333; transition:background .16s;
+  display:flex; align-items:center; width:100%; min-width:0; border-radius:7px;
+  font:400 13px/18px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:#262626; transition:background .12s;
 }
 .work-project[hidden] { display:none }
-.work-project:hover { background:#f1f1f1 }
-.work-project:has([aria-current=true]) { background:#e9e9e9 }
+.work-project:hover { background:rgb(0 0 0 / 4%) }
 .work-project button {
   appearance:none; cursor:pointer; background:transparent; box-shadow:none; border:0;
-  font:inherit; color:inherit; border-radius:10px; margin:0;
+  font:inherit; color:inherit; border-radius:7px; margin:0;
 }
 .work-project button:focus-visible { outline:2px solid #777; outline-offset:-2px }
 .work-project [data-action=toggle] {
-  display:flex; align-items:center; gap:8px; padding:10px 8px;
+  display:flex; align-items:center; gap:3px; padding:5px 3px; min-height:32px;
   flex:1; min-width:0; text-align:left;
 }
 .work-project svg {
-  flex:none; width:15px; height:15px; fill:none; stroke:#616161; stroke-width:1.8;
-  stroke-linejoin:round; stroke-linecap:round; transition:transform .18s var(--ease);
+  flex:none; fill:none; stroke:currentColor; color:#646464;
+  stroke-linejoin:round; stroke-linecap:round;
 }
-.work-project [aria-expanded=true] svg { transform:rotate(90deg) }
-.work-project .lines { display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 }
-.work-project .identity { display:flex; align-items:baseline; min-width:0; gap:6px }
+.work-project .chevron { width:10px; height:12px; stroke-width:2.25; transition:transform .14s }
+.work-project [aria-expanded=true] .chevron { transform:rotate(90deg) }
+.work-project .folder { width:15px; height:16px; margin-right:1px; stroke-width:1.6 }
+.work-project .lines { display:grid; min-width:0; flex:1; gap:1px }
+.work-project .identity { display:flex; align-items:baseline; gap:7px; min-width:0 }
 .work-project strong, .work-project small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.work-project strong { color:#393939; font-weight:460; font-size:13px }
-.work-project [aria-current=true] strong { color:#161616; font-weight:570 }
+.work-project strong { font-size:13px; font-weight:520 }
 .work-project [aria-expanded=true] strong { white-space:normal; overflow-wrap:anywhere }
-.work-project small { font-size:11.5px; color:#606060; font-weight:400 }
+.work-project small { font-size:11.5px; color:#686868; font-weight:400 }
 .work-project .scope { flex:none; max-width:45% }
-.work-project .hint { min-height:17px; transition:opacity .15s }
-.work-project[data-density=compact] [data-action=toggle] { padding-block:5px }
-.work-project[data-density=compact] .lines { gap:2px }
-.work-project[data-density=compact] .identity { transition:transform .18s var(--ease) }
-.work-project[data-density=compact]:not(:hover,:focus-within) .identity,
-.work-project:has(.hint:empty) .identity { transform:translateY(9.5px) }
-.work-project[data-density=compact]:not(:hover,:focus-within) .hint { opacity:0 }
+.work-project[data-density=compact] .hint,.work-project .hint:empty { display:none }
 .work-project [data-action=materials] {
-  flex:none; margin-right:4px; min-height:36px; padding:6px 9px;
-  font-size:12px; color:#575757; border-radius:8px; transition:opacity .15s,background .16s;
+  flex:none; margin-right:3px; min-height:26px; padding:3px 6px;
+  font-size:12px; color:#515151; border-radius:5px; transition:opacity .12s,background .12s;
 }
-.work-project [data-action=materials]:hover { background:#dedede; color:#161616 }
+.work-project [data-action=materials]:hover { background:#ddd; color:#161616 }
 @media (hover:hover) and (pointer:fine) {
-  .work-project:not(:hover,:focus-within,[data-density=always]) [data-action=materials] {
+  .work-project:not(:hover,:has(:focus-visible),[data-density=always]) [data-action=materials] {
     opacity:0; pointer-events:none;
   }
 }
@@ -67,7 +60,8 @@
     row.dataset.density = density
     row.innerHTML = `
       <button type="button" data-action="toggle">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+        <svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg>
+        <svg class="folder" aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 6.5a2 2 0 0 1 2-2H9l2.5 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z"/></svg>
         <span class="lines"><span class="identity"><strong></strong></span><small class="hint"></small></span>
       </button>
       <button type="button" data-action="materials">材料</button>`
@@ -82,7 +76,7 @@
       row.querySelector('.identity').append(label)
     }
     row.querySelector('.hint').textContent = hint
-    toggle.title = identity
+    toggle.title = [identity, hint].filter(Boolean).join(' · ')
     toggle.setAttribute('aria-label', [identity, hint].filter(Boolean).join('，'))
     toggle.setAttribute('aria-expanded', String(expanded))
     if (controls) toggle.setAttribute('aria-controls', controls)

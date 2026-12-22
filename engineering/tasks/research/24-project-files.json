@@ -10,7 +10,7 @@
     "prototypes/project-files/"
   ],
   "depends": [],
-  "evidence": "D2 ProjectRow P1 入口 prototypes/project-files/row.html，共用 project-row.js，来源 ui/ProjectRow.json。git work quiet test、e2e、visual 通过，空白 ShadowRoot 重复加载，1200/390/320 宽键鼠、同名、长标题、减少动效、材料与滚动返回。R2 index.html 原入口保留，3 项逻辑及四档无头回归通过。截图见 HANDOFF.md。规范 9e88d9b，git work test 41+2、quality 通过。",
-  "risks": "P0 独立试样。会话是静态占位，材料仅合成清单，无目录访问或发送。未在 #9 整体联试，未测真实触摸、读屏、系统输入法和其他浏览器。D1 局部确认不延伸到 D2。",
-  "next": "按 HANDOFF.md 复核两个前端、长标题与材料关闭后的焦点。#9 可按 ProjectRow 来源登记并在试验版接入，稳定版不变。后续实现修订同步维护 ui/ProjectRow.json，待独立审查与本人验收。"
+  "evidence": "ProjectRow P2 见 prototypes/project-files/row.html。复现 P1 命名及首轮长标题被挤压，修复后 git work quiet test、e2e、visual 通过。1200/390/320 宽逐条检查 11 条会话单行提示、标题可读、点击选中、键盘、滚动与焦点恢复。独立 ShadowRoot、R2 三项逻辑和四档回归通过。规范 9e88d9b，git work test 41+2、quality 通过。",
+  "risks": "仅本页合成会话与相对时间，未接 D3 或 #9 整体试验版。未测真实触控、系统输入法、读屏和其他浏览器。",
+  "next": "先悬停 Work 下会话，核对时间和 Harness、Task 或 Issue 切换。点击会话再收展项目，检查唯一选中状态。#9 复用时区分 ProjectRow 和试样子列表，待独立审查与本人试用。"
 }
