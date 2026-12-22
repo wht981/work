@@ -22,7 +22,7 @@ async function check(page, width) {
         path: join(process.env.WORK_ARTIFACTS, width + "-" + name + ".png"),
       })
   }
-  await load(page)
+  await load(page, { history: true })
   const snap = () =>
     page.evaluate(() => {
       const d = document.getElementById("draft")
@@ -54,6 +54,10 @@ async function check(page, width) {
   await page.click('#modal [data-do="version"][data-id="B"]')
   assert.equal(await page.locator('#modal [data-do="reject"]').count(), 0)
   assert.match(await page.textContent("#dialogTitle"), /WK-42.*B 版/)
+  assert.match(
+    await page.textContent("#modal"),
+    /test-b.*B 版回归通过，未覆盖 C/,
+  )
   await page.keyboard.press("Escape")
   assert.deepEqual(await snap(), before)
   assert.deepEqual(
@@ -200,6 +204,78 @@ async function queueTarget(page) {
   )
   console.log("PASS queue target, linked task, independent decisions")
 }
+async function lostReadback(page) {
+  page.setDefaultTimeout(6000)
+  await load(page)
+  await page.keyboard.press("Meta+Period")
+  await page.evaluate(() => {
+    window.rejectRead = true
+  })
+  await page.click('#modal [data-do="later"]')
+  await page.waitForSelector("#modal", { state: "hidden" })
+  await page.keyboard.press("Meta+Period")
+  assert.match(await page.textContent("#modal"), /无法核实/)
+  assert.equal(
+    await page
+      .locator('#modal [data-do="later"],#modal [data-do="reject"]')
+      .count(),
+    0,
+  )
+  assert.equal(
+    await page.evaluate(() => window.writes.filter((c) => c.decision).length),
+    1,
+  )
+  console.log("PASS committed decision is not retried on lost readback")
+}
+async function returned(page) {
+  page.setDefaultTimeout(6000)
+  await load(page)
+  const open = () => page.keyboard.press("Meta+Period")
+  const reject = async (reason) => {
+    await page.click('#modal [data-do="reject"]')
+    await page.fill("#comment", reason)
+    await page.click('#modal button[type="submit"]')
+    await page.waitForSelector("#modal", { state: "hidden" })
+  }
+  await open()
+  assert.equal(
+    await page.locator('#modal [data-do="version"][data-id="B"]').count(),
+    0,
+  )
+  assert.doesNotMatch(
+    await page.textContent("#modal"),
+    /B 版测试通过|B 版回归通过/,
+  )
+  await reject("第一份")
+  await open()
+  assert.equal(await page.locator('#modal [data-do="reject"]').count(), 0)
+  await page.click('#modal .report[data-id="1"]')
+  await page.waitForFunction(() =>
+    document.getElementById("dialogTitle").textContent.includes("WK-43"),
+  )
+  await reject("第二份")
+  assert.equal(await page.textContent("#stream .jobrow .status"), "已全部退回")
+  await open()
+  assert.equal(
+    await page.locator("#modal .report").filter({ hasText: "已退回" }).count(),
+    2,
+  )
+  assert.equal(
+    await page
+      .locator('#modal [data-do="later"], #modal [data-do="reject"]')
+      .count(),
+    0,
+  )
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Alt+j")
+  await page.click("#taskTab")
+  if (await page.isVisible("#clearArrivals")) await page.click("#clearArrivals")
+  const row = page.locator('#trayRows [data-event="ime-c"]')
+  assert.equal(await row.count(), 1)
+  assert.equal(await row.locator("[data-action]").count(), 0)
+  assert.match(await row.textContent(), /两份报告均已退回/)
+  console.log("PASS no invented B, both returned, no pending action")
+}
 async function legacyHeld(page) {
   page.setDefaultTimeout(6000)
   await load(page, { legacy: true, held: true })
@@ -263,6 +339,14 @@ async function historical(page) {
   console.log("PASS historical report, no stale decision and editable draft")
 }
 ;(async () => {
+  await withPage(chromium, lostReadback, {
+    viewport: { width: 820, height: 720 },
+    channel: "chrome",
+  })
+  await withPage(chromium, returned, {
+    viewport: { width: 820, height: 720 },
+    channel: "chrome",
+  })
   await withPage(chromium, legacyHeld, {
     viewport: { width: 820, height: 720 },
     channel: "chrome",

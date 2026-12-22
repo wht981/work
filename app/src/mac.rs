@@ -8,7 +8,7 @@ use tauri::{
 };
 
 struct Local {
-    db: Mutex<rusqlite::Connection>,
+    core: Mutex<records::Core>,
     testing: bool,
 }
 fn local(url: &tauri::Url) -> bool {
@@ -52,28 +52,19 @@ struct Host<'a> {
 }
 impl Host<'_> {
     fn read(&self, _: NoArgs) -> Result<Reading, IpcError> {
-        let db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
-        let snapshot = records::read(&db).map_err(|_| IpcError::Unavailable)?;
-        Ok(Reading {
-            snapshot,
-            protocol: handoff::PROTOCOL,
-            paper: handoff::sample().paper,
-        })
+        let core = self.state.core.lock().map_err(|_| IpcError::Locked)?;
+        core.reading().map_err(|_| IpcError::Unavailable)
     }
     fn select_report(&self, input: Selection) -> Result<Snapshot, IpcError> {
-        let mut db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
-        records::select(&mut db, input.expected, &input.event).map_err(|_| IpcError::StaleSelection)
+        let mut core = self.state.core.lock().map_err(|_| IpcError::Locked)?;
+        core.select(input.expected, &input.event)
+            .map_err(|_| IpcError::StaleSelection)
     }
     fn save(&self, args: SaveArgs) -> Result<i64, IpcError> {
         let input = args.change;
-        let mut db = self.state.db.lock().map_err(|_| IpcError::Locked)?;
-        records::save(
-            &mut db,
-            input.expected,
-            &input.scene,
-            input.decision.as_ref(),
-        )
-        .map_err(|_| IpcError::InvalidChange)
+        let mut core = self.state.core.lock().map_err(|_| IpcError::Locked)?;
+        core.save(input.expected, &input.scene, input.decision.as_ref())
+            .map_err(|_| IpcError::InvalidChange)
     }
     fn finish(&self, args: FinishArgs) -> Result<(), IpcError> {
         if self.state.testing
@@ -124,7 +115,10 @@ fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: boo
 }
 pub fn run() -> Result<()> {
     let mode = env::var("WORK_PROBE").unwrap_or_default();
-    let testing = matches!(mode.as_str(), "write" | "verify" | "stale" | "held");
+    let testing = matches!(
+        mode.as_str(),
+        "write" | "verify" | "stale" | "held" | "returns" | "switched" | "both"
+    );
     let root = if testing {
         ensure!(env::var("WORK_QUIET").as_deref() == Ok("1"), "quiet only");
         std::path::PathBuf::from(
@@ -151,11 +145,11 @@ pub fn run() -> Result<()> {
     owner
         .try_lock()
         .map_err(|_| anyhow::anyhow!("This profile is already open"))?;
-    let db = records::open(&root.join("work.sqlite"))?;
+    let core = records::Core::open(&root.join("work.sqlite"))?;
     let mut app = tauri::Builder::default()
         .activate_ignoring_other_apps(!testing)
         .manage(Local {
-            db: Mutex::new(db),
+            core: Mutex::new(core),
             testing,
         })
         .invoke_handler(handlers!())

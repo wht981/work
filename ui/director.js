@@ -13,6 +13,8 @@ window.queuePanel = (() => {
   const orderByContext=(a,b)=>Number(b.project===currentProject())-Number(a.project===currentProject());
 
   function reconcile() {
+    // Seed ordering only after the initial desktop snapshot is available.
+    if(!task(HANDOFF_ID).report)return;
     // Keep manual choices. New reports for one decision share a single entry.
     const ready=jobs.filter(waiting).sort((a,b)=>linkCount(b)-linkCount(a)||orderByContext(a,b));
 
@@ -22,13 +24,9 @@ window.queuePanel = (() => {
   }
   function reason(t) {
     if(t.issueDay)return '简报 · 第 '+t.rev+' 版 · '+statusText(t);
-    if(t.stale)return '已过时 · 仅供查阅';
+    if(t.stale)return statusText(t)+' · 仅供查阅';
     if(t.held)return '已暂缓 · 可恢复处理';
-    if(t.id===HANDOFF_ID&&t.history.length)return t.history[0];
-    if(t.id===HANDOFF_ID&&t.status===2) {
-      const n=reports.filter(r=>!r.returned).length;
-      return n===2?'两份建议 · 一次验收':'一份建议已退回 · 另一份仍可查看';
-    }
+    if(t.id===HANDOFF_ID)return t.body;
     if(t.status===1)return agents[t.owner]+' · '+(pending===t?'正在整理交付内容':t.id==='WK-46'?'已检查布局，正在验证滚动':'进行中');
     return projectName(t.project)+' · '+agents[t.owner]+' · v'+t.rev;
   }
@@ -45,13 +43,13 @@ window.queuePanel = (() => {
     const ready=queue.map((id,i)=>{
       const t=task(id);
       return entry(id,taskLabel(t),reason(t),symbol(2),i?'queued':'lead',
-        i?action('first','移到最前',icon('send')):action('hold','暂缓',icon('clock')));
+        i?action('first','移到最前',icon('send')):id===HANDOFF_ID&&!t.item?.can_defer?'':action('hold','暂缓',icon('clock')));
     }).join('');
     const group=(name,items)=>items.length?`<h3>${name}<small>${items.length}</small></h3>`+items.map(t=>
       entry(t.id,taskLabel(t),reason(t),t.held?icon('clock'):'<i class="signal running"></i>',t===pending?'arriving':'',
         t.held?action('restore','恢复处理',icon('left')):'')).join(''):'';
     return (ready||'<p class="free">没有需要你验收的结果</p>')+
-      group('后台进行',underway)+group('已暂缓',later)+group('历史交付',jobs.filter(t=>t.stale));
+      group('后台进行',underway)+group('已暂缓',later)+group('历史交付',jobs.filter(t=>t.stale))+group('已退回',jobs.filter(t=>t.item?.decision?.action==='return'&&!waiting(t)));
   }
   function footer() {
     const available=handover();
@@ -211,7 +209,7 @@ window.queuePanel = (() => {
     const t=task(id);
     if(action==='first')return prioritize(t);
     if(action&&id===HANDOFF_ID){
-      if(!t.stale && el.dataset.event===t.report.event && action===(t.held?'restore':'hold'))return localBridge.decide('later','');
+      if(el.dataset.event===t.report.event && ((action==='restore'&&t.item?.can_resume)||(action==='hold'&&t.item?.can_defer)))return localBridge.decide('later','');
       return;
     }
     if(action){

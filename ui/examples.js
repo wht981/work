@@ -62,6 +62,6 @@ job('RD-06',3,'对照主动回忆研究',1,[10],4,'比较两项实验的样本�
 job('BL-02',4,'检查长文目录',0,[11],5,'为不同屏幕选择合适的目录位置。');
 job('RD-05',3,'标注空间频率示例',4,[9],4,'已标明低频轮廓和高频细节。');
 const reports = [
-  {author:1,choice:'回车发送',proof:'单行消息输入“收到”后，回车即可发送。换行使用 Shift + 回车。',diff:'Enter → 发送　Shift + Enter → 换行'},
-  {author:2,choice:'回车换行',proof:'试写两段笔记时，第一段末尾容易误发。将发送改为组合键。',diff:'Enter → 换行　⌘ / Ctrl + Enter → 发送'}
+  {author:1,choice:'回车发送',diff:'Enter → 发送　Shift + Enter → 换行'},
+  {author:2,choice:'回车换行',diff:'Enter → 换行　⌘ / Ctrl + Enter → 发送'}
 ];

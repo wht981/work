@@ -10,7 +10,7 @@ declare const HANDOFF_ID: string
 declare const draft: HTMLTextAreaElement,
   modal: HTMLDialogElement,
   view: { sid?: number }
-declare const reports: { author: number; proof: string; returned?: boolean }[]
+declare const reports: { author: number }[]
 declare const stack: {
   id?: string
   kind: string
@@ -24,6 +24,8 @@ declare function task(id: string): {
   held: boolean
   report?: WorkIPC.Report
   stale: boolean
+  review?: WorkIPC.Review
+  item?: WorkIPC.ReviewItem
   status: number
   owner: number
   history: string[]
@@ -55,7 +57,9 @@ function call<K extends keyof Commands>(command: K, args: Commands[K][0]) {
   return window.__TAURI__.core.invoke<Commands[K][1]>(command, args)
 }
 function connect(initial: WorkIPC.Reading) {
-  const events = ["design-c", "ime-c"]
+  const events = initial.review
+    ? [initial.review.first.event, initial.review.second.event]
+    : ["design-c", "ime-c"]
   const log = document.getElementById("log")!
   const footer = document.getElementById("saveState")!
   const recovery = document.getElementById("recovery")!
@@ -73,8 +77,7 @@ function connect(initial: WorkIPC.Reading) {
   const isPaper = () => view.sid === reader.id
   let scene = initial.scene,
     selected = initial.report,
-    currentVersion = initial.current_version,
-    decision = initial.decision,
+    review: WorkIPC.Review | undefined = initial.review,
     revision = initial.revision
   let failed = false,
     busy = false,
@@ -91,20 +94,26 @@ function connect(initial: WorkIPC.Reading) {
     " · 只记录在本机"
   const update = () => {
     group.report = selected
-    group.stale = currentVersion !== selected.version
-    // Older hosts can return a decision without confirming the target version.
-    if (group.stale) decision = null
-    group.status = group.stale ? 3 : 2
+    group.review = review
+    const item = review && (index() === 0 ? review.first : review.second)
+    group.item = item
+    group.stale = !item || item.stale
+    group.status = review?.queue_pending ? 2 : 3
     group.owner = reports[index()].author
-    reports[index()].proof = selected.evidence
-    reports[index()].returned = decision?.action === "return"
-    group.held = decision?.action === "defer"
-    group.body = group.stale
-      ? selected.version +
-        " 版报告已过时，当前为 " +
-        (currentVersion ?? "未知") +
-        " 版。可继续写笔记或选择另一份交付。"
-      : "手选一份 C 版报告查看依据。暂缓或退回只对当前报告生效。"
+    group.held = item?.can_resume ?? false
+    const decision = item?.decision
+    group.body = !item
+      ? "无法核实现行版本，仅供查阅。可继续写笔记。"
+      : item.stale
+        ? selected.version +
+          " 版报告已过时，当前为 " +
+          item.current_version +
+          " 版。可继续写笔记或选择另一份交付。"
+        : review?.all_returned
+          ? "两份报告均已退回，等待重新交付。"
+          : decision?.action === "return"
+            ? "这份建议已退回，可查看另一份交付。"
+            : "手选一份报告查看依据。暂缓或退回只对当前报告生效。"
     group.history = decision
       ? [
           selected.target +
@@ -247,14 +256,29 @@ function connect(initial: WorkIPC.Reading) {
         })
         if (next !== revision + 1) throw Error("revision")
         revision = next
-        if (choice) decision = choice.action === "resume" ? null : choice
+        if (choice) {
+          // v1 save returns only a revision. Read back the committed core
+          // projection, never calculate the next decision in the renderer.
+          const actual = await call("read", undefined).catch(() => null)
+          if (
+            !actual ||
+            actual.revision !== revision ||
+            actual.report.event !== selected.event
+          ) {
+            // The write succeeded. Do not retry it or offer stale actions.
+            review = undefined
+          } else {
+            review = actual.review
+            selected = actual.report
+          }
+        }
         if (key === last) status("已存本机 · 仅本地笔记")
       })
       .catch(failure)
     return queue
   }
   async function pick(which: number) {
-    if (busy || failed || !events[which] || index() === which) return
+    if (busy || failed || !review || !events[which] || index() === which) return
     const page = stack.at(-1)!
     busy = true
     try {
@@ -268,8 +292,7 @@ function connect(initial: WorkIPC.Reading) {
         throw Error("selection")
       revision = next.revision
       selected = next.report
-      currentVersion = next.current_version
-      decision = next.decision
+      review = next.review
       update()
       render()
       if (modal.open && page === stack.at(-1)) {
@@ -313,8 +336,19 @@ function connect(initial: WorkIPC.Reading) {
     )
       return
     const { target, version, event } = selected
+    const item = group.item
+    if (!item) return
     const kind =
-      action === "reject" ? "return" : group.held ? "resume" : "defer"
+      action === "reject"
+        ? item.can_return
+          ? "return"
+          : null
+        : item.can_resume
+          ? "resume"
+          : item.can_defer
+            ? "defer"
+            : null
+    if (!kind) return
     busy = true
     await checkpoint({ target, version, event, action: kind, reason })
     busy = false
@@ -323,7 +357,11 @@ function connect(initial: WorkIPC.Reading) {
     if (modal.open) closeModal()
     render()
     resume()
-    toast(group.history[0] ?? "已恢复处理")
+    toast(
+      !review
+        ? "决定已保存，读回失败。请重开核对。"
+        : (group.history[0] ?? "已恢复处理"),
+    )
   }
   // Keep a pending report switch from changing the target of an open feedback form.
   document.addEventListener(
@@ -409,7 +447,7 @@ function connect(initial: WorkIPC.Reading) {
     update()
     document.body.inert = false
     go({ sid: reader.id, y: scene.paper.scroll }, false)
-    if (!decision && !group.stale) listDock.deliver([group])
+    if (group.item?.pending) listDock.deliver([group])
     document.body.dataset.ready = "yes"
   }
   return {
@@ -429,8 +467,10 @@ call("read", undefined)
   .then((result) => {
     if (
       result.protocol !== 1 ||
-      !["design-c", "ime-c"].includes(result.report.event) ||
-      result.report.version !== "C" ||
+      (result.review &&
+        ![result.review.first.event, result.review.second.event].includes(
+          result.report.event,
+        )) ||
       result.scene.material !== "paper:scale" ||
       result.scene.version !== "1"
     )

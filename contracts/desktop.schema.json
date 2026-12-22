@@ -70,6 +70,7 @@
       "paper": "String",
       "protocol": "Protocol",
       "report": "Report",
+      "review": "Review",
       "revision": "i64",
       "scene": "Scene"
     },
@@ -82,6 +83,26 @@
       "target": "String",
       "time": "String",
       "title": "String",
+      "version": "String"
+    },
+    "Review": {
+      "all_returned": "bool",
+      "first": "ReviewItem",
+      "history": "Option<Report>",
+      "pending": "bool",
+      "queue_pending": "bool",
+      "second": "ReviewItem"
+    },
+    "ReviewItem": {
+      "can_defer": "bool",
+      "can_resume": "bool",
+      "can_return": "bool",
+      "current_version": "String",
+      "decision": "Option<Decision>",
+      "event": "String",
+      "pending": "bool",
+      "stale": "bool",
+      "target": "String",
       "version": "String"
     },
     "SaveArgs": {
@@ -103,6 +124,7 @@
       "current_version": "String",
       "decision": "Option<Decision>",
       "report": "Report",
+      "review": "Review",
       "revision": "i64",
       "scene": "Scene"
     }

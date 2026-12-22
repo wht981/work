@@ -4,7 +4,7 @@ P1-A 使用 P0-D 的 D13 提交 `876a6e3363f991a689dd2ee11a76d345dd46ebbc`，来
 
 - brief.js、director.css、reading.css 与该提交逐字相同。dock.js 的精简列表增加真实报告编号。机器人脸、原位展开、拖动、列表形态和简报继续由原代码处理。
 - index.html、workspace.css 增加本机脚本、保存反馈和正文焦点。examples.js 将原型的快捷键说明示例改为 DEMO-43，给手选报告 WK-43 保留真实样本编号。
-- workspace.js 和 director.js 继续负责布局、会话、详情、任务队列和导航。论文笔记、手选切换与处理按钮交给 [main.ts](main.ts) 调用[桌面接口](../contracts/API.md)。D13 的一项回车建议入口下有两份报告，内部导航键 manual-enter 不作为任务编号。详情、队列和关联卡使用核心返回的目标和版本，队列按钮核对所选事件。过期报告只读，草稿仍可写。其他原型操作仍为临时模拟。
+- workspace.js 和 director.js 继续负责布局、会话、详情、任务队列和导航。论文笔记、手选切换与处理按钮交给 [main.ts](main.ts) 调用[桌面接口](../contracts/API.md)。D13 的一项回车建议入口下有两份报告，内部导航键 manual-enter 不作为任务编号。详情、队列和关联卡使用核心返回的目标和版本，队列按钮核对所选事件。手选报告的决定、队列和允许动作均由核心提供，D13 内存处理函数拒绝修改手选任务。过期报告只读，草稿仍可写。其他原型操作仍为临时模拟。
 - check-anchor.cjs 沿用 D13 的原位交互检查，通过 [fixture.cjs](fixture.cjs) 启动构建后的工作台，再导航至原简报。业务往返另见 [check.cjs](check.cjs) 和[桌面探针](../app/probe.js)。
 
 ## 下一次取用 P0-D 成果

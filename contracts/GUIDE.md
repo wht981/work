@@ -11,13 +11,15 @@ const selected = await call("select_report", {
   expected: start.revision, event: "ime-c"
 })
 const { target, version, event } = selected.report
-if (selected.current_version !== version) throw Error("historical report")
+if (!selected.review?.second.can_defer) throw Error("defer unavailable")
 const revision = await call("save", { change: {
   expected: selected.revision, scene: selected.scene,
   decision: { target, version, event, action: "defer", reason: "" }
 } })
 ```
 
+- read 和 select_report 返回 review。first、second 各自给出身份、版本、决定、待验收状态及允许动作。queue_pending 决定是否进验收队列，all_returned 表示两份均退回。history 为 null 时不显示 B 版结论。旧核心缺少 review 时关闭处理动作，仍可保存笔记。
+- save 保持返回修订号。写决定后 read 核对事件、修订并渲染核心状态。已保存但读回失败时重开核对，不能重发决定。
 - 同一档案共用一个修订号。每次换选或保存必须带最近一次成功的修订号，成功加一。依序等待，冲突时整笔拒绝。不要用最新修订号自动覆盖，更不能把失败的决定套用到另一份报告。
 - `current_version` 是任务现行版本。与所选报告不一致时，仅展示历史依据，不允许决定，仍可保存和恢复笔记。换选过期事件失败时保留原选择和修订。
 - 冻结的 v1 清单只列各命令独有的错误。兼容检查读取时补入旧版文档已承诺的共用错误 `sender` 与 `invalid`，无 Git 历史的源码归档也会检查这两项。

@@ -11,27 +11,25 @@ pub enum Outcome {
     Expired,
     Stale,
     Busy,
+    NotSent,
     Unknown,
     Accepted(String),
 }
 
-pub struct Gate<'a> {
-    db: &'a mut Connection,
-    pool: &'a mut dyn Pool,
-    wire: &'a mut dyn handoff::Connection,
-}
 fn existing(db: &Connection, r: &Request) -> Result<Option<Outcome>> {
-    let value: Option<(String, Option<String>)> = db
+    let value: Option<(String, Option<String>,String)> = db
         .query_row(
-            "SELECT request, external_id FROM attempts LEFT JOIN receipts USING(id) WHERE id=?",
+            "SELECT request, external_id, state FROM attempts LEFT JOIN receipts USING(id) WHERE id=?",
             [&r.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?,row.get(2)?)),
         )
         .optional()?;
     let json = serde_json::to_string(r)?;
-    Ok(value.map(|(old, id)| {
+    Ok(value.map(|(old, id, state)| {
         if old != json {
             Outcome::Conflict
+        } else if state == "not_sent" {
+            Outcome::NotSent
         } else {
             id.map_or(Outcome::Unknown, Outcome::Accepted)
         }
@@ -47,15 +45,7 @@ fn receipt(db: &mut Connection, r: &Request, id: Option<String>) -> Result<Outco
     tx.commit()?;
     Ok(Outcome::Accepted(id))
 }
-impl<'a> Gate<'a> {
-    pub fn new(
-        db: &'a mut Connection,
-        pool: &'a mut dyn Pool,
-        wire: &'a mut dyn handoff::Connection,
-    ) -> Self {
-        Self { db, pool, wire }
-    }
-
+impl<P: Pool, W: handoff::Connection> crate::Core<P, W> {
     // Only isolated snapshot checks can be approved by the trusted test harness.
     pub fn mock_approve(&self, r: &Request, expires: i64) -> Result<()> {
         let mut allowed = handoff::sample().request;
@@ -146,27 +136,35 @@ impl<'a> Gate<'a> {
             launch: "fixture-v1".into(),
         };
         let Some(lease) = self.pool.acquire(cfg) else {
-            return Ok(Outcome::Unknown);
+            // No send was possible. Preserve the spent grant and the original
+            // result, releasing only this writer. A crash before this update
+            // remains unknown and must never be automatically retried.
+            let changed = self.db.execute(
+                "UPDATE attempts SET state='not_sent' WHERE id=? AND state='unknown' AND lease IS NULL",
+                [&r.id],
+            )?;
+            ensure!(changed == 1, "attempt");
+            return Ok(Outcome::NotSent);
         };
         let result = (|| {
             self.db.execute(
                 "UPDATE attempts SET lease=? WHERE id=?",
                 params![serde_json::to_string(&lease)?, r.id],
             )?;
-            receipt(self.db, r, self.wire.send(&lease, r))
+            receipt(&mut self.db, r, self.wire.send(&lease, r))
         })();
         self.pool.release(&lease);
         result
     }
     pub fn reconcile(&mut self, r: &Request, now: i64) -> Result<Outcome> {
-        match existing(self.db, r)? {
+        match existing(&self.db, r)? {
             Some(Outcome::Unknown)
                 if self
                     .db
                     .prepare("SELECT 1 FROM grants WHERE id=? AND revoked=0 AND expires>?")?
                     .exists(params![r.id, now])? =>
             {
-                receipt(self.db, r, self.wire.lookup(r))
+                receipt(&mut self.db, r, self.wire.lookup(r))
             }
             other => Ok(other.unwrap_or(Outcome::Denied)),
         }

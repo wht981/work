@@ -33,15 +33,15 @@ const projectName = id=>byId(projects,id)?.name || '未归入项目';
 const related = id=>jobs.filter(t=>t.links.includes(id));
 const taskNumber = t=>t.report?.target??t.id;
 const taskLabel = t=>t.report?t.report.target+' · '+t.title:t.title;
-const waiting = t=>t.status===2&&!t.held;
+const waiting = t=>t.id===HANDOFF_ID?!!t.review?.queue_pending:t.status===2&&!t.held;
 const mobile = matchMedia('(max-width: 780px)');
 const rail = $('rail'), modal = $('modal'), draft = $('draft');
 const expanded = new Set([1]);
 let view = {sid:1};
 let past = [], future = [], stack = [];
 let mode = 'list', composition = false, lastProject = 1, newId = 100;
-let toastTimer, origin, keyboardPreview, late = false;
-const statusText = t=>t.stale?'已过时':t.held?'已暂缓':t.id==='WK-44'&&t.status===3?'结果未知':states[t.status];
+let toastTimer, origin, keyboardPreview;
+const statusText = t=>t.id===HANDOFF_ID&&!t.item?'仅供查阅':t.review?.all_returned?'已全部退回':t.item?.decision?.action==='return'?'已退回':t.stale?'已过时':t.held?'已暂缓':t.id==='WK-44'&&t.status===3?'结果未知':states[t.status];
 const symbol = n=>`<i aria-hidden="true" class="state s${n}">${n===4?icon('check'):n===2?'•':n===3?'!':''}</i>`;
 const avatar = n=>`<span class="avatar a${n}">${agents[n][0]}</span>`;
 const short = title=>`<span class="clip">${esc(title)}</span>`;
@@ -160,7 +160,7 @@ function chatView() {
     return `<div class="ask">${esc(m.question)}</div>
       <div class="author">${m.agent===0?brand:avatar(m.agent)}${agents[m.agent]}<small>${m.time}</small></div>
       <p>${esc(m.answer)}</p>${inline?`<div class="linked">${group.map(jobRow).join('')}</div>`:''}
-      ${s.id===1&&i===0?`<p class="follow">${task(HANDOFF_ID).status===4?'快捷键说明已解除阻塞。':'两份回车建议都针对 C 版。'} 输入法调查失联，${act('detail','WK-44','查看最后进展'+icon('arrow'),'text')}</p>`:''}
+      ${s.id===1&&i===0?`<p class="follow">${task(HANDOFF_ID).body} 输入法调查失联，${act('detail','WK-44','查看最后进展'+icon('arrow'),'text')}</p>`:''}
       <small class="source">${esc(m.client)} · ${esc(m.model)} · 模拟回复</small>`;
   }).join('');
   $('stream').innerHTML=history||`<div class="empty">${brand}<h2>${esc(s.title)}</h2>${group.length?group.map(jobRow).join(''):'从这里开始一段对话。'}</div>`;
@@ -206,7 +206,7 @@ function taskView(){
     return `<section class="lane"><h3>${symbol(n)}${states[n]}<small>${arr.length}</small></h3>
        ${arr.map(t=>act('detail',t.id,`<span class="code">${esc(taskNumber(t))}</span>
        <strong>${esc(t.title)}</strong>
-       ${t.stale||t.held||t.id==='WK-44'||(t.id===HANDOFF_ID&&t.status===2)?`<small class="flag">${t.stale?'已过时':t.held?'已暂缓':t.id==='WK-44'?'结果未知':'意见分歧'}</small>`:''}
+       ${t.stale||t.held||t.id==='WK-44'||(t.id===HANDOFF_ID&&t.status===2)?`<small class="flag">${t.id===HANDOFF_ID?statusText(t):t.held?'已暂缓':'结果未知'}</small>`:''}
        <span class="project">${esc(projectName(t.project))}</span>
        <span class="assoc">${icon('chat')}${t.links.length}</span>
        <span class="owner">${avatar(t.owner)}<span>${agents[t.owner]}</span></span>`,'ticket')).join('')||'<div class="noitems">暂无任务</div>'}</section>`;
@@ -296,7 +296,7 @@ function showPage() {
     foot=actions('创建任务');
   }else if(kind==='detail'){
     const t=task(id);
-    title=id===HANDOFF_ID ? (page.version==='B'?'WK-42　Work · B 版':localBridge.heading()) : t.issueDay?'研究简报　12 月 '+t.issueDay+' 日 · v'+t.rev:id+'　'+projectName(t.project);
+    title=id===HANDOFF_ID ? (page.version&&page.version===t.review?.history?.version?t.report.target+'　Work · '+page.version+' 版':localBridge.heading()) : t.issueDay?'研究简报　12 月 '+t.issueDay+' 日 · v'+t.rev:id+'　'+projectName(t.project);
     body=detail(t,page);
     foot=taskActions(t,page);
   }else if(kind==='feedback'){
@@ -328,35 +328,41 @@ function results(q) {
   $('results').innerHTML=grouped.map(([name,items])=>items.length?`<div class="caption">${name}</div>${items.join('')}`:'').join('')||note('没有匹配结果。');
 }
 function detail(t,page) {
-  const conflict=t.id===HANDOFF_ID,old=conflict&&page.version==='B';
+  const conflict=t.id===HANDOFF_ID,historical=t.review?.history,old=historical&&page.version===historical.version;
   const r=reports[page.which||0];
   return `<h2>${esc(t.title)}</h2><div class="byline">${symbol(t.status)}${statusText(t)}<span>·</span>${avatar(t.owner)}${agents[t.owner]}</div>
     <p>${esc(t.body)}</p>
     ${t.issueDay?note('此操作仅针对 12 月 '+t.issueDay+' 日第 '+t.rev+' 版，不影响其他期次。'):''}
-    ${conflict?`<div class="versions">${(page.which===0&&!t.stale?['C','B']:['C']).map(v=>act('version',v,v+' 版',v===(page.version||'C')?'active':'')).join('')}</div>
-    ${old?note('历史版本 · B 版测试通过，不能作为 C 版的验收依据。'):`
-    <p class="warn">${t.stale?'历史依据，不能用于当前版本。':'C 版自动测试待核实。'}${late?'刚到的通过报告仅属于 B 版。':''}</p>
-    ${reports.map((item,i)=>act('report',i,`<strong>${item.choice}</strong><small>${agents[item.author]} · ${i?'OpenCode':'Codex'}${item.returned?' · 已退回':i===t.chosen?' · 已采纳':''}</small>`,'report'+(r===item?' active':''))).join('')}
-    <p>${esc(r.proof)}</p>${note(localBridge.basis())}<details><summary>查看差异</summary><del>原设计　回车行为未区分</del><ins>${r.diff}</ins></details>`}`:''}
+    ${conflict?`<div class="versions">${(historical?[t.report.version,historical.version]:[t.report.version]).map(v=>act('version',v,esc(v)+' 版',v===(page.version||t.report.version)?'active':'')).join('')}</div>
+    ${old?note('历史版本 · '+historical.title+' · '+historical.time+' · '+historical.event+' · '+historical.evidence):`
+    <p class="warn">${t.stale?'仅供查阅，当前无法处理。':'以下依据仅对应所选版本。'}</p>
+    ${reports.map((item,i)=>act('report',i,`<strong>${item.choice}</strong><small>${agents[item.author]} · ${i?'OpenCode':'Codex'}${reportBadge(i?t.review?.second:t.review?.first)}</small>`,'report'+(r===item?' active':''))).join('')}
+    <p>${esc(t.report.evidence)}</p>${note(localBridge.basis())}<details><summary>查看差异</summary><del>原设计　回车行为未区分</del><ins>${r.diff}</ins></details>`}`:''}
     ${t.id==='DEMO-43'&&t.status===3?jobRow(task(HANDOFF_ID)):''}
     <div class="caption">关联会话 · ${t.links.length}</div>
     ${t.links.map(id=>sessionRow(sess(id))).join('')||note('尚未关联会话。')}
     ${!old&&t.history.length?'<div class="caption">处理记录 · '+(conflict?'已存本机':'本地模拟')+'</div>'+t.history.map(note).join(''):''}`;
 }
+function reportBadge(item) {
+  if(!item)return ' · 仅供查阅';
+  if(item.stale)return ' · 已过时';
+  return item.decision?.action==='return'?' · 已退回':item.can_resume?' · 已暂缓':'';
+}
 function taskActions(t,page) {
-  if(t.stale)return act('close','','返回原处','primary');
-  if(t.id===HANDOFF_ID&&page.version==='B')return act('version','C','返回当前 C 版','primary');
-  if(t.id===HANDOFF_ID)return act('later','',t.held?'恢复处理':'暂缓')+act('reject','','退回修改','soft')+act('close','','返回原处','primary');
-  if(t.status===2){
-    const can=t.id!==HANDOFF_ID||!reports[page.which||0].returned;
-    return act('later','',t.held?'恢复处理':'暂缓')+(can?act('reject','','退回修改','soft')+act('accept','',t.id===HANDOFF_ID?'采纳此建议':'采纳','primary'):'');
+  if(t.id===HANDOFF_ID){
+    if(page.version&&page.version===t.review?.history?.version)return act('version',t.report.version,'返回所选版本','primary');
+    const item=t.item;
+    return (item?.can_resume||item?.can_defer?act('later','',item.can_resume?'恢复处理':'暂缓'):'')+
+      (item?.can_return?act('reject','','退回修改','soft'):'')+act('close','','返回原处','primary');
   }
+  if(t.status===2)return act('later','',t.held?'恢复处理':'暂缓')+act('reject','','退回修改','soft')+act('accept','','采纳','primary');
   return ({0:act('start','','开始任务','primary'),1:act('deliver','','模拟交付','primary'),3:t.id==='DEMO-43'?act('detail',HANDOFF_ID,'查看阻塞项','soft'):act('close','','关闭','soft'),4:act('reopen','','重新打开','soft')})[t.status];
 }
 
-function applyAction(t,action,comment='',page={which:0}) {
-  const conflict=t.id===HANDOFF_ID,r=reports[page.which||0];
-  const target=conflict?'C 版 · '+r.choice:t.title+' · 第 '+t.rev+' 版';
+// Only the standalone D13 simulations can mutate tasks here.
+function applyAction(t,action,comment='') {
+  if(t.id===HANDOFF_ID)throw Error('local handoff requires core');
+  const target=t.title+' · 第 '+t.rev+' 版';
   let log='';
   if(action==='later'){
     t.held=!t.held;
@@ -364,41 +370,22 @@ function applyAction(t,action,comment='',page={which:0}) {
   }else if(action==='accept'){
     t.status=4;t.held=false;
     log='已采纳 '+target;
-    if(conflict){
-      t.chosen=page.which;
-      const blocked=task('DEMO-43');
-      blocked.status=1;
-      blocked.body='正在按「'+r.choice+'」更新说明。';
-      t.body='已采纳「'+r.choice+'」。DEMO-43 已解除阻塞。';
-    }
+
   }else if(action==='reject'){
     log='退回 '+target+' · '+comment;
     t.held=false;
-    if(conflict){
-      r.returned=true;
-      t.body='已退回「'+r.choice+'」，等待补充意见。';
-      if(reports.every(x=>x.returned)){t.status=1;t.body='两份报告均已退回，等待重新交付。';}
-      else page.which=page.which?0:1;
-    }else t.status=1;
+    t.status=1;
   }else if(action==='deliver'){
     t.status=2;t.rev++;
     if(t.issueDay)t.body='已补入修订说明，请核对本期第 '+t.rev+' 版。';
     if(t.id==='WK-46')t.body='已验证 320 和 390 宽度下的任务列表，窄窗看板可以横向滚动。';
     if(t.id==='DEMO-43')t.body='已根据选定的回车行为更新快捷键说明，请核对。';
-    if(conflict){
-      reports.forEach(x=>x.returned=false);
-      t.body='两份意见已重新提交，请再次确认。';
-    }
+
     log='已模拟交付，等待验收';
   }else{
     t.status=1;
     log=action==='reopen'?'已重新打开':'已开始';
-    if(conflict){
-      delete t.chosen;
-      task('DEMO-43').status=3;
-      task('DEMO-43').body='等待重新确定回车行为。';
-      t.body='回车行为需要重新确认。';
-    }
+
   }
   t.history.unshift(log);
   return log;
@@ -406,7 +393,7 @@ function applyAction(t,action,comment='',page={which:0}) {
 function updateTask(action,comment='') {
   const page=stack.at(-1),t=task(page.id);
   if(t.id===HANDOFF_ID)return localBridge.decide(action,comment);
-  const log=applyAction(t,action,comment,page);
+  const log=applyAction(t,action,comment);
   render();showPage();
   toast(log);
 }

@@ -48,8 +48,14 @@ desktop_records! {
         time: String, title: String, evidence: String, attempt: Option<String> } =>
         "手选报告由核心提供。按来源、身份和事件去重，不能用迟到的旧版证明当前版本通过。";
     Decision { target: String, version: String, event: String, action: String, reason: String } =>
-        "决定绑定所选任务、版本和事件。defer 暂缓，return 退回，resume 仅恢复已暂缓项且意见须为空。意见上限 500 个 UTF-16 码元。";
-    Snapshot { revision: i64, scene: Scene, report: Report, current_version: String, decision: Option<Decision> } =>
+        "决定绑定所选任务、版本和事件。defer 暂缓，return 退回，resume 仅恢复已暂缓项且意见须为空。意见上限 500 个 UTF-16 码元。仅可提交核心在 review 中允许的动作，已退回不可重复处理。";
+    ReviewItem { event: String, target: String, version: String, current_version: String,
+        stale: bool, decision: Option<Decision>, pending: bool,
+        can_defer: bool, can_resume: bool, can_return: bool } =>
+        "单份建议的身份、现行版本、有效决定、待验收状态和允许的动作。过时或已退回时禁止处理。";
+    Review { first: ReviewItem, second: ReviewItem, pending: bool, queue_pending: bool, all_returned: bool, history: Option<Report> } =>
+        "两份建议按目录顺序独立恢复。pending 表示仍有建议待验收。queue_pending 表示当前交付入口应列入验收队列。history 仅为所选对象实际导入的历史证据，缺失时为 null。";
+    Snapshot { revision: i64, scene: Scene, report: Report, current_version: String, decision: Option<Decision>, review: Review } =>
         "current_version 是目标现行版本。与 report.version 不同时报告仅供查阅，decision 为 null，仍可保存现场。恢复处理后有效决定也为 null。";
     Change { expected: i64, scene: Scene, decision: Option<Decision> } =>
         "expected 为上次成功的修订号。decision 为 null 或省略时只保存现场。";

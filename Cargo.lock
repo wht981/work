@@ -2229,6 +2229,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "handoff",
+ "mock-codex",
+ "mock-pool",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3912,12 +3914,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "handoff",
- "mock-codex",
- "mock-pool",
  "records",
- "rusqlite",
- "serde",
- "serde_json",
  "tauri",
  "tauri-build",
 ]

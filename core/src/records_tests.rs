@@ -1,5 +1,8 @@
+use crate::{
+    reports::*,
+    storage::{memory, open},
+};
 use handoff::*;
-use records::*;
 
 #[test]
 fn manual_c_duplicate_conflict_and_late_b() -> anyhow::Result<()> {
@@ -22,7 +25,10 @@ fn manual_c_duplicate_conflict_and_late_b() -> anyhow::Result<()> {
     assert_eq!(import(&db, &reports[2])?, Imported::New);
     reports[0].evidence.push('!');
     assert_eq!(import(&db, &reports[0])?, Imported::Conflict);
-    assert_eq!(read(&db)?, c);
+    let mut with_history = read(&db)?;
+    assert_eq!(with_history.review.history.take(), Some(reports[2].clone()));
+    assert_eq!(with_history, c);
+    assert_eq!(import(&db, &reports[2])?, Imported::Duplicate);
     assert_eq!(
         db.query_row("SELECT count(*) FROM reports", [], |r| r.get::<_, i64>(0))?,
         3
@@ -166,4 +172,72 @@ fn stale_delivery_keeps_draft_readable_across_reopen() -> anyhow::Result<()> {
     })();
     std::fs::remove_dir_all(root)?;
     result
+}
+
+#[test]
+fn historical_evidence_requires_a_matching_import() -> anyhow::Result<()> {
+    let mut core = crate::Core::memory()?;
+    let mut historical = sample().reports[2].clone();
+    historical.evidence = "来自隔离档案的实际结果，B 未通过".into();
+    assert!(core.read()?.review.history.is_none());
+    let mut unrelated = historical.clone();
+    unrelated.account = "other".into();
+    core.import(&unrelated)?;
+    assert!(core.read()?.review.history.is_none());
+    assert_eq!(core.import(&historical)?, Imported::New);
+    let before = core.read()?;
+    assert_eq!(before.review.history, Some(historical.clone()));
+    assert_eq!(before.report.version, "C");
+    assert_eq!(core.import(&historical)?, Imported::Duplicate);
+    assert_eq!(core.read()?, before);
+    assert!(core.select(0, "ime-c")?.review.history.is_none());
+    Ok(())
+}
+#[test]
+fn separate_returns_are_terminal_and_reopen_together() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "work-returns-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut core = crate::Core::open(&path)?;
+    let first = core.read()?;
+    let mut d = Decision {
+        target: first.report.target,
+        event: first.report.event,
+        version: "C".into(),
+        action: "return".into(),
+        reason: "第一份".into(),
+    };
+    core.save(0, &first.scene, Some(&d))?;
+    assert!(core.save(1, &first.scene, Some(&d)).is_err());
+    let next = core.select(1, "ime-c")?;
+    drop(core);
+    let mut core = crate::Core::open(&path)?;
+    let read = core.read()?;
+    assert_eq!(read.review.first.decision, Some(d.clone()));
+    assert!(!read.review.first.can_return && read.review.second.pending && read.review.pending);
+    d.target = next.report.target;
+    d.event = next.report.event;
+    d.reason = "第二份".into();
+    core.save(2, &first.scene, Some(&d))?;
+    drop(core);
+    let mut core = crate::Core::open(&path)?;
+    let read = core.read()?;
+    assert!(read.review.all_returned && !read.review.pending);
+    assert_eq!(read.review.first.decision.unwrap().reason, "第一份");
+    assert_eq!(read.review.second.decision, Some(d.clone()));
+    assert!(!read.review.second.can_return);
+    for action in ["return", "defer", "resume"] {
+        d.action = action.into();
+        assert!(core.save(3, &first.scene, Some(&d)).is_err());
+    }
+    let again = core.select(3, "design-c")?;
+    assert!(!again.review.pending && again.review.all_returned);
+    assert_eq!(again.decision.unwrap().reason, "第一份");
+    drop(core);
+    std::fs::remove_file(path)?;
+    Ok(())
 }

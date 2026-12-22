@@ -10,3 +10,7 @@ serde_json.workspace = true
 handoff.workspace = true
 rusqlite.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+mock-pool.workspace = true
+mock-codex.workspace = true

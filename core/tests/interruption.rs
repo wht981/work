@@ -43,7 +43,7 @@ fn interrupted_upgrade_is_retryable() -> anyhow::Result<()> {
         1
     );
     drop(db);
-    let recovered = records::read(&records::open(&file)?)?;
+    let recovered = records::Core::open(&file)?.read()?;
     assert_eq!(recovered.revision, 9);
     assert_eq!(recovered.scene, scene);
     fs::remove_dir_all(root)?;

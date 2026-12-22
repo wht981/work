@@ -26,13 +26,58 @@ exports.load = async (page, options = {}) => {
           version: "C",
           reason: "",
         }
+      // Synthetic server responses only. Production UI receives these values
+      // from Rust. Hidden WebView tests exercise the same paths without mocks.
+      const projection = () => {
+        if (options.legacy) return {}
+        const choice = (report) => {
+          const { target, event, version } = report
+          const current_version =
+            event === "design-c" ? (options.currentVersion ?? version) : version
+          const stale = version !== current_version
+          const decision = stale ? null : (decisions[event] ?? null)
+          const pending = !stale && !decision
+          return {
+            target,
+            event,
+            version,
+            current_version,
+            stale,
+            decision,
+            pending,
+            can_defer: pending,
+            can_resume: decision?.action === "defer",
+            can_return: !stale && decision?.action !== "return",
+          }
+        }
+        const [first, second] = f.reports.slice(0, 2).map(choice)
+        const selected = state.report.event === first.event ? first : second
+        const pending = first.pending || second.pending
+        return {
+          review: {
+            first,
+            second,
+            pending,
+            queue_pending:
+              selected.pending ||
+              (selected.decision?.action === "return" && pending),
+            all_returned:
+              first.decision?.action === "return" &&
+              second.decision?.action === "return",
+            history:
+              options.history && selected === first ? f.reports[2] : null,
+          },
+        }
+      }
       window.writes = []
       window.calls = []
       window.__TAURI__ = {
         core: {
           invoke: async (cmd, args) => {
             window.calls.push(cmd)
-            if (cmd === "read") return structuredClone(state)
+            if (cmd === "read" && window.rejectRead) throw Error("unavailable")
+            if (cmd === "read")
+              return structuredClone({ ...state, ...projection() })
             if (cmd === "select_report" && args.expected === state.revision) {
               const item = f.reports
                 .slice(0, 2)
@@ -48,6 +93,7 @@ exports.load = async (page, options = {}) => {
               state.revision++
               const { report, scene, revision, decision } = state
               return structuredClone({
+                ...projection(),
                 report,
                 scene,
                 revision,

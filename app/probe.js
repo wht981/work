@@ -34,6 +34,87 @@ window.addEventListener("DOMContentLoaded", async () => {
       await wait(() => el("dialogTitle").textContent.includes(id))
     }
     const linked = () => document.querySelector("#stream .jobrow")
+    if (["returns", "switched", "both"].includes(window.checkMode)) {
+      const returned = (i) =>
+        el("modal")
+          .querySelector('.report[data-id="' + i + '"]')
+          .textContent.includes("已退回")
+      const reject = async (reason) => {
+        click('#modal [data-do="reject"]')
+        el("comment").value = reason
+        click('#modal button[type="submit"]')
+        await wait(() => !el("modal").open)
+        assert((await read()).decision.reason === reason)
+      }
+      open()
+      if (window.checkMode === "returns") {
+        stage = "choose"
+        assert((await read()).review.history === null)
+        assert(!el("modal").querySelector('[data-do="version"][data-id="B"]'))
+        assert(!el("modal").textContent.includes("B 版测试通过"))
+        stage = "reject"
+        await reject("第一份")
+        open()
+        assert(returned(0))
+        await switchTo(1, "WK-43")
+        assert(returned(0) && !returned(1))
+        click('#modal [data-do="close"]')
+      } else if (window.checkMode === "switched") {
+        stage = "restore"
+        assert(
+          (await read()).report.target === "WK-43" &&
+            returned(0) &&
+            !returned(1),
+        )
+        await reject("第二份")
+        assert(linked().textContent.includes("已全部退回"))
+        const saved = await read()
+        assert(
+          !saved.review.pending &&
+            !saved.review.queue_pending &&
+            saved.review.all_returned,
+        )
+        await rejects(
+          "save",
+          {
+            change: {
+              expected: saved.revision,
+              scene: saved.scene,
+              decision: saved.decision,
+            },
+          },
+          "conflict or invalid change",
+        )
+        assert((await read()).revision === saved.revision)
+      } else {
+        stage = "saved"
+        assert(returned(0) && returned(1))
+        assert(
+          !el("modal").querySelector('[data-do="later"],[data-do="reject"]'),
+        )
+        assert((await read()).review.history === null)
+        await switchTo(0, "WK-42")
+        assert(returned(0) && returned(1))
+        assert(
+          !el("modal").querySelector('[data-do="later"],[data-do="reject"]'),
+        )
+        assert((await read()).decision.reason === "第一份")
+        click('#modal [data-do="version"][data-id="B"]')
+        const historical = (await read()).review.history
+        assert(
+          historical.event === "test-b" &&
+            el("modal").textContent.includes(historical.evidence),
+        )
+        assert(
+          !el("modal").querySelector('[data-do="later"],[data-do="reject"]'),
+        )
+        click('#modal [data-do="version"][data-id="C"]')
+        click('#modal [data-do="close"]')
+      }
+      await invoke("probe", { passed: true, stage })
+      await window.finishWork(true)
+      return
+    }
     if (window.checkMode === "held") {
       stage = "held"
       const state = await read()
