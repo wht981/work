@@ -1,6 +1,6 @@
 ;(function () {
   'use strict'
-  const revision = 'P3'
+  const revision = 'P4'
   if (window.WorkProjectRow?.api === 1 && window.WorkProjectRow.revision === revision) return
 
   const css = `

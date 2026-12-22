@@ -10,7 +10,7 @@
     "prototypes/project-files/"
   ],
   "depends": [],
-  "evidence": "ProjectRow P3 见 prototypes/project-files/row.html 和 HANDOFF.md。P2 当前图标断言失败，修复滚动和键盘提示后 git work quiet test、e2e、visual 通过。1200/390/320 宽逐条实测 11 条会话及单一浮窗、归档撤销、焦点返回和独立 ShadowRoot。R2 三项逻辑和四档界面回归通过，规范 9e88d9b，git work test 41+2 和 quality 通过。",
-  "risks": "仅本页模拟会话和归档，刷新重置。仓库与项目绑定未定。未接入 D1、D3 或 #9 工作台，未测真实触控、系统输入法、读屏与其他浏览器。",
-  "next": "点 Work 下的会话再悬停另一条，核对常显关联、归档撤销与停留后的唯一浮窗。对照两个前端的仓库来源。供 #9 和任务内会话联试参考，待独立审查和本人试用。"
+  "evidence": "D2 统一列表 P4 入口 prototypes/project-files/row.html。P3 acc80cd 单独保存。git work quiet test、e2e、visual 通过，1200/390/320 宽验证连续收展、三项固定与复位、折叠搜索 Enter、35 行草稿与反向选区、光标滚动焦点、归档撤销、跨项目和后台回复。P3 原会话、独立 ShadowRoot、R2 三项逻辑和四档界面回归通过。规范 9e88d9b。",
+  "risks": "仅本页内存模拟，刷新清空。未接真实聊天或仓库，项目绑定待讨论。未测系统输入法、真实触控、读屏、其他浏览器或 #9 整体联试。",
+  "next": "以 D2 row.html 为唯一列表入口。先选中 Director 草稿中的文字，点 3 项进入 ProjectRow，收起重开、固定、归档后撤销，再搜索进入并核对选区。供 #9 独立复测与本人试用。"
 }

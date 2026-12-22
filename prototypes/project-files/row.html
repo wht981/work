@@ -10,10 +10,17 @@
   <script defer src="row.js"></script>
 </head>
 <body>
+  <div class="workspace">
   <aside aria-labelledby="heading">
     <header>
       <h1 id="heading">Project 列表</h1>
-      <small>本地模拟</small>
+      <div class="create">
+        <button id="new" type="button" aria-label="新建 Director 对话">＋ 新建</button>
+        <button id="choose" type="button" aria-expanded="false" aria-controls="choices" aria-label="选择新对话入口">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="choices" hidden><button>Director</button><button>Codex</button><button>OpenCode</button></div>
+      </div>
       <label class="settings" title="项目列表显示方式">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 7h4m5 0h9M3 17h9m5 0h4"/>
@@ -26,15 +33,34 @@
         </select>
       </label>
     </header>
-    <div id="rows"></div>
+    <label class="find">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+      <input type="search" id="search" placeholder="搜索项目或会话" aria-label="搜索项目或会话" autocomplete="off">
+    </label>
+    <div id="rows">
+      <ul id="pinned" aria-label="已固定"></ul>
+      <ul id="created" aria-label="新建的会话"></ul>
+      <p id="empty" hidden>没有匹配的会话</p>
+    </div>
     <footer hidden>
       <span role="status"></span>
       <button type="button">撤销归档</button>
     </footer>
   </aside>
+  <main>
+    <div class="context"><span id="context"></span><small>本地模拟</small></div>
+    <h2 id="subject"></h2>
+    <div id="messages" tabindex="0" aria-label="对话正文"></div>
+    <div class="composer">
+      <textarea id="draft" aria-label="会话草稿" placeholder="接着写…" spellcheck="false"></textarea>
+      <small id="note">仅本页保留草稿</small>
+    </div>
+  </main>
+  </div>
   <div id="details" role="tooltip" hidden>
     <div><strong></strong><small></small></div>
     <div class="relation"></div>
+    <div class="status"></div>
     <div class="material"></div>
     <div class="source"></div>
   </div>
