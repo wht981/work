@@ -9,7 +9,21 @@
 | P2-C #16 | `npm run test:adapter` | [Wire](../adapters/codex/src/lib.rs)按完整 Route 消费审批，连接和进程分代。只写 adapters/codex/ |
 | P2-D #26 | `npm run test:pool` | [PoolStub](../runtime/process-pool/src/lib.rs)提供申请、释放和退出通知。只写 runtime/process-pool/ |
 
-[桌面 IPC v1](API.md) 及 [TypeScript 声明](desktop.d.ts) 使用 `npm run test:contract` 检查。
+## 桌面 IPC 的日常开发
+
+[唯一源定义](src/desktop.rs) → [前端声明](desktop.d.ts)、[接口参考](API.md)、[结构清单](desktop.schema.json)。运行时同一张命令表还生成 [Tauri 注册入口](../app/src/mac.rs)。[调用示例](GUIDE.md)、行为测试和迁移方案由开发会话维护，分工见[公共契约开发规范](../engineering/decisions/README.md)。
+
+| 时机 | 执行方式 |
+| --- | --- |
+| 本地构建 | `npm run web`、`npm run build` 在编译前检查兼容性并更新变化的文件。直接运行 Cargo 或 tsc 不触发生成 |
+| 连续编辑 | 在本工作树运行 `npm run contract:watch`。监听 Rust 源码保存，失败时提示原因，修正后继续。退出命令即停止 |
+| 单次生成 | `npm run contract:generate`。只写变化的产物，兼容检查失败时保留上一版 |
+| 只读核对 | `npm run contract:check` 检查结构与三个文件，过期即失败。CI 中的构建也只检查 |
+| 验证行为 | `npm run test:contract` 运行兼容样例、旧 TypeScript 调用、Rust 解码与存储测试和页面类型检查。根目录 lint、test 及 CI 覆盖过期检查。Mac 真实命令往返另跑 `git work quiet e2e --dir .` |
+
+[比较器](compat.cjs)始终核对[冻结的首版形状](compat/v1.json)。PR 有已发布的结构清单时再核对目标主线，普通检出使用与 origin/main 的共同祖先。无 Git 归档或主线尚无清单时使用首版。检查目标是旧页面调用新核心。新增可省略输入、额外返回字段和新命令允许通过。删除旧字段、改变类型或参数封装、增加必填输入、移除错误名及直接改协议号会被拒绝。语义、授权以及新页面调用旧核心的可行性需要另验。详见 [ADR 0005](../engineering/decisions/0005-desktop-contract.md)。
+
+## 隔离样本
 
 [公共类型](src/lib.rs)和[脱敏数据](sample.json)由集成维护。可在 `npm run web` 后用 `sh app/cargo.sh test --locked -p work-desktop --test boundary` 单独复跑许可检查。全程禁止真实客户端、账户、网络派工与费用。下表次数是模拟端的预期，所有场景真实服务启动和真实派发均为零。
 

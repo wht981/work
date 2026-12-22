@@ -1,6 +1,6 @@
 # 工作台来源与更新
 
-P1-A 使用 P0-D 的 D13 提交 `876a6e3363f991a689dd2ee11a76d345dd46ebbc`，来自 `engineering/p0/D/workspace/`。按提交读取文件，未引用开发中的工作树。构建只读本目录和共享声明。旧版独立交接页面已移除。
+P1-A 使用 P0-D 的 D13 提交 `876a6e3363f991a689dd2ee11a76d345dd46ebbc`，来自 `engineering/p0/D/workspace/`。按提交读取文件，未引用开发中的工作树。本地构建先由 Rust 契约生成共享声明，再编译本目录的页面。旧版独立交接页面已移除。
 
 - dock.js、brief.js、director.css、reading.css 与该提交逐字相同。机器人脸、原位展开、拖动、列表形态和简报继续由原代码处理。
 - index.html、workspace.css 增加本机脚本、保存反馈和正文焦点。examples.js 将原型的快捷键说明示例改为 DEMO-43，给手选报告 WK-43 保留真实样本编号。

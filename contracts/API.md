@@ -1,43 +1,34 @@
 # 桌面交接 IPC v1
 
-Mac 窗口内的工作台通过 Tauri 调用本机 Rust 核心。这里没有 HTTP 服务、通用文件访问、账号、授权或派发接口。只有内置主页面可调用。证据来自核心，页面不能用正文、路径或授权标记替换证据。
+由 [Rust 契约](src/desktop.rs) 自动生成。修改源定义后运行 `npm run web`。请勿手改本文件。
 
-## 调用顺序
+只有内置主页面可以调用。参数列是交给 Tauri invoke 的整个对象，返回列是 Promise 的成功值。所有命令均可能拒绝非可信来源（`sender`）或非法参数（`invalid`）。隐藏测试探针不属于产品协议。
 
-[页面适配](../ui/main.ts)统一经带类型的 `call` 调用。表内参数是传给 `invoke` 的整个对象。成功值由 Promise 返回，失败则拒绝。以 [Rust 定义](src/lib.rs)、[命令表](src/ipc.rs)和[生成的声明](desktop.d.ts)为准。
+## 命令
 
-| 命令 | 参数 | 成功值与效果 |
+| 命令 | 参数 | 返回 | 行为 | 其他错误 |
+| --- | --- | --- | --- | --- |
+| `finish` | `FinishArgs` | `void` | 先完成输入并等保存队列清空。保存失败时保留窗口。 | `hide` |
+| `read` | `undefined` | `Reading` | 打开时先读。协议不支持时禁止写入。 | `unavailable`、`locked` |
+| `save` | `SaveArgs` | `number` | 现场与可选决定同一事务写入。成功返回加一后的修订号，冲突整笔拒绝。 | `conflict or invalid change`、`locked` |
+| `select_report` | `Selection` | `Snapshot` | 在受信目录换选报告。修订加一，返回该报告的有效决定。 | `stale selection`、`locked` |
+
+## 数据结构
+
+Option 表示可为 null，作为输入字段时还可省略。Protocol 固定为 1。数值须符合对应整数范围，修订号受 JavaScript 安全整数范围约束。
+
+| 类型 | 字段 | 含义与约束 |
 | --- | --- | --- |
-| `read` | 无 | `Reading` 包含 `protocol: 1`、论文原文 `paper` 和快照各字段。新窗口先读，协议不支持时禁止写入 |
-| `select_report` | `{ expected, event }` | `Snapshot` 含 `revision, scene, report, decision`。在内置目录换选，返回这份报告的有效决定 |
-| `save` | `{ change: { expected, scene, decision } }` | 新修订号。现场与可选决定同一事务写入，`decision: null` 或旧客户端省略该字段只保存现场 |
-| `finish` | `{ quit }` | 无业务返回值。false 隐藏，true 退出。先完成输入并等保存队列清空，保存失败时保留窗口 |
+| `Anchor` | `direction: String`、`end: u32`、`scroll: u32`、`start: u32` | 起止为非递减 UTF-16 偏移，不能切开代理对。方向为 forward、backward 或 none，滚动为 0 到 1000000 的整数像素。 |
+| `Change` | `decision: Option<Decision>`、`expected: i64`、`scene: Scene` | expected 为上次成功的修订号。decision 为 null 或省略时只保存现场。 |
+| `Decision` | `action: String`、`event: String`、`reason: String`、`target: String`、`version: String` | 决定绑定所选任务、版本和事件。defer 暂缓，return 退回，resume 仅恢复已暂缓项且意见须为空。意见上限 500 个 UTF-16 码元。 |
+| `FinishArgs` | `quit: bool` | false 隐藏，true 完全退出。 |
+| `NoArgs` | 无 | 无参数。 |
+| `Reading` | `decision: Option<Decision>`、`paper: String`、`protocol: Protocol`、`report: Report`、`revision: i64`、`scene: Scene` | 首次读取时附加协议版本及论文原文。 |
+| `Report` | `account: String`、`attempt: Option<String>`、`event: String`、`evidence: String`、`source: String`、`target: String`、`time: String`、`title: String`、`version: String` | 手选报告由核心提供。按来源、身份和事件去重，不能用迟到的旧版证明当前版本通过。 |
+| `SaveArgs` | `change: Change` | 完整写入请求。页面没有授予执行许可的字段。 |
+| `Scene` | `draft: String`、`focus: String`、`material: String`、`note: Anchor`、`paper: Anchor`、`version: String` | paper:scale 第 1 版。草稿用 LF 换行，最多 8192 个 UTF-16 码元。焦点为 paper 或 draft。 |
+| `Selection` | `event: String`、`expected: i64` | 只可选 design-c（WK-42）或 ime-c（WK-43）。test-b 只属历史版本。 |
+| `Snapshot` | `decision: Option<Decision>`、`report: Report`、`revision: i64`、`scene: Scene` | 档案修订号、现场、所选报告和有效决定。恢复处理保留记录，之后有效决定为 null。 |
 
-例子使用[隔离样本](sample.json)。实际页面先保存当前编辑，再换选。只有在用户确认暂缓时才执行最后一次写入。
-
-```ts
-const start = await call("read", undefined)
-if (start.protocol !== 1) throw Error("incompatible")
-const selected = await call("select_report", {
-  expected: start.revision, event: "ime-c"
-})
-const { target, version, event } = selected.report
-const revision = await call("save", { change: {
-  expected: selected.revision, scene: selected.scene,
-  decision: { target, version, event, action: "defer", reason: "" }
-} })
-```
-
-- 同一档案共用一个修订号。每次换选或保存必须带最近一次成功的修订号，成功加一。依序等待，冲突时整笔拒绝。不要用最新修订号自动覆盖，更不能把失败的决定套用到另一份报告。
-- 只可手选 `design-c`（WK-42）和 `ime-c`（WK-43），均为 C 版。界面合为一个入口，决定按目标、版本、事件分别记录。WK-42 的 B 版是只读历史示例。`test-b` 不可换选，也不能证明 C 版通过。
-- 决定允许 `defer`、`return`、`resume`。意见上限 500 个 UTF-16 码元。恢复处理只允许在暂缓后使用，意见须为空，留下本地记录，之后快照的有效决定为 null。所有动作都不启动客户端。
-- `scene` 固定为 `paper:scale` 第 1 版。草稿换行用 LF，最多 8192 个 UTF-16 码元。焦点为 `paper` 或 `draft`。正文和笔记各用一个 Anchor，起止是非递减的 UTF-16 偏移，不能切开代理对。方向为 `forward`、`backward` 或 `none`。滚动是 0 到 1000000 的整数像素。
-- `sender` 拒绝来源，`unavailable` 或 `locked` 表示不可读或锁异常，`stale selection` 拒绝换选，`invalid` 或 `conflict or invalid change` 拒绝写入，`hide` 表示隐藏失败。参数解码也可由 Tauri 直接拒绝。显示未保存，保留文字，按原修订重试草稿。意见另行确认。命令返回中断时先重读核实。
-- 测试探针只在隐藏的临时档案下生效，不属于产品接口。
-
-## 怎样防止两端漂移
-
-1. 先改 Rust 数据定义和命令映射，同步这里的语义、兼容样例和 [ADR](../engineering/decisions/0004-desktop-ipc.md)。运行 `npm run contract:generate`，连同声明差异一起提交。生成器从 Rust 字段生成结构，命令名及参数封装由命令表显式维护。
-2. `npm run test:contract` 比对声明，编译前端，校验旧请求、拒绝条件、撤回暂缓和存储恢复。禁止只手改声明。工作区测试也会对声明做逐字比对。
-3. `npm run test:ui` 在同一份样本上验证交互、拒写和协议不兼容。模拟器仅用于页面测试。再跑 `git work quiet e2e --dir .`，用两个真实隐藏窗口进程验证命令注册、参数封装、SQLite 和完全重开。类型检查不能替代这一步。
-4. 先提供兼容读取和拒绝用例，再切换页面。破坏性修改提升协议版本，独立于数据库版本。消费方全通过并获授权后再移除旧入口。
+[TypeScript 声明](desktop.d.ts) · [调用示例与失败恢复](GUIDE.md) · [开发职责](../engineering/decisions/README.md)

@@ -12,7 +12,7 @@ git work quiet preview --manual --dir .
 2. 在原工作台的输入框写半句，反向选中几字。重新打开交付，点「回车换行」切到 WK-43，点「暂缓」。回到草稿直接续写。再次打开可恢复处理，也可以切回「回车发送」的 WK-42，点「退回修改」，写意见并确认。两份决定分别记录，没有外发。未确认的意见不存入决定。
 3. 等待「已存本机」后用 ⌘Q 完全退出。再运行同一命令，核对正文位置、草稿、当前选区和焦点。用 ⌘ + 句号核对报告和处理记录。关窗只隐藏窗口，可从 Dock 再打开。没有独立后台。
 
-首次在其他检出运行前准备 Xcode 命令行工具、Rust 和 rustfmt、Node.js、npm 以及用于无头测试的 Chrome，先执行 `npm ci`。本机验证用 macOS arm64、Rust 1.100.1、Tauri 2.13.1、rusqlite 0.38.0。当前工作树另有已隔离的本地 Rust 工具链与依赖缓存，脚本优先使用它们。其他工作树默认用自己的 Cargo。锁文件已纳入版本管理。npm 构建先编译 TypeScript，Tauri 再内嵌资源。无需常驻 Web 服务器。
+首次在其他检出运行前准备 Xcode 命令行工具、Rust 和 rustfmt、Node.js、npm 以及用于无头测试的 Chrome，先执行 `npm ci`。本机验证用 macOS arm64、Rust 1.100.1、Tauri 2.13.1、rusqlite 0.38.0。当前工作树另有已隔离的本地 Rust 工具链与依赖缓存，脚本优先使用它们。其他工作树默认用自己的 Cargo。锁文件已纳入版本管理。npm 本地构建先从 Rust 契约生成类型、API 参考和结构清单，再编译 TypeScript，由 Tauri 内嵌资源。详见[契约开发说明](../contracts/README.md)。无需常驻 Web 服务器。
 
 ## 复核
 

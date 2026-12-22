@@ -1,8 +1,7 @@
 use anyhow::{ensure, Result};
-use handoff::Change;
-
-use serde_json::Value;
+use handoff::{FinishArgs, NoArgs, Reading, SaveArgs, Selection, Snapshot};
 use std::{env, fs, sync::Mutex};
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{
     AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -26,64 +25,71 @@ fn trusted(w: &WebviewWindow) -> Result<(), String> {
         Err("sender".into())
     }
 }
-#[tauri::command]
-fn read(window: WebviewWindow, state: State<Local>) -> Result<Value, String> {
-    trusted(&window)?;
-    let db = state.db.lock().map_err(|_| "locked")?;
-    let state = records::read(&db).map_err(|_| "unavailable")?;
-    Ok(handoff::reading(state))
+// Native registration, parameter decoding and return types all follow the
+// same command table as the renderer. Only the private test probe is extra.
+macro_rules! bind {
+    ($( $cmd:ident($input:ident) -> $output:ty, $doc:literal, [$($error:literal),*]; )*) => {
+        $(
+            #[tauri::command]
+            fn $cmd(window: WebviewWindow, app: AppHandle, state: State<Local>, request: Request<'_>) -> Result<$output, String> {
+                trusted(&window)?;
+                let InvokeBody::Json(body) = request.body() else { return Err("invalid".into()) };
+                let args: $input = handoff::decode(body)?;
+                Host { window: &window, app: &app, state: &state }.$cmd(args)
+            }
+        )*
+        macro_rules! handlers {
+            () => { tauri::generate_handler![$($cmd,)* probe] }
+        }
+    };
 }
-#[tauri::command]
-fn select_report(
-    window: WebviewWindow,
-    state: State<Local>,
-    expected: i64,
-    event: String,
-) -> Result<handoff::Snapshot, String> {
-    trusted(&window)?;
-    let mut db = state.db.lock().map_err(|_| "locked")?;
-    records::select(&mut db, expected, &event).map_err(|_| "stale selection".into())
-}
+handoff::desktop_commands!(bind);
 
-#[tauri::command]
-fn save(window: WebviewWindow, state: State<Local>, change: Value) -> Result<i64, String> {
-    trusted(&window)?;
-    // Serde also accepts positional arrays for structs. Require named fields at every level.
-    if !change["scene"]["paper"].is_object()
-        || !change["scene"]["note"].is_object()
-        || !(change["decision"].is_null() || change["decision"].is_object())
-    {
-        return Err("invalid".into());
-    }
-    let input: Change = serde_json::from_value(change).map_err(|_| "invalid")?;
-    let mut db = state.db.lock().map_err(|_| "locked")?;
-    records::save(
-        &mut db,
-        input.expected,
-        &input.scene,
-        input.decision.as_ref(),
-    )
-    .map_err(|_| "conflict or invalid change".into())
+struct Host<'a> {
+    window: &'a WebviewWindow,
+    app: &'a AppHandle,
+    state: &'a Local,
 }
-#[tauri::command]
-fn finish(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: State<Local>,
-    quit: bool,
-) -> Result<(), String> {
-    trusted(&window)?;
-    if state.testing && (window.is_visible().unwrap_or(true) || window.is_focused().unwrap_or(true))
-    {
-        app.exit(2);
-        return Err("visible".into());
+impl Host<'_> {
+    fn read(&self, _: NoArgs) -> Result<Reading, String> {
+        let db = self.state.db.lock().map_err(|_| "locked")?;
+        let snapshot = records::read(&db).map_err(|_| "unavailable")?;
+        Ok(Reading {
+            snapshot,
+            protocol: handoff::PROTOCOL,
+            paper: handoff::sample().paper,
+        })
     }
-    if quit {
-        app.exit(0)
-    } else {
-        window.hide().map_err(|_| "hide")?
+    fn select_report(&self, input: Selection) -> Result<Snapshot, String> {
+        let mut db = self.state.db.lock().map_err(|_| "locked")?;
+        records::select(&mut db, input.expected, &input.event).map_err(|_| "stale selection".into())
     }
-    Ok(())
+    fn save(&self, args: SaveArgs) -> Result<i64, String> {
+        let input = args.change;
+        let mut db = self.state.db.lock().map_err(|_| "locked")?;
+        records::save(
+            &mut db,
+            input.expected,
+            &input.scene,
+            input.decision.as_ref(),
+        )
+        .map_err(|_| "conflict or invalid change".into())
+    }
+    fn finish(&self, args: FinishArgs) -> Result<(), String> {
+        if self.state.testing
+            && (self.window.is_visible().unwrap_or(true)
+                || self.window.is_focused().unwrap_or(true))
+        {
+            self.app.exit(2);
+            return Err("visible".into());
+        }
+        if args.quit {
+            self.app.exit(0)
+        } else {
+            self.window.hide().map_err(|_| "hide")?
+        }
+        Ok(())
+    }
 }
 #[tauri::command]
 fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: bool, stage: String) {
@@ -150,13 +156,7 @@ pub fn run() -> Result<()> {
             db: Mutex::new(db),
             testing,
         })
-        .invoke_handler(tauri::generate_handler![
-            read,
-            save,
-            select_report,
-            finish,
-            probe
-        ])
+        .invoke_handler(handlers!())
         .setup(move |app| {
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .visible(false)

@@ -36,6 +36,19 @@ window.addEventListener("DOMContentLoaded", async () => {
       const current = await read()
       assert(current.protocol === 1 && current.report.event === "design-c")
       await rejects("dispatch", { grant: true })
+      await rejects("read", { grant: true })
+      await rejects("select_report", {
+        expected: current.revision,
+        event: "ime-c",
+        grant: true,
+      })
+      await rejects("save", {
+        change: {
+          expected: current.revision,
+          scene: { ...current.scene, note: [0, 0, "none", 0] },
+        },
+      })
+      assert((await read()).revision === current.revision)
       await rejects("save", {
         change: {
           expected: current.revision,

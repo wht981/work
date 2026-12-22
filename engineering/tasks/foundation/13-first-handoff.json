@@ -20,16 +20,18 @@
     ".gitignore",
     "engineering/decisions/0003-handoff-v1.md",
     "engineering/decisions/README.md",
-    "engineering/decisions/0004-desktop-ipc.md"
+    "engineering/decisions/0004-desktop-ipc.md",
+    "engineering/decisions/0005-desktop-contract.md",
+    "engineering/DELIVERY.md"
   ],
   "depends": [
     "82fb3a8859eda10eaa61a453dcce0548bd1b1d79",
     "9e88d9b1ae31c91014019a71a9878298f2f30468"
   ],
-  "evidence": "本次以 876a6e3363f991a689dd2ee11a76d345dd46ebbc 的 D13 工作台替换原页面，试用见 app/README.md，来源见 ui/README.md，接口见 contracts/API.md。macOS arm64，Rust 1.100.1、Tauri 2.13.1、Node 25.5.0。git work quiet test、visual、e2e（--dir .）通过。16 项 Rust 测试覆盖类型生成、旧请求、无许可和手选零启动与派发、去重冲突、过期撤权、换版、迟到 B、失联不重发、代次、升级与恢复。隐藏 Tauri 两进程实际读写换选、拒绝伪授权、暂缓、退回、关闭和重开恢复草稿、反向选区、滚动、焦点及决定。无头 820×720 和 340×500 验证组字事件、协议拒写、退回后选区与拒写后切会话续写，外部请求为零。npm run test:anchor 四档 1360/960/390/320 通过。独立暂存副本离线 npm ci 和 test:ui 通过。npm run test:contract、git work test 41+2、quality --app 通过。",
-  "risks": "D13 为按提交取源的快照，后续改动不自动同步。仅论文现场和两份 C 版手选报告的选择与决定持久化，其他简报、任务、会话为临时模拟。仅在内存保留拒写后的新增文字，须核对并成功保存。未测前台 Dock、系统输入法、隔夜、安装包、其他平台和原生终态。无真实账号、Codex 启动、付费、外部派发或动态池。独立审查和本人验收待进行。",
-  "next": "独立审查本地 HEAD。按 app/README.md 验证 D13 交付、换选、拒写与重开，核对 contracts/API.md 和 ADR 0004，再由本人试用。未获授权不推送、不启动 P2。",
-  "rollback": "保留当前核心与原库，可配旧页面读取兼容快照。不要用无法解释 resume 的旧核心写回。001 升级前做 SQLite 备份并回读，失败后复制 work.v1.bak 到新路径，按 app/README.md 重跑恢复测试、核对修订和手选记录。实际恢复需另授权。",
-  "migration_test": "数据库沿用 002。npm run test:contract 和工作区测试重跑新库、001 至 002、SQLite 磁盘满回滚、中断重试、备份副本恢复与重开。未迁移 P0 档案。",
-  "compatibility": "ADR 0003、0004。read 新增 protocol，旧调用方可忽略并省略 decision。resume 留存审计记录但快照清空有效决定，防止旧页面误报退回。先部署兼容核心再切工作台，未知协议拒写，全部消费者通过类型和真实往返测试且获准后另行移除旧接口。"
+  "evidence": "试用见 app/README.md，D13 快照 876a6e3363f991a689dd2ee11a76d345dd46ebbc。桌面数据和四条命令改由 contracts/src/desktop.rs 定义，开发规范在 engineering/DELIVERY.md 和 decisions/README.md。npm run test:contract 通过，含 13 项生成与兼容测试、v1 TypeScript 旧调用和 Rust 存储。隔离副本改 Rust 字段，实测构建生成三份产物、watch 保存更新、必填参数拒绝且产物不变、修正恢复、CI 过期只读失败。用主线快照提取器核实提交候选中的开发计划、决策规范及 ADR 0005。模拟 PR 基线读取候选清单通过。git work quiet test 和 e2e（--dir .）通过，16 项 Rust 测试覆盖无许可及手选零启动与派发、去重冲突、撤权过期、换版迟到、失联不重发、代次和恢复。Chrome 两档无头零外部请求，Mac 两次隐藏进程核对真实命令注册、额外字段与数组拒绝、换选、暂缓、退回和重开恢复选区草稿焦点滚动及决定。git work test 41+2、quality --app 通过。",
+  "risks": "仅嵌入式桌面 IPC v1。结构比较保障旧页面调用新核心，命令含义、权限、副作用及新页面调用旧核心须另验。说明与新增行为用例由开发会话维护。当前主线没有清单，先用冻结 v1。未运行远程 CI，规范待合入主线才随同步分发。仅论文和手选交付持久化，其余 D13 为模拟。未测前台输入法、Dock、隔夜、安装包、其他平台。没有真实客户端、账号、外部派发、付费或动态池。",
+  "next": "独立审查新 HEAD。按 contracts/README.md 复核单一契约、兼容拒绝和旧调用，按 app/README.md 验证 D13 与退出重开。本人试用；获准合入后复核 git work root 中的开发计划、决策规范。未获授权不推送、不启动 P2。",
+  "rollback": "兼容性或生成失败先保留上一版产物并修正源定义。需要撤回时用新提交成套恢复 94300b9 的核心、页面和生成方式，保留 002 档案。001 升级前备份回读，失败后复制 work.v1.bak 到新路径，按 app/README.md 重跑恢复测试，真实恢复另核授权。",
+  "migration_test": "SQLite 仍为 002。npm run test:contract 和工作区测试重跑新库、001 至 002、磁盘满回滚、中断重试、备份副本恢复与重开。未迁移 P0 档案。",
+  "compatibility": "ADR 0003 至 0005。v1 仍接受旧请求省略决定，四条命令与返回结构兼容。严格拒绝多余字段、数组和授权注入。比较冻结 v1 及已有主线清单，删除旧命令、字段、错误名、改变类型、增加必填输入及直接改版本号均拒绝。核心先升级，调用方再切换。全体消费方验证并获准后才可移除兼容入口。"
 }
