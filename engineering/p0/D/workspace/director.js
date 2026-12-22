@@ -90,7 +90,7 @@ window.queuePanel = (() => {
   }
   function peek(e){
     const entry=e.target.closest('.openEntry,.session');
-    if(!entry||entry.contains(e.relatedTarget))return;
+    if(!entry||entry.contains(e.relatedTarget)||entry.closest('.chatLine'))return;
     clearPeek();
     const text=[...entry.querySelectorAll('.lines>*,.clip')].filter(el=>el.scrollWidth>el.clientWidth+1);
     if(!text.length)return;

@@ -14,7 +14,11 @@ async function check(p){
   const face=p.locator('#awake .face'),wait=ms=>p.waitForTimeout(ms);
   const node=await face.elementHandle(),btn=p.locator('#awake');
   const state=()=>p.locator('body').getAttribute('data-shape');
-  const outside=async()=>{await p.mouse.move(width/2,4);await wait(530);};
+  const outside=async()=>{
+    await p.mouse.move(width/2,4);
+    // The delayed close finishes on an animation frame, not a fixed wall-clock tick.
+    await p.waitForSelector('body[data-shape=face]',{timeout:1400});
+  };
   const data=()=>p.locator('#brief').evaluate(el=>[el.scrollTop,el===document.activeElement]);
   const same=async anchor=>{
     assert.ok(await node.evaluate(el=>el===document.querySelector('#awake .face')));

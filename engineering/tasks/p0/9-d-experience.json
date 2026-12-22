@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D19 workspace/trial.html。node check-lists.cjs 三档无头 Chrome 通过拆合、在途旧结果失效、独立验收与历史收起、草稿选区、关联和 500 项，另测一起验收和 D2 恢复。D1 T10 与稳定版 6 组回归、快照、19 项同步测试、git work test 52+2、git work quality 通过。",
-  "risks": "仅按预设条件本地模拟，未对任意文字做语义推断。刷新重置。未测真实调度、其他浏览器、系统输入法、触控和读屏。",
-  "next": "按 D19 HANDOFF 从交互体验与协调试一次共同验收和单独交付。确认任务按未完成的交付收敛，等待独立审查和本人试用。"
+  "evidence": "D20 workspace/trial.html。node check-lists.cjs 三档通过五状态、扁平项目会话、悬停预览、归档恢复、键盘、500 项和分合，另测 D2 重连。D1 三档和热更新、稳定版锚点及工作台四档通过。组件快照、git work backend、quality、test 52+2 通过。",
+  "risks": "仅整体试验版。D2 工作副本由宿主裁剪材料按钮。合成数据刷新重置，未测真实调度、触控、系统输入法、读屏和其他浏览器。",
+  "next": "按 D20 HANDOFF 两条路径检查分区收展、会话预览、任务选择与验收返回。等待本人试用及独立审查。"
 }

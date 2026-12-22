@@ -6,9 +6,9 @@
   const style=document.createElement('link');
   style.rel='stylesheet';style.href='lists.css';document.head.append(style);
   const tree=$('tree'), rows=$('trayRows');
-  const archived=[], delegates=[2,3,4], pinned=new Set();
-  let by='project', layout='active', unfolded=false, projectAPI, projectSheet, recency=0;
-  let lastSession=1, recentDelivery='', showAll=false;
+  const archived=[], openSections=new Set(['projects','state-1','state-2']);
+  const pageSizes=new Map();
+  let projectAPI,projectSheet;
   const issueFor=t=>window.taskRowTrial?.issueFor(t);
   // Same monochrome identity marks as D2 P4. Session rows belong to this host.
   const marks={
@@ -17,7 +17,6 @@
   };
   const label=s=>s.agent===0?'Director':s.client;
   const smallAction=(name,id,glyph,title)=>act(name,id,icon(glyph),'tiny',title);
-  const modeButton=(name,id,title,selected)=>'<button data-do="'+name+'" data-id="'+id+'" aria-pressed="'+selected+'">'+title+'</button>';
   const unique=xs=>[...new Set(xs)];
   const moveFocus=el=>{if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'});}};
 
@@ -108,7 +107,7 @@
       jobs.splice(jobs.indexOf(foldedReport),1);
     }
     window.taskRowTrial?.setCurrent(separate?report:list.id);
-    layout='active';taskModes();render();
+    openSections.add('state-1');render();
     if(queuePanel.active===1)rows.scrollTop=0;
     restoreDraft();
   }
@@ -121,7 +120,7 @@
     if(!open.length)reply='已全部验收，任务已退出活跃列表。交付记录保留在这里。';
     else if(open.length<items.length)reply=result(items.find(t=>t.status===4))+'已验收。还剩'+result(open[0])+'。';
     else if(items.some(t=>t.submitted))reply=extra?'两项分别验收。退回其中一项，另一项的结果仍然保留。':'三处改动一起验收，打开任务就能核对交付条件。';
-    if(items.some(t=>!t.links.includes(1)))reply='关联已调整。这里只显示仍与这段会话关联的交付，其他任务可在「全部任务」里找到。';
+    if(items.some(t=>!t.links.includes(1)))reply='关联已调整。这里只显示仍与这段会话关联的交付，其他任务可在「看板」里找到。';
     const change=canChange()?act('requirement',extra?'joint':'separate',
       (extra?'改成一起验收':'窄窗报告单独交付')+icon('arrow'),'changeRequirement'):'';
     const visible=t=>t.links.includes(1);
@@ -130,42 +129,38 @@
     const live=open.some(visible)?'<div class="linked">'+open.filter(visible).map(jobRow).join('')+'</div>':'';
     return '<div class="coordination"><p aria-live="polite">'+esc(reply)+'</p>'+live+history+change+'</div>';
   }
-  function recommend(){
-    const unlock=t=>t.id==='WK-42'&&task('WK-43').status===3;
-    const local=t=>view.sid&&t.links.includes(view.sid);
-    const score=t=>t.id===recentDelivery?8:(local(t)?2:0)+(unlock(t)?1:0);
-    const pick=jobs.filter(t=>waiting(t)&&!t.archived).sort((a,b)=>score(b)-score(a))[0];
-    if(!pick)return {};
-    const why=pick.id===recentDelivery?'刚交付，等你验收':unlock(pick)?'确认后可继续更新快捷键说明':
-      local(pick)?'这段会话有结果待验收':'有一份结果待验收';
-    return {pick,why};
+  // The two lists share disclosure controls. Counts always refer to the full section.
+  function section(key,title,count,content,extra=''){
+    const open=openSections.has(key);
+    return '<section class="listSection"><div class="sectionHead">'+
+      '<button class="disclosure" data-do="section" data-id="'+key+'" aria-expanded="'+open+'" aria-controls="body-'+key+'">'+
+      icon('right')+esc(title)+'<small>'+count+'</small></button>'+extra+'</div>'+
+      '<div class="sectionBody" id="body-'+key+'"'+(open?'':' hidden')+'>'+content+'</div></section>';
   }
   function taskLine(t){
     return '<div class="entry" data-key="'+t.id+'"><button class="openFallback">'+short(t.title)+symbol(t.status)+'</button></div>';
   }
+  const taskKey=t=>'state-'+t.status;
   function taskMarkup(){
-    if(layout==='archive')return jobs.filter(t=>t.archived).map(t=>act('restoreTask',t.id,short(t.title)+icon('left'),'jump','恢复 '+t.title)).join('')||note('还没有归档任务');
-    const {pick,why}=recommend();
-    const active=jobs.filter(t=>!t.archived&&t.status!==4);
-    const context=view.sid===1?[list,task(report)].filter(t=>t&&active.includes(t)&&!t.held&&t.links.includes(1)):[];
-    const waitingNow=queuePanel.queue.filter(t=>!t.archived);
-    const created=active.filter(t=>t.condition&&t.status===0).reverse();
-    const order=unique([...context,...waitingNow,...created,...active.filter(t=>t.status===1),...active]);
-    const limit=Math.max(8,unique([...context,...waitingNow]).length);
-    const shown=showAll?order:order.slice(0,limit);
-    const advice=pick?act('suggest',pick.id,'<span>Director</span>'+esc(why),'advice'):'';
-    return shown.map(t=>taskLine(t)+(t===pick?advice:'')).join('')+
-      (order.length>limit?act('showMore','',showAll?'收起':'另有 '+(order.length-limit)+' 项','moreRows'):'')||note('没有活跃任务');
+    const active=jobs.filter(t=>!t.archived);
+    const groups=[1,2,0,3,4].map(status=>{
+      const key='state-'+status;
+      const tasks=active.filter(t=>t.status===status);
+      if(status===1)tasks.sort((a,b)=>Number(b.id===report||b===list)-Number(a.id===report||a===list));
+      if(status===2)tasks.sort((a,b)=>Number(a.held)-Number(b.held));
+      if(status===0)tasks.reverse();
+      const limit=pageSizes.get(key)||12;
+      const more=tasks.length>limit?act('moreTasks',key,'再显示 '+Math.min(tasks.length-limit,12)+' 项','moreRows'):'';
+      const content=openSections.has(key)?tasks.slice(0,limit).map(taskLine).join('')+more||note('暂无任务'):'';
+      const extra=status===2?smallAction('review','','arrow','打开待我处理'):'';
+      return section(key,states[status],tasks.length,content,extra);
+    });
+    const stored=jobs.filter(t=>t.archived);
+    if(stored.length)groups.push(section('taskArchive','归档',stored.length,stored.map(t=>
+      act('restoreTask',t.id,short(t.title)+icon('left'),'jump','恢复 '+t.title)).join('')));
+    return groups.join('');
   }
   const taskHint=t=>[statusText(t),t.links.length+' 个会话',t.condition||t.body].join(' · ');
-  function taskModes(){
-    $('taskMode').innerHTML=modeButton('taskMode','active','活跃',layout==='active')+
-      modeButton('taskMode','archive','归档',layout==='archive');
-  }
-  function repaintTasks(){
-    taskModes();const y=rows.scrollTop;
-    queuePanel.refresh();rows.scrollTop=y;
-  }
   function archiveTask(id){
     task(id).archived=true;archived.push(task(id));
     save();render();undoBar();
@@ -177,27 +172,62 @@
   }
 
   // One chat can be reached from several tasks. Only its stable id owns a draft.
-  function chatLine(s,child=false){
+  function chatLine(s){
     const current=s.id===view.sid, tasks=related(s.id);
-    const canPin=delegates.includes(s.id);
     const mark=s.agent===0?brand:marks[s.client]?'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+marks[s.client]+'</svg>':icon('chat');
-    const across=tasks.length>1;
-    const shared=across?'<span class="sharedChat">'+icon('link')+'</span>':'';
-    const hint=label(s)+' · '+(tasks.length?tasks.map(t=>t.id).join('、'):'未关联任务')+(s.draft?' · 有草稿':'');
-    const dispatch=s.id===1&&by==='project';
-    const nested=delegates.map(sess).filter(x=>!pinned.has(x.id)&&!x.archived);
-    const selected=nested.find(x=>x.id===view.sid);
-    const count=dispatch&&nested.length?'<button id="delegatesToggle" aria-label="'+(unfolded?'收起':'展开')+'委托" aria-expanded="'+unfolded+'" data-do="delegate">'+nested.length+' 项'+icon('right')+'</button>':'';
-    const ref=tasks.length===1&&issueFor(tasks[0]);
-    const meta=ref?'Issue #'+ref:tasks.length?(tasks[0].id+(tasks.length>1?' +'+(tasks.length-1):'')):'';
-    return '<div class="chatLine'+(current?' here':'')+(child?' child':'')+'" data-chat="'+s.id+'">'+
-      act('session',s.id,mark+short(s.title)+shared+'<small>'+(s.draft?icon('pencil'):esc(s.time))+'</small><i class="'+(ref?'external':'')+'">'+esc(meta)+'</i>',
-        'session'+(current?' selected':''),s.title+' · '+hint)+count+
-      '<div class="chatTools">'+(canPin?smallAction('pinChat',s.id,'arrow',pinned.has(s.id)?'取消固定':'固定会话'):'')+
-      smallAction('chatLinks',s.id,'link','查看关联任务 · '+tasks.length)+smallAction('archiveChat',s.id,'tray','归档会话')+'</div></div>'+
-      (!count?'':unfolded?'<div class="subChats">'+nested.map(x=>chatLine(x,true)).join('')+'</div>':
-        selected?act('resumeChat',selected.id,'当前 · '+short(selected.title),'resumeChat'):'');
+    const hint=[s.title,label(s),s.draft?'有草稿':s.time,tasks.length+' 个关联任务'].join('，');
+    return '<div class="chatLine'+(current?' here':'')+'" data-chat="'+s.id+'">'+
+      '<button data-do="session" data-id="'+s.id+'" class="session'+(current?' selected':'')+'" aria-label="'+esc(hint)+'"'+
+      (current?' aria-current="true"':'')+'>'+mark+short(s.title)+'<small>'+(s.draft?icon('pencil'):esc(s.time))+'</small></button>'+
+      '<div class="chatTools">'+smallAction('chatLinks',s.id,'link','查看关联任务 · '+tasks.length)+
+      smallAction('archiveChat',s.id,'tray','归档会话')+'</div></div>';
   }
+
+  // Float outside the scroller, prefer the free side of the rail and never move its rows.
+  const tip=document.createElement('div');
+  tip.id='chatPreview';tip.setAttribute('role','tooltip');document.body.append(tip);tip.hidden=true;
+  let previewLine;
+  function hidePreview(){
+    previewLine?.querySelector('.session')?.removeAttribute('aria-describedby');
+    previewLine=null;tip.hidden=true;
+  }
+  function preview(line){
+    if(!line||modal.open||line===previewLine)return;
+    hidePreview();
+    const s=sess(line.dataset.chat),tasks=related(s.id);
+    const ref=tasks.length===1&&issueFor(tasks[0]);
+    const latest=s.messages.at(-1);
+    const detail=latest?.question||'还没有消息';
+    const meta=unique([s.agent===0?'Director':s.client,s.client,s.model]).map(esc).join(' · ');
+    const linked=tasks.length?tasks[0].title+(tasks.length>1?' 等 '+tasks.length+' 项':'')+(ref?' · #'+ref:''):'未关联任务';
+    tip.innerHTML='<div><strong>'+esc(s.title)+'</strong><small>'+esc(s.time)+'</small></div>'+
+      '<span>'+esc(projectName(s.project))+' · '+meta+'</span><p>'+esc(detail)+'</p>'+
+      '<span>'+icon('link')+esc(linked)+(s.draft?' · 有草稿':'')+'</span>';
+    previewLine=line;tip.hidden=false;
+    line.querySelector('.session').setAttribute('aria-describedby',tip.id);
+    const rect=line.getBoundingClientRect(),edge=rail.getBoundingClientRect(),box=tip.getBoundingClientRect();
+    let x=edge.right+5,y=rect.top;
+    if(x+box.width>innerWidth-8){
+      x=edge.left-box.width-5;
+      if(x<8){
+        x=Math.max(8,Math.min(rect.left,innerWidth-box.width-8));
+        y=rect.top>=box.height+13?rect.top-box.height-5:rect.bottom+5;
+      }
+    }
+    tip.style.left=x+'px';tip.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))+'px';
+  }
+  tree.addEventListener('pointerover',e=>{
+    if(e.pointerType!=='touch')preview(e.target.closest('.chatLine'));
+  });
+  tree.addEventListener('pointerout',e=>{if(previewLine&&!previewLine.contains(e.relatedTarget))hidePreview();});
+  tree.addEventListener('focusin',e=>{if(e.target.matches('.session:focus-visible'))preview(e.target.closest('.chatLine'));});
+  tree.addEventListener('focusout',hidePreview);
+  for(const event of ['scroll','pointerdown','resize','blur','click'])window.addEventListener(event,hidePreview,true);
+  window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&previewLine&&!composition&&!e.isComposing){
+      hidePreview();e.preventDefault();e.stopPropagation();
+    }
+  },true);
   function folder(p){
     const group=document.createElement('section');
     group.className='group';
@@ -205,16 +235,16 @@
     holder.className='projectHost';
     const children=document.createElement('div');
     children.id='project-'+p.id;children.className='children';
-    const list=sessions.filter(s=>s.project===p.id&&!s.archived&&!pinned.has(s.id)&&
-      (!delegates.includes(s.id)||sess(1).archived));
+    const list=sessions.filter(s=>s.project===p.id&&!s.archived);
     children.hidden=!expanded.has(p.id);
     children.innerHTML=list.map(s=>chatLine(s)).join('')||act('newChat',p.id,'＋ 新建会话','session muted');
     if(projectAPI){
       const root=holder.attachShadow({mode:'open',delegatesFocus:true});
       root.adoptedStyleSheets=[projectSheet];
       const item=projectAPI.create({id:p.id,title:p.name,expanded:expanded.has(p.id),
-        hint:list.length+' 个直接会话',controls:children.id,
-        onToggle:()=>run('fold',String(p.id)),onMaterials:()=>openPage({kind:'materials',id:p.id})});
+        hint:list.length+' 个会话',controls:children.id,
+        onToggle:()=>run('fold',String(p.id))});
+      item.querySelector('[data-action=materials]')?.remove();
       root.append(item);
     }else holder.innerHTML=act('fold',p.id,icon('folder')+esc(p.name),'plainFolder');
     // Native shadow events stay in D2. The host carries a locator for the existing dock.
@@ -225,34 +255,26 @@
     group.append(holder,children);
     return group;
   }
-  function chatModes(){
-    $('chatMode').innerHTML=[['project','项目'],['recent','最近'],['archive','归档']]
-      .map(([k,name])=>modeButton('chatMode',k,name,by===k)).join('');
-  }
   function sidebar(){
+    hidePreview();
     const y=tree.scrollTop;
-    chatModes();tree.replaceChildren();
-    const visible=sessions.filter(s=>!s.archived);
-    const lines=arr=>arr.map(s=>chatLine(s)).join('');
-    if(by==='project'){
-      const fixed=visible.filter(s=>pinned.has(s.id));
-      if(fixed.length)tree.innerHTML='<div class="caption">已固定</div>'+lines(fixed);
-      tree.insertAdjacentHTML('beforeend','<div class="caption">项目'+smallAction('newProject','','plus','新建项目')+'</div>');
-      for(const p of projects)tree.append(folder(p));
-      tree.insertAdjacentHTML('beforeend','<div class="caption">其他会话</div>'+lines(visible.filter(s=>!s.project)));
-    }else if(by==='archive'){
-      tree.innerHTML=sessions.filter(s=>s.archived).map(s=>act('restoreChat',s.id,short(s.title)+icon('left'),'jump','恢复 '+s.title)).join('')||note('还没有归档会话');
-    }else tree.innerHTML=lines(visible.sort((a,b)=>(b.last||0)-(a.last||0)));
+    const recent=sessions.filter(s=>!s.archived).sort((a,b)=>(b.order||0)-(a.order||0));
+    const stored=sessions.filter(s=>s.archived);
+    tree.innerHTML=section('projects','项目',projects.length,'',smallAction('newProject','','plus','新建项目'))+
+      section('recent','最近',recent.length,recent.map(chatLine).join('')||note('没有最近会话'))+
+      section('chatArchive','归档',stored.length,stored.map(s=>
+        act('restoreChat',s.id,short(s.title)+icon('left'),'jump','恢复 '+s.title)).join('')||note('还没有归档会话'));
+    $('body-projects').append(...projects.map(folder));
     tree.scrollTop=y;
   }
   function revealSession(id){
     const s=sess(id);if(!s)return;
-    if(lastSession!==id){s.last=++recency;lastSession=id;}
-    if(s.archived)by='archive';
-    else if(by==='archive')by='project';
-    if(delegates.includes(id)&&!pinned.has(id))unfolded=true;
-    recentDelivery='';
-    if(s.project)expanded.add(s.project);
+    s.order=Date.now();
+    if(s.archived)openSections.add('chatArchive');
+    else if(!s.project)openSections.add('recent');
+    else if(openSections.has('projects')||!openSections.has('recent')){
+      openSections.add('projects');expanded.add(s.project);
+    }
   }
 
   const conditionField='<label>交付条件<input id="condition" required maxlength="160" placeholder="怎样才算完成？例如，320 px 下可操作"></label>';
@@ -263,13 +285,6 @@
     (selected?'checked':'')+'>'+esc(name)+'</label>';
   const done='<button class="primary" type="submit">保存关联</button>';
   function dialog({kind,id}){
-    if(kind==='materials'){
-      const p=byId(projects,Number(id));
-      const lines=jobs.filter(t=>t.project===p.id&&!t.sample);
-      return {title:p.name+' · 项目材料',body:note('本地示例 · 只显示任务记录及版本')+
-        (lines.map(jobRow).join('')||note('还没有关联记录。')),
-        foot:act('scoped',id,'项目任务','soft')+act('newChat',id,'新建会话','primary')};
-    }
     if(kind==='editChats'){
       const t=task(id);
       return {title:'管理任务关联',body:note(t.title)+
@@ -291,7 +306,7 @@
     if(kind==='help')return {title:'试用统一列表',body:
       '<p>在「交互体验与协调」点「窄窗报告单独交付」，观察一项变两项。交付前可改成一起验收。</p>'+
       '<p>打开任务，核对交付条件，模拟交付后采纳或退回。已采纳的结果仍能从会话和全部任务找到。</p>'+
-      '<p>在「核对样本去重规则」和「划分训练集和验证集」里打开同一段会话，检查草稿和选区。历史样例见「全部任务 → 看板」。</p>'+
+      '<p>在「核对样本去重规则」和「划分训练集和验证集」里打开同一段会话，检查草稿和选区。历史样例见「看板」。</p>'+
       note('合成数据 · 仅本页有效。归档隐藏列表入口，保留关联及待验收责任。刷新重置。')+
       note($('trialVersion').textContent+' · '+$('projectVersion').textContent),
       foot:act('homeBrief','','阅读简报','soft')+(!jobs.some(t=>t.sample)?act('history500','','补到 500 项','primary'):note('已加入历史样例'))};
@@ -301,7 +316,7 @@
       if(!$('condition').value.trim()){
         $('condition').setCustomValidity('请填写交付条件');$('condition').reportValidity();return true;
       }
-      layout='active';taskModes();return false;
+      openSections.add('state-0');return false;
     }
     if(!['editChats','editTasks'].includes(kind))return false;
     const values=new Set([...modal.querySelectorAll('[name=association]:checked')].map(el=>el.value));
@@ -321,31 +336,22 @@
     const toggle=(set,key)=>set.has(key)?set.delete(key):set.add(key);
     const focusAction=()=>moveFocus(rail.querySelector('[data-do="'+action+'"][data-id="'+id+'"]'));
     if(['chatLinks','editTasks','editChats'].includes(action)){openPage({kind:action,id});return true;}
-    if(action==='suggest'){window.taskRowTrial?.setCurrent(id);openDetail(id);return true;}
+    if(action==='allBoard'){mode='board';openDesk();return true;}
     if(action==='requirement'){replan(id==='separate');return true;}
     if(action==='history500'){
-      closeModal();layout='active';taskModes();queuePanel.select(1);
+      closeModal();queuePanel.select(1);
       addHistory();rows.scrollTop=0;return true;
     }
-    if(action==='taskMode'){layout=id;repaintTasks();rows.scrollTop=0;focusAction();return true;}
-    if(action==='showMore'){
-      const n=rows.querySelectorAll('[data-key]').length;
-      showAll=!showAll;repaintTasks();
-      if(showAll)moveFocus(rows.querySelectorAll('[data-key]')[n]?.querySelector('.rowHost,button'));
-      else focusAction();
-      return true;
+    if(action==='section'){
+      toggle(openSections,id);
+      if(id.startsWith('state-')||id==='taskArchive')queuePanel.refresh();
+      else sidebar();
+      focusAction();return true;
     }
-    if(action==='chatMode'){by=id;sidebar();tree.scrollTop=0;focusAction();return true;}
-    if(action==='delegate'){
-      unfolded=!unfolded;sidebar();
-      moveFocus(unfolded&&delegates.includes(view.sid)&&!pinned.has(view.sid)?
-        tree.querySelector('.subChats .selected'):$('delegatesToggle'));return true;
-    }
-    if(action==='resumeChat'){unfolded=true;navigateSession(id);return true;}
-    if(action==='pinChat'){
-      toggle(pinned,s.id);unfolded=true;
-      if(!pinned.has(s.id))expanded.add(s.project);
-      sidebar();focusAction();toast(pinned.has(s.id)?'已固定到项目列表顶部':'已放回原会话组');return true;
+    if(action==='moreTasks'){
+      const n=pageSizes.get(id)||12;
+      pageSizes.set(id,n+12);queuePanel.refresh();
+      moveFocus($('body-'+id).querySelectorAll('.entry')[n]?.querySelector('.rowHost,button'));return true;
     }
     if(action==='archiveChat'){
       s.archived=true;archived.push(s);sidebar();listDock.updateSessions();undoBar();return true;
@@ -355,17 +361,19 @@
       if(!item)return true;
       item.archived=false;
       const at=archived.indexOf(item);if(at>=0)archived.splice(at,1);
-      if(item.links){layout='active';taskModes();save();render();}
-      else {by='project';revealSession(item.id);sidebar();listDock.updateSessions();}
+      if(item.links){openSections.add(taskKey(item));save();render();}
+      else {revealSession(item.id);sidebar();listDock.updateSessions();}
       undoBar();toast('已恢复「'+item.title+'」');return true;
     }
     return false;
   }
 
-  function projectMode(refresh=false){by='project';if(refresh)sidebar();}
+  function projectMode(refresh=false){openSections.add('projects');if(refresh)sidebar();}
   function ready(version,density){
     $('versionPair').prepend(version);density.hidden=true;
-    taskModes();render();
+    $('review').hidden=true;
+    $('tasks').dataset.do='allBoard';$('tasks').innerHTML=icon('board')+'看板';
+    render();
     window.taskRowTrial.setCurrent(list.id);queuePanel.select(1);
   }
   function handover(){
@@ -373,7 +381,6 @@
     return [list,task(report)].find(running)||jobs.find(running);
   }
   function delivered(t){
-    recentDelivery=t.id;
     if(t===list||t.id===report){
       t.submitted=true;
       t.body=t.id===report?'第 '+t.rev+' 版 · 320 px 下标题截断，按钮可用。390 px 下标题完整，按钮可用。':
@@ -386,11 +393,9 @@
   }
   window.listTrial={tasks:taskMarkup,sidebar,dialog,submit,run:runTrial,archiveTask,taskHint,taskTools,browsing,
     coordination,conditionField,routeOptions,ready,projectMode,revealSession,handover,delivered,fromDraft:false};
-  $('tree').before(Object.assign(document.createElement('div'),{id:'chatMode',className:'listModes'}));
-  $('trayRows').before(Object.assign(document.createElement('div'),{id:'taskMode',className:'listModes'}));
   $('sheets').after(Object.assign(document.createElement('div'),{id:'undoArchive',hidden:true}));
   document.querySelector('.help span').innerHTML='<span id="versionPair"><span id="projectVersion">连接 D2…</span></span>';
-  const isChange=e=>e.target.closest('#delegatesToggle,[data-do=pinChat],[data-do=fold]');
+  const isChange=e=>e.target.closest('[data-do=section],[data-do=fold]');
   rail.addEventListener('mousedown',e=>{
     window.listTrial.fromDraft=document.activeElement===draft;
     if(window.listTrial.fromDraft)save();
@@ -410,11 +415,6 @@
     const index=all.indexOf(line.querySelector('.session'));
     if(['ArrowUp','ArrowDown'].includes(e.key)){
       e.preventDefault();moveFocus(all[Math.max(0,Math.min(all.length-1,index+(e.key==='ArrowUp'?-1:1)))]);
-    }else if($('delegatesToggle')&&(e.key==='ArrowRight'&&line.dataset.chat==='1'||
-      e.key==='ArrowLeft'&&unfolded&&(line.dataset.chat==='1'||line.classList.contains('child')))){
-      e.preventDefault();
-      if(unfolded&&e.key==='ArrowRight')moveFocus(tree.querySelector('.subChats .session'));
-      else runTrial('delegate','');
     }
   });
 

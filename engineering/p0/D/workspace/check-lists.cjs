@@ -32,10 +32,18 @@ async function verify(p){
   assert.ok(requests.some(r=>r.includes('/d-project-files/work/prototypes/project-files/project-row.js')));
   assert.equal(await at('.work-project').count(),6);
   const initial=await order();
-  assert.equal(initial.length,8);
+  assert.equal(initial.length,11);
+  const section=id=>action('section',id);
+  const inState=(status,id)=>at('#body-state-'+status+' [data-key="'+id+'"]').count();
+  assert.deepEqual(await at('#trayRows .disclosure').evaluateAll(els=>els.map(el=>el.firstChild.nextSibling.textContent)),
+    ['进行中','待验收','待开始','阻塞','已完成']);
+  assert.equal(await at('#chatMode,#taskMode,.advice,#delegatesToggle,[data-action=materials]').count(),0);
+  assert.deepEqual(await at('#tray nav button:visible').allTextContents(),['新建任务','看板']);
+  assert.equal(await inState(2,'WK-42'),1);
+  await click(section('state-2'));assert.equal(await inState(2,'WK-42'),0);
+  await at(section('state-2')).press('Enter');assert.equal(await inState(2,'WK-42'),1);
   assert.equal(initial[0],'WK-46');
   for(const id of ['AT-19','SG-01','ML-01'])assert.ok(initial.includes(id));
-  assert.equal(await at('.advice').getAttribute('data-id'),'WK-42');
   const dismiss=async()=>{if(small&&await at('body.drawer').count())await key('Escape');};
   await dismiss();
   const saved=await sample('原稿保留反向选区和滚动位置。\n'.repeat(18));
@@ -66,7 +74,7 @@ async function verify(p){
   await click(chatTask('WK-48'));
   assert.match(await at('.criteria').innerText(),/320 和 390/);
   await click(action('deliver'));
-  assert.equal(await at('.advice').getAttribute('data-id'),'WK-48');
+  assert.equal(await inState(2,'WK-48'),1);
   await click(action('reject'));
   await at('#comment').fill('分别记录两种宽度');
   await click('#modal button[type=submit]');await key('Escape');
@@ -79,12 +87,12 @@ async function verify(p){
   assert.match(await at('#modal').innerText(),/分别记录两种宽度/);
   await key('Escape');await open();
   assert.ok(!(await order()).includes('WK-48'));
-  await click('#simulate');await p.hover('.advice');
+  await click('#simulate');await p.hover(row('WK-42')+'button.entry');
   await p.waitForTimeout(1550);
-  assert.equal(await at('.advice').getAttribute('data-id'),'WK-42');
+  assert.equal(await inState(1,'WK-46'),1);
   await p.hover('#taskTab');
-  await p.waitForSelector('.advice[data-id="WK-46"]');
-  await click('.advice');await click(action('accept'));await key('Escape');
+  await p.waitForSelector('#body-state-2 [data-key="WK-46"]');
+  await click(row('WK-46')+'button.entry');await click(action('accept'));await key('Escape');
   await open();assert.ok(!(await order()).includes('WK-46'));
   await dismiss();
   assert.match(await at('.coordination').innerText(),/全部验收/);
@@ -97,6 +105,7 @@ async function verify(p){
   });
   assert.deepEqual(await state(),original);
   await open();await click(row('WK-42')+'button.entry');
+  assert.doesNotMatch(await at('#trayRows').textContent(),/Director|确认后可继续/);
   await click(action('version','B'));assert.equal(await at('#modal [data-do=accept]').count(),0);
   await click(action('version','C'));
   await click('#modal '+action('session','2'));
@@ -119,13 +128,27 @@ async function verify(p){
   const work='[data-action=toggle][aria-controls=project-1]';
   await click(work);assert.ok(await at('#project-1').isHidden());
   await click(work);assert.ok(await at('#project-1').isVisible());
-  if(await at('#delegatesToggle').getAttribute('aria-expanded')==='false')await click('#delegatesToggle');
-  await click('[data-chat="2"] .session');assert.deepEqual(await state(),second);
-  await open();await click('#delegatesToggle');assert.match(await p.innerText('.resumeChat'),/输入框/);
-  await click('#delegatesToggle');
-  await at('[data-chat="2"]').hover();await click(action('pinChat','2'));
-  await click(work);assert.ok(await at('[data-chat="2"]').isVisible());
-  await at('[data-chat="2"]').hover();await click(action('pinChat','2'));assert.ok(await at('#project-1').isVisible());
+  assert.equal(await at('#project-1 > .chatLine').count(),6);
+  assert.doesNotMatch(await at('#tree').textContent(),/其他会话|查看材料/);
+  const secondRow='#project-1 [data-chat="2"] .session';
+  const preview=at('#chatPreview');
+  await at('#project-1').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  const initialBox=await at(secondRow).boundingBox();
+  await at(secondRow).hover();
+  await preview.waitFor({state:'visible'});
+  assert.match(await preview.innerText(),/输入框与快捷键[\s\S]+Codex[\s\S]+回车[\s\S]+有草稿/);
+  const box=await preview.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width);
+  assert.equal((await at(secondRow).boundingBox()).y,initialBox.y);
+  await p.hover('#sessionTab');assert.ok(await preview.isHidden());
+  await click(section('projects'));assert.ok(await at('#project-1').isHidden());
+  await click(section('recent'));assert.ok(await at('#body-recent [data-chat="12"]').isVisible());
+  await click('#body-recent [data-chat="2"] .session');assert.deepEqual(await state(),second);
+  await open();await at('#body-recent [data-chat="3"]').hover();
+  await click('#body-recent '+action('archiveChat','3'));
+  await click(section('chatArchive'));await click(action('restoreChat','3'));
+  assert.equal(await at('#body-recent [data-chat="3"]').count(),1);
+  await click(section('recent'));await click(section('projects'));
+  assert.equal(await at('#project-1 > .chatLine:visible').count(),6);
   await click('#taskTab');
   const sharedTask=async id=>{
     await click(row(id)+'button.entry');await click('#modal '+action('session','15'));
@@ -140,17 +163,19 @@ async function verify(p){
   assert.equal(await at('#modal[open]').count(),0);
   assert.equal(await at(row('ML-01')).count(),0);await click(action('undoArchive'));
   assert.ok(await at(row('ML-01')).isVisible());
-  await click(action('showMore'));assert.ok((await order()).length>8);
-  await click(action('showMore'));assert.equal((await order()).length,8);
+  await click(section('state-3'));assert.equal(await inState(3,'WK-44'),1);
+  await click(section('state-3'));
   const beforeHistory=await order();
   await click('.help');await click(action('history500'));await open();
   assert.deepEqual(await order(),beforeHistory);
   assert.ok(await at('#trayRows').evaluate(e=>e.scrollWidth<=e.clientWidth));
-  await click('#sessionTab');await click(action('chatMode','project'));
+  await click(section('state-4'));assert.equal(await at('#body-state-4 [data-key]').count(),12);
+  await click(action('moreTasks'));assert.equal(await at('#body-state-4 [data-key]').count(),24);
+  await click(section('state-4'));await click('#sessionTab');
   await click(action('search'));await at('#query').fill('输入框与快捷键');await key('Enter');
   assert.deepEqual(await state(),second);
   await open();await click('#taskTab');await click('#tasks');
-  await click(action('board'));assert.equal(await at('#collection .ticket').count(),500);
+  assert.equal(await at('#collection .ticket').count(),500);
   await click('#back');assert.deepEqual(await state(),second);
   await open();await click('#taskTab');await click(action('newJob'));
   await at('#field').fill('追踪一份新报告');
@@ -163,7 +188,7 @@ async function verify(p){
   await at('#newRoute').selectOption('OpenCode');await click('#modal button[type=submit]');
   assert.match(await p.innerText('#route'),/OpenCode/);
   assert.deepEqual(errors,[]);assert.ok(requests.every(r=>r.startsWith('file:')));
-  console.log('PASS lists',width,'split, merge, stale result, review, recommendation, links, draft, delegation, archive, 500, search');
+  console.log('PASS lists',width,'split, merge, stale result, review, five states, links, draft, flat chats, hover, archive, 500, search');
 }
 // Intercept only the provider URL in this private page. No writes to D2.
 async function provider(p){
@@ -184,10 +209,12 @@ async function provider(p){
   await p.locator('[aria-controls=project-1]').press('ArrowRight');
   assert.ok(await p.isVisible('#project-1'));
   await p.locator('#project-1 .session').first().focus();
-  await p.keyboard.press('ArrowRight');
-  assert.ok(await p.isVisible('.subChats'));
-  await p.keyboard.press('ArrowLeft');
-  assert.equal(await p.locator('#delegatesToggle').getAttribute('aria-expanded'),'false');
+  await p.keyboard.press('ArrowDown');
+  await p.waitForSelector('#chatPreview',{timeout:2200});
+  assert.match(await p.innerText('#chatPreview'),/输入框与快捷键/);
+  await p.keyboard.press('Escape');
+  assert.ok(await p.isHidden('#chatPreview'));
+  assert.ok(await p.isVisible('#project-1'));
   await p.click('#taskTab');
   await p.click('.coordination [data-id="WK-46"]');
   assert.match(await p.innerText('.criteria'),/32 px.*320 和 390/);
@@ -199,7 +226,7 @@ async function provider(p){
   await p.goto(pathToFileURL(join(__dirname,'index.html')).href+'#chat');
   assert.equal(await p.locator('#recommendation,#projectVersion').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS D2 missing → fallback → reconnect → keyboard delegation → stable');
+  console.log('PASS D2 missing → fallback → reconnect → keyboard session preview → stable');
 }
 (async()=>{
   assert.ok(process.env.WORK_TEST_ROOT&&process.env.WORK_QUIET==='1');
