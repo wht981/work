@@ -3,8 +3,8 @@
   "private": true,
   "scripts": {
     "test": "node --test model.test.cjs",
-    "test:e2e": "node check.cjs",
-    "test:visual": "node check.cjs --visual"
+    "test:e2e": "node check-row.cjs && node check.cjs",
+    "test:visual": "node check-row.cjs --visual && node check.cjs --visual"
   },
   "devDependencies": {
     "playwright": "1.58.2"

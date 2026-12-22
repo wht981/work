@@ -10,7 +10,7 @@
     "prototypes/project-files/"
   ],
   "depends": [],
-  "evidence": "R2 基于 a8afe3b，入口 prototypes/project-files/index.html。回归在首版复现 3 项只有 2 个撤销名称。git work quiet test 通过 3 项，e2e 与 visual 在 1366、820、390、320 四档通过，验证 C 两句与 B 迟到报告的可访问名称、键盘焦点、确认后重开与取消编辑，36 张截图路径见 HANDOFF.md。git work test 38+2、git work quality 通过。",
-  "risks": "仅无头 Chrome 和合成事件。未实测读屏软件播报、系统输入法、切窗、触屏、其他浏览器。仍按句选取，仅本页合成快照，不接真实目录、发送和持久化。",
-  "next": "按 prototypes/project-files/HANDOFF.md 的 R2 路线，先撤迟到 B，再撤 Codex，带回后复核 OpenCode 第 2 句。取消下一次编辑仍应保持这条引用。待独立审查与本人验收。"
+  "evidence": "D2 ProjectRow P1 入口 prototypes/project-files/row.html，共用 project-row.js，来源 ui/ProjectRow.json。git work quiet test、e2e、visual 通过，空白 ShadowRoot 重复加载，1200/390/320 宽键鼠、同名、长标题、减少动效、材料与滚动返回。R2 index.html 原入口保留，3 项逻辑及四档无头回归通过。截图见 HANDOFF.md。规范 9e88d9b，git work test 41+2、quality 通过。",
+  "risks": "P0 独立试样。会话是静态占位，材料仅合成清单，无目录访问或发送。未在 #9 整体联试，未测真实触摸、读屏、系统输入法和其他浏览器。D1 局部确认不延伸到 D2。",
+  "next": "按 HANDOFF.md 复核两个前端、长标题与材料关闭后的焦点。#9 可按 ProjectRow 来源登记并在试验版接入，稳定版不变。后续实现修订同步维护 ui/ProjectRow.json，待独立审查与本人验收。"
 }

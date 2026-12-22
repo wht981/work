@@ -1,4 +1,45 @@
-# Project / Files · R2
+# Project / Files · D2 项目行
+
+[直接试用 ProjectRow](row.html) · [来源记录](ui/ProjectRow.json) · [R2 材料与引用](index.html)
+
+## D2 · ProjectRow 修订 P1
+
+本地直接打开 row.html。项目和会话均为合成样例，刷新重置。P1 是项目行的首次修订号。本轮仍属 P0-H / #24。
+
+1. 点 Work 收起三条会话。移到同名「前端」的 Work 或 Atlas 上看提示，点击项目名只展开对应会话。点「材料」分别看到输入框和搜索页，Esc 或「返回列表」回到材料按钮，展开状态与滚动不变。
+2. 用 Tab 找到末尾的长项目名，按 → 看完整标题与会话，再按 ← 收起。Enter、空格也可切换。Tab 到同一行的「材料」，回车打开，Esc 后继续 Tab，焦点应正常前进。
+
+只打磨项目行。项目名与展开方向常显，同名增加简短归属。提示和按钮预留空间，避免悬停时挤动目标。代价是长标题较早截断，主动展开后可看全。精简时指针悬停或行内聚焦露出材料，非精细悬停设备保留按钮。当前项目由宿主指定，与哪些项目展开相互独立。暂无阻塞决定，待试用材料入口是否容易找到。
+
+### #9 接入
+
+参考 D1 T6 实现 `e2d7ada`、局部确认记录 `9c32b40` 和 #9 `9237c7d`。按指定 T6 的 288 像素栏、13 / 11.5 像素字级、灰阶、间距与减少动效对照。D1 工作副本中的 T7 调整不在本次依据内。独立试样与后续宿主共用 [project-row.js](project-row.js)，无运行时依赖。#9 登记建议为 `root: prototypes/project-files`，`watch` 包含 row.html、row.js、row.css、project-row.js，`uses` 为空。登记、联试和稳定版由 #9 维护。
+
+经典脚本可重复加载，导出 `window.WorkProjectRow = {api: 1, revision: 'P1', css, create}`。宿主可用 CSSStyleSheet.replaceSync(api.css) 后加入 ShadowRoot.adoptedStyleSheets，再把返回的 div 和独立会话列表放进同一根。示例调用如下。
+
+```js
+const row = window.WorkProjectRow.create({
+  id: 'work-ui', title: '前端', scope: 'Work', hint: '输入框 · 2 个会话',
+  expanded: false, current: false, density: 'compact', controls: sessions.id,
+  onToggle(open, id, button) {
+    sessions.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
+  },
+  onMaterials(id, button) { showMaterials(id, button) }
+})
+```
+
+- id 为稳定项目标识，title、scope、hint 都是纯文本。scope 用来区分同名，空标题回退「未命名项目」。controls 可选，提供同一根内子列表 ID。按钮标识为 `data-action="toggle"` 与 `data-action="materials"`，互为同级。宿主不应给外层另绑整行切换。
+- current 对应展开按钮的 aria-current，expanded 对应 aria-expanded。组件只发请求，宿主更新原按钮属性和列表可见性，无需重建节点。density 支持 compact（默认仅标题）、peek（显示提示）、always（常显材料），可原位更新 row.dataset.density。
+- [试样宿主](row.js) 独立提供静态会话与材料。展开时仅按需滚动以露出会话。材料打开前聚焦触发按钮，利用原生 dialog 关闭时返回，避免异步回调抢走后续 Tab。打开材料不读取目录、不授予权限，未接入 D3。
+
+### D2 证据与维护
+
+下方复测命令现在先运行 [项目行检查](check-row.cjs) 再回归原 R2。项目行在无头 Chrome 1200×820、390×680（减少动效）、320×568 通过。空白页重复加载、独立 ShadowRoot、文本与回调隔离、键鼠、合成组合事件、同名、长标题、材料返回与滚动均通过。初测出现关闭后快速 Tab 被抢回、底部展开看不到第一项，已补回归并修复。R2 三项逻辑与四档界面通过，页面外部请求为零。规范版本 `9e88d9b`，原任务基线不变。仓库测试 41+2 项通过。截图位于 `/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-visual-mf1wizex`，项目行文件以 row- 开头。未测真实触控、系统输入法、读屏、其他浏览器及 #9 整体联试。
+
+每次改动随实现更新 ui/ProjectRow.json、脚本修订号、对应测试和此记录。变更后 confirmation 恢复 null，只有本人明确确认具体修订与范围后才单独记录。D1 的局部确认不延伸至 D2。待独立审查与本人验收。
+
+## R2 · 材料与引用独立入口
 
 [直接打开原型](index.html) · [工单 #24](https://github.com/wht981/work/issues/24) · [协调 #9](https://github.com/wht981/work/issues/9)
 
@@ -44,6 +85,6 @@ git work quality
 
 - Node 25.5.0、Playwright 1.58.2、Chrome 159.0.8154.108。3 项逻辑测试通过。无头流程与截图均通过 1366×850、820×650、390×760、320×568。检查同名纠正、空结果恢复、键盘与合成组合事件、跨宽度切换、方向与滚动、草稿焦点、引用撤销及取消、B/C 并选警告、重新定位及拒绝歧义。重新加载恢复合成初值。
 - 首轮长文样例在新增段落重复选句，按设计拒绝定位。改用唯一选句，另测重复时回旧稿。窄窗报告入口移到 C 版状态下方，自动检查入口位于底栏之上。
-- [检查脚本](check.cjs) 使用仓库 withPage。每个尺寸新建无头非持久上下文，关闭后由静默执行器清理临时根。仅加载本地四个原型资源，未观察到页面外部请求，不监听端口，不读取用户材料。截图由 visual 单独留存，路径见执行输出。R2 本机证据 `/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-visual-c5rfx043`，聚焦状态见各宽度的 same-source.png，可重跑生成。
+- [检查脚本](check.cjs) 使用仓库 withPage。每个尺寸新建无头非持久上下文，关闭后由静默执行器清理临时根。仅加载本地四个原型资源，未观察到页面外部请求，不监听端口，不读取用户材料。截图由 visual 单独留存，路径见执行输出。R2 历史本机证据 `/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-visual-c5rfx043`，聚焦状态见各宽度的 same-source.png，可重跑生成。
 - R2 重跑 git work test 通过 38+2 项，git work quality 通过，仓库尚无根应用。同步最初离线，送审前已在线复核主线仍为 ea649bc。
 - 未测系统输入法、真实切窗、触屏设备、其他浏览器、持久化及真实授权。无目录访问、检索索引、真实会话、模型调用或发送能力。仅验证材料选择，未接入相邻组件。

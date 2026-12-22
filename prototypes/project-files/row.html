@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Work · 会话列表中的项目</title>
+  <link rel="stylesheet" href="row.css">
+  <script defer src="project-row.js"></script>
+  <script defer src="row.js"></script>
+</head>
+<body>
+  <aside aria-label="Director">
+    <header><i aria-hidden="true"></i>Director<small>本地模拟</small></header>
+    <div class="bar">
+      <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-5 3v-3a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/></svg>会话列表</h1>
+      <select aria-label="项目行信息密度">
+        <option value="compact">仅标题</option>
+        <option value="peek">显示提示</option>
+        <option value="always">常显材料</option>
+      </select>
+    </div>
+    <div id="rows"></div>
+    <footer>← → 收展会话<span>Tab 查看材料入口</span></footer>
+  </aside>
+  <dialog aria-labelledby="name">
+    <div class="bar"><small>项目材料 · 模拟</small><button autofocus>返回列表</button></div>
+    <h2 id="name"></h2>
+    <ul></ul>
+    <small>仅展示合成条目，目录未授权。</small>
+  </dialog>
+</body>
+</html>
