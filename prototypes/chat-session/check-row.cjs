@@ -1,0 +1,171 @@
+const assert = require('node:assert/strict')
+const {pathToFileURL} = require('node:url')
+const path = require('node:path')
+const {chromium} = require('playwright')
+const {withPage} = require('../../tools/quiet/web.cjs')
+const {WORK_QUIET, WORK_TEST_ROOT, WORK_ARTIFACTS, PORT} = process.env
+assert.ok(WORK_QUIET && WORK_TEST_ROOT && PORT === '0')
+const local = file => pathToFileURL(path.join(__dirname,file)).href
+
+async function check(page) {
+  page.setDefaultTimeout(4000)
+  const errors = [], external = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.route('**/*',r=>{
+    if (r.request().url().startsWith('file:')) return r.continue()
+    external.push(r.request().url())
+    return r.abort()
+  })
+  await page.goto(local('row.html'))
+  const rows = page.locator('.session-row')
+  assert.equal(await rows.count(),4)
+  const shot = async name=>{
+    if (process.argv.includes('--visual')) await page.screenshot({path:path.join(WORK_ARTIFACTS,'row-'+name+'.png')})
+  }
+  const press = key=>page.keyboard.press(key)
+  const a = rows.nth(0), b = rows.nth(1), c = rows.nth(2), risk = rows.nth(3)
+  const draft = page.locator('#draft')
+  const editor = ()=>draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,document.activeElement===el])
+  const focused = row=>row.evaluate(el=>el.getRootNode().activeElement===el)
+  const opacity = row=>row.locator('.meta').evaluate(async el=>{
+    await Promise.all(el.getAnimations().map(animation=>animation.finished))
+    return getComputedStyle(el).opacity
+  })
+  const positions = ()=>rows.evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()))
+  assert.equal((await page.locator('aside').boundingBox()).width,288)
+  assert.equal((await a.boundingBox()).width,266)
+  assert.equal(await opacity(a),'1')
+  assert.equal(await opacity(b),'0')
+  assert.equal(await opacity(risk),'1')
+  assert.match(await a.innerText(),/Codex .*OpenCode/)
+  assert.equal(await a.locator('strong').evaluate(el=>getComputedStyle(el).fontSize),'13px')
+  assert.equal(await a.evaluate(el=>getComputedStyle(el).boxShadow),'none')
+  assert.ok(Math.abs((await a.boundingBox()).height-47.85)<0.1)
+  await shot('default')
+  const initial = await positions()
+  await draft.fill('如果两个会话都在等……')
+  await draft.evaluate(el=>el.setSelectionRange(2,6,'backward'))
+  const first = await editor()
+  await b.hover()
+  assert.equal(await opacity(b),'1')
+  assert.match(await b.innerText(),/进行中/)
+  assert.deepEqual(await editor(),first)
+  assert.deepEqual(await positions(),initial)
+  await shot('hover')
+  await b.click()
+  await draft.fill('确认候选词以后')
+  await press('Shift+ArrowLeft')
+  const second = await editor()
+  await page.mouse.move(0,0)
+  await press('Escape')
+  assert.ok(await focused(b))
+  await press('ArrowUp')
+  assert.ok(await focused(a))
+  assert.equal(await opacity(a),'1')
+  assert.match(await a.innerText(),/草稿/)
+  assert.equal(await b.getAttribute('aria-current'),'true')
+  await shot('keyboard')
+  await press('Enter')
+  assert.deepEqual(await editor(),first)
+  await draft.evaluate(el=>{
+    el.dispatchEvent(new CompositionEvent('compositionstart'))
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    el.dispatchEvent(new CompositionEvent('compositionend'))
+  })
+  assert.deepEqual(await editor(),first)
+  await page.locator('#simulate').click()
+  assert.deepEqual(await editor(),first)
+  await page.getByRole('button',{name:'复查已回复'}).waitFor()
+  assert.deepEqual(await editor(),first)
+  assert.deepEqual(await positions(),initial)
+  await b.hover()
+  assert.match(await b.innerText(),/已回复/)
+  await b.click()
+  assert.deepEqual(await editor(),second)
+  assert.match(await page.innerText('#messages'),/仅适用于 B 版/)
+  assert.match(await b.innerText(),/仅 B 版通过/)
+  await press('Escape')
+  await press('ArrowDown')
+  assert.ok(await focused(c))
+  assert.match(await c.innerText(),/无执行环境/)
+  assert.match(await c.innerText(),/草稿/)
+  await press('Space')
+  assert.equal(await draft.inputValue(),'上次读到第')
+  await a.click()
+  assert.deepEqual(await editor(),first)
+  for (const density of ['peek','always','compact']) {
+    await page.selectOption('select',density)
+    assert.equal(await b.getAttribute('data-density'),density)
+    assert.equal(await opacity(b),density==='compact'?'0':'1')
+  }
+  for (const [width,height] of [[390,740],[320,568]]) {
+    await page.setViewportSize({width,height})
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await a.click()
+    assert.deepEqual(await editor(),first)
+    await press('Escape')
+    await press('ArrowDown')
+    assert.ok(await focused(b))
+    assert.equal(await opacity(b),'1')
+    assert.equal(await b.locator('strong').evaluate(el=>getComputedStyle(el).transitionDuration),'0s')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    assert.ok(await rows.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth)))
+    await shot(String(width))
+    await press('Enter')
+    assert.deepEqual(await editor(),second)
+  }
+
+  // Change a focused row between pointer down and up without moving the target.
+  await page.reload()
+  await page.locator('#simulate').click()
+  await b.focus()
+  const bounds = await b.boundingBox()
+  await page.mouse.move(bounds.x+40,bounds.y+15)
+  await page.mouse.down()
+  await page.getByRole('button',{name:'复查已回复'}).waitFor()
+  assert.ok(await focused(b))
+  assert.deepEqual(await b.boundingBox(),bounds)
+  assert.equal(await a.getAttribute('aria-current'),'true')
+  await page.mouse.up()
+  assert.equal(await b.getAttribute('aria-current'),'true')
+  assert.match(await b.innerText(),/仅 B 版通过/)
+
+  // Empty host, no demo HTML, script loaded twice and styles installed inside one shadow.
+  await page.goto('about:blank')
+  const source = require('node:fs').readFileSync(path.join(__dirname,'session-row.js'),'utf8')
+  await page.addScriptTag({content:source})
+  await page.evaluate(()=>{window.firstApi=window.WorkSessionRow})
+  await page.addScriptTag({content:source})
+  const facts = await page.evaluate(()=>{
+    const api = window.WorkSessionRow
+    const host = document.createElement('div')
+    document.body.append(host)
+    host.style.width = '210px'
+    const root = host.attachShadow({mode:'open'})
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(api.css)
+    root.adoptedStyleSheets=[sheet]
+    const row = api.create({id:'sample',title:'<b>长标题</b>'.repeat(12),clients:['Codex','Codex','<img>','OpenCode'],status:'进行中',hint:'<img>',current:true})
+    root.append(row)
+    let clicks = 0
+    row.addEventListener('click',()=>clicks++)
+    row.focus()
+    const motion = getComputedStyle(row.querySelector('.signal'),'::before').animationName
+    api.update(row,{status:'已回复',hasDraft:true})
+    row.click()
+    return {reused:window.firstApi===api,version:api.api,revision:api.revision,
+      button:row instanceof HTMLButtonElement && row.type==='button',
+      focused:root.activeElement===row,clicks,motion,overflow:row.scrollWidth>row.clientWidth,
+      label:row.getAttribute('aria-label'),unsafe:!!row.querySelector('b,img')}
+  })
+  assert.match(facts.label,/Codex \/ <img> \/ OpenCode，已回复，草稿/)
+  delete facts.label
+  assert.deepEqual(facts,{reused:true,version:1,revision:'S1',button:true,focused:true,clicks:1,motion:'none',overflow:false,unsafe:false})
+  assert.deepEqual(errors,[])
+  assert.deepEqual(external,[])
+  console.log('PASS SessionRow S1',page.context().browser().version(),'keyboard, hover, focus, selection, background, 320/390, reduced motion, ShadowRoot, 0 external requests')
+}
+withPage(chromium,check,{viewport:{width:1200,height:820},channel:'chrome'}).catch(e=>{
+  console.error(e)
+  process.exitCode = 1
+})

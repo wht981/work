@@ -1,3 +1,27 @@
+# D3 · 会话行 SessionRow · S1
+
+[直接试用会话行](row.html) · [R2 对话与路由](index.html) · [来源记录](ui/SessionRow.json)
+
+1. 在「输入框的回车行为」选中几个字，悬浮「复查中文输入法」看提示。单击后另写半句，再按 Esc、↑、Enter。应回到第一段的原选区，可直接续写。再切回第二段，半句仍在。
+2. 在编辑区选中文字，点「模拟后台回复」，继续写。约 1.8 秒后复查行原位更新，移上去能看到仅 B 版通过。当前行和输入位置保持不变。刷新可重试。
+
+## 接入和返回
+
+- 当前分支 `research/25-chat-session`，工作树 `/Users/hotan/.codex/worktrees/d-chat-session/work`。从 R2 `1a9bd53` 续作，原任务基线 `ea649bc`。本轮主线规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。对照 #23 T6 `e2d7ada` 和局部确认记录 `9c32b40`，参考 #9 D17 `9237c7d`。T6 的确认只适用于任务列表。会话行仍待独立审查与本人试用。
+- 加载 [session-row.js](session-row.js) 经典脚本。同版本重复加载保持原对象。取 `window.WorkSessionRow`，检查 `api === 1`、`revision === 'S1'`。把 `css` 用 `CSSStyleSheet.replaceSync` 装入宿主的 ShadowRoot，插入 `create(props)` 返回的原生 button。独立试样的 [row.js](row.js) 按此方式装配每行。组件无需宿主 ID，也不注册全局键盘事件。
+- `id` 是稳定对话标识，写入按钮 id。文本属性 `title` 为标题，`status` 为现状，`hint` 为短提示。`clients` 是关联执行环境名称数组，按传入顺序去重。无环境显示「无执行环境」。最多展示两个已知环境图标，名称列和可访问标签保留所有名称。环境列表不表示下次派发目标或唯一可接续的 Session。
+- `current` 与 `hasDraft` 是独立布尔值。默认 `density: 'compact'` 仅标题，当前行保留环境和状态，风险保留文字。悬浮或键盘聚焦显示提示。`peek` 常显环境与状态，`always` 加上草稿和提示。标题与提示超长截断，完整信息保留在原生 title 和可访问名称内。
+- 同一实现可调用 `update(button, patch)` 更新除 id 外的上述字段，保留按钮、焦点与监听器。宿主按对话标识绑定 click，Enter 与空格沿用原生按钮。试样按 ↑ ↓ 或 Home、End 只移焦点，激活后进入草稿。编辑区 Esc 回当前行，组合输入期间忽略。保存正文、选区起止和方向、编辑区内部滚动。打开一行不会创建运行或发送内容。静态 Work 标题不接管项目行。
+- #9 登记建议用 `root=prototypes/chat-session`、`watch=[row.html, row.css, row.js, session-row.js]`、`uses=[]`。本组件后续修改须同提交更新 `ui/SessionRow.json` 的修订、行为、证据和限制，实现与记录版本一致，确认重置为空。#9 另行负责接入和稳定版。本轮无阻塞决定。
+
+## S1 自测
+
+沿用下方 R2 根目录命令。quiet e2e 和 visual 先执行 [会话行检查](check-row.cjs)，再跑 R2。无头 Chrome 159.0.8154.113，独立临时上下文关闭，不起服务，无页面外部请求。6 项模型测试和两套浏览器回归通过，主线保护 41 项与静默 2 项通过。组合期间 Esc 起初误移焦点，改为显式监听组合事件后通过。实测反向选区、焦点、悬浮前后行位置、指针按下期间回复、键盘切换与三档密度。空白宿主在 210 像素宽 ShadowRoot 验证重复加载、长文本、纯文本输入及更新保留焦点。
+
+截图目录 `/var/folders/vd/fl75jlcn239cvhx64534dzwh0000gn/T/work-visual-kedmueht`。row-default、row-hover、row-keyboard 为 1200×820，row-390、row-320 为减少动效的窄窗。短窄窗优先保留列表和编辑区，省略消息节选。本页仅用合成数据，不保存跨刷新状态。未测真实输入法、触摸、读屏、其他浏览器、真实客户端和 #9 实际接入。
+
+---
+
 # 对话与执行上下文 · R2
 
 直接打开 [本地试用页](index.html)。所有材料、路由、时间与回执均为合成示例。只在当前页面内保留状态，刷新即重置。无需安装、起服务或联网。

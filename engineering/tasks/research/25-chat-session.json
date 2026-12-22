@@ -10,7 +10,7 @@
     "prototypes/chat-session/"
   ],
   "depends": [],
-  "evidence": "R2 见 prototypes/chat-session/HANDOFF.md。R1 无头复现合选与撤空均为 1 条，修复后 2→1→0。quiet test 6 项、e2e 和 visual 通过，覆盖选段去重、取消、改目标、会话切换、离线与失联，320×568 两材料版本完整、预览可操作，页面外部请求 0。git work test 38+2 与 quality 通过。",
-  "risks": "仅页面内合成模拟。跨项目留在原对话，暂不转带摘录。刷新重置。未测系统输入法、真实切窗和软键盘、真实材料版本与客户端互通。",
-  "next": "按 R2 交接首条路线组合草稿与 WK-42 报告，逐条撤空再选前端，核对无回填。第二条复核跨项目与断线。待独立审查和本人验收。"
+  "evidence": "D3 SessionRow S1 入口 prototypes/chat-session/row.html，R2 保留。当前规范 9e88d9b。quiet test 6 项、e2e、visual 两入口通过，无头 Chrome 159.0.8154.113 验证键鼠、反向选区、组合、后台更新、独立 ShadowRoot、重复加载、320/390 窄窗与减少动效。页面外部请求 0。git work test 41+2、quality 通过。",
+  "risks": "仅合成数据和静态项目标题。未测 #9 实际集成、系统输入法、真实触控、读屏、其他浏览器和真实执行环境。",
+  "next": "按 HANDOFF.md 试 Esc、方向键与 Enter 切回原草稿。#9 可按 ui/SessionRow.json 登记来源并接入试验版，独立审查与本人验收待进行。"
 }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Work · 会话行试样</title>
+  <link rel="stylesheet" href="row.css">
+  <script src="session-row.js" defer></script>
+  <script src="row.js" defer></script>
+</head>
+<body>
+  <aside aria-label="会话列表">
+    <header>
+      <i aria-hidden="true"></i>会话列表
+      <select aria-label="会话行信息密度">
+        <option value="compact">仅标题</option>
+        <option value="peek">按需显示</option>
+        <option value="always">常显提示</option>
+      </select>
+    </header>
+    <section aria-labelledby="project">
+      <h2 id="project">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6V4a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 2h16"/></svg>
+        Work
+      </h2>
+      <div id="rows"></div>
+    </section>
+    <footer><small>本地模拟</small><button id="simulate" type="button">模拟后台回复</button></footer>
+  </aside>
+  <main>
+    <article>
+      <small id="context"></small>
+      <h1 id="subject"></h1>
+      <div id="messages"></div>
+      <label for="draft">草稿</label>
+      <textarea id="draft" rows="3" placeholder="想做点什么？" spellcheck="false"></textarea>
+      <small class="help">Esc 回到当前行，↑ ↓ 浏览，Enter 切换。草稿仅保留在本页。</small>
+    </article>
+  </main>
+</body>
+</html>

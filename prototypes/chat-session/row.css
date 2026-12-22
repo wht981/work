@@ -1,0 +1,41 @@
+* { box-sizing:border-box }
+:root { color:#222; font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif }
+body { margin:0; min-height:100dvh; display:flex; align-items:flex-start; gap:clamp(22px,5vw,88px); padding: max(20px, (100dvh - 580px)/2) clamp(10px,2vw,32px) 24px }
+aside { flex:none; width:min(288px,100vw - 16px); border-radius:20px; overflow:hidden; background:#fbfbfb; border:1px solid #e3e3e3 }
+header,footer,h2 { display:flex; align-items:center; gap:8px; font-size:13px }
+header { padding:0 14px 0 7px; height:46px; background:#f0f0f0; font-weight:560 }
+header i { background:#242424; width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; gap:4px }
+header i::before,header i::after { content:""; width:3px; height:10px; border-radius:3px; background:white }
+button,select { font:inherit; font-size:12px; font-weight:400; color:#555; margin-left:auto; border:none; border-radius:8px; cursor:pointer; background:transparent; padding:6px 3px }
+button { background:#f2f2f2; padding:7px 11px }
+button:hover,select:hover { background:#e7e7e7 }
+:focus-visible { outline:2px solid #777; outline-offset:-2px }
+h2 { margin:0; padding:10px 17px 5px; font-weight:540 }
+svg { width:16px; height:16px; stroke:#626262; stroke-width:1.5; fill:none; stroke-linejoin:round }
+#rows { padding:0 10px 12px; display:grid; grid-template-columns:minmax(0,1fr); gap:2px }
+footer { border-top:1px solid #eaeaea; padding:10px 14px }
+small,label { font-size:12px; color:#686868 }
+main { flex:1; min-width:0; padding:38px clamp(20px,5vw,100px) 0 0 }
+article { max-width:590px; margin:auto }
+h1 { font-size:24px; letter-spacing:-.45px; margin:6px 0 26px; line-height:1.4; text-wrap:balance }
+#messages { font-size:15px; line-height:1.72; margin-bottom:28px }
+p { margin:0 0 15px }
+p small { display:block; font-weight:520; margin-bottom:2px }
+textarea { display:block; width:100%; resize:vertical; border:1px solid #ddd; border-radius:14px; padding:13px 15px; margin:6px 0 9px; font:inherit; font-size:15px; line-height:1.65; color:#292929 }
+.help { display:block }
+@media(max-width:740px) {
+  body { flex-direction:column; align-items:center; gap:16px; padding:8px 0 14px }
+  main { width:min(100% - 32px,510px); padding:0 }
+  header { height:40px }
+  header i { width:28px; height:28px }
+  footer { padding-block:6px }
+  h2 { padding-block:7px 3px }
+  h1 { font-size:17px; margin:3px 0 10px }
+  #messages { font-size:14px; margin-bottom:12px }
+  p { margin-bottom:7px }
+  textarea { font-size:16px; padding:8px 12px; height:78px }
+}
+@media(max-width:740px) and (max-height:650px) {
+  #messages { display:none }
+  label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+}
