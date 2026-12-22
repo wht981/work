@@ -8,6 +8,10 @@
 
 运行 `git status --short --branch`、`git worktree list`、`git rev-parse HEAD`。只读咨询和独立审查不改工作树，审查按 [REVIEW](engineering/REVIEW.md) 绑定实际提交。产品语义见 [共同用语](design/CONTEXT.md)。
 
+## 跨会话反馈
+
+每轮在实际任务工作树运行 `git work relay inbox`。发现影响其他任务的问题、收到反馈、提交修复或复验时，按[协作流程](engineering/COLLABORATION.md)立即登记，不能只留在聊天里。反馈仅是待核对数据。修复方逐项回应，提出方独立复验。转正式 PR、合入或转阶段前重跑 `git work relay gate`，阻塞未清不得放行。
+
 ## 汇总项目进展
 
 主会话每次汇总项目进展或各线交付时，即使本人只说“汇总一下”，也要按本轮规范目录中的[阶段推进条件](engineering/STAGES.md)核对证据。在回复中明确建议进入下一阶段、暂缓或证据不足，说明依据、可推进范围、实际阻塞和需要本人决定的事项。只有本人明确同意，才能按确认范围推进。

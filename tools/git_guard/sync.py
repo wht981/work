@@ -15,15 +15,15 @@ from guard import ancestor, exists, git, require, value
 
 HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 ALIAS = '!python3 -EsB "$(git rev-parse --git-common-dir)/work-policy/current/tools/git_guard/sync.py"'
-TOOLS = {"guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
+TOOLS = {"relay": "git_guard/relay.py", "guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
          "quality": "git_guard/quality.py", "issues": "git_guard/issues.py",
          "quiet": "quiet/run.py", "ego": "quiet/ego.py"}
-DOCS = ("AGENTS.md", "engineering/SYNC.md", "engineering/QUALITY.md", "engineering/GIT.md",
+DOCS = ("engineering/COLLABORATION.md", "AGENTS.md", "engineering/SYNC.md", "engineering/QUALITY.md", "engineering/GIT.md",
         "engineering/OWNERSHIP.md", "engineering/ISSUES.md", "engineering/QUIET.md",
         "engineering/REVIEW.md", "engineering/RELEASE.md", "engineering/FIRST-WAVE.md")
 SUPPORT = ("README.md", "design/", "engineering/", ".codex/hooks.json",
            ".github/main-ruleset.json", ".github/workflows/git-policy.yml")
-DEPENDENCIES = ("git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
+DEPENDENCIES = ("git_guard/test_relay.py", "git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
                 "git_guard/quiet-cases.json", "git_guard/test_guard.py", "git_guard/test_quiet.py",
                 "git_guard/test_lifecycle.py", "git_guard/test_issues.py", "quiet/runtime.test.cjs",
                 "quiet/electron.cjs", "quiet/probe.cjs", "quiet/web.cjs")
@@ -324,6 +324,15 @@ def prompt_context(store):
     return f"{status}\n规范目录 {root}\n" + (root / "AGENTS.md").read_text()
 
 
+def with_inbox(context):
+    # A broken inbox must not discard the verified policy or expose arbitrary text.
+    try:
+        from relay import prompt
+        return context + prompt()
+    except (Exception, SystemExit):
+        return context + "\n协作收件箱异常，先用 git work relay inbox 排查，暂停放行。"
+
+
 def main(action="sync", *args):
     store = common() / "work-policy"
     if action == "_refresh":
@@ -333,13 +342,13 @@ def main(action="sync", *args):
         require(args in ((), ("--offline",), ("--require-online",)),
                 "git work sync [--offline | --require-online]")
         root = refresh("--offline" in args, "--require-online" in args)
-        print(f"规范目录 {root}\n" + (root / "AGENTS.md").read_text())
+        print(with_inbox(f"规范目录 {root}\n" + (root / "AGENTS.md").read_text()))
         return
     if action == "prompt":
         # Never read the submitted text or pass the hook input to a child.
         with redirect_stdout(io.StringIO()):
             try:
-                context = prompt_context(store)
+                context = with_inbox(prompt_context(store))
             except (OSError, subprocess.CalledProcessError, SystemExit, ValueError):
                 context = "Work 主线同步失败。先运行 git work sync 排查，保留已有保护，不要从任务分支重装。"
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
