@@ -1,5 +1,17 @@
 # P0-D · 交互体验与协调
 
+## D16 · 按配置增减设计对象类型
+
+[类型表](sync/kinds.json) · [增减与迁移方法](sync/README.md) · [来源清单](sync/sources.json) · [现有交接快照](UI-INBOX.md)
+
+本人要求支持扩展和收缩，目前仅启用组件、页面、流程。沿用 #9 专属工作树、分支和 D13 所列基线，前版 `d2b64198b69e52ea71b3120298c5ff43aaea83a1`，主线规范 `9e88d9b1ae31c91014019a71a9878298f2f30468`。变更限于 #9 的同步试点。没有改变来源契约、公共接口、产品页面或 D1 工作树。
+
+**试用**　在本工作树根运行 `python3 -B engineering/p0/D/sync/sync_ui.py --list-kinds`。实测显示组件 1 项 TaskRow、页面与流程各 0 项。追加检查用 `python3 -B engineering/p0/D/sync/sync_ui.py --check`。#23 T4 `53419eb` 仍与 D15 快照逐字节一致。
+
+**验证**　先在旧实现重现新增类型仍被拒绝。改为读取配置后，`python3 -B engineering/p0/D/sync/test_sync_ui.py` 通过 19 项。包括临时新增、改名、拆分合并、跨类型迁移、历史可查、空清单、错误配置、仍有引用时拒绝移除和等待中配置变化。git work test 通过 41 项 Python 和 2 项 Node，git work quality 通过，根应用未运行。
+
+**接续**　实际登记仍只有 D1。增减使用临时 Git 仓库及合成样例，未在其他真实界面、跨机器或正式主线环境试用。本轮未改交互，未重跑浏览器。下一次接入按已有类别登记，先查影响再改复用关系。没有阻塞决定。待本人试用与独立审查。
+
 ## D15 · 从一次真实调整同步设计记录
 
 [交接快照](UI-INBOX.md) · [来源接入与复测](sync/README.md) · [通用规范](UI.md) · [TaskRow T4 对照](components/TaskRow.md)

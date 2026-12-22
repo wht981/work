@@ -12,7 +12,6 @@ import time
 
 HERE = Path(__file__).resolve().parent
 REPORT = HERE.parent / "UI-INBOX.md"
-KINDS = {"component": "组件", "page": "页面", "flow": "流程"}
 LABELS = {"behavior": "行为", "evidence": "来源自测", "limits": "限制", "candidates": "复用候选"}
 FIELDS = {"schema", "id", "kind", "issue", "revision", "entry", "change", "reason",
           "confirmation", *LABELS}
@@ -46,17 +45,32 @@ def path(value):
     return value
 
 
-def sources(raw):
+def load_kinds(raw):
+    config = json.loads(raw, object_pairs_hook=unique)
+    require(isinstance(config, dict) and set(config) == {"schema", "kinds"}
+            and type(config["schema"]) is int and config["schema"] == 1
+            and isinstance(config["kinds"], dict), "类型配置格式或版本无效")
+    kinds = config["kinds"]
+    for key, label in kinds.items():
+        require(re.fullmatch(r"[a-z][a-z0-9_-]*", key), f"类型标识无效 {key!r}")
+        require(line(label) and label.strip() == label and label.isprintable(),
+                f"类型 {key} 的名称须为可读的单行文字")
+    require(len(set(kinds.values())) == len(kinds), "类型显示名称重复")
+    return kinds
+
+
+def sources(raw, kinds):
     items = json.loads(raw, object_pairs_hook=unique)
-    require(isinstance(items, list) and items, "来源清单为空")
+    require(isinstance(items, list), "来源清单应为数组")
     ids = set()
     for src in items:
         name = src["id"]
         require(line(name) and re.fullmatch("[A-Za-z][A-Za-z0-9_.-]*", name)
                 and name not in ids, "标识重复或无效")
         ids.add(name)
-        require(src["kind"] in KINDS and type(src["issue"]) is int and src["issue"] > 0,
-                "来源类型或工单无效")
+        require(line(src["kind"]) and src["kind"] in kinds,
+                f"{name} 引用了未登记类型 {src['kind']}，请先迁移来源或恢复类型")
+        require(type(src["issue"]) is int and src["issue"] > 0, "工单无效")
         require(re.fullmatch(r"[a-z]+/%d-[a-z0-9-]+" % src["issue"], src["branch"]),
                 "来源分支与工单不符")
         path(src["root"])
@@ -65,8 +79,11 @@ def sources(raw):
             path(file)
     for src in items:
         refs = src["uses"]
-        require(isinstance(refs, list) and set(refs) <= ids - {src["id"]}
-                and len(set(refs)) == len(refs), "复用关系指向自身、重复或未登记的来源")
+        require(isinstance(refs, list) and all(line(ref) for ref in refs)
+                and src["id"] not in refs and len(set(refs)) == len(refs),
+                f"{src['id']} 复用关系无效、重复或指向自身")
+        missing = sorted(set(refs) - ids)
+        require(not missing, f"{src['id']} 复用的来源未登记，请先迁移引用 {'、'.join(missing)}")
     return items
 
 
@@ -119,7 +136,7 @@ def escape(text):
     return re.sub(r"([\\`*_{}\[\]()|~])", r"\\\1", html.escape(text, quote=False))
 
 
-def render(repo, registry):
+def render(repo, registry, kinds):
     rows = ["# UI 设计交接 · 来源快照", "",
             "[设计规范](UI.md) · [同步方式](sync/README.md)", "",
             "按本地提交生成。来源自测和确认范围由来源记录提供，候选仍待复核。"
@@ -146,7 +163,7 @@ def render(repo, registry):
         conf = data["confirmation"]
         status = ("来源记录的局部确认 · " + escape(conf["scope"]) + " · `" + conf["commit"] + "`"
                   if conf else "试验中，未记录本人确认")
-        rows += [f"## {name} · {KINDS[src['kind']]} · {escape(data['revision'])}", "",
+        rows += [f"## {name} · {escape(kinds[src['kind']])} · {escape(data['revision'])}", "",
                  f"#{src['issue']} · `{branch}` · `{sha}`", "",
                  f"入口 `{src['root']}/{data['entry']}` · 来源 `{file}`", "",
                  "**" + status + "**", "",
@@ -157,30 +174,48 @@ def render(repo, registry):
         for key, label in LABELS.items():
             rows += ["### " + label, ""] + ["- " + escape(v) for v in data[key] or ["无"]] + [""]
     require(not errors, "\n".join(errors))
+    if not registry:
+        rows += ["当前没有登记的设计对象。", ""]
     return "\n".join(rows)
 
 
 def sync(repo, manifest, target, mode, wait=0):
     repo = Path(git(repo, "rev-parse", "--show-toplevel"))
     config = manifest.read_text(encoding="utf-8")
-    registry = sources(config)
+    kinds_file = manifest.with_name("kinds.json")
+    raw_kinds = kinds_file.read_text(encoding="utf-8")
+    kinds = load_kinds(raw_kinds)
+    registry = sources(config, kinds)
+    if mode == "list":
+        for key, label in kinds.items():
+            names = [s["id"] for s in registry if s["kind"] == key]
+            print(f"{key} · {label} · {len(names)} 项" + (" " + "、".join(names) if names else ""))
+        if not kinds:
+            print("未启用类型")
+        return 0
+
+    def check_config():
+        require(kinds_file.read_text(encoding="utf-8") == raw_kinds, "类型配置已变，请重新核对")
+        require(manifest.read_text(encoding="utf-8") == config, "登记清单已变，请重新核对")
+
     deadline = time.monotonic() + wait
     before = target.read_bytes() if target.exists() else None
     branches = sorted({s["branch"] for s in registry})
     last = None
     while True:
+        check_config()
         refs = git(repo, "for-each-ref", "--format=%(refname) %(objectname)",
-                   *["refs/heads/" + b for b in branches])
+                   *["refs/heads/" + b for b in branches]) if branches else ""
         if refs != last:
             last = refs
-            body = render(repo, registry)
+            body = render(repo, registry, kinds)
             if before != body.encode("utf-8"):
                 break
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 0 or not branches:
             break
         time.sleep(min(3, remaining))
-    require(manifest.read_text(encoding="utf-8") == config, "登记清单已变，请重新核对")
+    check_config()
     require((target.read_bytes() if target.exists() else None) == before, "快照已被修改，请重新核对")
     if mode == "read":
         print(body, end="")
@@ -201,19 +236,22 @@ def sync(repo, manifest, target, mode, wait=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     flags = parser.add_mutually_exclusive_group()
-    flags.add_argument("--check", action="store_true", help="仅核对来源与快照")
-    flags.add_argument("--write", action="store_true", help="仅 #9 更新生成页")
+    flags.add_argument("--list-kinds", dest="mode", action="store_const", const="list", help="列出已启用类型及其登记对象")
+    flags.add_argument("--check", dest="mode", action="store_const", const="check", help="仅核对来源与快照")
+    flags.add_argument("--write", dest="mode", action="store_const", const="write", help="仅 #9 更新生成页")
     parser.add_argument("--wait", type=int, default=0, metavar="SECONDS",
                         help="仅本轮等待下一份交付，最长指定秒数")
+    parser.set_defaults(mode="read")
     args = parser.parse_args()
+    if args.mode == "list" and args.wait:
+        parser.error("列出类型无需等待交付")
     if args.wait < 0:
         parser.error("等待时间不能为负数")
     try:
-        if args.write:
+        if args.mode == "write":
             require(git(HERE, "branch", "--show-current") == "p0/9-d-experience",
                     "仅在 #9 工作树生成快照")
-        sys.exit(sync(HERE, HERE / "sources.json", REPORT,
-                      "write" if args.write else "check" if args.check else "read", args.wait))
+        sys.exit(sync(HERE, HERE / "sources.json", REPORT, args.mode, args.wait))
     except (KeyError, TypeError, ValueError, OSError) as error:
         print("同步未完成，保留原快照。%s" % error, file=sys.stderr)
         sys.exit(2)

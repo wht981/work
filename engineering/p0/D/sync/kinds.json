@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "kinds": {
+    "component": "组件",
+    "page": "页面",
+    "flow": "流程"
+  }
+}

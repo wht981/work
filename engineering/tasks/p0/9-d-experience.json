@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D15 engineering/p0/D/UI-INBOX.md。同步试点从 #23 T3 fb37230 自动捕获 T4 53419eb，--check 与提交一致。test_sync_ui.py 13 项通过。T4 check-row.cjs 三档无头 Chrome 通过，零外部请求。git work test 41+2 通过，git work quality 通过。原统一原型和历史结果见 HANDOFF.md。",
-  "risks": "只接入 D1。页面、流程为合成复用关系。无常驻任务，非联调时按需刷新。来源需维护记录，不能推断用户确认。未测真实读屏、触控、跨机器或整体集成。",
-  "next": "接续时运行 python3 -B engineering/p0/D/sync/sync_ui.py --check。先对照 T4 的项目归属、图标和返回路径。按需用 --write --wait 600 观察下一轮提交，另行核对通用候选。"
+  "evidence": "D16 engineering/p0/D/sync/kinds.json，sync_ui.py --list-kinds 仅组件、页面、流程。test_sync_ui.py 19 项通过。#23 T4 53419eb 的 --check 一致，生成结果与 D15 快照 cmp 相同。git work test 41+2 和 git work quality 通过。",
+  "risks": "增减、类型迁移与拆分合并使用临时 Git 样例。实际只登记 D1。仅调整本地同步配置，未改变来源格式、公共接口或页面，未重测浏览器、跨机器、正式主线集成。",
+  "next": "在 #9 根目录执行 python3 -B engineering/p0/D/sync/sync_ui.py --list-kinds 和 --check。沿用现有三类。缩减前按 sync/README.md 迁移来源与引用，核对历史和影响清单。"
 }

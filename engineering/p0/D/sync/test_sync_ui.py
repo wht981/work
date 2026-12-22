@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from sync_ui import git, sources, sync
+from sync_ui import git, sync
 
 
 class DesignSync(unittest.TestCase):
@@ -16,15 +16,24 @@ class DesignSync(unittest.TestCase):
         self.repo = Path(temp.name)
         self.target = self.repo / "report.md"
         self.manifest = self.repo / "manifest.json"
+        self.kinds = self.repo / "kinds.json"
+        self.config = json.loads(Path(__file__).with_name("kinds.json").read_text())
+        self.save_kinds()
         self.items = []
         git(self.repo, "init", "-q", "-b", "research/81-examples")
         self.row = self.add("Control", "component", [])
         self.first = self.commit()
 
+    def save_kinds(self):
+        self.kinds.write_text(json.dumps(self.config))
+
+    def save_manifest(self):
+        self.manifest.write_text(json.dumps(self.items))
+
     def add(self, name, kind, uses):
         self.items.append(dict(id=name, kind=kind, issue=81, branch="research/81-examples",
                                root="example", watch=[name + ".html"], uses=uses))
-        self.manifest.write_text(json.dumps(self.items))
+        self.save_manifest()
         folder = self.repo / "example"
         (folder / "ui").mkdir(parents=True, exist_ok=True)
         (folder / (name + ".html")).write_text("synthetic")
@@ -110,11 +119,13 @@ class DesignSync(unittest.TestCase):
         self.assertEqual(original, self.target.read_bytes())
 
     def test_reject_duplicate_items_and_unregistered_reuse(self):
+        self.manifest.write_text(json.dumps(self.items * 2))
         with self.assertRaisesRegex(ValueError, "重复"):
-            sources(json.dumps(self.items * 2))
+            self.run_sync()
         self.items[0]["uses"] = ["Unknown"]
+        self.save_manifest()
         with self.assertRaisesRegex(ValueError, "复用"):
-            sources(json.dumps(self.items))
+            self.run_sync()
 
     def test_missing_entry_and_wrong_version(self):
         self.row.update(entry="../other.html")
@@ -138,7 +149,7 @@ class DesignSync(unittest.TestCase):
         self.run_sync()
         original = self.target.read_bytes()
         self.items[0]["branch"] = "research/81-missing"
-        self.manifest.write_text(json.dumps(self.items))
+        self.save_manifest()
         with self.assertRaises(ValueError):
             self.run_sync()
         self.assertEqual(original, self.target.read_bytes())
@@ -174,6 +185,122 @@ class DesignSync(unittest.TestCase):
         with patch("sync_ui.time.sleep", side_effect=concurrent), self.assertRaisesRegex(ValueError, "快照已被修改"):
             sync(self.repo, self.manifest, self.target, "write", wait=10)
         self.assertEqual("other revision", self.target.read_text())
+
+    def test_kind_lifecycle_and_dangling_references(self):
+        self.config["kinds"]["motion"] = "动效"
+        self.save_kinds()
+        self.add("Fade", "motion", [])
+        self.items[0]["uses"] = ["Fade"]
+        self.save_manifest()
+        self.commit()
+        self.run_sync()
+        self.assertIn("Fade · 动效", self.target.read_text())
+        self.config["kinds"]["motion"] = "过渡动画"
+        self.save_kinds()
+        self.assertEqual(1, self.run_sync("check")[0])
+        self.run_sync()
+        self.assertIn("Fade · 过渡动画", self.target.read_text())
+        before = self.target.read_bytes()
+        del self.config["kinds"]["motion"]
+        self.save_kinds()
+        with self.assertRaisesRegex(ValueError, "Fade.*motion"):
+            self.run_sync()
+        self.items.pop()
+        self.save_manifest()
+        with self.assertRaisesRegex(ValueError, "Control.*Fade"):
+            self.run_sync()
+        self.assertEqual(before, self.target.read_bytes())
+        self.items[0]["uses"] = []
+        self.save_manifest()
+        self.run_sync()
+        self.assertNotIn("Fade", self.target.read_text())
+        self.assertTrue((self.repo / "example/ui/Fade.json").is_file())
+
+    def test_split_merge_reuse_and_remove_unused_kind(self):
+        self.add("Panel", "page", ["Control"])
+        self.add("Edit", "flow", ["Panel"])
+        self.commit()
+        self.run_sync()
+        original = self.target.read_bytes()
+        self.add("Field", "component", [])
+        self.add("Action", "component", [])
+        self.items[1]["uses"] = ["Field", "Action"]
+        self.save_manifest()
+        self.commit()
+        self.run_sync()
+        self.assertEqual(2, self.target.read_text().count("其他条目 Edit、Panel"))
+        self.items = self.items[:3]
+        self.items[1]["uses"] = ["Control"]
+        self.save_manifest()
+        self.run_sync()
+        self.assertEqual(original, self.target.read_bytes())
+        self.items.pop()
+        self.save_manifest()
+        del self.config["kinds"]["flow"]
+        self.save_kinds()
+        self.run_sync()
+        self.assertNotIn("Edit", self.target.read_text())
+        self.assertIn("Panel", self.target.read_text())
+
+    def test_invalid_registry_keeps_snapshot(self):
+        self.run_sync()
+        before = self.target.read_bytes()
+        for raw in ['{}', '{"schema":2,"kinds":{}}', '{"schema":true,"kinds":{}}',
+                    '{"schema":1,"kinds":{"component":"A","component":"B"}}',
+                    '{"schema":1,"kinds":{"component":"A","page":"A"}}',
+                    '{"schema":1,"kinds":{"component":"  "}}',
+                    '{"schema":1,"kinds":{"component":"A","bad key":"B"}}']:
+            with self.subTest(raw=raw):
+                self.kinds.write_text(raw)
+                with self.assertRaises(ValueError):
+                    self.run_sync()
+                self.assertEqual(before, self.target.read_bytes())
+
+    def test_kind_migration_keeps_references_and_history(self):
+        self.add("Panel", "page", ["Control"])
+        old = self.commit()
+        self.run_sync()
+        self.config["kinds"]["screen"] = "界面"
+        self.save_kinds()
+        self.items[1]["kind"] = "screen"
+        self.save_manifest()
+        with self.assertRaisesRegex(ValueError, "Panel.*kind"):
+            self.run_sync()
+        file = "example/ui/Panel.json"
+        prior = json.loads(git(self.repo, "show", old + ":" + file))
+        self.save(dict(prior, kind="screen", revision="B"))
+        self.commit()
+        del self.config["kinds"]["page"]
+        self.save_kinds()
+        self.run_sync()
+        report = self.target.read_text()
+        self.assertIn("Panel · 界面 · B", report)
+        self.assertIn("其他条目 Panel", report)
+        self.assertEqual("page", json.loads(git(self.repo, "show", old + ":" + file))["kind"])
+
+    def test_list_and_shrink_to_empty_without_deleting_sources(self):
+        self.assertIn("component · 组件 · 1 项 Control", self.run_sync("list")[1])
+        self.assertFalse(self.target.exists())
+        self.items.clear()
+        self.save_manifest()
+        self.config["kinds"].clear()
+        self.save_kinds()
+        self.assertIn("未启用类型", self.run_sync("list")[1])
+        self.run_sync()
+        self.assertIn("当前没有登记", self.target.read_text())
+        self.assertTrue((self.repo / "example/ui/Control.json").exists())
+
+    def test_registry_change_during_wait(self):
+        self.run_sync()
+        before = self.target.read_bytes()
+
+        def change(_seconds):
+            self.config["kinds"]["component"] = "控件"
+            self.save_kinds()
+
+        with patch("sync_ui.time.sleep", side_effect=change), self.assertRaisesRegex(ValueError, "类型"):
+            sync(self.repo, self.manifest, self.target, "write", wait=10)
+        self.assertEqual(before, self.target.read_bytes())
 
     def test_notes_are_text_only(self):
         self.row.update(candidates=["[link](https://example.invalid) <img>"])

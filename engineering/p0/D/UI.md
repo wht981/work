@@ -1,6 +1,6 @@
 # Work UI 设计规范与组件契约
 
-P0-D · [#9](https://github.com/wht981/work/issues/9) · D15 · 2026-12-22
+P0-D · [#9](https://github.com/wht981/work/issues/9) · D16 · 2026-12-22
 [试用统一原型](workspace/index.html) · [第一个组件 · TaskRow](components/TaskRow.md) · [组件关系与共同场景](COMPONENTS.md) · [验证记录](HANDOFF.md)
 
 **先让人能继续做手头的事。** 加一条信息前，先回答两个问题。此刻看见它，能帮人做出什么判断？现在藏起来，会不会让人认错对象、误点或错过必须处理的事？
@@ -67,7 +67,9 @@ P0-D · [#9](https://github.com/wht981/work/issues/9) · D15 · 2026-12-22
 
 ## 组件和页面如何同步
 
-[查看来源快照](UI-INBOX.md) · [接入办法和复测命令](sync/README.md) · [登记清单](sync/sources.json)
+[查看来源快照](UI-INBOX.md) · [接入办法和复测命令](sync/README.md) · [类型表](sync/kinds.json) · [登记清单](sync/sources.json)
+
+组件、页面、流程是当前启用的三种分类。对象按需要直接复用，允许跨分类组合。新增页面一般只登记对象。确实需要独立分类时再调整类型表。收缩前先迁移引用，再移除登记，保留原版本的依据。
 
 每次在 #9 接续 UI 工作，先运行 `python3 -B engineering/p0/D/sync/sync_ui.py --check`。交付前核对最新来源并更新快照。来源聊天随实现维护本地契约。页面只补充自己的流程和例外，用复用关系指出依赖哪些组件。跨页流程记录往返路径。下表保留经过 #9 对照的版本，和自动汇总分开。
 
