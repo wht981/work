@@ -54,7 +54,7 @@ window.bulletin=(()=>{
       <button data-policy="read" aria-pressed="${!review}">只阅读</button>
       <button data-policy="review" aria-pressed="${review}">每期验收</button></div>
       <span>本地模拟 · 每早 08:00</span></div>
-      <div class="dispatch">${brand}<span><b>Director</b>　${summary}</span></div>
+      <div class="dispatch"><span><b>Director</b>　${summary}</span></div>
       <div class="dates">${days.map(({day})=>`<button data-day="${day}" aria-pressed="${day===last}" title="${status(day)}">12 / ${day}<i class="dayDot ${review?'s'+edition(day).status:read.has(day)?'read':''}"></i></button>`).join('')}${decides}</div>
       <div class="kicker">${d.topic} <span>·</span> 2026 年 12 月 ${last} 日 <span>·</span> ${status(last)}${review?'　v'+t.rev:''}</div>
       <h1>${d.title}</h1>

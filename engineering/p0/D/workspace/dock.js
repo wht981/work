@@ -69,17 +69,13 @@ window.listDock=(()=>{
     if(shape==='dock'&&mobile.matches)menu(true);
     fit();syncOptions();
   }
-  // A narrow hit area opens the existing list without changing the page layout.
-  const edge=$('edge');
-  let usingKeys=false, besideFace=false;
-  let side='left', panelPos=null, edgeTimer, hideTimer, closing, edgeReturn='face';
+  let usingKeys=false,attached=true;
+  let side='left', edgeTimer, hideTimer, closing, opening;
   const floating=()=>shape==='float'||shape==='mini';
-  const nearSide=x=>side==='left'?x<=14:x>=innerWidth-14;
+  const nearSide=x=>attached&&(side==='left'?x<10:x>innerWidth-10);
   const sideLabel=()=>side==='left'?'左侧':'右侧';
   function syncSide(){
     body.dataset.side=side;
-    edge.setAttribute('aria-label','从'+sideLabel()+'打开列表');
-    edge.setAttribute('aria-expanded',String(!small()&&!rail.inert));
     const pin='停靠'+sideLabel();
     const dockOption=options.querySelector('[data-shape=dock]');
     dockOption.childNodes[1].nodeValue=pin;
@@ -88,7 +84,7 @@ window.listDock=(()=>{
   }
   function keepPanel(){
     clearTimeout(hideTimer);hideTimer=null;
-    closing?.cancel();closing=null;
+    closing?.();closing=null;
   }
   function closePanel(){
     if(!floating())return;
@@ -98,13 +94,10 @@ window.listDock=(()=>{
         if(view.sid)restoreDraft();
         else (view.brief?$('brief'):$('modes').querySelector('.active')).focus({preventScroll:true});
       }
-      setShape(edgeReturn,false);
+      setShape('face',false);
     };
     if(reduce.matches)return finish();
-    closing=rail.animate([{opacity:1,transform:'none'},
-      {opacity:0,transform:'translateX('+(side==='left'?-26:26)+'px)'}],
-      {duration:165,easing:'ease-in',fill:'forwards'});
-    closing.onfinish=finish;
+    closing=morph(false,finish);
   }
   function maybeHide(){
     clearTimeout(hideTimer);hideTimer=null;
@@ -112,41 +105,34 @@ window.listDock=(()=>{
     hideTimer=setTimeout(()=>{
       hideTimer=null;
       if(!floating()||drag||options.matches(':popover-open')||modal.open||
-          rail.matches(':hover')||edge.matches(':hover')||(usingKeys&&rail.contains(document.activeElement)))return;
+          rail.matches(':hover')||(usingKeys&&rail.contains(document.activeElement)))return;
       closePanel();
     },210);
   }
   function showAtEdge(keyboard=false){
     clearTimeout(edgeTimer);edgeTimer=null;
     if(modal.open||options.matches(':popover-open')||drag)return;
-    if(shape==='dock'){
-      if(mobile.matches)menu(true);
-      return;
-    }
     if(!small())return;
-    edgeReturn=shape==='line'&&!transient?'line':'face';
     setShape('float',false);
-    if(!reduce.matches){
-      rail.animate([{opacity:0,transform:'translateX('+(side==='left'?-28:28)+'px)'},
-        {opacity:1,transform:'none'}],{duration:235,easing:'cubic-bezier(.2,.8,.23,1)'});
-    }
+    keepPanel(); // The focused preview row may have just been replaced.
+    if(!reduce.matches)opening=morph(true);
     if(keyboard)tabs[queuePanel.active].focus({preventScroll:true});
   }
-  edge.onclick=e=>showAtEdge(e.detail===0);
+
   document.addEventListener('keydown',()=>{usingKeys=true;},true);
   document.addEventListener('pointermove',e=>{
     if(e.pointerType==='touch'||e.buttons||drag||modal.open||options.matches(':popover-open'))return;
     usingKeys=false;
     const near=nearSide(e.clientX);
     if(!near){clearTimeout(edgeTimer);edgeTimer=null;}
-    if(small()&&near&&!edgeTimer&&!previewing()){
+    if(small()&&near&&!edgeTimer&&!previewing()&&!arrived.length){
       edgeTimer=setTimeout(()=>showAtEdge(),150);
     }
     if(!floating())return;
     const r=rail.getBoundingClientRect();
     // Keep the short path from the edge to the floating sheet traversable.
     if(near||rail.contains(e.target)||
-      (e.clientY>=r.top&&e.clientY<=r.bottom&&(side==='left'?e.clientX<r.left:e.clientX>r.right))){
+      (attached&&e.clientY>=r.top&&e.clientY<=r.bottom&&(side==='left'?e.clientX<r.left:e.clientX>r.right))){
       keepPanel();
     }else if(!hideTimer&&!closing)maybeHide();
   });
@@ -173,11 +159,25 @@ window.listDock=(()=>{
     e.preventDefault();e.stopPropagation();
     closePanel();
   },true);
+  // One face position drives both the folded bubble and the open sheet.
+  // A free face keeps its coordinates. A snapped face follows its edge on resize.
+  function anchor(){
+    const right=side==='right';
+    const x=attached?(right?innerWidth-58:10):pos.x;
+    const y=pos?.y??(innerWidth<1040?innerHeight-70:86);
+    return {x:Math.max(8,Math.min(innerWidth-56,x)),y:Math.max(8,Math.min(innerHeight-56,y))};
+  }
+  function remember(x,y,snap=false){
+    side=x+24>innerWidth/2?'right':'left';
+    attached=snap||x<=36||x+48>=innerWidth-36;
+    pos={x,y};
+    syncSide();
+  }
   function releasePanel(){
     const r=rail.getBoundingClientRect();
-    side=r.left+r.width/2>innerWidth/2?'right':'left';
-    panelPos={y:r.top};
-    syncSide();place();
+    const right=r.left+r.width/2>innerWidth/2;
+    remember(right?r.right-48:r.left,rail.classList.contains('fromBottom')?r.bottom-48:r.top,true);
+    place();
     if(!reduce.matches){
       const dx=r.left-rail.getBoundingClientRect().left;
       if(dx)rail.animate([{transform:'translateX('+dx+'px)'},{transform:'none'}],
@@ -185,27 +185,49 @@ window.listDock=(()=>{
     }
   }
   function move(x,y){
-    const limitX=Math.max(0,innerWidth-rail.offsetWidth-8);
-    const limitY=Math.max(0,innerHeight-rail.offsetHeight-8);
-    rail.style.left=Math.min(limitX,Math.max(8,x))+'px';
-    rail.style.top=Math.min(limitY,Math.max(8,y))+'px';
+    const limitX=innerWidth-rail.offsetWidth-8,limitY=innerHeight-rail.offsetHeight-8;
+    rail.style.left=Math.max(8,Math.min(limitX,x))+'px';
+    rail.style.top=Math.max(8,Math.min(limitY,y))+'px';
   }
   function place(){
     if(small()){geometry();return;}
-    if(shape==='dock'){rail.style.left='';rail.style.top='';return;}
-    if(besideFace&&shape==='mini'){
-      const right=innerWidth<1040||!view.brief;
-      const x=pos?.x??(right?innerWidth-63:26),y=pos?.y??(right?innerHeight-70:92);
-      move(x>innerWidth/2?x+48-rail.offsetWidth:x,y>innerHeight/2?y+48-rail.offsetHeight:y);
-      return;
+    if(shape==='dock'){
+      rail.classList.remove('fromBottom');
+      rail.classList.toggle('fromRight',side==='right');
+      rail.style.left='';rail.style.top='';return;
     }
-    const x=side==='left'?10:innerWidth-rail.offsetWidth-10;
-    move(panelPos?.x??x,panelPos?.y??68);
+    if(drag?.panel){move(drag.panel.x,drag.panel.y);return;}
+    const {x,y}=anchor(),above=y+24>innerHeight/2,right=side==='right';
+    rail.classList.toggle('fromRight',right);
+    rail.classList.toggle('fromBottom',above);
+    const room=above?y+40:innerHeight-y-8;
+    rail.style.setProperty('--room',Math.max(430,room)+'px');
+    move(right?x+48-rail.offsetWidth:x,above?y+48-rail.offsetHeight:y);
+  }
+  // Reveal the list around the original face without scaling the type.
+  function morph(open,finish){
+    const r=rail.getBoundingClientRect(),{x,y}=anchor();
+    const startX=x-r.left,startY=y-r.top;
+    const folded='inset('+[startY,r.width-startX-48,r.height-startY-48,startX].map(n=>n+'px').join(' ')+' round 24px)';
+    const expanded='inset(-40px -40px -40px -40px round 20px)';
+    const opts={duration:open?315:215,easing:open?'cubic-bezier(.2,.72,.23,1)':'cubic-bezier(.45,0,.66,1)',fill:'both'};
+    const frames=(a,b)=>open?[a,b]:[b,a];
+    const head=$('whisper'),p=head.getBoundingClientRect();
+    const shift='translate('+(x+1-p.left)+'px,'+(y+1-p.top)+'px)';
+    const animations=[
+      rail.animate({clipPath:frames(folded,expanded)},opts),
+      head.animate({transform:frames(shift,'none')},opts),
+      ...[$('handles'),$('switcher'),$('sheets'),$('arrivals'),rail.querySelector('.help')].map(el=>
+        el.animate({opacity:frames(0,1)},opts))
+    ];
+    const stop=()=>{for(const a of animations)a.cancel();};
+    animations[0].onfinish=()=>{stop();if(finish)finish();};
+    return stop;
   }
   function setShape(next,animate=true){
     const old=rail.getBoundingClientRect();
     const wasSmall=small();
-    besideFace=wasSmall&&next==='mini';
+    opening?.();opening=null;
     keepPanel();
     clearTimeout(edgeTimer);edgeTimer=null;
     resetPreview();
@@ -213,7 +235,7 @@ window.listDock=(()=>{
     body.dataset.shape=next;
     body.classList.remove('collapsed');
     menu(false);
-    if(shape==='dock')panelPos=null;
+
     removeTip();syncOptions();refresh();
     if(shape==='dock'&&mobile.matches&&animate)menu(true);
     if(!animate&&small())for(const a of rail.getAnimations())a.finish();
@@ -235,11 +257,13 @@ window.listDock=(()=>{
     if(innerWidth<1040&&['float','mini'].includes(shape))setShape('face');
   }
   function compare(review){
+    keepPanel();
     arrived=[];
     filter='waiting';
     if(small()||mobile.matches&&!floating())setShape('mini');
-    if(shape==='mini')besideFace=true;
+
     refresh();
+    keepPanel();
     if(review)$('trayRows').scrollTop=0;
   }
   function deliver(items){
@@ -252,10 +276,13 @@ window.listDock=(()=>{
   }
   function dragStart(e){
     if(e.button!==0)return;
-    const rect=small()?awake.querySelector('.face').getBoundingClientRect():rail.getBoundingClientRect();
+    opening?.();opening=null;
+    const face=e.currentTarget===awake;
+    const rect=face?awake.querySelector('.face').getBoundingClientRect():rail.getBoundingClientRect();
+    clearTimeout(edgeTimer);edgeTimer=null;
     keepPanel();
     if(small())cancelTimers();
-    drag={x:e.clientX,y:e.clientY,dx:e.clientX-rect.left+(small()?8:0),dy:e.clientY-rect.top+(small()?8:0),id:e.pointerId,moved:false};
+    drag={face,x:e.clientX,y:e.clientY,dx:e.clientX-rect.left+(face?8:0),dy:e.clientY-rect.top+(face?8:0),id:e.pointerId,moved:false};
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   for(const el of [$('grip'),$('awake')]){
@@ -264,17 +291,19 @@ window.listDock=(()=>{
       if(!drag||drag.id!==e.pointerId)return;
       if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
       rail.classList.add('moving');
-      if(!drag.moved&&small()&&transient)withdraw(true);
+      if(!drag.moved&&drag.face&&shape!=='face')setShape('face',false);
       drag.moved=true;
       if(shape==='dock')setShape('float',false);
       const next={x:e.clientX-drag.dx,y:e.clientY-drag.dy};
-      if(small())pos=next;else{besideFace=false;panelPos=next;}
+      if(drag.face){attached=false;pos=next;}else drag.panel=next;
       place();
     };
     el.onlostpointercapture=()=>{
       if(drag?.moved){el.dataset.moved='yes';setTimeout(()=>delete el.dataset.moved,50);}
-      if(drag?.moved&&floating())releasePanel();
+      const moved=drag?.moved;
       drag=null;
+      if(moved&&floating())releasePanel();
+      else if(moved&&small()){remember(pos.x,pos.y);place();}
       rail.classList.remove('moving');
       if(small()&&transient)linger();
     };
@@ -282,13 +311,9 @@ window.listDock=(()=>{
       const vector={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
       if(!vector)return;
       e.preventDefault();if(shape==='dock')setShape('float',false);
-      const base=small()?awake.querySelector('.face'):rail;
-      const r=base.getBoundingClientRect(), inset=small()?8:0;
-      if(small())pos={x:r.left-inset+vector[0]*16,y:r.top-inset+vector[1]*16};
-      else{
-        if(vector[0])side=vector[0]<0?'left':'right';
-        besideFace=false;panelPos={y:r.top+vector[1]*16};syncSide();
-      }
+      const {x,y}=anchor();
+      if(small())remember(x+vector[0]*16,y+vector[1]*16);
+      else remember(vector[0]?vector[0]<0?10:innerWidth-58:x,y+vector[1]*16,true);
       place();
     };
   }
@@ -328,7 +353,7 @@ window.listDock=(()=>{
     rail.classList.toggle('notify',hits.length>0);
     syncPreview();
     arrivals.hidden=!arrived.length||(!small()&&queuePanel.active!==1);
-    $('arrivals').innerHTML=arrived.length?`<div>${brand}<strong>${arrived.length} 项新交付</strong><button id="clearArrivals">收起</button></div>${arrived.map(id=>tinyJob(task(id))).join('')}<button id="viewQueue">全部待验收 · ${hits.length} ${icon('arrow')}</button>`:'';
+    $('arrivals').innerHTML=arrived.length?`<div><strong>${arrived.length} 项新交付</strong><button id="clearArrivals">收起</button></div>${arrived.map(id=>tinyJob(task(id))).join('')}<button id="viewQueue">全部待验收 · ${hits.length} ${icon('arrow')}</button>`:'';
     rail.classList.toggle('hasBatch',arrived.length>0&&queuePanel.active===1);
     fit();place();
   }
@@ -344,7 +369,7 @@ window.listDock=(()=>{
     }
     if(b.id==='clearArrivals'||b.id==='viewQueue'){
       arrived=[];
-      if(small()){queuePanel.select(1);setShape('mini');}
+      if(small()){queuePanel.select(1);showAtEdge();}
       else refresh();
     }
   });
@@ -361,7 +386,7 @@ window.listDock=(()=>{
   $('grip').onclick=e=>{if(!e.currentTarget.dataset.moved)setShape(shape==='dock'?'float':'dock');};
   $('pinRail').onclick=()=>setShape(shape==='dock'?'float':'dock');
   $('sizeRail').onclick=()=>setShape(shape==='mini'?'float':'mini');
-  $('minRail').onclick=()=>setShape('line');
+  $('minRail').onclick=()=>floating()?closePanel():setShape('face');
   $('silence').onclick=()=>setShape('face');
   // The compact header and the arrivals list share one animated rail.
   const awake=$('awake'), arrivals=$('arrivals'), silence=$('silence');
@@ -377,11 +402,8 @@ window.listDock=(()=>{
     rail.removeAttribute('data-preview');
   }
   function geometry(){
-    const rightDefault=innerWidth<1040||!view.brief;
-    const x=Math.max(8,Math.min(innerWidth-56,pos?.x??(rightDefault?innerWidth-63:26)));
-    const y=Math.max(8,Math.min(innerHeight-56,pos?.y??(rightDefault?innerHeight-70:92)));
-    const right=x+280>innerWidth-8&&x+24>innerWidth/2;
-    const above=y+220>innerHeight-8&&y+24>innerHeight/2;
+    const {x,y}=anchor();
+    const right=x+24>innerWidth/2,above=y+24>innerHeight/2;
     const line=shape==='line', open=previewing();
     const w=Math.min(innerWidth-16,open?280:line?awake.querySelector('span').offsetWidth+94:48);
     const h=Math.min(innerHeight-16,open?94+arrived.length*40:48);
@@ -401,8 +423,9 @@ window.listDock=(()=>{
     const enabled=small()&&arrived.length>0;
     arrivals.inert=small()&&!previewing();
     silence.inert=shape==='face';
-    awake.setAttribute('aria-expanded',String(previewing()));
-    awake.setAttribute('aria-label',enabled?awake.querySelector('span').textContent+'，查看任务':'展开精简列表');
+    awake.setAttribute('aria-expanded',String(!small()||previewing()));
+    awake.setAttribute('aria-label',!small()?'收回列表，拖动换边':enabled?
+      awake.querySelector('span').textContent+'，查看任务':'展开列表，拖动换边');
   }
   function showBubble(next,open=false){
     body.dataset.shape=shape=next;
@@ -444,7 +467,12 @@ window.listDock=(()=>{
     if(transient)restAfter(5400);
   }
   rail.addEventListener('pointerenter',e=>{
-    if(e.pointerType==='touch'||!small()||!arrived.length||drag||modal.open)return;
+    if(e.pointerType==='touch'||!small()||drag||modal.open)return;
+    if(!arrived.length){
+      cancelTimers();
+      openTimer=setTimeout(()=>{if(rail.matches(':hover'))showAtEdge();},165);
+      return;
+    }
     cancelTimers();
     if(previewing())return;
     // Passing over the resting face or starting a drag must not wake it.
@@ -458,6 +486,7 @@ window.listDock=(()=>{
     }else openTimer=setTimeout(reveal,125);
   });
   rail.addEventListener('pointerleave',e=>{
+    if(small())clearTimeout(openTimer);
     if(e.pointerType!=='touch'&&small()&&arrived.length&&!drag)linger();
   });
   rail.addEventListener('focusout',e=>{
@@ -483,9 +512,13 @@ window.listDock=(()=>{
   });
   awake.onclick=e=>{
     if(e.currentTarget.dataset.moved)return;
-    if(!arrived.length){setShape('mini');return;}
+    if(!small()){
+      if(floating())closePanel();else setShape('face');
+      return;
+    }
+    if(!arrived.length){showAtEdge(e.detail===0);return;}
     if(!previewing())reveal();
-    else if(e.pointerType==='touch')withdraw(true);
+    else if(e.detail!==0)showAtEdge();
     else if(e.detail===0)arrivals.querySelector('.tinyRow')?.focus({preventScroll:true});
   };
 
@@ -495,7 +528,6 @@ window.listDock=(()=>{
     row.focus({preventScroll:true});
     return document.activeElement===row;
   }
-
 
   const observer=new ResizeObserver(()=>{fit();place();});
   observer.observe(rail);

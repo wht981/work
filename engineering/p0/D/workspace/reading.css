@@ -13,8 +13,6 @@
 .policies button[aria-pressed=true],.filters button[aria-pressed=true],#quantity button[aria-pressed=true]{background:white;color:#212b26;box-shadow:0 1px 4px #19352615;font-weight:530}
 .policies>span,.kicker{font-size:12px;color:#737d78}
 .dispatch{font-size:13px;color:#626c66;gap:9px;margin:16px 0 23px}
-.dispatch .face{width:20px;height:20px;gap:3px}
-.dispatch .face:before,.dispatch .face:after,#arrivals .face:before,#arrivals .face:after{width:2px;height:8px}
 .dispatch b{color:#35443d;font-weight:550}
 .dates{gap:23px;border-bottom:1px solid #e2e7e4;margin-bottom:30px;min-height:46px}
 .dates button[data-day]{font-size:13px;font-variant-numeric:tabular-nums;color:#838b86;height:46px;border-radius:0;padding:0 2px;position:relative;gap:6px}
@@ -52,23 +50,31 @@
 .paper :is(td,th){text-align:right;padding:6px;border-bottom:1px solid #edf0ed}
 .paper :is(td,th):first-child{text-align:left}
 .paperEnd{margin-top:34px;color:#828a84;font-size:12px}
-/* The visible grip is small. The entire edge responds to a deliberate hover. */
-#edge{position:fixed;z-index:2;top:calc(50% - 48px);left:0;width:16px;height:96px;padding:0;
-  background:none;border-radius:0 9px 9px 0;touch-action:manipulation}
-#edge::before{content:"";width:4px;height:48px;border-radius:5px;background:#cbd2ce;transition:height .18s,background .18s}
-#edge:is(:hover,:focus-visible)::before{height:62px;background:#719185}
-body[data-side=right] #edge{left:auto;right:0}
-body:is([data-shape=mini],[data-shape=float],[data-shape=dock]) #edge{display:none}
 body[data-side=right][data-shape=dock] #rail{order:1;border-right:0;border-left:1px solid #e5e7e6}
 body:not([data-shape=dock]) #showRail{display:none}
 #layout{color:#66756e}
 @media(max-width:780px){
   body[data-side=right][data-shape=dock] #rail{inset:0 0 0 auto;transform:translateX(102%)}
   body[data-side=right][data-shape=dock].drawer #rail{transform:none}
-  #edge{width:22px}
 }
 
-/* A single list changes its size, position and visible controls. */
+/* The same face stays in the handle while the rail is open. */
+body:is([data-shape=float],[data-shape=mini],[data-shape=dock]) #rail #whisper{
+  display:flex;position:absolute;z-index:2;left:0;top:0;width:46px;height:46px
+}
+body:not([data-shape=face],[data-shape=line]) #rail.fromRight #whisper{left:auto;right:0}
+body:not([data-shape=face],[data-shape=line]) #rail.fromBottom #whisper{top:auto;bottom:0}
+body:not([data-shape=face],[data-shape=line]) #whisper :is(span,#silence){display:none}
+body[data-shape=dock] #rail{position:relative}
+@media(max-width:780px){body[data-shape=dock] #rail{position:fixed}}
+#rail #handles{height:46px;padding:0 10px 0 46px}
+#rail.fromRight #handles{padding:0 46px 0 10px;flex-direction:row-reverse}
+#rail.fromRight #grip{margin:0 0 0 auto}
+#rail.fromBottom #handles{order:3}
+#rail.fromBottom #switcher{margin-top:8px}
+#rail #awake{cursor:grab}
+#rail #awake:active{cursor:grabbing}
+
 #handles,#whisper,#arrivals>div,.tinyRow,.summaryRows>.seeAll,#shapes button{display:flex;align-items:center}
 #handles{padding:6px 10px 5px;gap:1px;height:44px;flex:none;color:#626c66}
 #handles button{padding:7px}
@@ -85,12 +91,12 @@ body:not([data-shape=dock]) #showRail{display:none}
 #switcher #taskTab:not(.hasText) b{right:3px;top:5px}
 #rail{--float-shadow:0 10px 36px #1b3c2910,0 2px 7px #13291c0a}
 body:is([data-shape=float],[data-shape=mini],[data-shape=line],[data-shape=face]) #rail{
-  position:fixed;inset:auto;transform:none;width:min(288px,100vw - 16px);height:min(680px,100dvh - 96px);
+  position:fixed;inset:auto;transform:none;width:min(288px,100vw - 16px);height:min(680px,100dvh - 96px,var(--room,680px));
   border:1px solid #dfe5e1;border-radius:20px;box-shadow:var(--float-shadow);
   transform-origin:top left;transition:none
 }
 #rail .summaryRows,#rail #whisper{display:none}
-body[data-shape=mini] #rail{width:min(278px,100vw - 16px);height:auto;max-height:min(465px,100dvh - 94px)}
+body[data-shape=mini] #rail{width:min(278px,100vw - 16px);height:auto;max-height:min(465px,100dvh - 16px,var(--room,465px))}
 body[data-shape=mini] #rail :is(#sessionSheet nav,#tree,#trayRows,.trayTop,#handoff,.help){display:none}
 body[data-shape=mini] #rail #tray nav{padding:7px 12px 0}
 body[data-shape=mini] #tray nav button:not([data-do=newJob]){display:none}
@@ -99,7 +105,6 @@ body[data-shape=mini] #rail .summaryRows{display:block;overflow:auto;scrollbar-w
 body[data-shape=mini] #rail.hasBatch #sheets{display:none}
 #arrivals{background:#f9fcfa;padding:8px 10px 11px;overflow:auto;min-height:0;border-bottom:1px solid #e1ebe4;flex:0 0 auto;max-height:min(235px,50dvh)}
 #arrivals>div{padding:4px 7px;gap:8px;font-size:13px;color:#205849}
-#arrivals .face{width:20px;height:20px;gap:2px}
 #clearArrivals{margin-left:auto;font-size:12px;color:#527268;padding:5px}
 /* Keep the face against the same edge as the shell opens into the free space. */
 #viewQueue{display:none}
@@ -192,7 +197,6 @@ body[data-shape=line] #rail[data-preview] #arrivals button{
   .paper figcaption small{font-size:10px}
   .paper h1{font-size:24px}
   .dispatch{align-items:flex-start;font-size:12px;line-height:1.65}
-  .dispatch .face{margin-top:2px}
   .policies button{padding:6px 10px;font-size:12px}
   .policies>span{font-size:11px}
   #handles{padding-top:9px}

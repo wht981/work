@@ -15,16 +15,15 @@
 <script defer src="dock.js"></script>
 </head>
 <body>
-<button id="edge" aria-label="从左侧打开列表" aria-controls="rail"></button>
 <aside id="rail" aria-label="会话与任务">
   <div id="handles">
     <button id="grip" aria-label="拖动列表，方向键移动" title="拖动列表" data-icon="grip"></button>
     <button id="layout" aria-label="列表形态与页签" title="列表形态与页签" popovertarget="options" data-icon="tune"></button>
     <button id="pinRail" aria-label="停靠左侧" title="停靠左侧" data-icon="rail"></button>
     <button id="sizeRail" aria-label="切换长短列表" title="切换长短列表" data-icon="stretch"></button>
-    <button id="minRail" aria-label="收成一句话" title="收成一句话" data-icon="minus"></button>
+    <button id="minRail" aria-label="收回机器人脸" title="收回机器人脸" data-icon="minus"></button>
   </div>
-  <div id="whisper"><button aria-label="展开精简列表" id="awake" aria-controls="arrivals"><i class="face"></i><span></span></button><button id="silence" data-icon="minus" aria-label="收成机器人脸"></button></div>
+  <div id="whisper"><button aria-label="展开列表，拖动换边" id="awake" aria-controls="arrivals sheets"><i class="face"></i><span></span></button><button id="silence" data-icon="minus" aria-label="收成机器人脸"></button></div>
   <div id="switcher" role="tablist" aria-label="切换列表">
     <button role="tab" id="sessionTab" aria-selected="true" aria-controls="sessionSheet" data-icon="chat"><span>会话列表</span></button>
     <button role="tab" id="taskTab" aria-selected="false" aria-controls="tray" tabindex="-1" data-icon="tasks"><span>任务列表</span><b></b></button>
@@ -49,7 +48,7 @@
         <button data-do="review" id="review" data-icon="tray">待我处理<span id="count"></span></button>
       </nav>
       <div id="shortTasks" class="summaryRows"></div>
-      <div class="trayTop"><i class="face"></i>Director<span>验收队列</span></div>
+      <div class="trayTop">Director<span>验收队列</span></div>
       <div id="trayRows"></div>
       <div id="handoff"><span role="status"></span><button id="simulate"></button></div>
     </section>

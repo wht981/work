@@ -91,8 +91,8 @@ async function check(p){
   assert.equal(await expanded(),'true');
   assert.equal(await loc('#awake span').innerText(),'2 项新交付');
   await p.click('#viewQueue');
-  assert.equal(await rest(),'mini');
-  assert.equal(await loc('#shortTasks .tinyRow').count(),5);
+  assert.equal(await rest(),'float');
+  assert.equal(await loc('#trayRows .lead,#trayRows .queued').count(),5);
   assert.deepEqual(errors,[]);
   console.log('PASS presence',width,height);
 }

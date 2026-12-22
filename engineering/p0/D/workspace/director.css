@@ -43,8 +43,6 @@
 #sheets nav button{font-size:13px;font-weight:460}
 .trayTop,#handoff,#tray h3{display:flex;align-items:center;gap:8px;flex:none}
 .trayTop{margin:11px 20px 4px;padding:15px 1px 6px;border-top:1px solid #e8ebe9;font-weight:560;font-size:13px}
-.trayTop .face{width:19px;height:19px;gap:3px}
-.trayTop .face::before,.trayTop .face::after{height:7px;width:2px}
 .trayTop span{font-weight:400;font-size:12px;color:#727a76}
 #trayRows{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 10px 12px}
 #tray h3{font-size:12px;color:var(--muted);font-weight:460;margin:12px 10px 4px;border-top:1px solid var(--line);padding:12px 0 3px}

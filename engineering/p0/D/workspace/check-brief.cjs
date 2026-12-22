@@ -16,7 +16,7 @@ async function check(p){
   const shape=()=>loc('body').getAttribute('data-shape');
   const choose=async sel=>{
     if(await shape()==='dock'&&width<=780&&!await loc('body.drawer').count())await click('#showRail');
-    if(!await loc('#layout').isVisible()){await click('#edge');await wait();}
+    if(!await loc('#layout').isVisible()){await click('#awake');await wait();}
     await click('#layout');await click('#options '+sel);await wait();
   };
   const form=async name=>{await choose('[data-shape='+name+']');assert.equal(await shape(),name);};
@@ -36,7 +36,11 @@ async function check(p){
   const read=()=>click('[data-policy=read]');
   const review=()=>click('[data-policy=review]');
   const total=()=>loc('#count').textContent();
-  const dismiss=async()=>{if(width<1040&&await shape()==='mini')await click('#minRail');};
+  const dismiss=async()=>{
+    if(width<1040&&['mini','float'].includes(await shape())){
+      await click('#minRail');await wait();assert.equal(await shape(),'face');
+    }
+  };
   const monthState=()=>loc('.kicker').innerText();
   const close=()=>p.keyboard.press('Escape');
   assert.equal(await loc('.brand').count(),0);
@@ -71,7 +75,7 @@ async function check(p){
   assert.equal(await total(),'4');
   await read();await wait();
   assert.equal(await total(),'3');
-  if(!await loc('#sessionTab').isVisible()){await click('#edge');await wait();}
+  if(!await loc('#sessionTab').isVisible()){await click('#awake');await wait();}
   await click('#sessionTab');await review();await wait();
   assert.equal(await total(),'4');
   assert.match(await monthState(),/待验收.*v2/);
@@ -120,7 +124,7 @@ async function check(p){
   if(width<=780)await close();
   await form('line');await panelFits();
   await click('#silence');await wait();assert.equal(await shape(),'face');
-  await click('#awake');await wait();assert.equal(await shape(),'mini');
+  await click('#awake');await wait();assert.equal(await shape(),'float');
   await form('face');
   await loc('#brief').evaluate(el=>el.scrollTop=105);
   const y=await loc('#brief').evaluate(el=>el.scrollTop);
@@ -134,8 +138,8 @@ async function check(p){
   assert.equal(await loc('#brief').evaluate(el=>el.scrollTop),y);
   await panelFits();
   await click('#viewQueue');await wait();
-  assert.equal(await shape(),'mini');
-  await click('#shortTasks .seeAll');await wait();
+  assert.equal(await shape(),'float');
+  await click('#tasks');await wait();
   assert.ok(await loc('#desk').isVisible());
   assert.equal(await loc('#collection [data-id^=DB-]').count(),0);
   await click('#back');
