@@ -1,6 +1,19 @@
 # P0-D · 交互体验与协调
 
-## D25 · 等高页签、同一套顶部操作与按区域试调
+## D26 · Work Design System v0.1
+
+[设计总纲](DESIGN.md) · [契约模板](components/CONTRACT.md) · [TaskRow 实例](components/TaskRow.md) · [分区与实值](UI.md)
+
+1. 从[试验版](workspace/trial.html)进入任务列表，悬停 WK-42，再移入浮窗，查看模拟 #128 并返回。对照总纲第 1、5 节，分清查看、决定和返回。L0–L4 串联的是设计场景，部分验收动作在[轮流验收原型](index.html)单独验证。
+2. 在[调样式](workspace/tune.html)改主要内容颜色，只给普通会话单设一种颜色，再改主要内容颜色。核对任务与摘要跟随、会话保留局部色，恢复单项继承后取最新值。对应总纲第 4 节。
+
+**范围**　#9 · `p0/9-d-experience` · 基于 D25 `7384dc0` · 离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8`。本轮只整理文档与任务记录。保留 18 项试调起点。4、8、12、16、24 px 是待复测的间距候选。没有更改原型、公共接口、D1/D2 或产品工程。
+
+**实测**　按 D21 无头隔离环境，将临时目录前缀设为 work-d26。在 workspace 下执行 `node check-tuner.cjs`（1270、960、320 宽）、`node check-preview.cjs`（1240、320）、`node check-anchor.cjs`（1360、960、390、320）、`node check-lists.cjs`（1250、390、320，另测 D2 断开、回退、重连），均通过。检查了共用值、覆盖与恢复、浮窗操作、列表、草稿和小脸。核对新文档链接、11 个文字角色、默认参数、局部色恢复和默认实色对比度。来源快照一致，sync 目录下 `python3 -B -m unittest -q test_sync_ui` 通过 19 项。git work backend、quality 和 test（52 项 Python、2 项 Node）通过，根应用尚未建立。
+
+**接续**　下轮按总纲末尾五个情景验证对话输入框，优先检查输入中收到交付、短对话展开和路由切换。本轮未实现输入框，未重跑 D1 热更新专测，未验证真实输入法、触控、读屏、系统主题和其他浏览器。普通文字与分区的浅灰可读性仍需复核。未进行独立审查或本人验收。
+
+## D25 · 等高页签、同一套顶部操作与按区域试调（原型基线）
 
 [直接试调](workspace/tune.html) · [按区域看共用关系](UI.md) · [普通试验入口](workspace/trial.html) · [稳定版](workspace/index.html)
 

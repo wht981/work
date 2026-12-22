@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D25 workspace/tune.html。无头 Chrome 1270、960、320 逐项比对本人 18 个参数、等高页签、两份列表操作行与分隔线、按区域调色与布局、2/3/5 页签、键鼠切换、继承、导出及稳定版隔离。列表、浮窗、D1/D2、小脸和快照通过。backend、quality、test 52+2 通过。详见 engineering/p0/D/HANDOFF.md。",
-  "risks": "颜色为试调值。未测真实触控、读屏、系统输入法、下载落盘、取色器和其他浏览器。浅灰与系统字重待本人确认。",
-  "next": "按 D25 两条路线试用顶部和分区调节。等待本人试用及独立审查。"
+  "evidence": "D26 engineering/p0/D/DESIGN.md、components/CONTRACT.md 与 TaskRow.md。无头 Chrome 测调样式、浮窗、列表、小脸至 320 px，核对 11 个语义角色、局部覆盖与恢复、文档链接。快照、同步测试 19 项、backend、quality、test 52+2 通过。见 HANDOFF.md。",
+  "risks": "L0–L4 与五档间距需第二场景复测。浅灰可读性待验证。真实输入法、触控、读屏、跨浏览器及本轮 D1 热更新专测未测。",
+  "next": "用对话输入框验证输入中交付、短对话展开、路由切换、窄窗附件和输入法断连。待独立审查与本人验收。"
 }

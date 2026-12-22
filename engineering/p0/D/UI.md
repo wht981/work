@@ -1,4 +1,6 @@
-# Work UI 设计规范与组件契约
+# Work UI · 列表样式、行为与组件索引
+
+[Design System v0.1](DESIGN.md) 说明跨组件的设计原则和候选规则。本页保留 D25 的实际取值、分区与实现边界。新组件从[契约模板](components/CONTRACT.md)开始。
 
 P0-D · [#9](https://github.com/wht981/work/issues/9) · D25 · 2026-12-23
 [调样式](workspace/tune.html) · [试验版 · 任务与会话](workspace/trial.html) · [稳定版 · D13](workspace/index.html) · [第一个组件 · TaskRow](components/TaskRow.md) · [组件关系与共同场景](COMPONENTS.md) · [验证记录](HANDOFF.md)
@@ -176,11 +178,13 @@ P0-D · [#9](https://github.com/wht981/work/issues/9) · D25 · 2026-12-23
 
 | 组件 | 对照版本 | 当前可核对 | 下一次重点 |
 | --- | --- | --- | --- |
-| [TaskRow · 任务行](components/TaskRow.md) | #23 T6 · `e2d7ada` | 共用任务行、三档密度、队列与焦点返回 | 当前项和队首不同时，能否认出各自用途 |
+| [TaskRow · 任务行](components/TaskRow.md) | #23 T10 · `73f6f98` + D25 | 完整列表共用行，宿主适配高度、归档和预览 | 选中项、队首和待验收能否分别辨认 |
+| [ProjectRow · 项目行](UI-INBOX.md) | #24 P4 · `9cbd889` + D25 | 来源提供项目行，宿主适配文件夹和收展 | 收起后是否仍能找到当前会话 |
+| [会话行](workspace/lists.js) | #9 D25 · `7384dc0` | 整体宿主实现，与任务行共用预览。尚无单独登记的来源 | 从项目或最近进入，能否认出同一对象 |
 
 ### 下一件组件怎么记录
 
-在本目录的 `components/` 下按组件名新建一页并加入索引。沿用下面六项。新组件可以保留未知项，避免为了填表预设功能。
+复制[组件契约模板](components/CONTRACT.md)，在本目录的 `components/` 下按组件名保存并加入索引。已有来源契约时只补宿主差异。下面六项用于快速核对。
 
 1. **场景与来源**　人正在做什么，组件只帮他判断什么。给出工单、固定提交、可试入口及本人反馈对应的版本。
 2. **边界与输入**　对象身份、来源、版本、允许显示的内容。分清外部事实、容器状态和临时交互状态。缺失时怎么表达。
