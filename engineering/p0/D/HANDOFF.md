@@ -1,6 +1,36 @@
 # P0-D · 交互体验与协调
 
-## D18 · 用大任务找回同一段会话
+## D19 · 由交付条件决定任务行数
+
+[直接试用](workspace/trial.html) · [稳定入口](workspace/index.html) · [交互约定](UI.md) · [无头复测](workspace/check-lists.cjs)
+
+1. 进入「交互体验与协调」。先在输入框写半句、选几个字，点「窄窗报告单独交付」。核对列表和报告的交付条件，点「改成一起验收」。任务由一行变两行再收回一行，草稿和选区仍在。窄窗可用左上角按钮打开列表。
+2. 再点「窄窗报告单独交付」，打开报告，点「模拟交付 → 采纳」。只剩列表本身需要跟进。展开对话里的「已验收」能回看报告。也可以先退回再交付，或在「试用说明」补到 500 项后从「全部任务 → 看板」看历史。刷新重置。
+
+**边界**　#9，分支 `p0/9-d-experience`，上轮 `d516375`。沿用本轮离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8`。试验页继续读取本机 D1 T10 与 D2 P4 行组件，来源提交分别为 `73f6f98` 和 `9cbd889`。仅变更 #9 整体原型与文档。D18 的分组入口、转组和常驻建议卡已移除。会话按项目组织，任务跨项目平铺，建议随一行出现。默认八行，待验收和当前演示可超出。新建任务需填写交付条件。
+
+**取舍**　预设交付条件决定窄窗检查是否独立承担一次验收。合并时原任务接回条件和关联，保留处理记录。已交付过的成果即使被退回，也不随条件切换消失。接收模拟结果时检查版本。详情内采纳后，背景任务行即时收起，原对话可找回已验收记录。仅本页内合成数据，未接通模型、远程任务或持久化。任意输入的条件不会自动拆分。
+
+**复测**　在专属任务工作树根运行。每次使用独立临时目录与无头浏览器，未打开可见预览。
+
+```sh
+export WORK_MAIN="$(git work root)" WORK_QUIET=1 CI=1 PORT=0
+export NODE_PATH="$(npm root -g)/@playwright/cli/node_modules"
+export WORK_TEST_ROOT="$(mktemp -d -t work-d19)"
+export TMPDIR="$WORK_TEST_ROOT" TEMP="$WORK_TEST_ROOT" TMP="$WORK_TEST_ROOT"
+cd engineering/p0/D/workspace
+node check-lists.cjs
+for check in check.cjs check-director.cjs check-anchor.cjs check-brief.cjs check-edge.cjs check-presence.cjs check-trial.cjs; do
+  node "$check" || break
+done
+rmdir "$WORK_TEST_ROOT"
+```
+
+无头 Chrome 在 1250×822、390×740 和 320×568 通过拆合、保留反向选区与焦点、在途结果失效、退回重交、两项分别验收、完成记录、归档撤销、两侧关联、委托收展、历史 500 项及新建条件校验。390 宽启用减少动效。1200×800 验证一起验收、D2 缺失恢复、键盘收展与稳定入口隔离。首次目视复核发现详情交付后背景任务状态仍旧，已修复并增加弹窗打开时的断言。联试页面仅请求本机文件。稳定工作台、队列、锚点、简报、边缘浮现、小脸四档回归，以及 D1 三档接入与热更新均通过。快照一致，19 项同步测试、仓库 52 项 Python 与 2 项 Node 检查通过。主工程未创建，未执行应用构建。
+
+**接续**　待本人试用及独立审查。主要看同一次验收收成一行是否清晰，以及已交付后保留独立记录是否合适。未验证系统输入法、触控、读屏、其他浏览器和真实调度。
+
+## D18 · 用大任务找回同一段会话（历史版本）
 
 [直接试用](workspace/trial.html) · [稳定入口](workspace/index.html) · [交互取舍](UI.md) · [组件来源](UI-INBOX.md) · [复测脚本](workspace/check-lists.cjs)
 

@@ -159,12 +159,13 @@ function chatView() {
   $('actions').innerHTML=act('links','',icon('link')+'关联任务 <span>'+group.length+'</span>','soft')+
     act('rename','',icon('more'),'tiny','重命名会话');
   const history=s.messages.map((m,i)=>{
+    const coordination=s.id===1&&i===0&&window.listTrial?.coordination();
     const inline = i===0&&group.length;
     return `<div class="ask">${esc(m.question)}</div>
       <div class="author">${m.agent===0?brand:avatar(m.agent)}${agents[m.agent]}<small>${m.time}</small></div>
-      <p>${esc(m.answer)}</p>${inline?`<div class="linked">${group.map(jobRow).join('')}</div>`:''}
+      ${coordination||`<p>${esc(m.answer)}</p>${inline?`<div class="linked">${group.map(jobRow).join('')}</div>`:''}
       ${s.id===1&&i===0?`<p class="follow">${task('WK-42').status===4?'快捷键说明已解除阻塞。':'两份回车建议都针对 C 版。'} 输入法调查失联，${act('detail','WK-44','查看最后进展'+icon('arrow'),'text')}</p>`:''}
-      <small class="source">${esc(m.client)} · ${esc(m.model)} · 模拟回复</small>`;
+      `}<small class="source">${esc(m.client)} · ${esc(m.model)} · 模拟回复</small>`;
   }).join('');
   $('stream').innerHTML=history||`<div class="empty">${brand}<h2>${esc(s.title)}</h2>${group.length?group.map(jobRow).join(''):'从这里开始一段对话。'}</div>`;
   $('route').innerHTML=agents[s.agent]+'<span>·</span>'+s.client+icon('down');
@@ -295,7 +296,7 @@ function showPage() {
     foot=act('scoped',s.project,'查看项目任务'+icon('arrow'),'soft');
   }else if(kind==='newJob'){
     title='新建任务';
-    body=field('任务名称','需要完成什么？')+pick(page.project)+(window.listTrial?.goalOptions(page.project)||'')+
+    body=field('任务名称','需要完成什么？')+pick(page.project)+(window.listTrial?.conditionField||'')+
       '<div class="caption">关联会话 · 可多选</div><div id="chooseLinks"></div>'+
       `<label>负责人<select id="owner">${agents.map((a,i)=>option(i,a,s?.agent===i)).join('')}</select></label>`+
       note('只在本页记录任务。关联会话不会附带消息或草稿。');
@@ -387,7 +388,7 @@ function applyAction(t,action,comment='',page={which:0}) {
   }else if(action==='deliver'){
     t.status=2;t.rev++;
     if(t.issueDay)t.body='已补入修订说明，请核对本期第 '+t.rev+' 版。';
-    if(t.id==='WK-46')t.body='已验证 320 和 390 宽度下的任务列表，窄窗看板可以横向滚动。';
+    if(!window.listTrial&&t.id==='WK-46')t.body='已验证 320 和 390 宽度下的任务列表，窄窗看板可以横向滚动。';
     if(t.id==='WK-43')t.body='已根据选定的回车行为更新快捷键说明，请核对。';
     if(conflict){
       reports.forEach(x=>x.returned=false);
@@ -527,7 +528,7 @@ modal.addEventListener('submit',e=>{
   }else if(kind==='newJob'){
     const ids=[...modal.querySelectorAll('input:checked')].map(b=>Number(b.value));
     const t=job('T-'+newId++,pid,value,0,ids,Number($('owner').value),'已创建，等待开始。');
-    if($('goalChoice'))t.goal=$('goalChoice').value;
+    if($('condition'))t.condition=$('condition').value.trim();
     closeModal(false);
     if(!view.sid&&!view.brief&&(view.mine||view.state>0||view.project!==-1&&view.project!==pid))openDesk(pid);
     else render();

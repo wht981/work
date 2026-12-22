@@ -1,16 +1,19 @@
 /* Only the local combined trial loads this sheet. */
 .linkedTrial {--rail:296px}
 .linkedTrial #rail {--paper:#fafafa;background:#f0f1f0}
-.linkedTrial .trayTop,body:is([data-shape=mini],[data-shape=face],[data-shape=line]) :is(#recommendation,#undoArchive,.listModes),
-#rail:has(#dailyTab[aria-selected=true],#projectsTab[aria-selected=true],#doneTab[aria-selected=true]) #recommendation {display:none}
-#recommendation,#undoArchive {display:flex;align-items:center;flex:none;background:var(--paper);padding:9px 12px 0}
-#recommendation {min-height:81px;gap:1px}
-#recommendation .advice {text-align:left;justify-content:flex-start;min-width:0;flex:1;gap:6px;padding:5px 8px}
-#recommendation .advice>span {display:grid;gap:2px;min-width:0}
-#recommendation .advice small {font-size:11px;color:#317361;font-weight:540}
-#recommendation .advice .clip {font-size:13px;font-weight:550;color:#202622}
-#recommendation em,.noAdvice {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-style:normal;font-size:11.5px;color:#747a77}
-#recommendation .tiny,#undoArchive button {padding:5px;flex:none}
+.linkedTrial .trayTop,body:is([data-shape=mini],[data-shape=face],[data-shape=line]) :is(#undoArchive,.listModes) {display:none}
+#undoArchive {display:flex;align-items:center;flex:none;background:var(--paper)}
+#undoArchive button {padding:5px;flex:none}
+#trayRows .advice {display:flex;gap:6px;align-items:center;justify-content:flex-start;padding:1px 7px 5px;font-size:11.5px;color:#626c67;text-align:left}
+#trayRows .advice span {color:#29715f;font-weight:550}
+#trayRows .advice:hover {color:#1c4a3f}
+#stream .coordination summary {font-size:13px;color:#626c67;cursor:pointer;width:fit-content}
+#stream .changeRequirement {font-size:13px;color:#206b58;padding:6px 10px;border:1px solid #dce6e2;border-radius:18px;gap:6px}
+#stream .changeRequirement .ic {width:14px;height:14px}
+#stream .changeRequirement:hover {background:#f0f6f3}
+#stream .coordination .linked {margin:16px 0 12px}
+#modal .criteria {display:grid;gap:3px;border-left:2px solid #bcd5cb;padding:0 12px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+#modal .criteria small {color:#527267}
 #undoArchive {gap:8px;justify-content:space-between;padding:7px 16px;font-size:12px;border-top:1px solid var(--line)}
 .linkedTrial #sheets nav {display:flex;padding:8px 0;margin:4px 13px;border-block:1px solid #e8eae9;gap:1px}
 .linkedTrial #sheets nav button {font-size:12px;flex:1;white-space:nowrap;min-height:29px;justify-content:center;padding:4px;gap:4px}
@@ -24,16 +27,10 @@
 .listModes .ic {width:15px}
 .linkedTrial #tree,.linkedTrial #trayRows {overflow-anchor:none;padding:0 10px 15px;mask-image:none}
 .linkedTrial #tree .caption {margin:5px 0;padding:0 7px;font-size:11.5px}
-#rail .goalHead {display:flex;align-items:center;gap:2px;margin-top:3px}
-#rail .goalHead button:not(.tiny) {font-size:13px;min-height:32px;min-width:0;flex:1;justify-content:flex-start;text-align:left;gap:6px;font-weight:530;padding:5px 4px}
-.goalHead small {font-weight:400;color:#727974;font-size:11px;margin-left:auto;white-space:nowrap}
-.goalHead b {font:400 11.5px/1.4 system-ui;color:#747a77;min-width:15px;text-align:right}
-.goalHead .tiny {padding:6px;color:#838885}
-.goalHead .tiny .ic {width:15px;height:15px}
-.goalHead button:first-child .ic,#tree #delegatesToggle .ic {width:12px;height:12px;color:#747976;transition:transform .16s}
-.goalHead [aria-expanded=true] .ic,#tree #delegatesToggle[aria-expanded=true] .ic {transform:rotate(90deg)}
-.inGroup,.subChats {border-left:1px solid #dfe2df;padding-left:5px;margin:0 0 6px 10px}
-#tray .inGroup .entry+.entry {margin-top:0}
+#tree #delegatesToggle .ic {width:12px;height:12px;color:#747976;transition:transform .16s}
+#tree #delegatesToggle[aria-expanded=true] .ic {transform:rotate(90deg)}
+.subChats {border-left:1px solid #dfe2df;padding-left:5px;margin:0 0 6px 10px}
+#tray .entry+.entry {margin-top:0}
 #tray .openFallback {font-size:13px;justify-content:space-between;width:100%;text-align:left}
 #tray .moreRows {font-size:12px;color:var(--muted);width:100%}
 #tray #handoff {min-height:42px;padding:6px 14px}
@@ -73,12 +70,11 @@
 #modal .body .choice {font-size:13px}
 #modal .body .choice input {flex:none}
 @media(max-height:650px){
-  #recommendation {min-height:63px;padding-top:3px}
   .linkedTrial #sheets nav {margin-block:2px;padding-block:3px}
   #rail .help {min-height:30px;padding-block:4px}
 }
 @media(prefers-reduced-motion:no-preference){
- .inGroup,.subChats,.advice {animation:reveal .18s ease-out}
+ .subChats,.coordination .jobrow:nth-child(2) {animation:reveal .18s ease-out}
 }
 #tree .chatLine .external {color:#2a63a0}
 #tree .sharedChat {display:inline-flex;color:#44816f}

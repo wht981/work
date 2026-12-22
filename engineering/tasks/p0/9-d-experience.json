@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D18 workspace/trial.html 接入 #23 T10 和 #24 P4。check-lists 三档无头 Chrome 验证双向关联、跨组同一草稿、组合事件、动态建议、500 项、看板、归档和独立重连。旧试点与稳定工作台、队列、小脸、简报通过。19 项同步测试与 git work test 46+2 通过，git work quality 通过。",
-  "risks": "仅合成数据与本地工作副本，D2 会话容器为宿主适配。500 项含模拟历史，无持久化。未测真实调度、系统输入法、触控、读屏和其他浏览器。",
-  "next": "按 D18 HANDOFF 两条路线试跨组共用会话及 Director 建议。核对 D1/D2 交付后更新快照。等待本人试用和独立审查。"
+  "evidence": "D19 workspace/trial.html。node check-lists.cjs 三档无头 Chrome 通过拆合、在途旧结果失效、独立验收与历史收起、草稿选区、关联和 500 项，另测一起验收和 D2 恢复。D1 T10 与稳定版 6 组回归、快照、19 项同步测试、git work test 52+2、git work quality 通过。",
+  "risks": "仅按预设条件本地模拟，未对任意文字做语义推断。刷新重置。未测真实调度、其他浏览器、系统输入法、触控和读屏。",
+  "next": "按 D19 HANDOFF 从交互体验与协调试一次共同验收和单独交付。确认任务按未完成的交付收敛，等待独立审查和本人试用。"
 }

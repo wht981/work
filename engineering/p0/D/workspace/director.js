@@ -9,7 +9,8 @@ window.queuePanel = (() => {
   let queue=[], notice='', pending=null, readyToDeliver=false;
   const currentProject=()=>view.sid?sess(view.sid).project:view.project;
   const linkCount=t=>Number(t.id==='WK-42'&&task('WK-43').status===3);
-  const handover=()=>jobs.find(t=>t.status===1&&t.id==='WK-46')||jobs.find(t=>t.status===1);
+  const handover=()=>window.listTrial?window.listTrial.handover():
+    jobs.find(t=>t.status===1&&t.id==='WK-46')||jobs.find(t=>t.status===1);
   const orderByContext=(a,b)=>Number(b.project===currentProject())-Number(a.project===currentProject());
 
   function reconcile() {
@@ -53,7 +54,7 @@ window.queuePanel = (() => {
   }
   function footer() {
     const available=handover();
-    $('handoff').querySelector('span').textContent=notice||
+    $('handoff').querySelector('span').textContent=(window.listTrial&&!pending?'':notice)||
       (available?available.title:'暂无进行中的工作');
     $('handoff').querySelector('span').classList.toggle('busy',!!pending);
     simulate.title=available?'模拟交付「'+available.title+'」':'';
@@ -123,6 +124,7 @@ window.queuePanel = (() => {
     pending=null;
     if(t.status!==1||t.rev!==deliveryRev){
       notice='任务状态已变，未重复交付';
+      if(window.listTrial)toast('交付条件或状态已变，旧结果未计入');
       return refresh();
     }
     // Keep the item already being considered at the head of the queue.
@@ -153,7 +155,7 @@ window.queuePanel = (() => {
       queue.sort((a,b)=>Number(!!task(b).issueDay)-Number(!!task(a).issueDay));
       taskScroll=0;
     }
-    if(active===1&&!modal.open)paint();
+    if(active===1&&(!modal.open||window.listTrial))paint();
   }
   function select(i,focus=false) {
     if(focus)save();
