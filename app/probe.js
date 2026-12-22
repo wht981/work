@@ -1,83 +1,119 @@
-// Injected only into an isolated, non-focusable WKWebView.
+// The desktop injects this only into its non-focusable temporary test profile.
 window.addEventListener("DOMContentLoaded", async () => {
   const el = (id) => document.getElementById(id)
+  const invoke = window.__TAURI__.core.invoke
   const wait = async (check) => {
-    for (let n = 0; n < 180; n++) {
+    for (let i = 0; i < 180; i++) {
       if (check()) return
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await new Promise((r) => setTimeout(r, 30))
     }
     throw Error("timeout")
   }
-  const invoke = window.__TAURI__.core.invoke
+  const click = (selector) => document.querySelector(selector).click()
+  const assert = (value) => {
+    if (!value) throw Error("mismatch")
+  }
+  const rejects = async (command, args) =>
+    assert(
+      await invoke(command, args).then(
+        () => false,
+        () => true,
+      ),
+    )
+  let stage = "read"
   try {
-    await wait(() => document.body.dataset.ready)
+    await wait(() => document.body.dataset.ready === "yes")
     const draft = el("draft"),
-      paper = el("paper")
+      log = el("log")
+    const read = () => invoke("read")
+    const open = () => click('#stream [data-do="detail"][data-id="WK-42"]')
+    const switchTo = async (index, id) => {
+      click('#modal .report[data-id="' + index + '"]')
+      await wait(() => el("dialogTitle").textContent.includes(id))
+    }
     if (window.checkMode === "write") {
-      for (const event of ["ime-c", "design-c"]) {
-        el("director").click()
-        el("pick").value = event
-        el("pick").dispatchEvent(new Event("change"))
-        await wait(() => !document.querySelector("dialog").open)
-        if (!(await invoke("read")).report.event.includes(event))
-          throw Error("selection")
-        if (event === "ime-c") {
-          el("director").click()
-          el("defer").click()
-          await wait(() => el("hint").textContent.includes("已暂缓"))
-        }
-      }
-      if (el("last").textContent) throw Error("decision leak")
-      const current = await invoke("read")
-      if (
-        await invoke("dispatch", { grant: true }).then(
-          () => true,
-          () => false,
-        )
-      )
-        throw Error("execution exposed")
-      const forged = {
+      stage = "reject"
+      const current = await read()
+      assert(current.protocol === 1 && current.report.event === "design-c")
+      await rejects("dispatch", { grant: true })
+      await rejects("save", {
+        change: {
+          expected: current.revision,
+          scene: current.scene,
+          grant: true,
+        },
+      })
+      await rejects("select_report", {
         expected: current.revision,
-        scene: current.scene,
-        grant: true,
-      }
-      if (
-        await invoke("save", { change: forged }).then(
-          () => true,
-          () => false,
-        )
+        event: "test-b",
+      })
+      await rejects("save", { change: { expected: -1, scene: current.scene } })
+      stage = "choose"
+      el("awake").click()
+      click("#arrivals .tinyRow")
+      assert(
+        el("modal").open &&
+          el("modal").textContent.includes(current.report.evidence),
       )
-        throw Error("forged")
-      paper.setSelectionRange(9, 18, "backward")
-      paper.scrollTop = 84
+      await switchTo(1, "WK-43")
+      click('#modal [data-do="later"]')
+      await wait(() => !el("modal").open)
+      const held = await read()
+      assert(held.report.event === "ime-c" && held.decision.action === "defer")
+      stage = "switch"
+      open()
+      await switchTo(0, "WK-42")
+      assert((await read()).decision === null)
+      click('#modal [data-do="close"]')
+      stage = "paper"
+      const node = el("paper").firstChild
+      el("paper").focus()
+      getSelection().setBaseAndExtent(node, 18, node, 9)
+      log.scrollTop = 84
+      await window.localBridge.checkpoint()
+      open()
+      click('#modal [data-do="close"]')
+      assert(
+        getSelection().anchorOffset === 18 && getSelection().focusOffset === 9,
+      )
+      stage = "draft"
       draft.focus()
       draft.value = "读到这里，先留半句"
       draft.setSelectionRange(2, 6, "backward")
-      draft.dispatchEvent(new Event("input"))
-      el("director").click()
-      if (
-        !el("source").textContent.includes("C 版") ||
-        !el("evidence").textContent.includes("方案二")
-      )
-        throw Error("evidence")
-      el("reason").value = "请保留候选"
-      el("return").click()
-      await wait(() => el("hint").textContent.includes("已退回"))
+      draft.dispatchEvent(new Event("input", { bubbles: true }))
+      open()
+      click('#modal [data-do="reject"]')
+      el("comment").value = "请保留候选"
+      click('#modal button[type="submit"]')
+      await wait(() => !el("modal").open)
     }
-    const ok =
-      draft.value === "读到这里，先留半句" &&
-      draft.selectionStart === 2 &&
-      draft.selectionEnd === 6 &&
-      draft.selectionDirection === "backward" &&
-      paper.selectionStart === 9 &&
-      paper.selectionEnd === 18 &&
-      paper.selectionDirection === "backward" &&
-      document.activeElement === draft &&
-      paper.scrollTop === 84 &&
-      el("last").textContent.includes("请保留候选")
-    await invoke("probe", { passed: ok })
-    if (ok) await window.finishWork(true)
+    stage = "restore"
+    const result = await read()
+    stage = "text"
+    assert(draft.value === "读到这里，先留半句")
+    stage = "range"
+    assert(draft.selectionStart === 2 && draft.selectionEnd === 6)
+    stage = "direction"
+    assert(draft.selectionDirection === "backward")
+    stage = "focus"
+    assert(document.activeElement === draft)
+    stage = "scroll"
+    assert(log.scrollTop === 84)
+    stage = "saved"
+    assert(
+      result.scene.paper.start === 9 &&
+        result.scene.paper.end === 18 &&
+        result.scene.paper.direction === "backward" &&
+        result.report.event === "design-c" &&
+        result.decision.action === "return" &&
+        result.decision.reason === "请保留候选",
+    )
+    open()
+    assert(el("modal").textContent.includes("请保留候选"))
+    click('#modal [data-do="close"]')
+    await invoke("probe", { passed: true, stage })
+    await window.finishWork(true)
   } catch {
-    await invoke("probe", { passed: false })
+    await invoke("probe", { passed: false, stage })
   }
 })

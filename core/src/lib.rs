@@ -185,7 +185,12 @@ pub fn read(db: &Connection) -> Result<Snapshot> {
         revision,
         scene,
         report,
-        decision: last.map(|s| serde_json::from_str(&s)).transpose()?,
+        // A resume remains in the audit log, but clears the effective decision.
+        // Older readers only know defer and return.
+        decision: last
+            .map(|s| serde_json::from_str::<Decision>(&s))
+            .transpose()?
+            .filter(|d| d.action != "resume"),
     })
 }
 /// Accept only a stable reference from the local catalog. The renderer supplies no evidence.
@@ -239,7 +244,10 @@ pub fn save(
             "stale"
         );
         ensure!(
-            matches!(d.action.as_str(), "defer" | "return")
+            (matches!(d.action.as_str(), "defer" | "return")
+                || (d.action == "resume"
+                    && d.reason.is_empty()
+                    && current.decision.is_some_and(|last| last.action == "defer")))
                 && d.reason.encode_utf16().count() <= 500,
             "decision"
         );

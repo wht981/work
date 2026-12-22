@@ -4,10 +4,12 @@
 
 | 下一条线 | 独立入口 | 可替换边界 |
 | --- | --- | --- |
-| P2-A #14 | `npm run test:ui` | [页面测试](../ui/check.cjs)注入固定 read 和 save，手选切换另经隐藏桌面复核。只写 ui/ |
+| P2-A #14 | `npm run test:ui` | [页面测试](../ui/check.cjs)模拟 read、select_report 和 save，真实往返另经隐藏桌面复核。只写 ui/ |
 | P2-B #15 | `npm run test:records` | [记录](../core/src/lib.rs)的导入、换选、修订、决定与迁移。只写 core/ |
 | P2-C #16 | `npm run test:adapter` | [Wire](../adapters/codex/src/lib.rs)按完整 Route 消费审批，连接和进程分代。只写 adapters/codex/ |
 | P2-D #26 | `npm run test:pool` | [PoolStub](../runtime/process-pool/src/lib.rs)提供申请、释放和退出通知。只写 runtime/process-pool/ |
+
+[桌面 IPC v1](API.md) 及 [TypeScript 声明](desktop.d.ts) 使用 `npm run test:contract` 检查。
 
 [公共类型](src/lib.rs)和[脱敏数据](sample.json)由集成维护。可在 `npm run web` 后用 `sh app/cargo.sh test --locked -p work-desktop --test boundary` 单独复跑许可检查。全程禁止真实客户端、账户、网络派工与费用。下表次数是模拟端的预期，所有场景真实服务启动和真实派发均为零。
 
@@ -16,7 +18,7 @@
 | 论文和半句 | paper:scale 第 1 版、现场与所选报告。组字不中断，Esc 取消 | 0 / 0 | 原文和草稿各自的选择方向、滚动、焦点、修订 |
 | 手选 WK-42 或 WK-43 | 只显示选中事件的项目、任务、时间、版本、依据与本地意见。两份 C 对回车有不同建议 | 0 / 0 | 暂缓与退回只改所选版本，换回仍可见 |
 | 首次 C、重放、迟到 B | design-c 无本地尝试。重放不增行，同事件换内容报冲突。test-b 只进 B | 0 / 0 | C 的依据与决定不变 |
-| 同名干扰和未知 | [库内样本](../core/migrations/002.sql)含 Atlas 的 AT-42 前端 A 与 Work 的 WK-44 断线调查 B。当前页面不读取它们 | 0 / 0 | 不凭同名替换目标，不补造回执 |
+| 同名干扰和未知 | [库内样本](../core/migrations/002.sql)含 Atlas 的 AT-42 前端 A 与 Work 的 WK-44 断线调查 B。手选接口不读取它们，其他列表是 D13 的独立模拟 | 0 / 0 | 不凭同名替换目标，不补造回执 |
 | 无许可、伪造、撤权、换版、过期、越界 | 只传合成请求，未获准不申请服务。界面自报批准无效 | 0 / 0 | 不生成执行回执 |
 | 一次批准 | 只准 request 的 snapshot:C 本机检查，预算 1，不传论文和草稿。同标识同内容取原单，改内容冲突。不同标识无权沿用 | 1 / 1 | 一次核销、一个尝试，保留受理单与线程写权 |
 | 丢回执并重开 | 仅按原请求与有效许可查一次。无证据仍未知，过期或撤销不再查 | 1 / 1 累计 | 新查询不重发，后补回执仍指向原尝试 |

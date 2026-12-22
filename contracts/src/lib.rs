@@ -1,10 +1,20 @@
 //! v1. Only Scene and Decision cross the WebView write boundary.
 use serde::{Deserialize, Serialize};
+mod ipc;
+use ipc::TypeScript;
+pub use ipc::*;
 macro_rules! record {
     ($name:ident { $($key:ident: $value:ty),* $(,)? }) => {
         #[derive(Clone,Debug,PartialEq,Eq,Deserialize,Serialize)]
         #[serde(deny_unknown_fields)]
         pub struct $name { $(pub $key: $value),* }
+        impl TypeScript for $name {
+            fn name() -> String { stringify!($name).into() }
+            fn declare() -> String {
+                let fields = [$(format!("{}: {}", stringify!($key), <$value>::name())),*];
+                format!("type {} = {{ {} }}\n", Self::name(), fields.join("; "))
+            }
+        }
     };
 }
 record!(Anchor {
@@ -30,6 +40,13 @@ record!(Decision {
     reason: String
 });
 record!(Snapshot {revision:i64,scene:Scene,report:Report,decision:Option<Decision>});
+record!(Change {expected:i64,scene:Scene,decision:Option<Decision>});
+record!(Selection {
+    expected: i64,
+    event: String
+});
+record!(SaveArgs { change: Change });
+record!(FinishArgs { quit: bool });
 record!(Request {
     id: String,
     target: String,

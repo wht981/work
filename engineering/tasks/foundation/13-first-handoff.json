@@ -19,16 +19,17 @@
     "package-lock.json",
     ".gitignore",
     "engineering/decisions/0003-handoff-v1.md",
-    "engineering/decisions/README.md"
+    "engineering/decisions/README.md",
+    "engineering/decisions/0004-desktop-ipc.md"
   ],
   "depends": [
     "82fb3a8859eda10eaa61a453dcce0548bd1b1d79",
     "9e88d9b1ae31c91014019a71a9878298f2f30468"
   ],
-  "evidence": "macOS 26.6.2 arm64，Rust 1.100.1、Tauri 2.13.1、Node 25.5.0。app/README.md 为入口。git work quiet test、visual、e2e（--dir .）通过。两次隐藏进程换选、暂缓、伪授权拒绝、退回和重开，恢复双反向选区、焦点、滚动、意见与草稿。13 项 Rust 测试含未许可与手选零申请、零启动、零派发，重复与冲突、过期、撤权、换版、迟到 B、失联重开和模拟代次。无头 Chrome 820×720、340×500 零外部请求。四个独立入口见 contracts/README.md。git work test 41+2、quality --app 和暂存副本离线 npm ci、npm run test:e2e、npm test 通过。",
-  "risks": "仅内置手选样本和同步模拟时钟。没有真实 Codex、账号、付费、外部派发或动态池。未测系统输入法、前台 Dock/退出菜单、隔夜、安装包、其他平台和外部写权。重排后像素位置可能变化。没有原生终态前保留线程写权。独立审查和本人验收待进行。",
-  "next": "按 app/README.md 在此分支最终 HEAD 独立重放隐藏桌面和权限反例。本人可手动试用暂缓与退回。未经授权不推送或开 PR，#13 合入且本人另行同意后，四线再登记同一主线完整 SHA。",
-  "rollback": "001 升级前以 SQLite 备份并回读比对；失败保留旧库和 work.v1.bak，复制备份到新路径，按 app/README.md 的两个恢复测试重跑升级、核对草稿修订与 C 版。不得覆盖新版库，真实恢复另核授权。",
-  "migration_test": "npm run test:records 通过。新库、001→002、SQLite 页限触发磁盘满、未提交子进程退出、原库重试、备份副本恢复、重开和修订校验通过。",
-  "compatibility": "ADR 0003 新增 v1，无既有产品调用方。P0 独立档案不迁移。无决定的保存兼容，未知字段、无效位置或修订拒绝。先加兼容读取、按共用样例逐线切换，全部消费者通过且获准后另行移除旧接口。"
+  "evidence": "本次以 876a6e3363f991a689dd2ee11a76d345dd46ebbc 的 D13 工作台替换原页面，试用见 app/README.md，来源见 ui/README.md，接口见 contracts/API.md。macOS arm64，Rust 1.100.1、Tauri 2.13.1、Node 25.5.0。git work quiet test、visual、e2e（--dir .）通过。16 项 Rust 测试覆盖类型生成、旧请求、无许可和手选零启动与派发、去重冲突、过期撤权、换版、迟到 B、失联不重发、代次、升级与恢复。隐藏 Tauri 两进程实际读写换选、拒绝伪授权、暂缓、退回、关闭和重开恢复草稿、反向选区、滚动、焦点及决定。无头 820×720 和 340×500 验证组字事件、协议拒写、退回后选区与拒写后切会话续写，外部请求为零。npm run test:anchor 四档 1360/960/390/320 通过。独立暂存副本离线 npm ci 和 test:ui 通过。npm run test:contract、git work test 41+2、quality --app 通过。",
+  "risks": "D13 为按提交取源的快照，后续改动不自动同步。仅论文现场和两份 C 版手选报告的选择与决定持久化，其他简报、任务、会话为临时模拟。仅在内存保留拒写后的新增文字，须核对并成功保存。未测前台 Dock、系统输入法、隔夜、安装包、其他平台和原生终态。无真实账号、Codex 启动、付费、外部派发或动态池。独立审查和本人验收待进行。",
+  "next": "独立审查本地 HEAD。按 app/README.md 验证 D13 交付、换选、拒写与重开，核对 contracts/API.md 和 ADR 0004，再由本人试用。未获授权不推送、不启动 P2。",
+  "rollback": "保留当前核心与原库，可配旧页面读取兼容快照。不要用无法解释 resume 的旧核心写回。001 升级前做 SQLite 备份并回读，失败后复制 work.v1.bak 到新路径，按 app/README.md 重跑恢复测试、核对修订和手选记录。实际恢复需另授权。",
+  "migration_test": "数据库沿用 002。npm run test:contract 和工作区测试重跑新库、001 至 002、SQLite 磁盘满回滚、中断重试、备份副本恢复与重开。未迁移 P0 档案。",
+  "compatibility": "ADR 0003、0004。read 新增 protocol，旧调用方可忽略并省略 decision。resume 留存审计记录但快照清空有效决定，防止旧页面误报退回。先部署兼容核心再切工作台，未知协议拒写，全部消费者通过类型和真实往返测试且获准后另行移除旧接口。"
 }

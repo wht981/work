@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
-use handoff::{Decision, Scene};
-use serde::Deserialize;
-use serde_json::{json, Value};
+use handoff::Change;
+
+use serde_json::Value;
 use std::{env, fs, sync::Mutex};
 use tauri::{
     AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -31,9 +31,7 @@ fn read(window: WebviewWindow, state: State<Local>) -> Result<Value, String> {
     trusted(&window)?;
     let db = state.db.lock().map_err(|_| "locked")?;
     let state = records::read(&db).map_err(|_| "unavailable")?;
-    let mut payload = json!(state);
-    payload["paper"] = json!(handoff::sample().paper);
-    Ok(payload)
+    Ok(handoff::reading(state))
 }
 #[tauri::command]
 fn select_report(
@@ -47,13 +45,6 @@ fn select_report(
     records::select(&mut db, expected, &event).map_err(|_| "stale selection".into())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Change {
-    expected: i64,
-    scene: Scene,
-    decision: Option<Decision>,
-}
 #[tauri::command]
 fn save(window: WebviewWindow, state: State<Local>, change: Value) -> Result<i64, String> {
     trusted(&window)?;
@@ -95,11 +86,29 @@ fn finish(
     Ok(())
 }
 #[tauri::command]
-fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: bool) {
+fn probe(window: WebviewWindow, state: State<Local>, app: AppHandle, passed: bool, stage: String) {
     if !state.testing || trusted(&window).is_err() {
         return;
     }
     if !passed || window.is_visible().unwrap_or(true) || window.is_focused().unwrap_or(true) {
+        if matches!(
+            stage.as_str(),
+            "read"
+                | "reject"
+                | "choose"
+                | "switch"
+                | "paper"
+                | "draft"
+                | "restore"
+                | "saved"
+                | "text"
+                | "range"
+                | "direction"
+                | "focus"
+                | "scroll"
+        ) {
+            eprintln!("probe failed at {stage}");
+        }
         app.exit(2)
     } else {
         println!("PASS hidden WebView");
@@ -154,7 +163,7 @@ pub fn run() -> Result<()> {
                 .focused(false)
                 .focusable(!testing)
                 .incognito(true)
-                .title("Work · 阅读笔记")
+                .title("Work · 本地工作台")
                 .inner_size(820., 720.)
                 .min_inner_size(340., 460.)
                 .on_navigation(local)

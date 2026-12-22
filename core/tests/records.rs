@@ -82,3 +82,29 @@ fn pick_is_scoped_to_current_catalog_and_previous_decisions_survive() -> anyhow:
     assert_eq!(select(&mut db, 2, "design-c")?.decision, Some(choice));
     Ok(())
 }
+
+#[test]
+fn resume_only_applies_to_previous_deferral() -> anyhow::Result<()> {
+    let mut db = memory()?;
+    let s = read(&db)?;
+    let mut d = Decision {
+        target: s.report.target,
+        event: s.report.event,
+        version: s.report.version,
+        action: "resume".into(),
+        reason: String::new(),
+    };
+    assert!(save(&mut db, 0, &s.scene, Some(&d)).is_err());
+    d.action = "defer".into();
+    save(&mut db, 0, &s.scene, Some(&d))?;
+    d.action = "resume".into();
+    save(&mut db, 1, &s.scene, Some(&d))?;
+    assert_eq!(read(&db)?.decision, None);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM decisions", [], |row| row
+            .get::<_, i64>(0))?,
+        2
+    );
+    assert!(save(&mut db, 2, &s.scene, Some(&d)).is_err());
+    Ok(())
+}

@@ -1,264 +1,406 @@
-type Anchor = {
-  start: number
-  end: number
-  direction: "forward" | "backward" | "none"
+// The D13 scripts own navigation, the editor, the queue and the detail sheet.
+// This bridge owns just the SQLite-backed paper session and report choices.
+interface WorkspaceSession {
+  id: number
+  draft: string
+  range: [number, number, string]
   scroll: number
 }
-type Scene = {
-  material: string
-  version: string
-  focus: "paper" | "draft"
-  paper: Anchor
-  draft: string
-  note: Anchor
+declare const draft: HTMLTextAreaElement,
+  modal: HTMLDialogElement,
+  view: { sid?: number }
+declare const reports: { proof: string; returned?: boolean }[]
+declare const stack: {
+  id?: string
+  kind: string
+  which: number
+  version?: string
+}[]
+declare const composition: boolean
+declare function task(id: string): {
+  id: string
+  links: number[]
+  held: boolean
+  history: string[]
+  body: string
 }
-type Evidence = {
-  target: string
-  version: string
-  event: string
-  title: string
-  evidence: string
-  time: string
-}
-type Choice = Pick<Evidence, "target" | "version" | "event"> & {
-  action: "return" | "defer"
-  reason: string
-}
-type Snapshot = {
-  scene: Scene
-  report: Evidence
-  decision: Choice | null
-  revision: number
-  paper: string
-}
+declare function session(
+  project: number,
+  title: string,
+  agent: number,
+  client: string,
+  time: string,
+  question: string,
+  answer: string,
+): WorkspaceSession
+declare function go(to: { sid: number; y: number }, history?: boolean): void
+declare function render(): void
+declare function showPage(): void
+declare function closeModal(): void
+declare function openDetail(id: string): void
+declare function toast(message: string): void
+declare const listDock: { deliver(items: { id: string }[]): void }
+type Commands = WorkIPC.DesktopCommands
 interface Window {
-  __TAURI__: { core: { invoke<T>(cmd: string, args?: unknown): Promise<T> } }
+  __TAURI__: { core: { invoke<T>(command: string, args: unknown): Promise<T> } }
   finishWork: (quit: boolean) => Promise<void>
+  localBridge: ReturnType<typeof connect>
 }
-const field = (id: string) => document.getElementById(id) as HTMLTextAreaElement
-const button = (id: string) => document.getElementById(id) as HTMLButtonElement
-const text = (id: string, value: string) => {
-  document.getElementById(id)!.textContent = value
+function call<K extends keyof Commands>(command: K, args: Commands[K][0]) {
+  return window.__TAURI__.core.invoke<Commands[K][1]>(command, args)
 }
-const paper = field("paper"),
-  draft = field("draft"),
-  director = button("director")
-const panel = document.querySelector("dialog")!
-const localNotice = "只记录在本机，不会发送给前端。"
-const anchor = (el: HTMLTextAreaElement): Anchor => ({
-  start: el.selectionStart,
-  end: el.selectionEnd,
-  direction: el.selectionDirection,
-  scroll: Math.max(0, Math.round(el.scrollTop)),
-})
-function restore(el: HTMLTextAreaElement, a: Anchor) {
-  el.setSelectionRange(a.start, a.end, a.direction)
-  el.scrollTop = a.scroll
-}
-function failure() {
-  text("status", "未保存，请保留此窗口并核对档案")
-  document.getElementById("status")!.dataset.error = ""
-  text("notice", "本地保存失败，请先保留草稿。")
-}
-async function run() {
-  const invoke = window.__TAURI__.core.invoke
-  const state = await invoke<Snapshot>("read")
-  let report = state.report
-  const pick = document.getElementById("pick") as HTMLSelectElement
-  paper.value = state.paper
-  draft.value = state.scene.draft
-  draft.disabled = director.disabled = false
-  let active = state.scene.focus
-  let composing = false,
+function connect(initial: WorkIPC.Reading) {
+  const events = ["design-c", "ime-c"]
+  const log = document.getElementById("log")!
+  const footer = document.getElementById("saveState")!
+  const recovery = document.getElementById("recovery")!
+  const group = task("WK-42")
+  const reader = session(
+    3,
+    "点积为什么要缩放？",
+    4,
+    "Codex",
+    "本机",
+    "继续读上次的论文",
+    initial.paper,
+  )
+  group.links.unshift(reader.id)
+  const isPaper = () => view.sid === reader.id
+  let scene = initial.scene,
+    selected = initial.report,
+    decision = initial.decision,
+    revision = initial.revision
+  let failed = false,
     busy = false,
-    failed = false
+    restoring = false
   let queue = Promise.resolve()
-  let pending = ""
-  const capture = (): Scene => ({
-    material: state.scene.material,
-    version: state.scene.version,
-    focus: active,
-    paper: anchor(paper),
-    draft: draft.value,
-    note: anchor(draft),
-  })
-  function save(decision: Choice | null = null) {
-    if (failed || composing) return queue
-    const scene = capture()
-    const key = JSON.stringify(scene)
-    if (key === pending && !decision) return queue
-    pending = key
-    text("status", "正在保存…")
+  const index = () => events.indexOf(selected.event)
+  const heading = () => selected.target + "　Work · " + selected.version + " 版"
+  const basis = () =>
+    selected.title +
+    " · " +
+    selected.event +
+    " · " +
+    selected.time +
+    " · 只记录在本机"
+  const update = () => {
+    reports[index()].proof = selected.evidence
+    reports[index()].returned = decision?.action === "return"
+    group.held = decision?.action === "defer"
+    group.body = "手选一份 C 版报告查看依据。暂缓或退回只对当前报告生效。"
+    group.history = decision
+      ? [
+          selected.target +
+            " · " +
+            ({ defer: "已暂缓", return: "已退回", resume: "已恢复处理" }[
+              decision.action
+            ] ?? "已记录") +
+            (decision.reason ? " · " + decision.reason : ""),
+        ]
+      : []
+  }
+  const paper = () => document.getElementById("paper")
+  function syncReader() {
+    reader.draft = scene.draft
+    reader.range = [scene.note.start, scene.note.end, scene.note.direction]
+    reader.scroll = scene.note.scroll
+  }
+  function status(msg: string) {
+    if (isPaper()) footer.textContent = msg
+  }
+  function mount() {
+    draft.maxLength = isPaper() ? 8192 : 524288
+    const send = document.getElementById("send")!
+    send.hidden = isPaper()
+    recovery.hidden = !isPaper() || !failed
+    footer.textContent = isPaper()
+      ? failed
+        ? "未保存，请保留草稿"
+        : "已存本机 · 仅本地笔记"
+      : "本地模拟 · 消息不会外发"
+    if (!isPaper()) return
+    const p = document.querySelector<HTMLElement>("#stream p")!
+    p.id = "paper"
+    p.tabIndex = 0
+    p.setAttribute("aria-label", "论文正文")
+    log.scrollTop = scene.paper.scroll
+  }
+  function resume() {
+    if (!isPaper()) return false
+    restoring = true
+    const p = paper()!
+    const a = scene.paper,
+      n = scene.note
+    if (draft.value !== scene.draft) draft.value = scene.draft
+    if (scene.focus === "draft") draft.focus({ preventScroll: true })
+    draft.setSelectionRange(
+      n.start,
+      n.end,
+      n.direction === "backward"
+        ? "backward"
+        : n.direction === "forward"
+          ? "forward"
+          : "none",
+    )
+    draft.scrollTop = n.scroll
+    if (scene.focus !== "draft") {
+      p.focus({ preventScroll: true })
+      const node = p.firstChild!
+      const reverse = a.direction === "backward"
+      getSelection()?.setBaseAndExtent(
+        node,
+        reverse ? a.end : a.start,
+        node,
+        reverse ? a.start : a.end,
+      )
+    }
+    log.scrollTop = a.scroll
+    restoring = false
+    return true
+  }
+  function capture() {
+    // During dialog.close() focus returns before the saved textarea range is restored.
+    if (!isPaper() || restoring || composition || modal.open || stack.length)
+      return
+    const selection = getSelection()
+    const node = paper()?.firstChild
+    let anchor = scene.paper
+    if (
+      node &&
+      selection?.anchorNode === node &&
+      selection.focusNode === node
+    ) {
+      const a = selection.anchorOffset,
+        b = selection.focusOffset
+      anchor = {
+        ...anchor,
+        start: Math.min(a, b),
+        end: Math.max(a, b),
+        direction: a > b ? "backward" : a === b ? "none" : "forward",
+      }
+    }
+    const focus =
+      document.activeElement === draft
+        ? "draft"
+        : document.activeElement === paper()
+          ? "paper"
+          : scene.focus
+    scene = {
+      ...scene,
+      focus,
+      paper: { ...anchor, scroll: Math.max(0, Math.round(log.scrollTop)) },
+      draft: draft.value,
+      note: {
+        start: draft.selectionStart,
+        end: draft.selectionEnd,
+        direction: draft.selectionDirection,
+        scroll: Math.max(0, Math.round(draft.scrollTop)),
+      },
+    }
+    syncReader()
+  }
+  let last = JSON.stringify(scene)
+  function failure() {
+    failed = true
+    status("未保存，请保留草稿并核对修订")
+    recovery.hidden = !isPaper()
+    toast("保存失败，未覆盖原记录")
+    if (modal.open) {
+      const warning = document.createElement("p")
+      warning.role = "alert"
+      warning.textContent = "写入失败，意见未生效。请保留文字后返回。"
+      modal.querySelector(".body")?.prepend(warning)
+    }
+  }
+  function checkpoint(choice: WorkIPC.Decision | null = null) {
+    if (composition || restoring) return queue
+    // Continue tracking unsaved edits across D13 session changes after a rejected write.
+    capture()
+    if (failed) return queue
+    const snapshot = scene
+    const key = JSON.stringify(snapshot)
+    if (!choice && key === last) return queue
+    last = key
+    status("正在保存…")
     queue = queue
       .then(async () => {
         if (failed) return
-        state.revision = await invoke<number>("save", {
-          change: { expected: state.revision, scene, decision },
+        const next = await call("save", {
+          change: { expected: revision, scene: snapshot, decision: choice },
         })
-        if (decision) state.decision = decision
-        if (key === pending) text("status", "已存本机")
+        if (next !== revision + 1) throw Error("revision")
+        revision = next
+        if (choice) decision = choice.action === "resume" ? null : choice
+        if (key === last) status("已存本机 · 仅本地笔记")
       })
-      .catch(() => {
-        failed = true
-        failure()
-        document.getElementById("recovery")!.hidden = false
-      })
+      .catch(failure)
     return queue
   }
-  function render() {
-    const last = state.decision
-    const label = last?.action === "defer" ? "已暂缓" : "已退回"
-    const task = report.event === "design-c" ? "前端" : "输入法"
-    pick.value = report.event
-    text("hint", task + (last ? " · " + label : "交付待查看"))
-    text("last", last ? label + (last.reason ? "　" + last.reason : "") : "")
-    text(
-      "source",
-      "Work / " + task + "　" + report.target + "　" + report.version + " 版",
-    )
-    text("question", report.title)
-    text("evidence", report.evidence)
-    text("time", "手选报告　" + report.event + "　" + report.time)
+  async function pick(which: number) {
+    if (busy || failed || !events[which] || index() === which) return
+    const page = stack.at(-1)!
+    busy = true
+    try {
+      await checkpoint()
+      if (failed) return
+      const next = await call("select_report", {
+        expected: revision,
+        event: events[which],
+      })
+      if (next.report.event !== events[which] || next.revision !== revision + 1)
+        throw Error("selection")
+      revision = next.revision
+      selected = next.report
+      decision = next.decision
+      update()
+      if (modal.open && page === stack.at(-1)) {
+        page.which = which
+        showPage()
+        modal
+          .querySelector<HTMLButtonElement>(".report.active")
+          ?.focus({ preventScroll: true })
+      } else {
+        render()
+        resume()
+      }
+    } catch {
+      failure()
+    } finally {
+      busy = false
+    }
   }
-  function resume(scene: Scene) {
-    active = scene.focus
-    field(active).focus({ preventScroll: true })
-    restore(paper, scene.paper)
-    restore(draft, scene.note)
+  async function decide(action: string, reason: string) {
+    if (busy || failed || composition || !["later", "reject"].includes(action))
+      return
+    const { target, version, event } = selected
+    const kind =
+      action === "reject" ? "return" : group.held ? "resume" : "defer"
+    busy = true
+    await checkpoint({ target, version, event, action: kind, reason })
+    busy = false
+    if (failed) return
+    update()
+    if (modal.open) closeModal()
+    render()
+    resume()
+    toast(group.history[0] ?? "已恢复处理")
   }
-  render()
-  text("status", "已存本机")
-  resume(state.scene)
-  // IPC object key order need not match the editor's serialization.
-  pending = JSON.stringify(capture())
-  let point = state.scene
-  for (const el of [paper, draft]) {
+  // Keep a pending report switch from changing the target of an open feedback form.
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (busy && (e.target as Element).closest("dialog,#rail"))
+        e.stopImmediatePropagation()
+    },
+    true,
+  )
+  modal.addEventListener(
+    "cancel",
+    (e) => {
+      if (busy) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },
+    true,
+  )
+  for (const el of [draft, log]) {
     for (const name of [
-      "select",
-      "selectionchange",
-      "keyup",
-      "pointerup",
-      "scroll",
       "input",
-      "focus",
+      "keyup",
+      "select",
+      "pointerup",
+      "focusin",
+      "scroll",
       "blur",
     ]) {
       el.addEventListener(name, () => {
-        if (panel.open || busy) return
-        if (name === "focus") active = el === draft ? "draft" : "paper"
-        void save()
+        if (isPaper() && !modal.open) void checkpoint()
       })
     }
   }
-  draft.addEventListener("compositionstart", () => {
-    composing = true
+  document.addEventListener("selectionchange", () => {
+    if (isPaper() && !modal.open) void checkpoint()
   })
-  draft.addEventListener("compositionend", () => {
-    composing = false
-    void save()
+  document.addEventListener("compositionend", () => {
+    if (isPaper()) void checkpoint()
   })
-  director.onclick = () => {
-    if (composing || busy || panel.open) return
-    point = capture()
-    void save()
-    text("notice", failed ? "本地保存失败，请先保留草稿。" : localNotice)
-    panel.showModal()
-  }
-  pick.onchange = async () => {
-    if (busy || failed) {
-      pick.value = report.event
-      return
-    }
-    if (field("reason").value.trim()) {
-      pick.value = report.event
-      text("notice", "先记录或清空这份意见，再换交付。")
-      return
-    }
-    busy = pick.disabled = true
-    try {
-      await queue
-      if (failed) return
-      const selected = await invoke<Snapshot>("select_report", {
-        expected: state.revision,
-        event: pick.value,
-      })
-      state.revision = selected.revision
-      state.decision = selected.decision
-      report = selected.report
-      render()
-      returnToScene()
-    } catch {
-      pick.value = report.event
-      text("notice", "没有换选，请核对材料版本。")
-    } finally {
-      busy = pick.disabled = false
-    }
-  }
-  function returnToScene() {
-    panel.close()
-    resume(point)
-  }
   document.addEventListener("keydown", (e) => {
-    if (!e.isComposing && e.metaKey && e.key === ".") {
+    if (
+      e.metaKey &&
+      e.key === "." &&
+      !e.isComposing &&
+      !composition &&
+      !busy &&
+      !modal.open
+    ) {
       e.preventDefault()
-      director.click()
+      openDetail(group.id)
     }
   })
-  async function closePanel(action?: Choice["action"]) {
-    if (busy) return
-    busy = true
-    if (action) {
-      const { target, event, version } = report
-      await save({
-        target,
-        event,
-        version,
-        action,
-        reason: field("reason").value.trim(),
-      })
-      if (failed) {
-        busy = false
-        return
-      }
-      field("reason").value = ""
-      render()
-    }
-    returnToScene()
-    busy = false
-  }
-  panel.oncancel = (e) => {
-    e.preventDefault()
-    void closePanel()
-  }
-  button("back").onclick = () => closePanel()
-  button("return").onclick = () => closePanel("return")
-  button("defer").onclick = () => closePanel("defer")
-  button("retry").onclick = async () => {
-    if (!failed || composing) return
+  document.getElementById("retry")!.onclick = () => {
     failed = false
-    pending = ""
-    delete document.getElementById("status")!.dataset.error
-    document.getElementById("recovery")!.hidden = true
-    await save()
+    last = ""
+    recovery.hidden = true
+    void checkpoint()
   }
-  button("discard").onclick = () => {
-    if (failed) void invoke("finish", { quit: true })
+  document.getElementById("discard")!.onclick = () => {
+    if (failed) void call("finish", { quit: true })
   }
   window.finishWork = async (quit) => {
-    if (composing) {
-      text("status", "请先完成组字")
+    if (composition || busy) {
+      toast("请先完成输入或等待保存")
       return
     }
-    if (busy) {
-      text("status", "请在保存结束后再退出")
-      return
-    }
-    // A final selection or input can arrive while the previous IPC is pending.
     do {
-      await save()
-    } while (!failed && !composing && pending !== JSON.stringify(capture()))
-    if (!failed && !composing && !busy) await invoke("finish", { quit })
+      const pending = checkpoint()
+      await pending
+      if (queue === pending) break
+    } while (!failed)
+    if (failed && !isPaper()) {
+      if (modal.open) closeModal()
+      go({ sid: reader.id, y: scene.paper.scroll })
+      toast("论文笔记尚未保存，请先核对草稿")
+    }
+    if (!failed && !busy && !composition) await call("finish", { quit })
   }
-  document.body.dataset.ready = "yes"
+  function start() {
+    syncReader()
+    update()
+    document.body.inert = false
+    go({ sid: reader.id, y: scene.paper.scroll }, false)
+    if (!decision) listDock.deliver([group])
+    document.body.dataset.ready = "yes"
+  }
+  return {
+    isPaper,
+    checkpoint,
+    mount,
+    resume,
+    pick,
+    decide,
+    heading,
+    basis,
+    index,
+    start,
+  }
 }
-run().catch(failure)
+call("read", undefined)
+  .then((result) => {
+    if (
+      result.protocol !== 1 ||
+      !["design-c", "ime-c"].includes(result.report.event) ||
+      result.report.version !== "C" ||
+      result.scene.material !== "paper:scale" ||
+      result.scene.version !== "1"
+    )
+      throw Error("incompatible")
+    window.localBridge = connect(result)
+    window.localBridge.start()
+  })
+  .catch(() => {
+    document.body.inert = true
+    document.body.dataset.ready = "error"
+    document.body.textContent =
+      "无法读取本机交接。请核对应用版本和档案，未写入任何内容。"
+  })

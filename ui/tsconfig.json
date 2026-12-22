@@ -6,5 +6,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["main.ts"]
+  "include": ["main.ts", "../contracts/desktop.d.ts"]
 }
