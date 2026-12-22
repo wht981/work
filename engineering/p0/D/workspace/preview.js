@@ -57,7 +57,8 @@
   }
 
   let source,anchor,closeTimer,changeTimer,returning=false;
-  function cancel(){clearTimeout(closeTimer);clearTimeout(changeTimer);}
+  let pendingLine;
+  function cancel(){clearTimeout(closeTimer);clearTimeout(changeTimer);pendingLine=null;}
   function hide(restore=false){
     cancel();
     if(!source)return;
@@ -126,7 +127,7 @@
     if(!line||line===source){if(line)cancel();return;}
     cancel();
     if(!source)show(line);
-    else changeTimer=setTimeout(()=>show(line),toward?225:95);
+    else {pendingLine=line;changeTimer=setTimeout(()=>show(line),toward?225:95);}
   }
   // A dialog closing under a stationary pointer must not open the next card.
   rail.addEventListener('pointermove',track);
@@ -181,7 +182,8 @@
   window.addEventListener('scroll',e=>{
     if(!source||card.contains(e.target))return;
     // Browser focus or scrollIntoView can finish after the row receives the pointer.
-    if(source.matches(':hover,:focus-within')&&source.offsetHeight)place();
+    if(pendingLine?.matches(':hover'))show(pendingLine);
+    else if(source.matches(':hover,:focus-within')&&source.offsetHeight)place();
     else hide();
   },true);
   window.addEventListener('resize',()=>hide());

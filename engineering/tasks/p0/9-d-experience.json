@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D21 workspace/trial.html。node check-preview.cjs 两档验证菜单、图标、斜移、可操作预览和模拟工单，另核对右侧浮动。check-lists 三档和 D2 重连、D1 三档与热更新、稳定版锚点四档通过。组件快照、git work backend、quality、test 52+2 通过。",
-  "risks": "文字颜色和客户端图标为试用值。仅本机样例，未测真实服务、系统输入法、读屏、触控与其他浏览器。",
-  "next": "按 D21 HANDOFF 试两种浮窗，从 UI.md 普通行开始确认文字颜色。等待本人试用和独立审查。"
+  "evidence": "D22 workspace/tune.html。无头 Chrome 在 1270、960、320 宽核对六组试色、六项排版、两列对齐、页签、对照与撤销、刷新和文本及 JSON 导出内容。预览、列表、D1 与 D2 接入回退和机器人入口回归通过。同步快照、后端静态、质量和工具测试通过。详见 engineering/p0/D/HANDOFF.md。",
+  "risks": "仅原型。普通行 #62686D 及尺寸待确认。禁用会话存储时刷新丢失试调。未测系统取色器、下载落盘、真实触控、读屏、输入法、其他浏览器和根应用。",
+  "next": "本人试调并导出参数后再确认列表样式。等待独立审查及本人验收。"
 }

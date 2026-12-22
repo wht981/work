@@ -104,7 +104,7 @@ window.listDock=(()=>{
     if(!floating()||drag||closing)return;
     hideTimer=setTimeout(()=>{
       hideTimer=null;
-      if(!floating()||drag||options.matches(':popover-open')||modal.open||
+      if(!floating()||drag||options.matches(':popover-open')||modal.open||body.classList.contains('tuning')||
           rail.matches(':hover')||(usingKeys&&rail.contains(document.activeElement)))return;
       closePanel();
     },210);
@@ -155,7 +155,7 @@ window.listDock=(()=>{
   });
   options.addEventListener('toggle',()=>{if(!options.matches(':popover-open'))keepPanel();});
   window.addEventListener('keydown',e=>{
-    if(e.key!=='Escape'||window.listTrial?.previewOpen?.()||$('projectOptions')?.matches(':popover-open')||!floating()||modal.open||e.isComposing||options.matches(':popover-open'))return;
+    if(e.key!=='Escape'||body.classList.contains('tuning')||window.listTrial?.previewOpen?.()||$('projectOptions')?.matches(':popover-open')||!floating()||modal.open||e.isComposing||options.matches(':popover-open'))return;
     e.preventDefault();e.stopPropagation();
     closePanel();
   },true);
@@ -537,7 +537,7 @@ window.listDock=(()=>{
   window.addEventListener('resize',()=>{fit();place();});
   return {refresh,resumePreview,updateSessions,expand,setShape,reading,compare,deliver,navigated,reconcileArrivals};
 })();
-if(location.hash==='#chat')listDock.setShape('dock',false);
+if(location.hash==='#chat'||(location.hash==='#tune'&&location.search==='?trial=Lists'))listDock.setShape('dock',false);
 else {
   go({brief:22,project:3},false);
   queuePanel.select(1);

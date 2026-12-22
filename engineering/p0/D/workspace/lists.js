@@ -439,7 +439,12 @@
           String(projectAPI.create)===String(api.create)){queued=null;version.textContent=api.revision;return;}
       if(modal.open||browsing()){queued=api;return;}
       const sheet=new CSSStyleSheet();sheet.replaceSync(api.css+
-        ' .work-project:hover {background:transparent} .work-project strong{color:var(--list-strong);font-weight:500} .work-project svg{color:var(--list-muted)} .work-project [data-action=toggle]{gap:5px;padding-left:6px}');
+        `
+        .work-project:hover {background:transparent}
+        .work-project strong {color:var(--list-strong);font-size:var(--list-font);font-weight:500}
+        .work-project .folder {color:var(--list-muted);width:16px;height:16px;margin:0}
+        .work-project [data-action=toggle] {gap:var(--list-gap);padding:2px 8px;min-height:var(--list-height)}
+        `);
       if(!sheet.cssRules.length||!api.create({id:0,title:'验证'}).querySelector('[data-action=toggle]'))throw Error();
       projectAPI=api;projectSheet=sheet;queued=null;version.textContent=api.revision;sidebar();
     }catch{version.textContent=projectAPI?'保留 '+projectAPI.revision:'项目行回退';}
@@ -462,8 +467,14 @@
   setInterval(()=>{if(!queuePanel.active&&!['face','line','mini'].includes(document.body.dataset.shape))loadProject();},4500);
   window.addEventListener('focus',loadProject);
   $('sessionTab').addEventListener('click',loadProject);
-  for(const src of ['preview.js','trial.js']){
+  const controls=document.createElement('link');
+  controls.rel='stylesheet';controls.href='tuner.css';document.head.append(controls);
+  function loadScript(src){
     const script=document.createElement('script');script.async=false;script.src=src;document.head.append(script);
   }
+  loadScript('preview.js');loadScript('trial.js');
+  // The inspector reads its defaults from the host stylesheet on first paint.
+  if(style.sheet)loadScript('tuner.js');
+  else style.addEventListener('load',()=>loadScript('tuner.js'),{once:true});
   loadProject();
 })();

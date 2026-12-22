@@ -48,7 +48,16 @@
     if(api?.api!==1||typeof api.create!=='function'||typeof api.css!=='string'||!api.css.trim()||
        typeof api.revision!=='string'||!api.revision.trim())throw Error('不兼容的 TaskRow');
     const sheet=new CSSStyleSheet();
-    sheet.replaceSync(api.css+(window.listTrial?' .entry strong{color:var(--list-text);font-weight:420} .entry[aria-current] strong{color:var(--list-strong);font-weight:530} .entry .change{display:none!important} .task-line{position:relative} .task-line:focus-within .row-tools{opacity:1;pointer-events:auto} .task-line:focus-within .signal{visibility:hidden}':''));
+    sheet.replaceSync(api.css+(window.listTrial?`
+      .entry {min-height:var(--list-height);padding:2px 8px}
+      .entry strong {font-size:var(--list-font);color:var(--list-text);font-weight:420}
+      .entry[aria-current] strong {color:var(--list-strong);font-weight:530}
+      .entry .change {display:none!important}
+      .task-line {position:relative}
+      .row-tools {top:50%;transform:translateY(-50%)}
+      .task-line:focus-within .row-tools {opacity:1;pointer-events:auto}
+      .task-line:focus-within .signal {visibility:hidden}
+    `:''));
     if(!sheet.cssRules.length)throw Error('缺少任务行样式');
     return {api,sheet};
   }
