@@ -1,0 +1,23 @@
+{
+  "branch": "chore/34-review-relay",
+  "issue": 34,
+  "status": "ready",
+  "base": "9e88d9b1ae31c91014019a71a9878298f2f30468",
+  "owner": "review-relay",
+  "goal": "让已有与新聊天接收跨工单问题、反馈及版本绑定复验",
+  "acceptance": "两个独立工作树互通，阻塞未复验不放行，重复与过期消息安全处理，主线和离线可查",
+  "scope": [
+    "tools/git_guard/",
+    "AGENTS.md",
+    "engineering/COLLABORATION.md",
+    "engineering/STAGES.md",
+    "engineering/SYNC.md",
+    "engineering/REVIEW.md"
+  ],
+  "depends": [],
+  "authorization": "用户明确要求自动同步问题、反馈和复验，配置项目级规范和保护，提交推送，CI 通过后合入 main",
+  "evidence": "主线 git work test 41 项 Python、2 项 Node。候选 45 项 Python 通过，含真实临时双工作树、错误角色、过期提交、复验失败、重复事件、丢失记录和 CI 回执。单跑 4 项协作测试通过。git work quality 和候选 quality.py --app 通过，无根应用。",
+  "risks": "共享记录限同一克隆。远程检查不能访问本机台账，需原克隆复查。主聊天定期唤醒依赖本地环境，消息结果不明先核对。不替其他任务验收。",
+  "next": "按当前 SHA 独立复核。合入后安装主线快照，绑定现有聊天，登记三线问题，核对实际提醒与阻塞，设置定期协调。",
+  "rollback": "暂停协调，保留公共目录下的台账备份，按新 PR 回退检查、指令与工具并重装主线钩子。"
+}

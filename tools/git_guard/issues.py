@@ -125,6 +125,12 @@ def verify_pr(pr, task):
     available(issue)
     require(status(issue) in {"in-progress", "in-review", "acceptance", "changes-requested"},
             "请先领取工单并处理待决定事项")
+    if not pr.get("draft", True):
+        require(status(issue) != "changes-requested", "返工未复验，不可放行")
+        receipts = re.findall(r"^Work-Relay:[^\n]*", pr.get("body", ""), re.M)
+        expected = f"Work-Relay: #{n} {pr['head']['sha']} clear"
+        require([x.rstrip() for x in receipts] == [expected],
+                "非草稿 PR 须附 git work relay gate 生成的当前工单及提交复验回执")
     if final:
         summary = issue.get("sub_issues_summary", {})
         require(summary.get("total", 0) == summary.get("completed", 0), "不能提前关闭含未完成子项的工单")

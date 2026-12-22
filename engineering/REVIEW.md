@@ -8,6 +8,10 @@
 
 核对 `git diff --stat origin/main...HEAD` 和 `git diff origin/main...HEAD`。独立测试使用隔离环境。阻塞项交原作者修复，界面与架构选择留给本人。新 SHA 必须复核。审查者可以是另一个 AI 会话或人，不要求第二个 GitHub 账号。
 
+## 复验与放行
+
+按照[协作流程](COLLABORATION.md)逐项反馈。转正式 PR、每次更新 HEAD 和合入前，在实际任务工作树执行 `git work relay gate`，把输出的唯一一行 `Work-Relay` 回执随下方四行放入 PR 正文。已开的草稿也执行。目标版本变化须重新生成。待返工或阻塞未复验时保留草稿。CI 校验工单、版本、返工标签和回执格式，无法访问本地台账，合入前须在原克隆重新检查。
+
 ## PR 正文中的审查记录
 
 把审查者实际返回的四行放入 PR 正文，每项一行。Review-By 是审查会话或人员标识，不能等于任务 owner。Review-Evidence 写实测与未测，不能只写“通过”。Review-Result 只能在阻塞项清零时填 pass。保留原意见和修正记录。
