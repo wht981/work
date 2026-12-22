@@ -14,23 +14,34 @@
     <header>
       <h1 id="heading">Project 列表</h1>
       <small>本地模拟</small>
-      <label class="settings" title="项目行信息密度">
+      <label class="settings" title="项目列表显示方式">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 7h4m5 0h9M3 17h9m5 0h4"/>
           <circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
         </svg>
-        <select aria-label="项目行信息密度">
-          <option value="compact">仅标题</option>
-          <option value="peek">显示提示</option>
-          <option value="always">常显材料</option>
+        <select aria-label="项目列表显示方式">
+          <option value="compact">只显示项目名称</option>
+          <option value="peek">显示项目摘要</option>
+          <option value="always">始终显示「查看材料」按钮</option>
         </select>
       </label>
     </header>
     <div id="rows"></div>
+    <footer hidden>
+      <span role="status"></span>
+      <button type="button">撤销归档</button>
+    </footer>
   </aside>
+  <div id="details" role="tooltip" hidden>
+    <div><strong></strong><small></small></div>
+    <div class="relation"></div>
+    <div class="material"></div>
+    <div class="source"></div>
+  </div>
   <dialog aria-labelledby="name">
     <div class="bar"><small>项目材料 · 模拟</small><button autofocus>返回列表</button></div>
     <h2 id="name"></h2>
+    <small class="location"></small>
     <ul></ul>
     <small>仅展示合成条目，目录未授权。</small>
   </dialog>

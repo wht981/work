@@ -1,6 +1,6 @@
 ;(function () {
   'use strict'
-  const revision = 'P2'
+  const revision = 'P3'
   if (window.WorkProjectRow?.api === 1 && window.WorkProjectRow.revision === revision) return
 
   const css = `
@@ -64,7 +64,7 @@
         <svg class="folder" aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 6.5a2 2 0 0 1 2-2H9l2.5 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z"/></svg>
         <span class="lines"><span class="identity"><strong></strong></span><small class="hint"></small></span>
       </button>
-      <button type="button" data-action="materials">材料</button>`
+      <button type="button" data-action="materials">查看材料</button>`
     const [toggle, materials] = row.children
     const name = title || '未命名项目'
     const identity = [name, scope].filter(Boolean).join('，')
@@ -81,7 +81,7 @@
     toggle.setAttribute('aria-expanded', String(expanded))
     if (controls) toggle.setAttribute('aria-controls', controls)
     if (current) toggle.setAttribute('aria-current','true')
-    materials.setAttribute('aria-label', '材料，' + identity)
+    materials.setAttribute('aria-label', '查看材料，' + identity)
     toggle.addEventListener('click', () => {
       onToggle?.(toggle.getAttribute('aria-expanded') !== 'true', id, toggle)
     })

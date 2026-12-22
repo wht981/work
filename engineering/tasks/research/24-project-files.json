@@ -10,7 +10,7 @@
     "prototypes/project-files/"
   ],
   "depends": [],
-  "evidence": "ProjectRow P2 见 prototypes/project-files/row.html。复现 P1 命名及首轮长标题被挤压，修复后 git work quiet test、e2e、visual 通过。1200/390/320 宽逐条检查 11 条会话单行提示、标题可读、点击选中、键盘、滚动与焦点恢复。独立 ShadowRoot、R2 三项逻辑和四档回归通过。规范 9e88d9b，git work test 41+2、quality 通过。",
-  "risks": "仅本页合成会话与相对时间，未接 D3 或 #9 整体试验版。未测真实触控、系统输入法、读屏和其他浏览器。",
-  "next": "先悬停 Work 下会话，核对时间和 Harness、Task 或 Issue 切换。点击会话再收展项目，检查唯一选中状态。#9 复用时区分 ProjectRow 和试样子列表，待独立审查与本人试用。"
+  "evidence": "ProjectRow P3 见 prototypes/project-files/row.html 和 HANDOFF.md。P2 当前图标断言失败，修复滚动和键盘提示后 git work quiet test、e2e、visual 通过。1200/390/320 宽逐条实测 11 条会话及单一浮窗、归档撤销、焦点返回和独立 ShadowRoot。R2 三项逻辑和四档界面回归通过，规范 9e88d9b，git work test 41+2 和 quality 通过。",
+  "risks": "仅本页模拟会话和归档，刷新重置。仓库与项目绑定未定。未接入 D1、D3 或 #9 工作台，未测真实触控、系统输入法、读屏与其他浏览器。",
+  "next": "点 Work 下的会话再悬停另一条，核对常显关联、归档撤销与停留后的唯一浮窗。对照两个前端的仓库来源。供 #9 和任务内会话联试参考，待独立审查和本人试用。"
 }
