@@ -1,6 +1,6 @@
 ;(function () {
   'use strict'
-  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T6') return
+  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T7') return
 
   const css = `
 .entry, .entry * { box-sizing:border-box }
@@ -51,12 +51,24 @@
 .entry .action { display:flex; color:#575757; opacity:.58; transition:opacity .16s }
 .entry .action .ic { width:15px; height:15px }
 .entry:is(:hover,:focus-visible) .action { opacity:1 }
-.entry[data-density=compact] { padding-block:5px }
-.entry[data-density=compact] .lines { gap:2px }
+.entry[data-density=compact] { padding-block:3px; min-height:44px }
+.entry[data-density=compact] .lines { gap:1px }
 .entry[data-density=compact] .change { transition:opacity .15s }
 .entry[data-density=compact] strong { transition:transform .18s var(--ease) }
-.entry[data-density=compact]:not([aria-current],:hover,:focus-visible) strong { transform:translateY(10px) }
-.entry[data-density=compact]:not([aria-current],:hover,:focus-visible) .change { opacity:0; pointer-events:none }
+.entry[data-density=compact]:not([data-part],[aria-current],:hover,:focus-visible) strong { transform:translateY(9px) }
+.entry[data-density=compact]:not([data-part],[aria-current],:hover,:focus-visible) .change { opacity:0; pointer-events:none }
+/* A folded branch uses the same 44px slot. Both names stay actionable. */
+.entry[data-part][data-density=compact] { min-height:0; height:22px; padding-block:0; border-radius:6px }
+.entry[data-part=parent] { align-items:flex-end }
+.entry[data-part=parent] .change { display:none }
+.entry[data-part=parent] .signal { align-self:center; margin-top:3px }
+.entry[data-part=child] { gap:4px; background:transparent; color:#505050 }
+.entry[data-part=child]::before { content:'↳'; width:15px; flex:none; text-align:center; font-size:14px }
+.entry[data-part=child] .lines,.entry[data-part=child] .change { display:contents }
+.entry[data-part=child] .signal,.entry[data-part=child] .slot { display:none }
+.entry[data-part=child] strong { font-size:11.5px; font-weight:500; order:1; color:#373737 }
+.entry[data-part=child] .github { order:2 }
+.entry[data-part]:hover { background:#e2e2e2 }
 @media (prefers-reduced-motion:reduce) {
   .entry,.entry * { animation:none!important; transition:none!important }
 }
@@ -140,5 +152,5 @@
     }
     return update(button,{status,hint,lead,density,hideProject:false})
   }
-  window.WorkTaskRow = {api:1,revision:'T6',css,create,update}
+  window.WorkTaskRow = {api:1,revision:'T7',css,create,update}
 })()

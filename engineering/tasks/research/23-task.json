@@ -10,7 +10,7 @@
     "prototypes/task/"
   ],
   "depends": [],
-  "evidence": "T6 入口 prototypes/task/row.html，task-row.js 的 API 1 和契约修订一致，confirmation 为 null。静默 test、e2e 和 visual 通过，新旧试样各三档，页面外部请求 0。独立 ShadowRoot 检查重复加载、纯文本、键盘、密度和状态，列表实测横向展开、灰阶与 GitHub 标记、当前主子项常驻与原位返回。git work test 通过。",
-  "risks": "一层八个合成子项。未测 #9 实际接入、真实触控、系统输入法、读屏、其他浏览器及真实客户端。",
-  "next": "打开 row.html，点 8 项切换子项并返回，核对常驻信息和 Issue、合并记录的颜色。统一原型按本提交读取 task-row.js 和 ui/TaskRow.json。待本人试用和独立复核。"
+  "evidence": "T7 row.html 已固定横向展开与仅标题，顶部比较控件已移除。T6 两项局部确认单独记录在 9c32b40。已核验 T7 契约与脚本。静默 test、e2e、visual 覆盖新旧各三档，8 项逐一检查折叠可见与间距，回归直接重开、定位、键鼠、焦点、筛选、阅读位置和独立宿主。页面外部请求 0。git work test 41+2 通过。",
+  "risks": "仅一层合成分任务。未测真实触控下折叠行点击精度、读屏、系统输入法、其他浏览器、超长标题及统一原型内接入。",
+  "next": "点 8 项选择末项，按两次 Esc，点父任务第二行直达子项。再展开检查当前项定位。待本人试用新增交互和间距，未代填 T7 确认。"
 }

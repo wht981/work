@@ -43,7 +43,7 @@ const entries = [
   {id:'study', title:'对照主动回忆研究', project:'论文阅读', clients:['Codex'], hint:'正在对比样本和延迟测验'},
   {id:'search', title:'保留搜索页筛选条件', project:'Atlas', clients:['OpenCode'], issue:'37', hint:'返回时还保留筛选吗？'},
   {id:'weekend', title:'整理周末阅读清单', clients:['Codex'], hint:'正在挑选注意力研究'}
-].map(props => taskRow.create({...props,density:$('metadata').value}))
+].map(props => taskRow.create(props))
 $('parent').prepend(entries[0])
 $('rows').append(...entries.slice(1))
 const row = $('task46')
@@ -68,14 +68,6 @@ $('scope').onchange = () => {
   closeChildren(false)
   refreshScope()
 }
-function setDensity() {
-  for (const item of document.querySelectorAll('.entry')) {
-    taskRow.update(item,{density:$('metadata').value})
-  }
-}
-
-$('metadata').onchange = setDensity
-
 function update(delivered) {
   clearTimeout(timer)
   ready = delivered
@@ -123,13 +115,14 @@ const subtasks = [
   ['汇总复现步骤','已完成','OpenCode','已记录四步操作','已记录输入、选词、确认上屏和再次回车四步。',{issue:'134'}]
 ]
 const details = new Map()
-subtasks.forEach(([title,status,client,hint,text,ref],i) => {
+const subitems = subtasks.map(([title,status,client,hint,text,ref],i) => {
   const button = taskRow.create({
-    id:'sub'+i,title,status,clients:[client],hint,...ref,density:$('metadata').value
+    id:'sub'+i,title,status,clients:[client],hint,...ref
   })
   $('subrows').append(button)
   details.set(button,{title,version:'WK-42 / 分任务 '+(i+1)+' · '+status,text})
   button.onclick = () => selectItem(button)
+  return button
 })
 function makeChat(id,title,subtitle,detail) {
   const button = document.createElement('button')
@@ -152,7 +145,7 @@ let current
 let anchor
 function renderDetail(item) {
   const detail = details.get(item)
-  const child = $('subrows').contains(item)
+  const child = subitems.includes(item)
   const repo = item.dataset.project === 'Atlas' ? 'demo/atlas' : 'demo/work'
   const ref = item.querySelector('.github')?.cloneNode(true)
   const version = item === row ? 'Work / WK-46' + (ready ? ' · v2 · 待验收' : ' · 进行中')
@@ -184,6 +177,7 @@ function selectItem(item, source = item) {
     const previous = document.querySelector('.entry[aria-current]')
     if (previous) taskRow.update(previous,{lead:false})
     taskRow.update(item,{lead:true})
+    syncCurrentChild()
   } else {
     item.setAttribute('aria-current','true')
   }
@@ -214,6 +208,25 @@ $('parentLink').onclick = () => selectItem($('task42'),anchor)
 $('back').onclick = returnToRow
 narrow.onchange = () => { $('rail').inert = narrow.matches && !!current }
 
+// The current child is one real button in either location. The parent and
+// its count remain separate targets, and the list keeps its original order.
+function syncCurrentChild() {
+  const pinned = $('parent').querySelector('[data-part=child]')
+  const active = children.hidden && subitems.find(item => item.hasAttribute('aria-current'))
+  if (pinned && pinned !== active) {
+    const next = subitems[subitems.indexOf(pinned)+1]
+    $('subrows').insertBefore(pinned,next || null)
+    pinned.removeAttribute('data-part')
+    pinned.removeAttribute('aria-describedby')
+    $('task42').removeAttribute('data-part')
+  }
+  if (active && active !== pinned) {
+    $('task42').dataset.part = 'parent'
+    active.dataset.part = 'child'
+    active.setAttribute('aria-describedby','parentTitle')
+    toggle.before(active)
+  }
+}
 let savedScroll
 function closeChildren(restore = true) {
   if (children.hidden) return
@@ -222,47 +235,40 @@ function closeChildren(restore = true) {
   toggle.setAttribute('aria-expanded','false')
   $('tasks').classList.remove('drilled')
   document.body.removeAttribute('data-mode')
+  syncCurrentChild()
   rows.scrollTop = savedScroll
-  if (restore) toggle.focus({preventScroll:true})
+  if (restore) {
+    // A previously clipped title now shares its slot with the selected child.
+    if ($('parent').querySelector('[data-part=child]')) {
+      $('parent').scrollIntoView({block:'nearest'})
+    }
+    toggle.focus({preventScroll:true})
+  }
 }
 function showChildren(focus = true) {
-  const layout = $('layout').value
-  const mode = layout === 'side' && !wide.matches ? 'drill' : layout
-  if (children.hidden) savedScroll = rows.scrollTop
-  const leavingInline = document.body.dataset.mode === 'inline' && mode !== 'inline'
   const previous = document.activeElement
-  document.body.dataset.mode = mode
-  $('tasks').classList.toggle('drilled',mode === 'drill')
-  if (mode === 'inline') $('parent').after(children)
-  else if (mode === 'drill') $('tasks').append(children)
-  else $('rail').after(children)
-  if (leavingInline && mode === 'side') rows.scrollTop = savedScroll
-  toggle.setAttribute('aria-expanded','true')
+  const list = $('subrows')
+  const offset = list.scrollTop
+  if (children.hidden) savedScroll = rows.scrollTop
+  document.body.dataset.mode = wide.matches ? 'side' : 'narrow'
+  $('tasks').classList.toggle('drilled',!wide.matches)
+  if (wide.matches) $('rail').after(children)
+  else $('tasks').append(children)
   children.hidden = false
-  $('subcount').textContent = mode !== layout ? '窄窗 · 8 项分任务' : '8 项分任务'
-  $('more').hidden = mode !== 'inline'
-  $('subrows').classList.toggle('short',mode === 'inline')
-  $('subrows').scrollTop = 0
-  if (mode === 'inline') rows.scrollTop = 0
-  if (focus) {
-    const start = mode === 'inline' ? $('sub0') : $('up')
-    start.focus({preventScroll:true})
-  } else if (children.contains(previous)) {
-    if (previous.id === 'more' || previous.id === 'up' && mode === 'inline') $('sub0').focus()
-    else previous.focus()
+  syncCurrentChild()
+  toggle.setAttribute('aria-expanded','true')
+  if (wide.matches) rows.scrollTop = savedScroll
+  const selected = list.querySelector('[aria-current]')
+  list.scrollTop = focus && !selected ? 0 : offset
+  const target = focus ? selected || $('up') : previous
+  if (children.contains(target)) {
+    target.focus({preventScroll:true})
+    if (list.contains(target)) target.scrollIntoView({block:'nearest'})
   }
 }
 toggle.onclick = () => children.hidden ? showChildren() : closeChildren()
 $('up').onclick = () => closeChildren()
-$('more').onclick = () => {
-  $('subrows').classList.remove('short')
-  $('more').hidden = true
-  $('sub3').focus()
-}
-$('layout').onchange = () => {
-  if (!$('task42').hidden && !$('tasks').hidden) showChildren(false)
-}
-wide.onchange = () => { if (!children.hidden && $('layout').value === 'side') showChildren(false) }
+wide.onchange = () => { if (!children.hidden) showChildren(false) }
 
 const tabs = [$('sessionTab'),$('taskTab')]
 let taskScroll = 0

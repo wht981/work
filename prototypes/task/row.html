@@ -29,17 +29,7 @@
 
   <aside id="rail" aria-label="Director">
     <div class="handle">
-      <i class="face" aria-hidden="true"></i><small>本地模拟</small>
-      <select id="layout" aria-label="分任务展示方式">
-        <option value="drill">原栏下钻</option>
-        <option value="inline">行下展开</option>
-        <option value="side" selected>横向展开</option>
-      </select>
-      <select id="metadata" aria-label="任务行小字显示方式">
-        <option value="peek">工单按需</option>
-        <option value="always">常显工单</option>
-        <option value="compact" selected>仅标题</option>
-      </select>
+      <i class="face" aria-hidden="true"></i>Director<small>本地模拟</small>
     </div>
     <div class="tabs" role="tablist" aria-label="切换列表">
       <button class="tab" id="sessionTab" role="tab" aria-controls="sessions" aria-selected="false" tabindex="-1"><i data-icon="chat"></i>会话列表</button>
@@ -75,7 +65,6 @@
     </div>
     <strong id="parentTitle">确定输入框的回车行为</strong>
     <div id="subrows"></div>
-    <button id="more" hidden>显示其余 5 项</button>
   </section>
 
   <section id="result" aria-labelledby="heading" hidden>
