@@ -441,9 +441,9 @@
       const sheet=new CSSStyleSheet();sheet.replaceSync(api.css+
         `
         .work-project:hover {background:transparent}
-        .work-project strong {color:var(--list-strong);font-size:var(--list-font);font-weight:500}
-        .work-project .folder {color:var(--list-muted);width:16px;height:16px;margin:0}
-        .work-project [data-action=toggle] {gap:var(--list-gap);padding:2px 8px;min-height:var(--list-height)}
+        .work-project strong {color:var(--list-project);font-size:var(--list-project-size);font-weight:var(--list-project-weight);line-height:1.4}
+        .work-project .folder {color:var(--list-project);width:16px;height:16px;margin:0}
+        .work-project [data-action=toggle] {gap:var(--list-gap);padding:2px 8px;min-height:var(--list-project-height)}
         `);
       if(!sheet.cssRules.length||!api.create({id:0,title:'验证'}).querySelector('[data-action=toggle]'))throw Error();
       projectAPI=api;projectSheet=sheet;queued=null;version.textContent=api.revision;sidebar();
