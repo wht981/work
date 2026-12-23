@@ -1,0 +1,117 @@
+{
+  "domain": "harness",
+  "issue": 42,
+  "modules": [8],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Harness": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "revision": "integer", "displayName": "string",
+        "sourceId": "id", "accountId": "id", "profileId": "id",
+        "clientVersion": "string", "protocolVersion": "string"
+      }
+    },
+    "Session": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "chatId": "id", "harnessId": "id", "revision": "integer",
+        "state": "string", "sourceSessionId": "id?", "cutoffId": "id?"
+      },
+      "states": {
+        "bound": "已核实唯一归属",
+        "unavailable": "保留归属，当前不可接续",
+        "conflict": "归属证据冲突，隔离待核实"
+      }
+    },
+    "HarnessCapabilities": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "revision": "integer", "harnessId": "id", "scopeId": "id",
+        "observedAt": "timestamp", "expiresAt": "timestamp", "complete": "boolean",
+        "modelIds": "id[]", "actions": "string[]", "evidenceId": "id"
+      }
+    },
+    "SessionRoute": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "chatId": "id", "harnessId": "id", "mode": "string",
+        "selection": "integer", "scopeId": "id", "capabilitiesId": "id",
+        "modelId": "id?", "sessionId": "id?", "sourceSessionId": "id?",
+        "cutoffId": "id?", "materialIds": "id[]", "differences": "string[]"
+      }
+    },
+    "ReadHarness": {
+      "kind": "action", "effect": "read", "permission": "read",
+      "fields": {"chatId": "id", "harnessId": "id?", "sessionId": "id?"}
+    },
+    "PreviewSessionRoute": {
+      "kind": "action", "effect": "read", "permission": "read",
+      "fields": {
+        "chatId": "id", "harnessId": "id", "selection": "integer", "mode": "string",
+        "scopeId": "id", "modelId": "id?", "sessionId": "id?",
+        "sourceSessionId": "id?", "cutoffId": "id?", "materialIds": "id[]"
+      }
+    },
+    "RefreshHarnessCapabilities": {
+      "kind": "action", "effect": "query", "permission": "external_read",
+      "fields": {"requestId": "id", "harnessId": "id", "scopeId": "id", "selection": "integer"}
+    },
+    "InspectNativeSession": {
+      "kind": "action", "effect": "query", "permission": "external_read",
+      "fields": {"requestId": "id", "sessionId": "id", "scopeId": "id"}
+    },
+    "SubscribeNativeSession": {
+      "kind": "action", "effect": "query", "permission": "external_read",
+      "fields": {"requestId": "id", "sessionId": "id", "scopeId": "id", "until": "timestamp"}
+    },
+    "HarnessCapabilitiesChanged": {
+      "kind": "event",
+      "fields": {"eventId": "id", "harnessId": "id", "scopeId": "id", "revision": "integer", "reason": "string"}
+    },
+    "SessionBound": {
+      "kind": "event",
+      "fields": {"eventId": "id", "sessionId": "id", "chatId": "id", "harnessId": "id", "runId": "id", "revision": "integer"}
+    },
+    "SessionAvailabilityChanged": {
+      "kind": "event",
+      "fields": {"eventId": "id", "sessionId": "id", "revision": "integer", "state": "string"}
+    }
+  },
+  "imports": {
+    "chat": {
+      "Chat": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "targetRevision": "integer", "targetId": "id?", "locationId": "id?",
+        "sourceChatId": "id?", "cutoffMessageId": "id?", "cutoffRevision": "integer?"
+      }},
+      "Message": {"kind": "object", "fields": {"id": "id", "chatId": "id", "revision": "integer"}},
+      "ChatTarget": {"kind": "object", "fields": {
+        "id": "id", "chatId": "id", "routeId": "id", "optionsId": "id?",
+        "botId": "id?", "botConfigVersion": "integer?", "locationId": "id?"
+      }}
+    },
+    "execution": {
+      "Run": {"kind": "object", "fields": {
+        "id": "id", "requestId": "id", "scopeId": "id", "chatId": "id?",
+        "sessionId": "id?", "harnessId": "id?", "targetVersion": "string"
+      }},
+      "ExecutionScope": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "accountId": "id", "profileId": "id",
+        "routeRef": "id", "capabilityRevision": "integer", "expiresAt": "timestamp"
+      }}
+    },
+    "files": {
+      "Material": {"kind": "object", "fields": {"id": "id", "sourceId": "id", "revision": "integer", "versionId": "id?"}},
+      "Reference": {"kind": "object", "fields": {"id": "id", "materialId": "id", "versionId": "id", "revision": "integer"}},
+      "WorkLocation": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "sourceId": "id", "sourceRevision": "integer",
+        "hostId": "id", "rootId": "id", "directoryId": "id", "scopeId": "id",
+        "repositoryId": "id?", "worktreeId": "id?", "worktreeRevision": "integer?"
+      }},
+      "Worktree": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "registrationId": "id", "headId": "id?", "contentId": "id"
+      }}
+    }
+  },
+  "requires": []
+}

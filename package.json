@@ -1,0 +1,29 @@
+{
+  "name": "work-handoff",
+  "private": true,
+  "scripts": {
+    "lint": "npm run contract:check && sh app/cargo.sh fmt --all --check && for file in contracts/*.cjs ui/*.js ui/*.cjs app/*.cjs app/probe.js; do node --check \"$file\" || exit 1; done",
+    "typecheck": "npm run web && sh app/cargo.sh check --workspace --locked --all-targets",
+    "web": "tsc -p ui && node ui/build.cjs",
+    "build": "npm run web && sh app/cargo.sh build --workspace --locked",
+    "test": "npm run contract:check && npm run contract:cases && npm run web && sh app/cargo.sh test --locked --workspace && node ui/check.cjs",
+    "test:e2e": "npm run build && node app/desktop.cjs",
+    "test:visual": "npm run web && node ui/check.cjs",
+    "test:ui": "npm run web && node ui/check.cjs",
+    "test:records": "sh app/cargo.sh test --locked -p records",
+    "test:adapter": "sh app/cargo.sh test --locked -p mock-codex",
+    "test:pool": "sh app/cargo.sh test --locked -p mock-pool",
+    "preview": "npm run build && target/debug/work-desktop",
+    "contract:generate": "node contracts/generate.cjs --write",
+    "test:contract": "npm run contract:check && npm run contract:cases && sh app/cargo.sh test --locked -p handoff -p records && tsc -p ui --noEmit",
+    "test:anchor": "npm run web && node ui/check-anchor.cjs",
+    "contract:watch": "node contracts/generate.cjs --watch",
+    "contract:check": "node contracts/generate.cjs --check",
+    "preweb": "node contracts/generate.cjs --build",
+    "contract:cases": "node --test contracts/contract.test.cjs && tsc --strict --noEmit --target ES2022 contracts/desktop.d.ts contracts/compat/legacy.ts"
+  },
+  "devDependencies": {
+    "playwright-core": "1.63.0",
+    "typescript": "5.9.3"
+  }
+}
