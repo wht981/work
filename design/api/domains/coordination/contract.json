@@ -60,10 +60,11 @@
       "Run": {"kind": "object", "fields": {"id": "id", "revision": "integer", "state": "string", "parentRunId": "id?", "targetVersion": "string", "sessionId": "id?", "chatId": "id?"}},
       "Receipt": {"kind": "object", "fields": {"runId": "id", "targetVersion": "string", "eventId": "id"}},
       "ExecutionScope": {"kind": "object", "fields": {"id": "id", "revision": "integer", "limitsRef": "id", "expiresAt": "timestamp"}},
-      "ToolReturn": {"kind": "object", "fields": {"id": "id", "callId": "id", "runId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string", "revision": "integer", "state": "string"}},
+      "ToolReturn": {"kind": "object", "fields": {"id": "id", "runId": "id", "callId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string", "routeId": "id", "revision": "integer", "state": "string"}},
       "ReturnToolResult": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id", "callId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string"}, "effect": "disclose", "permission": "disclose"},
       "SubmitRun": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id"}, "effect": "dispatch", "permission": "execute"},
-      "ReconcileRun": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"}, "effect": "query", "permission": "external_read"}
+      "ReconcileRun": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"}, "effect": "query", "permission": "external_read"},
+      "ReconcileToolReturn": {"kind": "action", "fields": {"requestId": "id", "returnId": "id", "expectedRevision": "integer"}, "effect": "query", "permission": "external_read"}
     },
     "project": {
       "Project": {"kind": "object", "fields": {"id": "id", "revision": "integer"}},

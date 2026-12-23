@@ -165,7 +165,12 @@ class Trace:
         self.version = "C"
         self.allowed = {"execute", "isolate", "read", "disclose", "return", "query", "write"}
         self.applies = 0
-        self.queries = []
+        self.return_queries = []
+        self.return_requests = {}
+        self.return_target = None
+        self.return_revision = 0
+        self.can_query_return = True
+        self.query_expired = False
         self.payloads = []
         self.tool = "waiting" if path == "B" else "closed"
         self.original = ("B1", "call-1", "connection-1")
@@ -233,9 +238,13 @@ class Trace:
             self.tool = "unavailable"
             return
         self.tool = "unknown"  # reserve before I/O, never reopen on lost ACK
+        # One delivery per report in this fixture. Keep the original route across restarts.
+        self.return_target = (*channel, self.report[0], "delivery-C", self.report[1])
+        self.return_revision = 1
         self.returns.append((channel, self.report))
         if ack:
             self.tool = "received"
+            self.return_revision += 1
 
     def end_call(self):
         # The source Run can finish after a lost return ACK. Ending the call
@@ -243,9 +252,28 @@ class Trace:
         if self.tool == "waiting":
             self.tool = "closed"
 
-    def reconcile(self):
-        if self.tool == "unknown" and "query" in self.allowed:
-            self.queries.append(self.original)  # fixture has no conclusive receipt
+    def reconcile_return(self, request_id, return_id, expected, proof=None):
+        """One synthetic ToolReturn. The caller supplies no channel or Run ID."""
+        if "read" not in self.allowed:
+            return "denied"
+        if self.step and request_id == self.step[0]:
+            return "conflict"
+        request = (return_id, expected)
+        if request_id in self.return_requests:
+            return self.tool if self.return_requests[request_id] == request else "conflict"
+        if return_id != "return-1" or not self.returns:
+            return "missing"
+        if (self.tool != "unknown" or self.return_revision != expected
+                or not self.return_target or not self.can_query_return
+                or "query" not in self.allowed or self.query_expired):
+            return self.tool
+        self.return_requests[request_id] = request
+        self.return_queries.append(self.return_target)
+        # Only a verified acknowledgement for the frozen target is conclusive.
+        if proof == ("received", self.return_target):
+            self.tool = "received"
+            self.return_revision += 1
+        return self.tool
 
     def analyze(self, trigger, version="C", busy=False, authorized=True):
         if not self.read() or not authorized or trigger not in ("user", "rule:7:tick:3", "rule:7:tick:4"):
@@ -312,6 +340,13 @@ class Checks(unittest.TestCase):
         spec = json.loads((HERE / "contract.json").read_text())
         self.assertEqual(spec["baseline"], BASE)
         self.assertEqual(spec["modules"], [3, 13])
+        execution = spec["imports"]["execution"]
+        for action, target in (("ReconcileRun", "runId"), ("ReconcileToolReturn", "returnId")):
+            self.assertEqual(execution.get(action), {
+                "kind": "action", "effect": "query", "permission": "external_read",
+                "fields": {"requestId": "id", target: "id", "expectedRevision": "integer"},
+            })
+        self.assertEqual(execution["ToolReturn"]["fields"]["routeId"], "id")
         exports = spec["exports"]
         self.assertEqual(set(exports["Bot"]["states"]), {"enabled", "disabled", "deleted"})
         self.assertEqual(exports["Bot"]["fields"]["configVersion"], "integer")
@@ -484,13 +519,70 @@ class Checks(unittest.TestCase):
             self.assertEqual(t.review(), "accepted")
             self.assertEqual(t.tool, "unknown")
             self.assertEqual(t.counts(), (1, 2, 1, 1, 2, 2))
-        self.assertEqual(t.queries, [])
-        t.reconcile()
+        self.assertEqual(t.return_queries, [])
+        self.assertEqual(t.reconcile_return("q1", "return-1", 1, ("accepted", "B1")), "unknown")
+        t = deepcopy(t)
+        ack = ("received", t.return_target)
+        self.assertEqual(t.reconcile_return("q1", "return-1", 1, ack), "unknown")
+        self.assertEqual(t.reconcile_return("q1", "return-1", 2), "conflict")
         t.allowed.remove("query")
-        t.reconcile()
-        self.assertEqual(t.queries, [t.original])
+        self.assertEqual(t.reconcile_return("q2", "return-1", 1, ack), "unknown")
+        self.assertEqual(t.return_queries, [("B1", "call-1", "connection-1", "B2", "delivery-C", "C")])
+        self.assertEqual(t.return_revision, 1)
+        self.assertEqual(t.counts(), (1, 2, 1, 1, 2, 2))
         self.assertEqual(t.scene, before)
         self.assertEqual(t.balance, 1)
+
+    def test_reconcile_tool_return(self):
+        t = Trace()
+        t.review()
+        t.deliver()
+        t.respond(t.original, ack=False)
+        t.end_call()
+        t = deepcopy(t)
+        target = ("B1", "call-1", "connection-1", "B2", "delivery-C", "C")
+        ack = ("received", target)
+        before = deepcopy((t.runs, t.status, t.sent, t.sessions, t.returns, t.balance, t.scene))
+        self.assertEqual(t.reconcile_return("step-2", "return-1", 1, ack), "conflict")
+        self.assertEqual(t.reconcile_return("wrong-id", "B1", 1, ack), "missing")
+        self.assertEqual(t.reconcile_return("old", "return-1", 0, ack), "unknown")
+        self.assertEqual(t.return_queries, [])
+        for i in range(len(target)):
+            wrong = list(target)
+            wrong[i] = "unrelated"
+            self.assertEqual(t.reconcile_return("bad-" + str(i), "return-1", 1,
+                                                ("received", tuple(wrong))), "unknown")
+        self.assertEqual(t.reconcile_return("ended", "return-1", 1, ("succeeded", "B1")), "unknown")
+        self.assertEqual(t.reconcile_return("shown", "return-1", 1, t.read()), "unknown")
+        self.assertEqual(t.return_revision, 1)
+        self.assertEqual(t.reconcile_return("match", "return-1", 1, ack), "received")
+        self.assertEqual(t.reconcile_return("done", "return-1", 2), "received")
+        self.assertEqual(t.return_queries, [target] * (len(target) + 3))
+        self.assertEqual(t.return_revision, 2)
+        t.respond(t.original)
+        self.assertEqual(t.analyze("rule:7:tick:3"), "denied")
+        self.assertEqual((t.runs, t.status, t.sent, t.sessions, t.returns, t.balance, t.scene), before)
+
+    def test_return_query_requires_live_authority(self):
+        for missing in ("read", "query", "expired", "capability", "route"):
+            with self.subTest(missing=missing):
+                t = Trace()
+                t.review()
+                t.deliver()
+                t.respond(t.original, ack=False)
+                ack = ("received", t.return_target)
+                if missing == "expired":
+                    t.query_expired = True
+                elif missing == "capability":
+                    t.can_query_return = False
+                elif missing == "route":
+                    t.return_target = None
+                else:
+                    t.allowed.remove(missing)
+                self.assertEqual(t.reconcile_return("q", "return-1", 1, ack),
+                                 "denied" if missing == "read" else "unknown")
+                self.assertEqual((t.return_queries, t.tool, t.return_revision), ([], "unknown", 1))
+                self.assertEqual((len(t.runs), len(t.sent), len(t.returns)), (2, 2, 1))
 
     def test_bounds_and_conflicts(self):
         self.assertTrue(acyclic({"write": [], "review": ["write"]}))

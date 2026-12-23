@@ -32,7 +32,7 @@ python3 -I -B design/api/domains/coordination/check.py --sources
 | 已实现 | 只读核对 #13 `aee9452f84f7c0d8e9968096660c258853b4c0bc` 的 `contracts/API.md`。桌面 v1 的 read、select_report、save、finish 仅支持本地交接。没有据此声明任何 03、13 命令已实现 |
 | 实接 | 无。没有接入客户端、模型、账户、文件或计费服务。下述授权、连接、时钟、重开与并发均为合成输入或设计条件 |
 
-业务基线与规范为 `d34c291c9f7fc1a3e22cd9d0001403e84526adb8`。在 #38 `9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0` 的 `design/api/v0.1/` 对照 README、CATALOG、OBJECTS、LIFECYCLE、COORDINATION、DOMAIN、MESSAGING、CAPABILITIES、COMPATIBILITY 和 SCENARIOS。目标是细化边界，未合入该分支。
+初版业务基线与规范为 `d34c291c9f7fc1a3e22cd9d0001403e84526adb8`。交还查询修订按主线规范 `7baac52014ce71dcdb094d1f1c76e681f867b6c8` 核对，不改变初版业务基线。在 #38 `9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0` 的 `design/api/v0.1/` 对照 README、CATALOG、OBJECTS、LIFECYCLE、COORDINATION、DOMAIN、MESSAGING、CAPABILITIES、COMPATIBILITY 和 SCENARIOS。目标是细化边界，未合入该分支。
 
 ## 03 · 身份、配置和记忆
 
@@ -102,6 +102,23 @@ ReadCoordination 为 read/read。其余操作均为 write/write，仅改本地�
 7. **另起分析。** 原调用已结束且未交还时，只有本人明确要求或事先明确授权的规则，才可针对指定报告重新核权，检查 S1 归属、空闲、披露、版本与预算。新动作 B3 由人或规则发起，引用 B2 的交付。B3 计入第三次派发。相同规则触发重放仍是三次。同一分析已送达、接收未知、目标占用、未授权、旧版本均不派发。确有不同目的时须另作预览，不能借机接管未知尝试。
 8. **长期跟进。** 本人显式选择从报告处分叉，04 预览源 Chat、消息截止点、接收 Chat 和获准片段。06 核实引用，08 判断分叉精度，09、10 另验披露和执行。获准后新 Chat 用独立 S3，S2、B2、草稿、责任和许可全留 W。不能精确分叉则停止，允许另行确认空白 Chat 或最小交接。已建 Chat 与 Session 待核实可同时成立，丢回执不重建。示例只计模型派发，分叉本身不派分析。两边后续不自动同步。
 
+### 原调用已结束，还能查什么
+
+B1 已结束，B2 的 C 版报告可读，但原工具回传丢了确认。此时“对方接手了吗”和“工具收到报告了吗”查的是两条不同记录。对照 #43 `6d82f9e04825654d82879b42ebf7492dc7fb4ad7` 与 relay `43-45-return-query`，以下两项均归 10。13 只提出核对意图。
+
+| 主动操作 | 定位依据 | 能证明的事实 |
+| --- | --- | --- |
+| ReconcileRun | requestId、runId、Run 的 expectedRevision | 只核对原执行尝试。B1 受理或终结、B2 完成以及人已打开报告均无法证明工具收到 |
+| ReconcileToolReturn | requestId、returnId、ToolReturn 的 expectedRevision | 只核对该次交还。核心按 returnId 恢复等待方 runId、callId、原 routeId（含连接代次）、reviewRunId、deliveryId 和 version。窗口不能指定替代通道 |
+
+两项均需各自有效的 external_read 权限。交还为 unknown 时，由人主动核对，每个标识先登记再至多查一次。原 Run 可以已结束。只允许经核实无执行副作用的专用读路径。缺能力、原通道归属不可证、修订过期、已收到、失权或许可到期均零查询。没有本地读权时连旧结果也不返回。重开后同号同参只读，同号换参冲突。旧端只有 ReconcileRun 时保留未知，禁止用它替代交还核对。
+
+只有可信的接收证明与冻结的六项依据全部匹配，才把交还从 unknown 更新为 received，交还修订递增一次。证据缺失或错配保持未知。核对不改 Run、写权、默认目标或报告，不恢复原调用，不补送，不另派分析。离线复跑以下三例，第一例一次主动查询后重放、撤权均零新增查询，第二例逐项换错依据再给出正确证明，第三例覆盖失权、过期、缺能力和归属不明。
+
+```sh
+python3 -I -B design/api/domains/coordination/check.py Checks.test_lost_tool_ack_then_rule_replay Checks.test_reconcile_tool_return Checks.test_return_query_requires_live_authority
+```
+
 ### 与其他领域的接缝
 
 清单 imports 仅列本域消费的字段和操作。requires 为空，管理本地身份、记忆和角色可以独立进行。下列需要外域事实的具体操作缺一项就停止该步骤。只从所属域取得有效判断，不能据引用猜测权限。
@@ -109,7 +126,7 @@ ReadCoordination 为 read/read。其余操作均为 write/write，仅改本地�
 | 对照方 | 本域读取与使用 | 仍由对方处理 |
 | --- | --- | --- |
 | C #41、D #42 | Chat、Message 冻结来源和目标修订，Harness、Session、SessionRoute、HarnessCapabilities 核实归属、选择和能力 | 04/05 管默认目标和返回现场，08 核实原生隔离和路由。选择不派发 |
-| E #43 | ExecutionScope 限额与有效期，Run、Receipt、ToolReturn 归属和版本。对应动作 SubmitRun 为 dispatch/execute，ReconcileRun 为 query/external_read，ReturnToolResult 为 disclose/disclose | 09、10 负责审批、派发、核对与原通道交还。13 无直达执行器的接口 |
+| E #43 | ExecutionScope 限额与有效期，Run、Receipt、ToolReturn 归属和版本。对应动作 SubmitRun 为 dispatch/execute，ReconcileRun 与 ReconcileToolReturn 各为 query/external_read，ReturnToolResult 为 disclose/disclose | 09、10 负责审批、派发、核对与原通道交还。13 无直达执行器的接口 |
 | F #44 | Project 验容器，Task 与 TaskLink 识别暂停和负责缺口 | 01/02/07 管项目组织、任务、相关与负责。参与不推导接手 |
 | H #46、I #47 | Reference 固定片段，Delivery、Report、DecisionPoint、Decision 分别定位交付、可见原文、待判断对象及有效决定 | 06 撤源，11/12 核实依据、适用版本和验收。提醒不能改写结论 |
 | J #48 | 只发布本域四类事实事件，按所属键和修订重读 | 14 管游标、推送及跨入口查询，不以订阅自动刷新外部来源 |
