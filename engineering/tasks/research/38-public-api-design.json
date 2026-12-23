@@ -10,8 +10,8 @@
     "design/api/v0.1/"
   ],
   "depends": [],
-  "evidence": "入口 design/api/v0.1/README.md。GIT.md 详列可选 Git、工作位置、管理方与清理。OBJECTS.md 与 CATALOG.md 对齐 5 组 15 模块、21 组对象关系。沿用 Project，不增 Workspace 或 Assignment。规范 c7162f7。check.py 及 --sources 核对 10 条任务关系、12 个生命周期和 18 个 Git 样例、原 10 情景和 13 反例、切回及固定 6 文件。另拒绝 3+5+4+6 个变异。三图无头渲染节点/边 8/11、8/8、13/14。git work test 52 Python + 2 Node 通过。见 CHECKS.md。",
-  "risks": "P1 候选与合成预检。未实测工作树增删、实际占用、跨进程隔离、断连恢复或 Harness 联调。无产品工程检查、独立审查和本人验收。",
-  "next": "按 GIT.md 复核 #38 的切换、旧写入未核清、确认后换树、部分清理。后续需验证具体宿主能否证明检出身份、占用与停止。保留三个入口，默认入口待交互设计。#25 仍延期。",
-  "compatibility": "沿用 01 至 14，新增可选 15 Git。无 Workspace ID 依赖。缺少 Git 能力时保留普通聊天与目录，不能将检出操作降级为路径写入。原尝试未知不重发。未改正式契约、存储、共同规范和桌面 IPC。"
+  "evidence": "入口 design/api/v0.1/README.md。DOMAIN.md 规定 Chat 一对多、Session 唯一归属、分叉截止点和显式交接，MESSAGING.md 记录 Run 和回执。规范 c7162f7。check.py 和 --sources 核对 5 组 15 模块、21 组对象关系、10 条关系、12 个生命周期和 18 个 Git 样例、14 步上下文隔离及 4 份历史、原 10 情景和 13 反例、切回及固定 6 文件。另拒绝 24 个变异。四图无头渲染通过。git work test 52 Python + 2 Node 通过。见 CHECKS.md。",
+  "risks": "仅设计与合成验证。未实测厂商原生分叉、独立上下文及外部记忆隔离、并发绑定与断线恢复，Git 操作仍为模拟。根工程应用检查未运行，未独立审查或本人验收。",
+  "next": "按 DOMAIN.md 检查另开复核 Chat、分叉只取截止点、交接撤权与重复提交。继续评审最小内容保留与未知尝试接管条件。#25 仍延期。",
+  "compatibility": "替换旧候选中的跨 Chat 共用 Session。遇到归属冲突或旧端无法保证隔离时保留可见历史、停止接续，不自动复制或合并。既有 15 模块编号不变。无正式契约、桌面 IPC、存储或生产迁移。"
 }

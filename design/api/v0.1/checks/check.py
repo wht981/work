@@ -88,6 +88,8 @@ def switch_back():
     # A receipt remains bound to the frozen original, never to the active selection.
     original = ("W", "A", "a7", "T1", "B")
     wrong = [
+        ("复核", "A", "a7", "T1", "B"),
+        ("W", "A", "fork", "T1", "B"),
         ("W", "B", "a7", "T1", "B"),
         ("W", "A", "a7", "T2", "B"),
         ("W", "A", "a7", "T1", "C"),
@@ -102,10 +104,81 @@ def switch_back():
         return view
 
     ignored = [(item, "回执") for item in wrong] + [(original, " ")]
-    require(receive(ignored) == before, "错认其他环境、尝试、版本或空回执")
+    require(receive(ignored) == before, "错认其他对话、线程、环境、尝试、版本或空回执")
     late = [(original, "回执")] * 2 + ignored
     require(receive(late) == dict(before, M1="accepted"), "迟到回执覆盖现场或状态倒退")
     print("同一对话 A → B → A 的目录和回执检查通过")
+
+
+def session_examples():
+    """Replay the #38 example against synthetic native threads, without a client."""
+    doc = (HERE / "DOMAIN.md").read_text(encoding="utf-8")
+    table = doc.partition("## 离线推演")[2]
+    rows = [tuple(c.strip() for c in line.strip("|").split("|"))
+            for line in table.splitlines() if line.startswith("| ")][2:]
+    # One synthetic account and profile. The two harnesses reuse thread number 7.
+    s1, s2, s3, s4 = ("A", 7), ("B", 7), ("A", 8), ("A", 9)
+    owners, history = {s1: "设计"}, {s1: ["问题", "结论"]}
+    attempts = []
+
+    def open_chat(chat, session):
+        if session in owners:
+            return ("原对话" if owners[session] == chat else "拒绝"), "无"
+        owners[session], history[session] = chat, []
+        return "新上下文", "无"
+
+    def fork(key, returned, exact=True):
+        if key in attempts:
+            return "只核对原尝试", "无"
+        if not exact:
+            return "改选方式", "无"
+        attempts.append(key)
+        if returned is None:
+            return "未知", "无"
+        if returned in owners:
+            return "拒绝绑定", "无"
+        owners[returned] = "试验"
+        history[returned] = history[s1][:1]
+        return "新上下文", "、".join(history[returned])
+
+    def handoff(confirmed=True, version=1, allowed=True):
+        if not confirmed:
+            return "已取消", "无"
+        if not allowed or owners[s3] != "复核":
+            return "拒绝", "无"
+        if version != 1:
+            return "重新预览", "无"
+        history[s3].append("稿件")
+        return "已交接", "稿件"
+
+    actual = []
+
+    def step(label, result):
+        actual.append((label, *result))
+
+    step("另一个窗口打开设计 Chat", open_chat("设计", s1))
+    step("空闲 S1 给复核 Chat 接续", open_chat("复核", s1))
+    step("设计 Chat 切到 S2", open_chat("设计", s2))
+    step("分叉只能复制整段", fork("full", s4, exact=False))
+    step("分叉返回原 S1", fork("collision", s1))
+    step("新分叉获准并返回 S4", fork("approved", s4))
+    history[s1].append("修订")
+    step("设计 Chat 继续写 S1", ("仅原上下文", history[s1][-1]))
+    history[s4].append("备选")
+    step("试验 Chat 继续写 S4", ("仅分叉", history[s4][-1]))
+    step("复核 Chat 打开 S3", open_chat("复核", s3))
+    step("给 S3 交接前取消", handoff(confirmed=False))
+    step("确认后稿件换版", handoff(version=2))
+    step("确认后披露权撤回", handoff(allowed=False))
+    step("另批给 S3 交接指定稿", handoff())
+    require(fork("lost", None) == ("未知", "无"), "分叉结果误报")
+    step("新分叉丢失回执后再次点击", fork("lost", None))
+    require(rows == actual, "分叉与显式交接的步骤、结果或带入范围不符")
+    require(attempts == ["collision", "approved", "lost"], "预览误建线程或重复派发")
+    require(owners == {s1: "设计", s2: "设计", s3: "复核", s4: "试验"}, "跨对话复用线程")
+    require(history == {s1: ["问题", "结论", "修订"], s2: [], s3: ["稿件"],
+                        s4: ["问题", "备选"]}, "上下文串入或分叉点错误")
+    print(f"会话归属、分叉与交接通过，{len(rows)} 步，独立核对四份上下文")
 
 
 def matrix(markdown):
@@ -294,6 +367,7 @@ def overview():
     print("并行样例通过，十条两端关系及局部改标")
     workspace_examples()
     git_examples()
+    session_examples()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
