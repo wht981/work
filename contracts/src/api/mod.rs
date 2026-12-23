@@ -198,10 +198,24 @@ fn error_mapping() -> Value {
                 candidate("delivery", "CorrectionRequired", "纠正缺前件"),
                 candidate("delivery", "NoSupport", "决定无支持依据"),
                 candidate("delivery", "ExplainDisagreement", "分歧未说明"),
+                candidate("delivery", "Unsupported", "不支持的状态，整批不落账"),
+                candidate("events", "invalid", "非法查询条件拒绝"),
+                candidate("project", "invalid", "参数或前置非法"),
+                candidate("project", "cycle", "前置成环，需修正参数"),
             ],
             "v1 串含空格且合并冲突与非法两种情形，v1 线原样保留；v0.1 拆分为 invalid 与 request_mismatch、revision_mismatch。delivery 用 PascalCase 候选名，仅作映射来源，线上不出现。",
         ),
-        row(code::UNSUPPORTED_VERSION, &[], &[], vec![], "协商阶段拒绝，先于目录校验。"),
+        row(
+            code::UNSUPPORTED_VERSION,
+            &[],
+            &[],
+            vec![candidate(
+                "events",
+                "unsupported",
+                "视图同步中未知版本、必要字段缺失或无法辨认操作，停止增量",
+            )],
+            "协商阶段拒绝先于目录校验；events 的 unsupported 是同步过程中的同类拒绝。",
+        ),
         row(code::CAPABILITY_MISSING, &[], &[], vec![], "必需能力未知或缺失时拒绝或只读降级。"),
         row(code::READ_ONLY, &[], &[], vec![], "协商 verdict 为 read_only 后一切写入与执行。"),
         row(code::ACTION_UNKNOWN, &[], &[], vec![], "动作名不在目录。"),
@@ -213,6 +227,10 @@ fn error_mapping() -> Value {
             vec![
                 candidate("delivery", "SourceConflict", "同键异内容隔离，不覆盖、不猜最新"),
                 candidate("delivery", "Clarify", "版本不唯一或来源含糊，需澄清"),
+                candidate("coordination", "clarify", "引用缺失或歧义需澄清"),
+                candidate("files", "clarify", "位置候选需选择"),
+                candidate("files", "range", "选定范围失效需重选"),
+                candidate("project", "ambiguous", "目标歧义需明确"),
             ],
             "delivery 的澄清类候选归入本码并在 allowed 中给出澄清动作，属显式兼容映射，源域未改。",
         ),
@@ -223,6 +241,9 @@ fn error_mapping() -> Value {
             vec![
                 candidate("coordination", "denied", "无权或不可见统一拒绝"),
                 candidate("files", "denied", "越界访问"),
+                candidate("events", "denied", "权限过期或越权"),
+                candidate("project", "denied", "无权与目标不存在不提供可区分细节"),
+                candidate("chat", "denied", "无权不启动"),
             ],
             "",
         ),
@@ -234,6 +255,11 @@ fn error_mapping() -> Value {
                 candidate("project", "conflict", "旧修订，即使同值"),
                 candidate("chat", "stale", "expectedRevision 与当前状态不符"),
                 candidate("coordination", "stale", "旧窗口"),
+                candidate("delivery", "RevisionConflict", "旧点修订"),
+                candidate("delivery", "Stale", "旧版本"),
+                candidate("delivery", "WrongEvidence", "依据错版"),
+                candidate("files", "stale", "版本漂移"),
+                candidate("execution", "stale", "预期修订过期（演练脚本）"),
             ],
             "project 的 conflict 与 chat、coordination 的 stale 同指旧修订；与 request_mismatch 行合看可见两组候选语义互换，映射以含义为准，不按名字合并。",
         ),
@@ -245,6 +271,8 @@ fn error_mapping() -> Value {
                 candidate("project", "reused", "同号换内容"),
                 candidate("chat", "conflict", "同号变参"),
                 candidate("coordination", "conflict", "同号换参"),
+                candidate("files", "conflict", "同号换输入"),
+                candidate("events", "conflict", "同号异参"),
             ],
             "project 的 reused 与 chat、coordination 的 conflict 同指同号换参，与 revision_mismatch 行语义互换。",
         ),
@@ -252,22 +280,42 @@ fn error_mapping() -> Value {
             code::AUTHORIZATION_EXPIRED,
             &[],
             &["Expired"],
-            vec![candidate("coordination", "expired", "许可失效")],
+            vec![
+                candidate("coordination", "expired", "许可失效"),
+                candidate("project", "expired", "许可过期"),
+            ],
             "",
         ),
         row(
             code::AUTHORIZATION_WITHDRAWN,
             &[],
             &["Revoked"],
-            vec![candidate("files", "revoked", "来源已撤回")],
+            vec![
+                candidate("files", "revoked", "来源已撤回"),
+                candidate("project", "revoked", "授权或来源撤回"),
+            ],
             "",
         ),
-        row(code::AUTHORIZATION_SPENT, &[], &[], vec![], "单次许可已核销，无候选名。"),
+        row(
+            code::AUTHORIZATION_SPENT,
+            &[],
+            &[],
+            vec![
+                candidate("execution", "spent", "单次许可已被原尝试核销（rehearsal.py:86，test_execution.py:89 断言）"),
+                candidate("harness", "spent", "单次许可已被原尝试核销（rehearsal.py:176，test_harness.py:204 断言）"),
+            ],
+            "spent 在 execution 与 harness 的已评审演练脚本中同指许可已耗，语义与作者代码核实一致。",
+        ),
         row(
             code::WRITE_LOCK_HELD,
             &["locked"],
             &["Busy"],
-            vec![candidate("coordination", "busy", "资源占用")],
+            vec![
+                candidate("coordination", "busy", "资源占用"),
+                candidate("files", "busy", "范围重叠或无法排除占用"),
+                candidate("execution", "busy", "写权占用（演练脚本）"),
+                candidate("harness", "busy", "写权占用（演练脚本）"),
+            ],
             "",
         ),
         row(
@@ -288,6 +336,8 @@ fn error_mapping() -> Value {
                 candidate("chat", "unknown", "可能已发，结果未知"),
                 candidate("coordination", "unknown", "传输中断结果未知"),
                 candidate("files", "unknown", "证据不足按未知"),
+                candidate("project", "interrupted", "提交中断，先查原结果"),
+                candidate("project", "unknown", "提交结果未知"),
             ],
             "结果未知禁止自动重发，只允许在有效读取条件下核对原尝试。",
         ),
@@ -299,16 +349,26 @@ fn error_mapping() -> Value {
                 candidate("chat", "unavailable", "持久化失败"),
                 candidate("files", "unavailable", "来源暂时无法核实"),
                 candidate("project", "unavailable", "来源暂时无法核实"),
+                candidate("delivery", "Unavailable", "来源不可用"),
             ],
             "unavailable 在 chat 指写入持久化失败、在 files/project 指来源状态，两义保留在候选层；线上按场景选择本码或 session_unavailable。",
         ),
     ];
     serde_json::json!({
         "policy": "canonical 蛇形码是唯一线上错误码；core Outcome 名只作内部判定，永不作为 IPC 错误码；v1 字符串在 v1 线原样保留；候选域名仅登记映射来源。",
+        "coverage": "rows 与 nonErrorCandidates 穷尽覆盖八域已评审 README 点名的候选错误与结果类别（chat README 写权一节、coordination README 去重一段、project README 提示类别表、files README 动作表与并发恢复段、delivery README RegisterDelivery/RecordDecision/重验段、events README 游标段、execution/harness README 及演练脚本的 spent/busy/stale）。对象状态（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked）由各对象 states 文档承载，不是错误；chat 的 not-sent 是内部结果 NotSent；模拟器 rehearsal 脚本其余返回值（saved、created、existing、waiting、blocked、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。",
         "outcomeNames": ["Denied", "Conflict", "Revoked", "Expired", "Stale", "Busy", "NotSent", "Unknown", "Accepted"],
         "resultOnlyOutcomes": ["NotSent", "Accepted"],
         "v1Only": ["hide"],
         "rows": rows,
+        "nonErrorCandidates": [
+            {"domain": "events", "name": "reset", "kind": "lifecycle", "meaning": "游标过期、快照丢失或无法证明连续，触发重建，不是错误"},
+            {"domain": "events", "name": "closed", "kind": "lifecycle", "meaning": "订阅终态，旧句柄不能重开"},
+            {"domain": "project", "name": "basis", "kind": "waiting", "meaning": "依据缺口，展示可见缺口，不派工"},
+            {"domain": "project", "name": "paused", "kind": "waiting", "meaning": "暂停，等待条件满足"},
+            {"domain": "project", "name": "blocked", "kind": "waiting", "meaning": "等待条件，不替人判断"},
+            {"domain": "chat", "name": "blocked", "kind": "waiting", "meaning": "前置未获准，未启动"},
+        ],
     })
 }
 
@@ -325,6 +385,8 @@ fn event_envelope() -> Value {
         "deviations": [
             {"domain": "events", "events": ["ViewChanged"], "issue": "身份字段为 id 而非 eventId，与其余七域不一致", "status": "适配未决：镜像保留设计稿字段，不改 design"},
             {"domain": "chat", "events": ["ChatChanged", "MessageSaved", "CheckpointSaved"], "issue": "无时间戳字段", "status": "适配未决：按 revision 排序，不得编造时间"},
+            {"domain": "harness", "events": ["HarnessCapabilitiesChanged", "SessionBound", "SessionAvailabilityChanged"], "issue": "无时间戳字段", "status": "适配未决：按 revision 排序，不得编造时间"},
+            {"domain": "project", "events": ["GoalCreated", "ProjectChanged", "TaskChanged"], "issue": "无时间戳字段", "status": "适配未决：按 revision 排序，不得编造时间"},
             {"domain": "coordination", "events": ["ParticipantChanged", "DirectorChanged", "CoordinationChanged", "InvitationChanged"], "issue": "时间戳字段为 at", "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"},
             {"domain": "files", "events": ["SourceChanged", "MaterialVersionObserved", "ReferenceChanged", "LocationChanged", "GitObserved"], "issue": "时间戳字段为 at", "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"},
             {"domain": "project", "events": ["TaskLinkChanged"], "issue": "时间戳字段为 at", "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"},
@@ -401,7 +463,9 @@ pub struct Refusal {
 
 /// Negotiation outcome. `verdict` is one of accepted, read_only, rejected.
 /// Read-only downgrade never implies write or execute rights; an unknown
-/// required capability is always rejected rather than guessed.
+/// required capability is always rejected rather than guessed. In a read-only
+/// verdict `granted` contains only read-safe capabilities (read and
+/// external_read), so consumers can rely on the verdict alone.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApiWelcome {
@@ -458,10 +522,29 @@ pub fn supported_all() -> Vec<String> {
         .collect()
 }
 
+/// A permission is read-safe when exercising it cannot mutate business facts
+/// or cause external side effects: plain read, plus external_read which the
+/// contract restricts to paths proven free of execution side effects. Write,
+/// approve, execute and disclose are never read-safe.
+fn permission_is_read_safe(permission: &str) -> bool {
+    matches!(permission, "read" | "external_read")
+}
+
+fn capability_is_read_safe(capability: &str) -> bool {
+    capability
+        .rsplit('.')
+        .next()
+        .map(permission_is_read_safe)
+        .unwrap_or(false)
+}
+
 /// Version and capability negotiation. Missing known read capabilities or
 /// unknown required capabilities reject the session; missing known write-like
 /// capabilities downgrade to read-only. Optional capabilities are never
-/// refused, only excluded from the granted set.
+/// refused, only excluded from the granted set. A read-only verdict grants
+/// only read-safe capabilities: write, approve, execute and disclose are
+/// withheld even when supported, so the granted set can never contradict the
+/// verdict.
 pub fn negotiate(hello: &ApiHello, supported: &[String]) -> ApiWelcome {
     let protocol = hello
         .versions
@@ -508,13 +591,6 @@ pub fn negotiate(hello: &ApiHello, supported: &[String]) -> ApiWelcome {
             },
         });
     }
-    let granted: Vec<String> = hello
-        .required
-        .iter()
-        .chain(hello.optional.iter())
-        .filter(|c| supported.contains(*c))
-        .cloned()
-        .collect();
     let verdict = if refused.is_empty() {
         VERDICT_ACCEPTED
     } else if rejected {
@@ -522,6 +598,14 @@ pub fn negotiate(hello: &ApiHello, supported: &[String]) -> ApiWelcome {
     } else {
         VERDICT_READ_ONLY
     };
+    let granted: Vec<String> = hello
+        .required
+        .iter()
+        .chain(hello.optional.iter())
+        .filter(|c| supported.contains(*c))
+        .filter(|c| verdict != VERDICT_READ_ONLY || capability_is_read_safe(c))
+        .cloned()
+        .collect();
     ApiWelcome {
         protocol,
         verdict: verdict.to_string(),
@@ -552,7 +636,15 @@ fn find_action(name: &str) -> Option<(String, Map<String, Value>)> {
 fn scalar_ok(ty: &str, value: &Value) -> bool {
     match ty {
         "String" => value.is_string(),
-        "i64" => value.is_i64() || value.is_u64(),
+        // Match serde's i64 decoding: unsigned JSON numbers above i64::MAX
+        // fail to deserialize into the Rust records, so reject them here too.
+        "i64" => {
+            value.is_i64()
+                || value
+                    .as_u64()
+                    .map(|u| u <= i64::MAX as u64)
+                    .unwrap_or(false)
+        }
         "bool" => value.is_boolean(),
         "f64" => value.is_number(),
         _ => false,
@@ -599,6 +691,18 @@ pub fn check_action(
     })?;
     let permission = entry["permission"].as_str().unwrap_or_default().to_string();
     let capability = format!("{domain}.{permission}");
+    // Defense in depth: a read-only verdict forbids every mutating action no
+    // matter what the granted list says, so a polluted or stale granted list
+    // can never reopen writes. Local reads and proven side-effect-free
+    // external reads stay available.
+    if welcome.verdict == VERDICT_READ_ONLY && !permission_is_read_safe(&permission) {
+        return Err(ApiError::new(
+            code::READ_ONLY,
+            format!("协商结果为只读，{action} 需要 {capability}。"),
+            Some(action.to_string()),
+            &["仅使用已授予的只读能力", "保留草稿"],
+        ));
+    }
     if !welcome.granted.contains(&capability) {
         let (err_code, reason) = if welcome.verdict == VERDICT_READ_ONLY {
             (
@@ -642,7 +746,9 @@ pub fn check_action(
         let required = !ty.starts_with("Option<");
         match payload.get(field) {
             None if required => {
-                let err_code = if field.ends_with("Id") {
+                // requestId is a dedup parameter, not a target reference:
+                // report it as a contract error, never as a missing target.
+                let err_code = if field.ends_with("Id") && field != "requestId" {
                     code::TARGET_MISSING
                 } else {
                     code::INVALID
@@ -656,7 +762,7 @@ pub fn check_action(
             }
             None => {}
             Some(value) if !value_ok(ty, value) => {
-                let err_code = if field.ends_with("Id") {
+                let err_code = if field.ends_with("Id") && field != "requestId" {
                     code::TARGET_MISMATCH
                 } else {
                     code::INVALID

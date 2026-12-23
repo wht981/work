@@ -637,3 +637,373 @@ fn read_only_degradation_is_observable_in_types() {
         "read-only degradation must list the actions still allowed"
     );
 }
+
+fn save_message_payload() -> Value {
+    json!({
+        "requestId": "K9",
+        "chatId": "chat-1",
+        "expectedRevision": 2,
+        "text": "原话",
+        "referenceIds": [],
+        "targetId": null,
+        "draftRevision": null,
+    })
+}
+
+#[test]
+fn read_only_verdict_never_grants_mutating_capabilities() {
+    let supported: Vec<String> = supported_all()
+        .into_iter()
+        .filter(|c| c != "execution.execute")
+        .collect();
+    let request = hello(
+        &["chat.read", "execution.read", "execution.execute"],
+        &["chat.write", "execution.external_read"],
+    );
+    let welcome = negotiate(&request, &supported);
+    assert_eq!(welcome.verdict, VERDICT_READ_ONLY);
+    for capability in &welcome.granted {
+        let permission = capability.rsplit('.').next().unwrap();
+        assert!(
+            matches!(permission, "read" | "external_read"),
+            "read-only verdict granted mutating capability {capability}"
+        );
+    }
+    assert!(welcome.granted.contains(&"chat.read".to_string()));
+    assert!(welcome.granted.contains(&"execution.read".to_string()));
+    assert!(welcome
+        .granted
+        .contains(&"execution.external_read".to_string()));
+    assert!(!welcome.granted.contains(&"chat.write".to_string()));
+
+    // Writes and executes are rejected even though chat.write is supported.
+    let error = check_action(&welcome, "SaveMessage", &save_message_payload()).unwrap_err();
+    assert_eq!(error.code, code::READ_ONLY);
+    let error = check_action(
+        &welcome,
+        "SubmitRun",
+        &json!({"requestId": "K1", "expectedRevision": 3, "scopeId": "s"}),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, code::READ_ONLY);
+
+    // Local reads and proven side-effect-free external reads stay available.
+    check_action(
+        &welcome,
+        "ReconcileRun",
+        &json!({"requestId": "K2", "expectedRevision": 1, "runId": "run-1"}),
+    )
+    .unwrap();
+
+    // A polluted granted list cannot reopen writes under a read-only verdict.
+    let mut polluted = welcome.clone();
+    polluted.granted.push("chat.write".to_string());
+    let error = check_action(&polluted, "SaveMessage", &save_message_payload()).unwrap_err();
+    assert_eq!(error.code, code::READ_ONLY);
+}
+
+#[test]
+fn accepted_negotiation_still_allows_writes() {
+    let welcome = negotiate(&hello(&["chat.read", "chat.write"], &[]), &supported_all());
+    assert_eq!(welcome.verdict, VERDICT_ACCEPTED);
+    let grant = check_action(&welcome, "SaveMessage", &save_message_payload()).unwrap();
+    assert_eq!(grant.domain, "chat");
+    assert_eq!(grant.capability, "chat.write");
+}
+
+#[test]
+fn event_envelope_deviations_are_complete_both_ways() {
+    let descriptor = descriptor();
+    let timestamps = ["occurredAt", "at", "recordedAt"];
+    let mut must_list = BTreeSet::new();
+    let mut canonical_deviants = BTreeSet::new();
+    for (domain, manifest) in descriptor["domains"].as_object().unwrap() {
+        for (name, event) in manifest["events"].as_object().unwrap() {
+            let fields = event["fields"].as_object().unwrap();
+            let has_timestamp = timestamps.iter().any(|f| fields.contains_key(*f));
+            let has_canonical_id = fields.contains_key("eventId");
+            if !has_timestamp || !has_canonical_id {
+                must_list.insert(format!("{domain}.{name}"));
+            }
+            if !has_canonical_id || !fields.contains_key("occurredAt") {
+                canonical_deviants.insert(format!("{domain}.{name}"));
+            }
+        }
+    }
+    let mut listed = BTreeSet::new();
+    for deviation in descriptor["eventEnvelope"]["deviations"]
+        .as_array()
+        .unwrap()
+    {
+        let domain = deviation["domain"].as_str().unwrap();
+        for event in deviation["events"].as_array().unwrap() {
+            listed.insert(format!("{domain}.{}", event.as_str().unwrap()));
+        }
+    }
+    for missing in must_list.difference(&listed) {
+        panic!("event {missing} deviates from the envelope but is not listed");
+    }
+    for extra in listed.difference(&canonical_deviants) {
+        panic!("event {extra} is listed but matches the canonical envelope");
+    }
+    // The six events found in review are covered explicitly.
+    for expected in [
+        "harness.HarnessCapabilitiesChanged",
+        "harness.SessionBound",
+        "harness.SessionAvailabilityChanged",
+        "project.GoalCreated",
+        "project.ProjectChanged",
+        "project.TaskChanged",
+    ] {
+        assert!(listed.contains(expected), "{expected} not in deviations");
+    }
+}
+
+/// Candidate vocabulary collected from the reviewed domain READMEs (chat 写权
+/// 一节, coordination 去重一段, project 提示类别表, files 动作表与并发恢复段,
+/// delivery RegisterDelivery/RecordDecision/重验段, events 游标段) and the
+/// execution/harness rehearsal scripts. Each entry must be classified exactly
+/// once: mapped to a canonical error code, listed as a non-error candidate,
+/// kept as a desktop v1 string, or documented as an internal result.
+const README_CANDIDATES: &[(&str, &str, &str)] = &[
+    // (domain, name, expected) — expected is "code:<canonical>", "non_error",
+    // "internal" or "v1".
+    ("chat", "conflict", "code:request_mismatch"),
+    ("chat", "stale", "code:revision_mismatch"),
+    ("chat", "invalid", "code:invalid"),
+    ("chat", "unavailable", "code:temporarily_unavailable"),
+    ("chat", "denied", "code:not_permitted"),
+    ("chat", "unknown", "code:outcome_uncertain"),
+    ("chat", "blocked", "non_error"),
+    ("chat", "not-sent", "internal"),
+    ("coordination", "conflict", "code:request_mismatch"),
+    ("coordination", "stale", "code:revision_mismatch"),
+    ("coordination", "denied", "code:not_permitted"),
+    ("coordination", "clarify", "code:target_mismatch"),
+    ("coordination", "expired", "code:authorization_expired"),
+    ("coordination", "busy", "code:write_lock_held"),
+    ("coordination", "unknown", "code:outcome_uncertain"),
+    ("project", "reused", "code:request_mismatch"),
+    ("project", "conflict", "code:revision_mismatch"),
+    ("project", "invalid", "code:invalid"),
+    ("project", "cycle", "code:invalid"),
+    ("project", "ambiguous", "code:target_mismatch"),
+    ("project", "denied", "code:not_permitted"),
+    ("project", "expired", "code:authorization_expired"),
+    ("project", "revoked", "code:authorization_withdrawn"),
+    ("project", "unavailable", "code:temporarily_unavailable"),
+    ("project", "interrupted", "code:outcome_uncertain"),
+    ("project", "unknown", "code:outcome_uncertain"),
+    ("project", "basis", "non_error"),
+    ("project", "paused", "non_error"),
+    ("project", "blocked", "non_error"),
+    ("files", "range", "code:target_mismatch"),
+    ("files", "stale", "code:revision_mismatch"),
+    ("files", "clarify", "code:target_mismatch"),
+    ("files", "unavailable", "code:temporarily_unavailable"),
+    ("files", "denied", "code:not_permitted"),
+    ("files", "conflict", "code:request_mismatch"),
+    ("files", "busy", "code:write_lock_held"),
+    ("files", "unknown", "code:outcome_uncertain"),
+    ("files", "revoked", "code:authorization_withdrawn"),
+    ("delivery", "SourceConflict", "code:target_mismatch"),
+    ("delivery", "Clarify", "code:target_mismatch"),
+    ("delivery", "WrongEvidence", "code:revision_mismatch"),
+    ("delivery", "CorrectionRequired", "code:invalid"),
+    ("delivery", "NoSupport", "code:invalid"),
+    ("delivery", "ExplainDisagreement", "code:invalid"),
+    ("delivery", "RevisionConflict", "code:revision_mismatch"),
+    ("delivery", "Stale", "code:revision_mismatch"),
+    ("delivery", "Unavailable", "code:temporarily_unavailable"),
+    ("delivery", "Unsupported", "code:invalid"),
+    ("harness", "unavailable", "code:session_unavailable"),
+    ("harness", "conflict", "code:session_unavailable"),
+    ("harness", "spent", "code:authorization_spent"),
+    ("harness", "busy", "code:write_lock_held"),
+    ("execution", "spent", "code:authorization_spent"),
+    ("execution", "busy", "code:write_lock_held"),
+    ("execution", "stale", "code:revision_mismatch"),
+    ("events", "invalid", "code:invalid"),
+    ("events", "conflict", "code:request_mismatch"),
+    ("events", "denied", "code:not_permitted"),
+    ("events", "unsupported", "code:unsupported_version"),
+    ("events", "reset", "non_error"),
+    ("events", "closed", "non_error"),
+];
+
+#[test]
+fn candidate_vocabulary_is_exhaustively_classified() {
+    let mapping = &descriptor()["errorMapping"];
+    let rows = mapping["rows"].as_array().unwrap();
+    let non_error = mapping["nonErrorCandidates"].as_array().unwrap();
+    let mut classified = BTreeSet::new();
+    for (domain, name, expected) in README_CANDIDATES {
+        let key = format!("{domain}.{name}");
+        classified.insert(key.clone());
+        match *expected {
+            "non_error" => {
+                assert!(
+                    non_error
+                        .iter()
+                        .any(|c| c["domain"].as_str().unwrap() == *domain
+                            && c["name"].as_str().unwrap() == *name),
+                    "{key} missing from nonErrorCandidates"
+                );
+                assert!(
+                    !rows
+                        .iter()
+                        .any(|r| r["candidates"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|c| c["domain"].as_str().unwrap() == *domain
+                                && c["name"].as_str().unwrap() == *name)),
+                    "{key} is a non-error candidate but appears in error rows"
+                );
+            }
+            "internal" => {
+                assert!(
+                    mapping["resultOnlyOutcomes"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|o| o
+                            .as_str()
+                            .unwrap()
+                            .eq_ignore_ascii_case(&name.replace('-', ""))),
+                    "{key} missing from resultOnlyOutcomes"
+                );
+            }
+            "v1" => {
+                assert!(
+                    mapping["v1Only"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v == name),
+                    "{key} missing from v1Only"
+                );
+            }
+            code => {
+                let code = code.strip_prefix("code:").unwrap();
+                let row = rows
+                    .iter()
+                    .find(|r| r["code"].as_str().unwrap() == code)
+                    .unwrap_or_else(|| panic!("missing row {code}"));
+                assert!(
+                    row["candidates"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c["domain"].as_str().unwrap() == *domain
+                            && c["name"].as_str().unwrap() == *name),
+                    "{key} not registered under {code}"
+                );
+            }
+        }
+    }
+    // Reverse: every registered candidate must come from the reviewed sources.
+    for row in rows {
+        for candidate in row["candidates"].as_array().unwrap() {
+            let key = format!(
+                "{}.{}",
+                candidate["domain"].as_str().unwrap(),
+                candidate["name"].as_str().unwrap()
+            );
+            assert!(classified.contains(&key), "unreviewed candidate {key}");
+        }
+    }
+    for candidate in non_error {
+        let key = format!(
+            "{}.{}",
+            candidate["domain"].as_str().unwrap(),
+            candidate["name"].as_str().unwrap()
+        );
+        assert!(classified.contains(&key), "unreviewed candidate {key}");
+    }
+}
+
+#[test]
+fn review_flagged_names_are_registered() {
+    let rows = descriptor()["errorMapping"]["rows"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let has = |code: &str, domain: &str, name: &str| {
+        rows.iter()
+            .find(|r| r["code"].as_str().unwrap() == code)
+            .unwrap_or_else(|| panic!("missing row {code}"))["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["domain"].as_str().unwrap() == domain && c["name"].as_str().unwrap() == name)
+    };
+    assert!(has(code::AUTHORIZATION_SPENT, "execution", "spent"));
+    assert!(has(code::AUTHORIZATION_SPENT, "harness", "spent"));
+    assert!(has(code::REVISION_MISMATCH, "delivery", "WrongEvidence"));
+    assert!(has(code::REVISION_MISMATCH, "delivery", "RevisionConflict"));
+    assert!(has(code::REVISION_MISMATCH, "delivery", "Stale"));
+    assert!(has(
+        code::TEMPORARILY_UNAVAILABLE,
+        "delivery",
+        "Unavailable"
+    ));
+    assert!(has(code::INVALID, "delivery", "Unsupported"));
+    assert!(has(code::TARGET_MISMATCH, "coordination", "clarify"));
+    assert!(has(code::UNSUPPORTED_VERSION, "events", "unsupported"));
+    let non_error = descriptor()["errorMapping"]["nonErrorCandidates"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for name in ["reset", "closed"] {
+        assert!(
+            non_error
+                .iter()
+                .any(|c| c["domain"].as_str().unwrap() == "events"
+                    && c["name"].as_str().unwrap() == name),
+            "events.{name} missing from nonErrorCandidates"
+        );
+    }
+}
+
+#[test]
+fn request_id_is_a_contract_parameter_not_a_target() {
+    let mut payload = save_message_payload();
+    payload.as_object_mut().unwrap().remove("requestId");
+    let welcome = negotiate(&hello(&["chat.read", "chat.write"], &[]), &supported_all());
+    let error = check_action(&welcome, "SaveMessage", &payload).unwrap_err();
+    assert_eq!(
+        error.code,
+        code::INVALID,
+        "missing requestId is not a target"
+    );
+    let payload = json!({
+        "requestId": 42,
+        "chatId": "chat-1",
+        "expectedRevision": 2,
+        "text": "原话",
+        "referenceIds": [],
+        "targetId": null,
+        "draftRevision": null,
+    });
+    let error = check_action(&welcome, "SaveMessage", &payload).unwrap_err();
+    assert_eq!(
+        error.code,
+        code::INVALID,
+        "mistyped requestId is not a target"
+    );
+}
+
+#[test]
+fn i64_fields_reject_values_above_i64_max() {
+    let welcome = accepted_welcome();
+    let payload =
+        |revision: Value| json!({"requestId": "K1", "expectedRevision": revision, "scopeId": "s"});
+    check_action(&welcome, "SubmitRun", &payload(json!(i64::MAX))).unwrap();
+    check_action(&welcome, "SubmitRun", &payload(json!(-1))).unwrap();
+    let error =
+        check_action(&welcome, "SubmitRun", &payload(json!(i64::MAX as u64 + 1))).unwrap_err();
+    assert_eq!(error.code, code::INVALID);
+    let error = check_action(&welcome, "SubmitRun", &payload(json!(u64::MAX))).unwrap_err();
+    assert_eq!(error.code, code::INVALID);
+}

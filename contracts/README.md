@@ -25,7 +25,7 @@
 
 ## 公共 API v0.1（独立命名空间）
 
-[Rust 源](src/api/) 按已评审的[八域候选](../design/api/domains/) 逐字段定义公共类型、错误模型与版本能力协商，与桌面 IPC v1 互不重名、互不影响。接入前先发送 ApiHello 协商，未知必需能力或不兼容版本明确拒绝，缺非读取类必需能力只读降级，详见 [ADR 0009](../engineering/decisions/0009-public-api-v01-contract.md)。
+[Rust 源](src/api/) 按已评审的[八域候选](../design/api/domains/) 逐字段定义公共类型、错误模型与版本能力协商，与桌面 IPC v1 互不重名、互不影响。接入前先发送 ApiHello 协商，未知必需能力或不兼容版本明确拒绝，缺非读取类必需能力只读降级；只读降级的 granted 只含 read 与 external_read 能力，写、批准、执行、披露动作一律拒绝。可选字段在线端可省略键（等价于显式 null），TypeScript 声明写作必填可空键。详见 [ADR 0009](../engineering/decisions/0009-public-api-v01-contract.md)。
 
 | 时机 | 执行方式 |
 | --- | --- |

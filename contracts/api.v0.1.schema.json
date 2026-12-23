@@ -2228,6 +2228,45 @@
     }
   },
   "errorMapping": {
+    "coverage": "rows 与 nonErrorCandidates 穷尽覆盖八域已评审 README 点名的候选错误与结果类别（chat README 写权一节、coordination README 去重一段、project README 提示类别表、files README 动作表与并发恢复段、delivery README RegisterDelivery/RecordDecision/重验段、events README 游标段、execution/harness README 及演练脚本的 spent/busy/stale）。对象状态（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked）由各对象 states 文档承载，不是错误；chat 的 not-sent 是内部结果 NotSent；模拟器 rehearsal 脚本其余返回值（saved、created、existing、waiting、blocked、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。",
+    "nonErrorCandidates": [
+      {
+        "domain": "events",
+        "kind": "lifecycle",
+        "meaning": "游标过期、快照丢失或无法证明连续，触发重建，不是错误",
+        "name": "reset"
+      },
+      {
+        "domain": "events",
+        "kind": "lifecycle",
+        "meaning": "订阅终态，旧句柄不能重开",
+        "name": "closed"
+      },
+      {
+        "domain": "project",
+        "kind": "waiting",
+        "meaning": "依据缺口，展示可见缺口，不派工",
+        "name": "basis"
+      },
+      {
+        "domain": "project",
+        "kind": "waiting",
+        "meaning": "暂停，等待条件满足",
+        "name": "paused"
+      },
+      {
+        "domain": "project",
+        "kind": "waiting",
+        "meaning": "等待条件，不替人判断",
+        "name": "blocked"
+      },
+      {
+        "domain": "chat",
+        "kind": "waiting",
+        "meaning": "前置未获准，未启动",
+        "name": "blocked"
+      }
+    ],
     "outcomeNames": [
       "Denied",
       "Conflict",
@@ -2273,6 +2312,26 @@
             "domain": "delivery",
             "meaning": "分歧未说明",
             "name": "ExplainDisagreement"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "不支持的状态，整批不落账",
+            "name": "Unsupported"
+          },
+          {
+            "domain": "events",
+            "meaning": "非法查询条件拒绝",
+            "name": "invalid"
+          },
+          {
+            "domain": "project",
+            "meaning": "参数或前置非法",
+            "name": "invalid"
+          },
+          {
+            "domain": "project",
+            "meaning": "前置成环，需修正参数",
+            "name": "cycle"
           }
         ],
         "code": "invalid",
@@ -2283,9 +2342,15 @@
         ]
       },
       {
-        "candidates": [],
+        "candidates": [
+          {
+            "domain": "events",
+            "meaning": "视图同步中未知版本、必要字段缺失或无法辨认操作，停止增量",
+            "name": "unsupported"
+          }
+        ],
         "code": "unsupported_version",
-        "note": "协商阶段拒绝，先于目录校验。",
+        "note": "协商阶段拒绝先于目录校验；events 的 unsupported 是同步过程中的同类拒绝。",
         "outcomes": [],
         "v1": []
       },
@@ -2328,6 +2393,26 @@
             "domain": "delivery",
             "meaning": "版本不唯一或来源含糊，需澄清",
             "name": "Clarify"
+          },
+          {
+            "domain": "coordination",
+            "meaning": "引用缺失或歧义需澄清",
+            "name": "clarify"
+          },
+          {
+            "domain": "files",
+            "meaning": "位置候选需选择",
+            "name": "clarify"
+          },
+          {
+            "domain": "files",
+            "meaning": "选定范围失效需重选",
+            "name": "range"
+          },
+          {
+            "domain": "project",
+            "meaning": "目标歧义需明确",
+            "name": "ambiguous"
           }
         ],
         "code": "target_mismatch",
@@ -2345,6 +2430,21 @@
           {
             "domain": "files",
             "meaning": "越界访问",
+            "name": "denied"
+          },
+          {
+            "domain": "events",
+            "meaning": "权限过期或越权",
+            "name": "denied"
+          },
+          {
+            "domain": "project",
+            "meaning": "无权与目标不存在不提供可区分细节",
+            "name": "denied"
+          },
+          {
+            "domain": "chat",
+            "meaning": "无权不启动",
             "name": "denied"
           }
         ],
@@ -2370,6 +2470,31 @@
           {
             "domain": "coordination",
             "meaning": "旧窗口",
+            "name": "stale"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "旧点修订",
+            "name": "RevisionConflict"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "旧版本",
+            "name": "Stale"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "依据错版",
+            "name": "WrongEvidence"
+          },
+          {
+            "domain": "files",
+            "meaning": "版本漂移",
+            "name": "stale"
+          },
+          {
+            "domain": "execution",
+            "meaning": "预期修订过期（演练脚本）",
             "name": "stale"
           }
         ],
@@ -2398,6 +2523,16 @@
             "domain": "coordination",
             "meaning": "同号换参",
             "name": "conflict"
+          },
+          {
+            "domain": "files",
+            "meaning": "同号换输入",
+            "name": "conflict"
+          },
+          {
+            "domain": "events",
+            "meaning": "同号异参",
+            "name": "conflict"
           }
         ],
         "code": "request_mismatch",
@@ -2412,6 +2547,11 @@
           {
             "domain": "coordination",
             "meaning": "许可失效",
+            "name": "expired"
+          },
+          {
+            "domain": "project",
+            "meaning": "许可过期",
             "name": "expired"
           }
         ],
@@ -2428,6 +2568,11 @@
             "domain": "files",
             "meaning": "来源已撤回",
             "name": "revoked"
+          },
+          {
+            "domain": "project",
+            "meaning": "授权或来源撤回",
+            "name": "revoked"
           }
         ],
         "code": "authorization_withdrawn",
@@ -2438,9 +2583,20 @@
         "v1": []
       },
       {
-        "candidates": [],
+        "candidates": [
+          {
+            "domain": "execution",
+            "meaning": "单次许可已被原尝试核销（rehearsal.py:86，test_execution.py:89 断言）",
+            "name": "spent"
+          },
+          {
+            "domain": "harness",
+            "meaning": "单次许可已被原尝试核销（rehearsal.py:176，test_harness.py:204 断言）",
+            "name": "spent"
+          }
+        ],
         "code": "authorization_spent",
-        "note": "单次许可已核销，无候选名。",
+        "note": "spent 在 execution 与 harness 的已评审演练脚本中同指许可已耗，语义与作者代码核实一致。",
         "outcomes": [],
         "v1": []
       },
@@ -2449,6 +2605,21 @@
           {
             "domain": "coordination",
             "meaning": "资源占用",
+            "name": "busy"
+          },
+          {
+            "domain": "files",
+            "meaning": "范围重叠或无法排除占用",
+            "name": "busy"
+          },
+          {
+            "domain": "execution",
+            "meaning": "写权占用（演练脚本）",
+            "name": "busy"
+          },
+          {
+            "domain": "harness",
+            "meaning": "写权占用（演练脚本）",
             "name": "busy"
           }
         ],
@@ -2495,6 +2666,16 @@
             "domain": "files",
             "meaning": "证据不足按未知",
             "name": "unknown"
+          },
+          {
+            "domain": "project",
+            "meaning": "提交中断，先查原结果",
+            "name": "interrupted"
+          },
+          {
+            "domain": "project",
+            "meaning": "提交结果未知",
+            "name": "unknown"
           }
         ],
         "code": "outcome_uncertain",
@@ -2520,6 +2701,11 @@
             "domain": "project",
             "meaning": "来源暂时无法核实",
             "name": "unavailable"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "来源不可用",
+            "name": "Unavailable"
           }
         ],
         "code": "temporarily_unavailable",
@@ -2701,6 +2887,26 @@
           "ChatChanged",
           "MessageSaved",
           "CheckpointSaved"
+        ],
+        "issue": "无时间戳字段",
+        "status": "适配未决：按 revision 排序，不得编造时间"
+      },
+      {
+        "domain": "harness",
+        "events": [
+          "HarnessCapabilitiesChanged",
+          "SessionBound",
+          "SessionAvailabilityChanged"
+        ],
+        "issue": "无时间戳字段",
+        "status": "适配未决：按 revision 排序，不得编造时间"
+      },
+      {
+        "domain": "project",
+        "events": [
+          "GoalCreated",
+          "ProjectChanged",
+          "TaskChanged"
         ],
         "issue": "无时间戳字段",
         "status": "适配未决：按 revision 排序，不得编造时间"

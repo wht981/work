@@ -59,7 +59,7 @@ function renderReference(schema) {
     "",
     "由 [Rust 契约](src/api/) 自动生成。修改源定义后运行 `node contracts/api.generate.cjs --write`。请勿手改本文件。",
     "",
-    "本命名空间与[桌面 IPC v1](API.md) 相互独立。客户端先发送 ApiHello 协商版本与能力：无共同版本或必需能力未知时拒绝，缺非读取类必需能力时只读降级，可选能力缺失只从授予集排除。动作经目录校验后仍由核心按授权判定。错误统一为 ApiError：稳定 code、原因、适用范围和允许动作。",
+    "本命名空间与[桌面 IPC v1](API.md) 相互独立。客户端先发送 ApiHello 协商版本与能力：无共同版本或必需能力未知时拒绝，缺非读取类必需能力时只读降级，可选能力缺失只从授予集排除。只读降级（`read_only`）的 `granted` 只含 `read` 与 `external_read` 能力，写、批准、执行、披露动作无论 granted 列表内容一律拒绝。动作经目录校验后仍由核心按授权判定。错误统一为 ApiError：稳定 code、原因、适用范围和允许动作。可选字段（`Option<…>`）在线端可省略键，省略等价于显式 `null`；TypeScript 声明写作必填可空键以强制调用方作出选择，接收端两种形式等价。",
     "",
     "## 错误码",
     "",
@@ -80,7 +80,7 @@ function renderReference(schema) {
     "",
     "## 错误映射",
     "",
-    doc(schema.errorMapping.policy),
+    doc(schema.errorMapping.policy) + " " + doc(schema.errorMapping.coverage),
     "",
     "core 内部判定名（" +
       schema.errorMapping.outcomeNames.join("、") +
@@ -109,6 +109,15 @@ function renderReference(schema) {
         " | " +
         doc(r.note || "无") +
         " |",
+    ),
+    "",
+    "下列候选名是游标/订阅生命周期或等待类提示，不是错误码：",
+    "",
+    "| 候选 | 类别 | 含义 |",
+    "| --- | --- | --- |",
+    ...schema.errorMapping.nonErrorCandidates.map(
+      (c) =>
+        "| `" + c.domain + "." + c.name + "` | `" + c.kind + "` | " + doc(c.meaning) + " |",
     ),
     "",
     "## 事件信封",

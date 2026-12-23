@@ -16,6 +16,10 @@ function example() {
     ],
     errorMapping: {
       policy: "canonical 蛇形码是唯一线上错误码。",
+      coverage: "覆盖已评审 README 点名的候选。",
+      nonErrorCandidates: [
+        { domain: "events", name: "closed", kind: "lifecycle", meaning: "订阅终态。" },
+      ],
       outcomeNames: ["Denied", "Unknown"],
       resultOnlyOutcomes: ["Accepted"],
       v1Only: ["hide"],
@@ -77,6 +81,12 @@ test("wire types map to TypeScript and reject unknown types", () => {
   assert.equal(tsType("Option<Vec<i64>>"), "number[] | null")
   assert.equal(tsType("Vec<Option<String>>"), "(string | null)[]")
   assert.throws(() => tsType("HashMap"), /Unsupported wire type/)
+  assert.ok(valueMatches("Option<String>", null))
+  assert.ok(valueMatches("Option<String>", "x"))
+  assert.ok(!valueMatches("i64", 1.5))
+  assert.ok(!valueMatches("i64", Number.MAX_SAFE_INTEGER + 1))
+  assert.ok(valueMatches("Vec<Option<i64>>", [1, null]))
+  assert.ok(!valueMatches("bool", 0))
 })
 
 test("render covers types, errors, capabilities and every group", () => {
@@ -127,6 +137,26 @@ test("check is read-only, write repairs stale outputs and is idempotent", () => 
   }
 })
 
+function valueMatches(type, value) {
+  const optional = type.match(/^Option<(.+)>$/)
+  if (optional) return value === null || valueMatches(optional[1], value)
+  const vector = type.match(/^Vec<(.+)>$/)
+  if (vector)
+    return Array.isArray(value) && value.every((item) => valueMatches(vector[1], item))
+  switch (type) {
+    case "String":
+      return typeof value === "string"
+    case "i64":
+      return Number.isSafeInteger(value)
+    case "f64":
+      return typeof value === "number"
+    case "bool":
+      return typeof value === "boolean"
+    default:
+      throw Error("Unsupported wire type " + type)
+  }
+}
+
 test("checked-in v0.1 samples only use declared types and fields", () => {
   const schema = require("./api.v0.1.schema.json")
   const samples = require("./api.sample.v0.1.json")
@@ -140,5 +170,10 @@ test("checked-in v0.1 samples only use declared types and fields", () => {
     assert.ok(fields, name + " is not declared")
     for (const key of Object.keys(sample)) assert.ok(fields[key], name + "." + key + " is not declared")
     for (const key of Object.keys(fields)) assert.ok(key in sample, name + "." + key + " missing from sample")
+    for (const [key, value] of Object.entries(sample))
+      assert.ok(
+        valueMatches(fields[key], value),
+        name + "." + key + " value " + JSON.stringify(value) + " does not match " + fields[key],
+      )
   }
 })
