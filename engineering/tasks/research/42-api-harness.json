@@ -1,0 +1,15 @@
+{
+  "branch": "research/42-api-harness",
+  "issue": 42,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-d-api-harness",
+  "goal": "细化 #38 模块 08 的执行环境身份与能力、Session 归属及新建、接续、分叉，明确 #16 与 #26 的边界。",
+  "acceptance": "离线演练同名环境、换账号和旧目录迟到拒绝错接，分清查看、订阅、恢复和写权。核对成功与失败的原处、事件、调用次数、并发恢复、兼容拒绝及 C/E/H 跨域引用。",
+  "scope": [
+    "design/api/domains/harness/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
