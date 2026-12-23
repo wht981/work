@@ -1,0 +1,19 @@
+{
+  "branch": "research/41-api-chat",
+  "issue": 41,
+  "status": "ready",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-c-api-chat",
+  "goal": "为 #38 模块 04、05 设计 Chat、Message、草稿和接续点的候选接口，分清本地记录与执行权限。",
+  "acceptance": "A→B→A 后旧目录和原回执同时迟到，当前目标、反向选区和新草稿保持不变，回执只归原消息。对照 #9 十情景，离线复跑正反例并核对权限、调用次数、故障恢复及兼容降级。",
+  "scope": [
+    "design/api/domains/chat/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ],
+  "evidence": "设计提交 bc616a45b8bf4ebb43eb959ca232df063f752cce，入口 design/api/domains/chat/README.md。python3 -I -B design/api/domains/chat/check.py 及加 --sources 均通过 9 组。#9 9ab0a44 与 #38 9560bc3 十情景核对一致，同 Chat A→B→A 的 24 种乱序各发 1 查 2。额外内存变异 9 种均检出。git work api、backend、quality 通过，test 59 Python + 2 Node 通过。api --peers 8/8，D c62c0fb、E 61e87e1、F 151ec53、G 050e027、H 64d1dbc、I 4bae114、J d78fb35。42-41-chat-target-route 第 3 版由 #42 在设计提交复验通过。首次同步离线 d34c291，后核对远端 main 同版。",
+  "risks": "仅候选与内存合成演练，不验证真实发送、目录、权限隔离、原生输入法、UI 焦点、重开持久化或并发进程。无根应用，未跑应用检查、远程 CI 和正式独立审查。内容留存、清稿与未知执行接管条件待本人决定。",
+  "next": "从 README 的成功与失败路径重跑 --sources，再运行 git work api --peers 复核各域当前 SHA。最终提交重新绑定 #42 路由反馈，请原方复验。交独立审查及本人验收，#25 维持延期，不启动 P2，推送和 PR 另需授权。",
+  "compatibility": "只设计 04、05，未改正式契约或存储。v1 保留四命令，缺能力时仅本页编辑，禁发禁查。兼容核心先行，回退保留原尝试、写权和去重记录。"
+}
