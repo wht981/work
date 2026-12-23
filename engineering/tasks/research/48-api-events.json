@@ -1,0 +1,15 @@
+{
+  "branch": "research/48-api-events",
+  "issue": 48,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-j-api-events",
+  "goal": "为 #38 模块 14 设计按权限查询、订阅、增量重放和去重，让 Chat、Task 与 Director 读取同一已提交事实，保留事件产生方语义。",
+  "acceptance": "从三个入口核对同一版本与依据，离线复现断线、乱序、重复、撤权和游标过期，验证无越权、无重发或新增 Run，保留原处草稿。交付字段、动作、事件、错误、权限和兼容设计及清单、正反例与跨域检查证据。",
+  "scope": [
+    "design/api/domains/events/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
