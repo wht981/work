@@ -79,9 +79,39 @@
     }
   },
   "imports": {
-    "chat": {"Chat": {"kind": "object", "fields": {"id": "id"}}, "Message": {"kind": "object", "fields": {"id": "id", "chatId": "id"}}},
-    "execution": {"Run": {"kind": "object", "fields": {"id": "id"}}},
-    "files": {"Material": {"kind": "object", "fields": {"id": "id"}}}
+    "chat": {
+      "Chat": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "targetRevision": "integer", "targetId": "id?", "locationId": "id?",
+        "sourceChatId": "id?", "cutoffMessageId": "id?", "cutoffRevision": "integer?"
+      }},
+      "Message": {"kind": "object", "fields": {"id": "id", "chatId": "id", "revision": "integer"}},
+      "ChatTarget": {"kind": "object", "fields": {
+        "id": "id", "chatId": "id", "routeId": "id", "optionsId": "id?",
+        "botId": "id?", "botConfigVersion": "integer?", "locationId": "id?"
+      }}
+    },
+    "execution": {
+      "Run": {"kind": "object", "fields": {
+        "id": "id", "requestId": "id", "scopeId": "id", "chatId": "id?",
+        "sessionId": "id?", "harnessId": "id?", "targetVersion": "string"
+      }},
+      "ExecutionScope": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "accountId": "id", "profileId": "id",
+        "routeRef": "id", "capabilityRevision": "integer", "expiresAt": "timestamp"
+      }}
+    },
+    "files": {
+      "Material": {"kind": "object", "fields": {"id": "id", "sourceId": "id", "revision": "integer", "versionId": "id?"}},
+      "Reference": {"kind": "object", "fields": {"id": "id", "materialId": "id", "versionId": "id", "revision": "integer"}},
+      "WorkLocation": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "sourceId": "id", "sourceRevision": "integer",
+        "hostId": "id", "rootId": "id", "directoryId": "id", "scopeId": "id",
+        "repositoryId": "id?", "worktreeId": "id?", "worktreeRevision": "integer?"
+      }},
+      "Worktree": {"kind": "object", "fields": {
+        "id": "id", "revision": "integer", "registrationId": "id", "headId": "id?", "contentId": "id"
+      }}
+    }
   },
   "requires": []
 }
