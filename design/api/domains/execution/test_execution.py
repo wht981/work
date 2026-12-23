@@ -265,7 +265,7 @@ class Execution(unittest.TestCase):
             "write": ["RequestExecutionApproval", "RevokeExecutionGrant"],
             "approve": ["DecideExecutionGrant", "AnswerRunApproval"],
             "execute": ["SubmitRun", "StopRun"],
-            "external_read": ["ReconcileRun"],
+            "external_read": ["ReconcileRun", "ReconcileToolReturn"],
             "disclose": ["ReturnToolResult"],
         }.items():
             for action in actions:
@@ -309,3 +309,39 @@ class Execution(unittest.TestCase):
         self.assertFalse(c.link_review("other", c.route("T1"), "T2"))
         self.assertFalse(c.calls["return"])
         self.assertEqual(len(c.runs), 2)
+
+    def test_original_return_only_after_parent_ended(self):
+        analysis = self.review()
+        c = self.c
+        c.return_report("call", "T2", "C", True, lost=True)
+        original = c.calls["return"][0]
+        c.observe(Proof(event="end", phase="succeeded"))
+        c = c.reopen()
+        self.assertEqual(c.lookup_return("unsupported", "return-call"), "unknown")
+        self.assertFalse(c.calls["return_query"])
+        c.return_read_path = True
+        self.assertEqual(c.lookup_return("Q1", "return-call", Proof()), "unknown")
+        self.assertEqual(c.lookup_return("Q1", "return-call", original), "unknown")
+        c.read = False
+        self.assertEqual(c.lookup_return("Q2", "return-call", original), "unknown")
+        self.assertEqual(c.calls["return_query"], [original])
+        self.assertEqual(c.analyze("rule", "call", analysis, "analysis"), "blocked")
+        self.assertEqual(len(c.runs), 2)
+        self.assertFalse(c.calls["query"] or c.writers)
+        self.assertEqual(c.calls["return"], [original])
+
+    def test_return_proof_requires_original_channel_and_version(self):
+        self.review()
+        c = self.c
+        c.return_report("call", "T2", "C", True, lost=True)
+        target = c.calls["return"][0]
+        c = c.reopen()
+        c.return_read_path = True
+        new_route = (c.route("T1"), *target[1:])
+        self.assertEqual(c.lookup_return("q1", "return-call", new_route), "unknown")
+        self.assertEqual(c.lookup_return("q2", "return-call", (*target[:-1], "B")), "unknown")
+        self.assertEqual(c.lookup_return("q3", "return-call", target), "received")
+        self.assertEqual(c.lookup_return("q4", "return-call"), "received")
+        self.assertEqual(c.calls["return_query"], [target] * 3)
+        self.assertEqual(c.calls["return"], [target])
+        self.assertEqual(c.runs["T1"].state, "accepted")

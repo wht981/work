@@ -173,6 +173,12 @@
       "effect": "query",
       "permission": "external_read"
     },
+    "ReconcileToolReturn": {
+      "kind": "action",
+      "fields": {"requestId": "id", "returnId": "id", "expectedRevision": "integer"},
+      "effect": "query",
+      "permission": "external_read"
+    },
     "StopRun": {
       "kind": "action",
       "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"},

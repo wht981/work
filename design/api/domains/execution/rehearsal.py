@@ -50,8 +50,9 @@ class Core:
         self.submissions, self.runs, self.writers, self.events = {}, {}, {}, {}
         self.queries, self.stops, self.pending, self.resolved = {}, set(), set(), set()
         self.waiting, self.returns, self.rules = {}, {}, {}
-        self.review_calls = {}
-        self.calls = {key: [] for key in ("acquire", "start", "send", "query", "answer", "stop", "return")}
+        self.review_calls, self.return_targets = {}, {}
+        self.return_read_path = False
+        self.calls = {key: [] for key in ("acquire", "start", "send", "query", "answer", "stop", "return", "return_query")}
 
     def reopen(self):
         # Restore the last recorded facts, including deduplication keys, without a pump.
@@ -219,10 +220,29 @@ class Core:
                 or source.scope.version != version or version != self.version):
             return False
         self.returns[call] = "unknown"
-        self.calls["return"].append((route, call, review, version))
+        target = (route, call, review, version)
+        self.return_targets["return-" + call] = target
+        self.calls["return"].append(target)
         if not lost:
             self.returns[call] = "received"
         return True
+
+    def lookup_return(self, key, return_id, proof=None, expected=1):
+        # One fixed delivery per review in this fixture. A Run receipt cannot stand in for this tuple.
+        target = self.return_targets.get(return_id)
+        if not target:
+            return "missing"
+        call = target[1]
+        request = ("return", return_id, expected)
+        if key in self.submissions or (key in self.queries and self.queries[key] != request):
+            return "conflict"
+        if (self.returns[call] == "unknown" and expected == 1 and key not in self.queries
+                and self.live() and self.read and self.return_read_path):
+            self.queries[key] = request
+            self.calls["return_query"].append(target)
+            if proof == target:
+                self.returns[call] = "received"
+        return self.returns[call]
 
     def analyze(self, trigger, call, scope, permit, disclosed=True):
         # All triggers in this example refer to the same verified report and original call.
