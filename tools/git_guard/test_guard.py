@@ -83,7 +83,7 @@ class GitPolicy(unittest.TestCase):
         return self.git("-C", "upstream", "rev-parse", "HEAD")
 
     def test_linked_worktree_uses_main_without_touching_files(self):
-        self.git("worktree", "add", "-q", "-b", "feature/42-sync", "other worktree", "main")
+        self.git("worktree", "add", "-q", "-b", "feature/942-sync", "other worktree", "main")
         child = self.repo / "other worktree"
         def other(*args, **kwargs):
             return self.git("-C", str(child), *args, **kwargs)
@@ -274,7 +274,7 @@ exec git-upload-pack "$@"
         self.assertIn(old, self.git("work", "doctor"))
 
     def test_actual_hook_updates_without_switching_task(self):
-        self.git("switch", "-c", "feature/42-sync")
+        self.git("switch", "-c", "feature/942-sync")
         self.task("ui/")
         self.stage("ui/view")
         quiet = (self.repo / "tools/git_guard/quiet.py").read_text()
@@ -288,11 +288,11 @@ exec git-upload-pack "$@"
         (root / "engineering/GIT.md").write_text("tampered")
         self.git("work", "doctor", error="内容不符")
         self.git("work", "sync", "--offline", error="内容不符")
-        self.git("switch", "-c", "feature/42-old")
+        self.git("switch", "-c", "feature/942-old")
         self.guard("install", error="仅允许")
 
     def test_quiet_hook_checks_index_before_worktree(self):
-        self.git("switch", "-c", "feature/42-quiet")
+        self.git("switch", "-c", "feature/942-quiet")
         self.task("ui/")
         import json
         cases = json.loads(Path(GUARD).with_name("quiet-cases.json").read_text())
@@ -303,7 +303,7 @@ exec git-upload-pack "$@"
         self.stage(path, "safe")
         (self.repo / path).write_text(bad)
         self.git("commit", "-m", "test: hidden")
-        self.guard("range", "feature/42-quiet", "main", "HEAD")
+        self.guard("range", "feature/942-quiet", "main", "HEAD")
 
     def test_main_and_detached(self):
         self.git("commit", "--allow-empty", "-m", "chore: forbidden", error="禁止在 main")
@@ -311,6 +311,43 @@ exec git-upload-pack "$@"
         self.git("commit", "--allow-empty", "-m", "chore: detached", error="detached HEAD")
         self.git("switch", "-c", "p0/wrong")
         self.git("commit", "--allow-empty", "-m", "chore: spelling", error="禁止在 p0/wrong")
+
+    def test_api_index_range_and_peers(self):
+        import json
+        from test_api_domains import declaration
+        from api_domains import BRANCHES, ROOT
+        branch = next(b for b, d in BRANCHES.items() if d == "chat")
+        self.git("switch", "-c", branch)
+        self.task(ready=False)
+        path = ROOT + "chat/contract.json"
+        valid = json.dumps(declaration("chat", "execution"))
+        self.stage(path, "{}")
+        (self.repo / path).write_text(valid)
+        self.git("commit", "-m", "docs: invalid index", error="清单结构")
+        self.git("add", "--", path)
+        self.git("work", "lifecycle", "finish", "--evidence", "ok", "--risks", "draft", "--next", "review")
+        self.git("add", "--", "engineering/tasks")
+        self.git("commit", "-qm", "docs: chat")
+        (self.repo / path).write_text("{}")
+        self.guard("range", branch, "main", "HEAD")
+        self.git("work", "api", error="清单结构")
+        (self.repo / path).write_text(valid)
+        self.assertIn("待对照", self.git("work", "api", "--peers"))
+        self.git("work", "api", "--complete", error="全域核对")
+        peer = next(b for b, d in BRANCHES.items() if d == "execution")
+        self.git("switch", "-c", peer, "main")
+        self.task(ready=False)
+        other = declaration("execution", "chat")
+        other["exports"]["Run"]["fields"]["id"] = "integer"
+        self.stage(ROOT + "execution/contract.json", json.dumps(other))
+        self.git("commit", "-qm", "docs: execution")
+        self.git("work", "api", "--peers", error="fields.id")
+        self.git("work", "lifecycle", "finish", "--evidence", "test", "--risks", "draft",
+                 "--next", "check", error="fields.id")
+        self.git("switch", branch)
+        self.git("work", "api", "--peers", error="fields.id")
+        self.git("switch", "-c", "research/999-test", "main")
+        self.task(ROOT + "chat/", error="对应工单")
 
     def test_backend_reads_index_and_committed_blobs(self):
         self.git("switch", "-qc", "feature/14-return-to-reading")
@@ -339,7 +376,7 @@ exec git-upload-pack "$@"
         self.git("commit", "-m", "test: rename", error="越界")
 
     def test_secret_and_subject(self):
-        self.git("switch", "-c", "feature/42-test")
+        self.git("switch", "-c", "feature/942-test")
         self.task("note", ".env.local")
         self.stage("note", "ghp_" + "x" * 40)
         self.git("commit", "-m", "feat: bad", error="令牌")
@@ -379,20 +416,20 @@ exec git-upload-pack "$@"
     def test_issue_hook_binds_all_commits(self):
         self.git("switch", "-c", "feature/no-number")
         self.git("commit", "--allow-empty", "-m", "feat: invalid", error="禁止在")
-        self.git("switch", "-c", "feature/42-editor")
+        self.git("switch", "-c", "feature/942-editor")
         self.task("ui/")
         self.stage("ui/app")
-        self.git("commit", "-m", "feat: wrong", "-m", "Refs #24", error="Refs #42")
-        self.git("commit", "-m", "feat: premature", "-m", "Fixes #42", error="只能引用")
+        self.git("commit", "-m", "feat: wrong", "-m", "Refs #24", error="Refs #942")
+        self.git("commit", "-m", "feat: premature", "-m", "Fixes #942", error="只能引用")
         self.git("commit", "-m", "feat: correct")
-        self.assertEqual(self.git("log", "-1", "--format=%B"), "feat: correct\n\nRefs #42")
+        self.assertEqual(self.git("log", "-1", "--format=%B"), "feat: correct\n\nRefs #942")
         self.stage("ui/next")
-        self.git("commit", "-m", "test: manual", "-m", "Refs #42")
-        self.assertEqual(self.git("log", "-1", "--format=%B").count("Refs #42"), 1)
-        self.guard("range", "feature/42-editor", "main", "HEAD")
+        self.git("commit", "-m", "test: manual", "-m", "Refs #942")
+        self.assertEqual(self.git("log", "-1", "--format=%B").count("Refs #942"), 1)
+        self.guard("range", "feature/942-editor", "main", "HEAD")
 
     def test_parallel_task_syncs_unrelated_main_changes(self):
-        self.git("switch", "-c", "feature/42-sync")
+        self.git("switch", "-c", "feature/942-sync")
         self.task("ui/")
         self.stage("ui/app")
         self.git("commit", "-m", "feat: view")
@@ -405,33 +442,33 @@ exec git-upload-pack "$@"
         self.git("-C", "upstream", "push", "origin", "main")
         self.git("fetch", "origin", "main")
         self.git("merge", "--no-edit", "origin/main")
-        self.guard("range", "feature/42-sync", "origin/main", "HEAD")
+        self.guard("range", "feature/942-sync", "origin/main", "HEAD")
 
     def test_task_required_and_cross_scope(self):
-        self.git("switch", "-c", "feature/42-example")
+        self.git("switch", "-c", "feature/942-example")
         self.stage("ui/app")
         self.git("commit", "-m", "feat: no task", error="缺少")
         self.task("ui/", ready=False)
         self.git("commit", "-m", "feat: own scope")
-        self.git("push", "origin", "HEAD:feature/42-example", error="finish")
+        self.git("push", "origin", "HEAD:feature/942-example", error="finish")
         self.stage("core/other")
         self.git("commit", "-m", "fix: outside", error="任务越界")
 
     def test_policy_authorization_and_invalid_path(self):
-        self.git("switch", "-c", "chore/42-check")
+        self.git("switch", "-c", "chore/942-check")
         self.task("../", error="无效范围")
         self.task("AGENTS.md")
         self.stage("AGENTS.md")
         self.git("commit", "-m", "chore: change rules", error="authorization")
 
     def test_dependency_outside_base(self):
-        self.git("switch", "-c", "feature/42-blocked")
+        self.git("switch", "-c", "feature/942-blocked")
         self.run_cmd(sys.executable, str(Path(GUARD).with_name("lifecycle.py")), "start",
                      "--owner", "dev", "--goal", "feature", "--acceptance", "demo",
                      "--scope", "ui/", "--depends", "a"*40, error="依赖尚未进入")
 
     def test_general_branch_cannot_write_shared_files(self):
-        self.git("switch", "-c", "fix/42-test")
+        self.git("switch", "-c", "fix/942-test")
         self.stage("package.json")
         self.git("commit", "-m", "fix: deps", error="公共配置")
 

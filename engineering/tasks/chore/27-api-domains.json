@@ -1,0 +1,24 @@
+{
+  "branch": "chore/27-api-domains",
+  "issue": 27,
+  "status": "ready",
+  "base": "c7162f7a5335a5e46b7407b712974738d5403fd1",
+  "owner": "stage-names",
+  "goal": "接续 #27，将 #40 下的八项 API 设计纳入开发计划，自动核对跨领域声明与归属",
+  "acceptance": "八条线可独立领取，错域、版本漂移、声明冲突和硬依赖环会被拒绝，缺席领域待对照。主线与 CI 共用检查，#38、#13 的范围和 P2 条件不变。",
+  "scope": [
+    "tools/git_guard/",
+    "engineering/API-DESIGN.md",
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/QUALITY.md",
+    "engineering/GIT.md",
+    "README.md",
+    "AGENTS.md"
+  ],
+  "depends": [],
+  "authorization": "本人要求建立 API Epic 与八个工单、更新开发计划和协作关系，配置自动化跨领域契约检查，提交推送，CI 通过合入 main 后并行启动。允许为此更新会话指令、归属、检查与同步入口。",
+  "evidence": "按 c7162f7 核实 #40 下 #38 与 #41–#48 九张子单，八域零开工阻塞。对照 #38 9560bc3 目录树、15 模块和样例清单。主线测试 52 Python + 2 Node、候选首轮 59 Python + 2 Node、双分支字段冲突回归、两版 quality、backend、暂存差异与规范快照检查通过。最终复跑见 PR。",
+  "risks": "仅检查候选声明，不证明正文与实现一致。CI 看不到未推送的同伴分支，完整对照需在保有来源和八域的克隆执行。#13 独占 DELIVERY.md，分工写入其关联阶段索引与后端计划。无产品、真实调用或数据迁移。",
+  "next": "合入并验证主线后开放八域领取。各域按 API-DESIGN.md 对照，汇总用 git work api --peers --complete 核对来源与缺口。#38 另行验收，正式接入和阶段推进仍需本人确认。"
+}

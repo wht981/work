@@ -9,7 +9,7 @@ import json
 
 class Lifecycle(unittest.TestCase):
     def setUp(self):
-        self.task = dict(branch="feature/42-demo", issue=42, owner="dev", goal="save", acceptance="return",
+        self.task = dict(branch="feature/942-demo", issue=942, owner="dev", goal="save", acceptance="return",
                          base="1"*40, scope=["ui/"], depends=[], status="ready", evidence="ok",
                          risks="none", next="review")
         self.head = "2"*40
@@ -17,13 +17,13 @@ class Lifecycle(unittest.TestCase):
     def test_case_and_directory_conflicts(self):
         for path in ("UI/file", "ui/page/", "ui", "ui/"):
             with self.assertRaises(SystemExit):
-                no_overlap(self.task, [dict(branch="fix/42-other", scope=[path])])
-        no_overlap(self.task, [dict(branch="feature/42-helper", scope=["ui-kit/"])])
+                no_overlap(self.task, [dict(branch="fix/942-other", scope=[path])])
+        no_overlap(self.task, [dict(branch="feature/942-helper", scope=["ui-kit/"])])
 
     def test_scope_validation(self):
         for scope in ("", ".", "./", "/", "ui/../core", "ui/*", "engineering/", "engineering/tasks/x"):
             with self.assertRaises(SystemExit):
-                schema(dict(self.task, scope=[scope]), "feature/42-demo")
+                schema(dict(self.task, scope=[scope]), "feature/942-demo")
         with self.assertRaises(SystemExit):
             schema(dict(self.task, branch="p0/6-a-desktop"), "p0/6-a-desktop")
 
@@ -53,11 +53,11 @@ class Lifecycle(unittest.TestCase):
     @patch("review.github")
     def test_open_pr_priority_and_missing_record(self, api):
         pr = {"number": 4, "base": {"repo": {"id": 1}}}
-        old = {"number": 2, "head": {"ref": "fix/43-form", "sha": self.head, "repo": {"id": 1}}}
+        old = {"number": 2, "head": {"ref": "fix/943-form", "sha": self.head, "repo": {"id": 1}}}
         api.side_effect = [[dict(old, number=6), old], [{"filename": "core/input.py"}]]
         check_open_prs(pr, self.task)
-        claim = dict(self.task, branch="fix/43-form", issue=43)
-        api.side_effect = [[old], [{"filename": "engineering/tasks/fix/43-form.json"}],
+        claim = dict(self.task, branch="fix/943-form", issue=943)
+        api.side_effect = [[old], [{"filename": "engineering/tasks/fix/943-form.json"}],
                            {"content": base64.b64encode(json.dumps(claim).encode())}]
         with self.assertRaisesRegex(SystemExit, "范围冲突"):
             check_open_prs(pr, self.task)

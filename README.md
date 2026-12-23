@@ -2,7 +2,7 @@
 
 **把事情交给 AI 以后，我能放心去做另一件事。等到真的需要我，我能用最少的时间做出判断，然后接上自己的思路。**
 
-2026-12-23 · P1 并行推进两项工作。[P1-A #13](https://github.com/wht981/work/issues/13) 实现本地交接，[P1-B #38](https://github.com/wht981/work/issues/38) 用普通会话检验公共 API 候选设计。本人负责架构取舍和最终验收。
+2026-12-23 · [P1-A #13](https://github.com/wht981/work/issues/13) 实现本地交接，[P1-B #38](https://github.com/wht981/work/issues/38) 用普通会话检验公共 API 候选设计。[P1-C 至 P1-J](engineering/API-DESIGN.md) 分八个领域并行细化，与总体设计共同归入 [Epic #40](https://github.com/wht981/work/issues/40)。本人负责架构取舍和最终验收。
 
 **现在开工**　[AI 会话协议](AGENTS.md) · [Git 规范与安装](engineering/GIT.md) · [阶段编号与推进决定](engineering/STAGES.md) · [P0 九项分工与会话提示词](engineering/FIRST-WAVE.md) · [P0–P4 开发计划](engineering/DELIVERY.md) · [边开发边验证](engineering/VALIDATION.md)
 
