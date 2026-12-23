@@ -6,7 +6,7 @@ import subprocess
 import sys
 from urllib.parse import unquote
 
-from guard import git, require, value
+from guard import exists, git, require, value
 from lifecycle import SHA, decode, schema, text
 from quiet import check_text, isolated, relevant
 
@@ -27,12 +27,28 @@ def validate_package(pkg):
                 and scripts[name].strip() not in ("true", "exit 0"), f"缺少有效 npm run {name}")
 
 
+def check_policy_files(files):
+    from sync import DOCS, common
+    root = Path(__file__).resolve().parents[2]
+    shared = root.parent == common() / "work-policy"
+    for name in (*DOCS, ".codex/hooks.json"):
+        path = Path(name)
+        # A shared, newer policy can name a document absent from the task's
+        # original HEAD. Never hide deletions or excuse missing candidate docs.
+        if (shared and name in DOCS and path not in files and not exists("HEAD:" + name)
+                and (root / name).is_file()):
+            continue
+        require(path in files and path.is_file() and not path.is_symlink(), f"缺少规范入口 {name}")
+
+
 def check():
+    from backend import check as check_backend
+    check_backend()
+    from api_domains import check as check_api
+    check_api()
     files = [Path(p.decode()) for p in git("ls-files", "-z").split(b"\0") if p]
     if Path("tools/git_guard/sync.py") in files:
-        from sync import DOCS
-        for name in (*DOCS, ".codex/hooks.json"):
-            require(Path(name) in files and not Path(name).is_symlink(), f"缺少规范入口 {name}")
+        check_policy_files(files)
         groups = json.loads(Path(".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]
         require(any(h.get("type") == "command" and h.get("command") == "git work prompt"
                     for group in groups for h in group["hooks"]), "缺少逐轮同步入口")

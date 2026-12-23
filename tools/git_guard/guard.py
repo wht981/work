@@ -8,14 +8,17 @@ import sys
 
 from issues import commit_message, number
 from quiet import check_text, relevant
+import api_domains as api
 
 P0 = dict(zip(("p0/6-a-desktop", "p0/7-b-records", "p0/8-c-codex", "p0/9-d-experience",
                "p0/10-e-references", "p0/11-f-validation"), "ABCDEF"))
 SCOPES = {branch: (f"engineering/p0/{letter}/",) for branch, letter in P0.items()}
+SCOPES.update({branch: (api.ROOT + domain + "/",) for branch, domain in api.BRANCHES.items()})
 SCOPES.update({
     "feature/14-return-to-reading": ("ui/",),
     "feature/15-evidence-and-decisions": ("core/",),
     "integration/16-codex-read-only": ("adapters/codex/",),
+    "feature/26-process-pool": ("runtime/process-pool/",),
     "docs/12-p0-review": ("engineering/p0/REVIEW.md",),
 })
 BRANCH = re.compile(r"(feature|fix|test|docs|chore|refactor|foundation|integration|ci|research)/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -68,7 +71,10 @@ def check_subject(subject):
 def check_path(branch, path):
     if path == "engineering/tasks/" + branch + ".json":
         return
-    allowed = SCOPES.get(fixed_branch(branch))
+    fixed = fixed_branch(branch)
+    if path.casefold().startswith(api.ROOT):
+        require(fixed in api.BRANCHES, f"领域设计只允许对应工单写入 {path}")
+    allowed = SCOPES.get(fixed)
     if allowed:
         require(any(path.startswith(p) if p.endswith("/") else path == p for p in allowed),
                 f"{branch} 越界修改 {path!r}，只允许 {allowed}")
@@ -124,6 +130,9 @@ def check_range(branch, base, head):
         require(exists(f"{head}:{handoff}") and git("show", f"{head}:{handoff}").strip(),
                 f"交付前请补齐 {handoff}")
     validate(branch, base, head, changes)
+    from backend import check
+    check(head)
+    api.check(head, api.BRANCHES.get(fixed))
 
 
 def check_push():
@@ -179,6 +188,11 @@ def main(action, *args):
         paths = check_diff(branch, *revisions)
         from lifecycle import staged
         staged(branch, paths)
+        from backend import check, relevant as backend_path
+        if any(map(backend_path, paths)):
+            check("")
+        if any(p.startswith((api.ROOT, api.SOURCE + "/")) for p in paths):
+            api.check("", api.BRANCHES.get(fixed_branch(branch)))
     elif action == "commit-msg":
         path = Path(args[0])
         message = path.read_text()

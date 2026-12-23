@@ -1,5 +1,7 @@
 # 并行会话的规范同步
 
+见[跨会话反馈](COLLABORATION.md)。逐轮入口从本克隆的共享记录附加待办编号，聊天从主目录打开时也按已登记的聊天 ID 查收。提示不含问题正文，不授予修改权限。工作树内用 `git work relay inbox` 补查。
+
 ## 每轮开工
 
 收到需求、恢复旧会话或交接时，先看本轮是否已有 Work 钩子返回的规范目录。没有就从当前工作树运行 `git work sync`。使用输出中的主线会话协议，按需从同一目录读取规范。核对输出 SHA、当前分支与任务归属。仓库业务文件、设计和实际改动仍从当前工作树读取。
@@ -11,12 +13,15 @@ policy="$(git work root)" && cat "$policy/engineering/QUIET.md"
 git work lifecycle list
 ```
 
+旧任务分支缺少新版新增的规范文档时，共享质量检查使用已验证的快照。若任务 HEAD 已有该文件却在本地删除，或合并候选缺少必需文档，检查仍会失败。
+
 工具作用于调用它的工作树。进入该工作树根目录后执行。不要把候选分支的代码复制到共享目录。
 
 | 工作 | 主线入口 |
 | --- | --- |
 | 规范、运行检查 | `git work sync`、`git work doctor`、`git work root` |
 | 工单及任务记录 | `git work issues 编号`、`git work lifecycle start --help`、`git work lifecycle finish --help` |
+| 后端分工与静态检查 | `git work backend`，见[后端开发计划](BACKEND-PLAN.md)与[质量检查](QUALITY.md) |
 | 验证与范围 | `git work test`、`git work quality`、`git work guard range "$(git branch --show-current)" origin/main HEAD` |
 | 桌面、Web 与浏览器 | `git work quiet --help`、`git work ego --help` |
 

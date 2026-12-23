@@ -2,7 +2,7 @@
 
 **把事情交给 AI 以后，我能放心去做另一件事。等到真的需要我，我能用最少的时间做出判断，然后接上自己的思路。**
 
-2026-12-21 · 当前进入 P0 并行调研与原型验证。本人负责架构取舍和最终验收，AI 分头调研、实现、自测和集成。技术栈仍是提案。
+2026-12-23 · [P1-A #13](https://github.com/wht981/work/issues/13) 实现本地交接，[P1-B #38](https://github.com/wht981/work/issues/38) 用普通会话检验公共 API 候选设计。[P1-C 至 P1-J](engineering/API-DESIGN.md) 分八个领域并行细化，与总体设计共同归入 [Epic #40](https://github.com/wht981/work/issues/40)。本人负责架构取舍和最终验收。
 
 **现在开工**　[AI 会话协议](AGENTS.md) · [Git 规范与安装](engineering/GIT.md) · [阶段编号与推进决定](engineering/STAGES.md) · [P0 九项分工与会话提示词](engineering/FIRST-WAVE.md) · [P0–P4 开发计划](engineering/DELIVERY.md) · [边开发边验证](engineering/VALIDATION.md)
 
@@ -46,12 +46,12 @@
 | Task、Project、对话和 Session 怎么相处 | [共同用语](design/CONTEXT.md) |
 | 系统怎样保存事实、调度、授权和恢复 | [整体架构](engineering/ARCHITECTURE.md) |
 | 怎样像 Orca 一样接入多个 Harness | [路由与交接](engineering/HARNESS.md) · [各客户端的能力和限制](engineering/CLIENTS.md) |
-| 怎样让几条聊天并行工作 | [阶段、写入范围和五份实施工作单](engineering/DELIVERY.md) |
+| 怎样让几条聊天并行工作 | [实施工作单](engineering/DELIVERY.md) · [后端开发计划与 P1-B 设计评审](engineering/BACKEND-PLAN.md) |
 | 什么结果才值得继续投入 | [轮流验收与跨天接续](engineering/VALIDATION.md) |
 
 ## 这轮怎样推进
 
-六条线可以同时开始。先看交互原型，确定本人怎样轮流验收多份交付。桌面、工作记录和权限样例提供第一条本地路径所需的依据。Codex 和参考项目调研可以继续进行，真实客户端暂时不可用时，先用明确选取的报告走通本地交接。
+P1-A 按[首版决定](engineering/decisions/0002-local-handoff.md)验证 Mac 上的手选报告和草稿恢复。P1-B 对照 P0-D 的十个输入框情景，解释一条消息何时可以发送、失联后如何核对。两项分别评审，候选设计不开放普通会话发送，也不改变[转阶段条件](engineering/STAGES.md)。
 
 第一版要能试到这样的过程。正在写架构草稿时，查看两份等待同一选择的交付，核对版本，作一次决定或退回其中一份。另一条失联的委托保留为未知。回到原文后，草稿、位置和焦点还在。隔夜交接在开发中自然观察，不设等待期。
 
