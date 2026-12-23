@@ -170,24 +170,53 @@ def negative(rows):
 
 
 def work_example(objects):
-    """Check the published #38 example from both ends, not a storage schema."""
+    """Exercise pairwise links in the example, without an assignment record."""
     sample = objects.partition("## 并行开发样例\n")[2].partition("**双向查。**")[0]
     rows = [tuple(c.strip() for c in line.strip("|").split("|"))
             for line in sample.splitlines() if line.startswith("| ")][2:]
-    require(len(rows) == 9 and all(len(r) == 5 and all(r) for r in rows),
-            "并行样例应有九行及五列")
-    links = [(c, t, kind, actor) for c, t, kind, actor, _ in rows]
-    require(("随问", "—", "无", "—") in links and ("—", "草案", "无", "—") in links,
-            "应能单独建立对话和任务")
-    require({(t, k) for c, t, k, _ in links if c == "设计"} ==
-            {("#38", "分工"), ("#9", "参考"), ("#13", "参考")}, "设计对话的参考被改成分工")
-    require({(c, k, a) for c, t, k, a in links if t == "#38"} ==
-            {("汇总", "参考", "—"), ("设计", "分工", "—"), ("复核", "分工", "R")},
-            "#38 的对话位置或承担者错误")
-    require({(c, t) for c, t, k, a in links if k == "分工" and a == "R"} ==
-            {("复核", "#38"), ("复核", "#9")}, "复核 Bot 的两项分工不全")
-    require(("—", "#13", "分工", "H") in links, "缺少未指定对话的分工")
-    require(all(a == "—" or k == "分工" for _, _, k, a in links), "参考不能指定承担者")
+    require(len(rows) == 10 and all(len(r) == 4 and all(r) for r in rows),
+            "样例应为十行任务关系，每行只有端点类型、端点、任务、标记")
+    links = {(kind, who, task): role for kind, who, task, role in rows}
+    require(len(links) == len(rows), "同一对端点有多个当前标记")
+    require(set(links.values()) == {"related", "assigned"}, "未知关系标记")
+    require({t: v for (k, w, t), v in links.items() if (k, w) == ("Chat", "设计")} ==
+            {"#38": "assigned", "#9": "related", "#13": "related"}, "设计 Chat 关系不符")
+    require({(k, w): v for (k, w, t), v in links.items() if t == "#38"} == {
+        ("Chat", "汇总"): "related", ("Chat", "设计"): "assigned",
+        ("Chat", "复核"): "assigned", ("Bot", "R"): "assigned", ("Bot", "D"): "related"
+    }, "#38 负责标记不符")
+    require(all(links.get((k, w, t)) == "assigned" for k, w, t in [
+        ("Chat", "复核", "#9"), ("Bot", "R", "#9"), ("User", "H", "#13")
+    ]), "另两项任务的独立标记缺失")
+    links["Chat", "复核", "#38"] = "related"
+    require(links["Bot", "R", "#38"] == links["Chat", "复核", "#9"] == "assigned",
+            "调整一条关联不能改动其他负责标记")
+
+
+def workspace_examples():
+    """Compare documented guards with synthetic observations, never touching user files."""
+    doc = (HERE / "LIFECYCLE.md").read_text(encoding="utf-8")
+    sample = doc.partition("## 离线反例")[2]
+    rows = [[c.strip() for c in line.strip("|").split("|")]
+            for line in sample.splitlines() if line.startswith("| ")][2:]
+    approved = dict(repo="work", tree="38", head="C", content="v2", writable=True,
+                    reachable=True, enabled=True, task="active", paused=False)
+    variants = {
+        "无变化": {}, "Project 归档": {"project_archived": True},
+        "Chat 归档": {"chat_archived": True}, "Task 暂停": {"paused": True},
+        "Task 取消": {"task": "cancelled"}, "Bot 停用": {"enabled": False},
+        "切至 main": {"tree": "main"}, "切至 #13 工作树": {"tree": "13"},
+        "同路径换仓库": {"repo": "other"}, "同 HEAD 文件换版": {"content": "v3"},
+        "目录失联": {"reachable": False}, "写权撤回": {"writable": False},
+    }
+    require(len(rows) == len(variants) and all(len(row) == 3 for row in rows)
+            and {row[0] for row in rows} == set(variants), "生命周期与文件反例缺失或重复")
+    for label, expected, receipt in rows:
+        current = {**approved, **variants[label]}
+        allowed = all(current[k] == v for k, v in approved.items())
+        require(expected == ("通过" if allowed else "阻止") and receipt == "原运行",
+                "新动作预检或原回执归属不符 " + label)
+    print(f"生命周期和工作位置检查通过，{len(rows)} 个合成场景")
 
 
 def overview():
@@ -216,7 +245,8 @@ def overview():
     owners = re.findall(r"^\| (\d+) \|", objects, re.M)
     require(set(owners) == set(keys), "对象归属与目录不符")
     work_example(objects)
-    print("并行样例通过，Chat、Task、Bot 三向查询及独立创建")
+    print("并行样例通过，十条两端关系及局部改标")
+    workspace_examples()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 

@@ -10,8 +10,8 @@
     "design/api/v0.1/"
   ],
   "depends": [],
-  "evidence": "design/api/v0.1/README.md 总图和三个入口，OBJECTS.md 数量关系及并行样例，CATALOG.md 14 模块。规范 c7162f7。check.py 与 --sources 核对 19 组对象、九行分工、10 情景、13 反例、切回及 6 个固定文件。另拒绝 3 个目录与 7 个关系变异。Mermaid 静默渲染两图，分别 8 节点 11 边、13 节点 14 边。git work test、backend、quality 通过，详见 CHECKS.md。",
-  "risks": "候选关系和样例不代表实际接口。未实测 Bot 记忆隔离、授权、并发写入、Director 协调、真实厂商或 UI 联调，未做独立审查和本人验收。",
-  "next": "先按 OBJECTS.md 的 #38 样例核对只指定工作 Chat、指名 Bot、换任与旧回执。Chat、Task 和 Director 三入口均保留，默认入口留给产品交互设计。07 暂按分工和约定组织，长期委托是否另设资源留待验证。#25 仍延期，38-9-same-chat-route 保持非阻塞。",
-  "compatibility": "仅更新 P1 候选关系、接口目录、分领域说明和离线检查。不改变共同用语、正式契约、存储或桌面 IPC v1。历史关联不推断分工或许可，旧端不能确认时保留未知。"
+  "evidence": "设计入口 design/api/v0.1/README.md。OBJECTS.md 取消独立 Assignment，以任务和 Chat、人或 Bot 两端标记负责。LIFECYCLE.md 记录轻量 Project、Task、Chat、Bot 及本地文件、Git 工作树。CATALOG.md 同步 14 模块。规范 c7162f7。check.py 和 --sources 检查 19 组对象、10 条关系、12 个生命周期与工作位置样例、原 10 情景和 13 反例、切回及固定 6 文件。另有 3+5+4 个变异拒绝。两图无头渲染 8/11、13/14 节点/边。git work test 52 Python + 2 Node 通过，详见 CHECKS.md。",
+  "risks": "仅候选设计和离线模拟。未真实执行 Git 文件改写、文件权限隔离、数据清除、Bot 启停或厂商联调，无独立审查和本人验收。",
+  "next": "按 #38 核对两端负责标记、归档不停止在途动作、工作树失联不回退主目录。永久删除保留期、授权恢复和在途停止回执仍需另评。保持三个入口，默认入口留给交互设计。#25 仍延期。",
+  "compatibility": "取消的 Assignment 仅为旧候选，无生产迁移。缺标记或工作位置证据保留未知，禁止据此扩权。未改正式契约、存储、共同规范和桌面 IPC。"
 }
