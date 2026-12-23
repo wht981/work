@@ -18,15 +18,14 @@
       "fields": {
         "id": "id", "chatId": "id", "revision": "integer", "sequence": "integer",
         "source": "string", "authorId": "id?", "sourceRunId": "id?", "sourceRef": "id?",
-        "text": "string?", "referenceIds": "id[]", "routeId": "id?", "createdAt": "timestamp"
+        "text": "string?", "referenceIds": "id[]", "targetId": "id?", "routeId": "id?", "createdAt": "timestamp"
       }
     },
     "ChatTarget": {
       "kind": "object",
       "fields": {
-        "id": "id", "chatId": "id", "harnessId": "id", "scopeId": "id",
-        "mode": "string", "sessionId": "id?", "modelId": "id?", "optionsId": "id?",
-        "botId": "id?", "botRevision": "integer?", "locationId": "id?"
+        "id": "id", "chatId": "id", "routeId": "id", "optionsId": "id?",
+        "botId": "id?", "botConfigVersion": "integer?", "locationId": "id?"
       }
     },
     "Draft": {
@@ -38,7 +37,7 @@
       "fields": {
         "id": "id", "chatId": "id", "draftId": "id", "draftRevision": "integer",
         "anchor": "integer", "focus": "integer", "scrollTop": "number", "focusArea": "string",
-        "materialId": "id?", "materialVersion": "string?", "positionId": "id?", "savedAt": "timestamp"
+        "materialId": "id?", "materialVersionId": "id?", "positionId": "id?", "savedAt": "timestamp"
       }
     },
     "ChatChanged": {"kind": "event", "fields": {"eventId": "id", "chatId": "id", "revision": "integer", "change": "string"}},
@@ -46,7 +45,8 @@
     "CheckpointSaved": {"kind": "event", "fields": {"eventId": "id", "chatId": "id", "checkpointId": "id", "draftId": "id", "draftRevision": "integer"}},
     "ReadChat": {
       "kind": "action", "effect": "read", "permission": "read",
-      "fields": {"view": "string", "chatId": "id?", "messageId": "id?", "checkpointId": "id?", "cursorId": "id?", "limit": "integer?"}
+      "fields": {"view": "string", "chatId": "id?", "messageId": "id?", "checkpointId": "id?", "cursorId": "id?", "limit": "integer?",
+        "routeId": "id?", "optionsId": "id?", "botId": "id?", "botConfigVersion": "integer?", "locationId": "id?"}
     },
     "CreateChat": {
       "kind": "action", "effect": "write", "permission": "write",
@@ -73,27 +73,39 @@
       "fields": {
         "requestId": "id", "chatId": "id", "draftId": "id", "expectedRevision": "integer",
         "text": "string", "referenceIds": "id[]", "anchor": "integer", "focus": "integer",
-        "scrollTop": "number", "focusArea": "string", "materialId": "id?", "materialVersion": "string?", "positionId": "id?"
+        "scrollTop": "number", "focusArea": "string", "materialId": "id?", "materialVersionId": "id?", "positionId": "id?"
       }
     },
     "RelocateCheckpoint": {
       "kind": "action", "effect": "write", "permission": "write",
-      "fields": {"requestId": "id", "chatId": "id", "checkpointId": "id", "expectedRevision": "integer", "materialId": "id", "materialVersion": "string", "positionId": "id"}
+      "fields": {"requestId": "id", "chatId": "id", "checkpointId": "id", "expectedRevision": "integer", "materialId": "id", "materialVersionId": "id", "positionId": "id"}
     }
   },
   "imports": {
     "harness": {
       "Harness": {"kind": "object", "fields": {"id": "id"}},
-      "Session": {"kind": "object", "fields": {"id": "id", "chatId": "id"}}
+      "Session": {"kind": "object", "fields": {"id": "id", "chatId": "id", "harnessId": "id"}},
+      "SessionRoute": {"kind": "object", "fields": {"id": "id", "chatId": "id", "harnessId": "id", "mode": "string", "selection": "integer", "scopeId": "id", "capabilitiesId": "id", "modelId": "id?", "sessionId": "id?"}},
+      "HarnessCapabilities": {"kind": "object", "fields": {"id": "id", "scopeId": "id", "revision": "integer", "expiresAt": "timestamp", "complete": "boolean", "modelIds": "id[]"}},
+      "HarnessCapabilitiesChanged": {"kind": "event", "fields": {"eventId": "id", "harnessId": "id", "scopeId": "id", "revision": "integer"}}
     },
     "execution": {
-      "Run": {"kind": "object", "fields": {"id": "id"}},
-      "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id"}}
+      "Run": {"kind": "object", "fields": {"id": "id", "requestId": "id", "revision": "integer", "state": "string", "messageId": "id?", "chatId": "id?", "sessionId": "id?", "targetVersion": "string"}},
+      "RunChanged": {"kind": "event", "fields": {"eventId": "id", "runId": "id", "revision": "integer"}},
+      "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id", "eventId": "id", "targetVersion": "string", "runRevision": "integer", "evidenceId": "id"}}
     },
-    "events": {"Cursor": {"kind": "object", "fields": {"id": "id"}}},
-    "files": {"Material": {"kind": "object", "fields": {"id": "id"}}},
+    "events": {"Cursor": {"kind": "object", "fields": {"id": "id", "kind": "string", "expiresAt": "timestamp"}}},
+    "files": {
+      "Material": {"kind": "object", "fields": {"id": "id", "versionId": "id?"}},
+      "MaterialVersion": {"kind": "object", "fields": {"id": "id", "materialId": "id"}},
+      "Reference": {"kind": "object", "fields": {"id": "id", "versionId": "id", "revision": "integer"}},
+      "WorkLocation": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}
+    },
     "project": {"Task": {"kind": "object", "fields": {"id": "id"}}},
-    "coordination": {"Bot": {"kind": "object", "fields": {"id": "id"}}}
+    "coordination": {
+      "Bot": {"kind": "object", "fields": {"id": "id", "configVersion": "integer"}},
+      "User": {"kind": "object", "fields": {"id": "id"}}
+    }
   },
   "requires": []
 }
