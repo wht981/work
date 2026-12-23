@@ -1,0 +1,15 @@
+{
+  "branch": "research/46-api-files",
+  "issue": 46,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-h-api-files",
+  "goal": "为 #38 模块 06、15 设计材料来源、版本引用、工作位置和可选 Git 的候选业务接口。",
+  "acceptance": "用合成正反例区分同名目录、不同工作树和外部管理，验证来源撤回或换版时保留现场、拒绝越权、不回退主目录、不自动清理。提供字段、操作、事件、权限、恢复与兼容说明及跨域清单。",
+  "scope": [
+    "design/api/domains/files/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}

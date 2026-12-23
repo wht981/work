@@ -1,0 +1,65 @@
+{
+  "domain": "files",
+  "issue": 46,
+  "modules": [6, 15],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Source": {
+      "kind": "object",
+      "fields": {"id": "id", "revision": "integer", "originId": "id", "accountId": "id", "rootId": "id", "hostId": "id?", "state": "string", "checkedAt": "timestamp"},
+      "states": {"available": "已核实可达", "unavailable": "暂时无法核实", "revoked": "来源已撤回"}
+    },
+    "Material": {
+      "kind": "object",
+      "fields": {"id": "id", "sourceId": "id", "objectId": "id", "revision": "integer", "versionId": "id?"}
+    },
+    "MaterialVersion": {
+      "kind": "object",
+      "fields": {"id": "id", "materialId": "id", "contentId": "id", "locationId": "id?", "repositoryId": "id?", "commitId": "id?", "relativeId": "id?", "observedAt": "timestamp"}
+    },
+    "Reference": {
+      "kind": "object",
+      "fields": {"id": "id", "sourceId": "id", "materialId": "id", "versionId": "id", "start": "integer?", "end": "integer?", "revision": "integer", "state": "string"},
+      "states": {"selected": "已选择", "removed": "已移除"}
+    },
+    "WorkLocation": {
+      "kind": "object",
+      "fields": {"id": "id", "revision": "integer", "sourceId": "id", "sourceRevision": "integer", "hostId": "id", "rootId": "id", "directoryId": "id", "scopeId": "id", "projectId": "id?", "projectRevision": "integer?", "repositoryId": "id?", "worktreeId": "id?", "worktreeRevision": "integer?", "checkedAt": "timestamp"}
+    },
+    "Repository": {"kind": "object", "fields": {"id": "id", "hostId": "id", "rootId": "id", "revision": "integer"}},
+    "Worktree": {
+      "kind": "object",
+      "fields": {"id": "id", "repositoryId": "id", "directoryId": "id", "registrationId": "id", "revision": "integer", "primary": "boolean", "manager": "string", "harnessId": "id?", "creationRunId": "id?", "branchId": "id?", "headId": "id?", "contentId": "id", "risks": "string[]", "checkedAt": "timestamp"}
+    },
+    "Branch": {"kind": "object", "fields": {"id": "id", "repositoryId": "id", "name": "string", "tipId": "id?", "revision": "integer"}},
+    "Commit": {"kind": "object", "fields": {"id": "id", "repositoryId": "id", "objectId": "id"}},
+    "GitPlan": {
+      "kind": "object",
+      "fields": {"id": "id", "revision": "integer", "operation": "string", "repositoryId": "id", "repositoryRevision": "integer", "targetId": "id", "scopeId": "id", "worktreeId": "id?", "worktreeRevision": "integer?", "branchId": "id?", "baseId": "id?", "remoteId": "id?", "risks": "string[]", "expiresAt": "timestamp"}
+    },
+    "BrowseMaterials": {"kind": "action", "effect": "read", "permission": "read", "fields": {"sourceId": "id", "materialId": "id?", "versionIds": "id[]?"}},
+    "RegisterMaterial": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "selectionId": "id", "sourceId": "id?", "expectedRevision": "integer?"}},
+    "SelectReference": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "materialId": "id", "versionId": "id", "expectedRevision": "integer", "start": "integer?", "end": "integer?"}},
+    "RemoveReference": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "referenceId": "id", "expectedRevision": "integer"}},
+    "PreviewReference": {"kind": "action", "effect": "read", "permission": "read", "fields": {"referenceId": "id", "destinationId": "id?"}},
+    "RevokeSource": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "sourceId": "id", "expectedRevision": "integer"}},
+    "InspectLocation": {"kind": "action", "effect": "query", "permission": "external_read", "fields": {"sourceId": "id", "sourceRevision": "integer", "candidateId": "id", "scopeId": "id", "projectId": "id?", "harnessId": "id?"}},
+    "ReadMaterial": {"kind": "action", "effect": "query", "permission": "external_read", "fields": {"locationId": "id", "locationRevision": "integer", "referenceId": "id", "expectedRevision": "integer"}},
+    "DiscloseReference": {"kind": "action", "effect": "disclose", "permission": "disclose", "fields": {"requestId": "id", "referenceId": "id", "expectedRevision": "integer", "destinationId": "id", "purposeId": "id", "runId": "id?"}},
+    "ReadGit": {"kind": "action", "effect": "read", "permission": "read", "fields": {"repositoryId": "id", "worktreeId": "id?"}},
+    "InspectGit": {"kind": "action", "effect": "query", "permission": "external_read", "fields": {"locationId": "id", "locationRevision": "integer", "scopeId": "id", "compareIds": "id[]?", "runId": "id?"}},
+    "PreviewGit": {"kind": "action", "effect": "read", "permission": "read", "fields": {"operation": "string", "repositoryId": "id", "targetId": "id", "scopeId": "id", "baseId": "id?", "branchId": "id?", "remoteId": "id?"}},
+    "SubmitGit": {"kind": "action", "effect": "dispatch", "permission": "execute", "fields": {"requestId": "id", "planId": "id", "expectedRevision": "integer", "approvalId": "id"}},
+    "SourceChanged": {"kind": "event", "fields": {"eventId": "id", "sourceId": "id", "revision": "integer", "state": "string", "at": "timestamp"}},
+    "MaterialVersionObserved": {"kind": "event", "fields": {"eventId": "id", "materialId": "id", "versionId": "id", "revision": "integer", "at": "timestamp"}},
+    "ReferenceChanged": {"kind": "event", "fields": {"eventId": "id", "referenceId": "id", "revision": "integer", "state": "string", "at": "timestamp"}},
+    "LocationChanged": {"kind": "event", "fields": {"eventId": "id", "locationId": "id", "revision": "integer", "state": "string", "at": "timestamp"}},
+    "GitObserved": {"kind": "event", "fields": {"eventId": "id", "repositoryId": "id", "revision": "integer", "worktreeId": "id?", "runId": "id?", "at": "timestamp"}}
+  },
+  "imports": {
+    "harness": {"Harness": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}},
+    "execution": {"Run": {"kind": "object", "fields": {"id": "id"}}, "Receipt": {"kind": "object", "fields": {"id": "id"}}},
+    "project": {"Project": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}}
+  },
+  "requires": []
+}
