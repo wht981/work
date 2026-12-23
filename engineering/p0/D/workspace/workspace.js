@@ -167,7 +167,7 @@ function chatView() {
       <div class="author">${author}<small>${m.time}</small></div>
       ${coordination||`<p>${esc(m.answer)}</p>${inline?`<div class="linked">${group.map(jobRow).join('')}</div>`:''}
       ${s.id===1&&i===0?`<p class="follow">${task('WK-42').status===4?'快捷键说明已解除阻塞。':'两份回车建议都针对 C 版。'} 输入法调查失联，${act('detail','WK-44','查看最后进展'+icon('arrow'),'text')}</p>`:''}
-      `}<small class="source">${esc(m.client)} · ${esc(m.model)} · 模拟回复</small>`;
+      `}<small class="source">${esc(m.client)} · ${esc(m.model)}${m.effort?' · '+esc(m.effort):''} · 模拟回复</small>`;
   }).join('');
   $('stream').innerHTML=history||`<div class="empty">${brand}<h2>${esc(s.title)}</h2>${group.length?group.map(jobRow).join(''):'从这里开始一段对话。'}</div>`;
   if(!window.listTrial?.composer){
@@ -529,8 +529,8 @@ modal.addEventListener('submit',e=>{
     toast('项目已创建，可以开始新会话');
   }else if(kind==='newChat'){
     const route=$('newRoute')?.value;
-    const s=route&&route!=='Director'?session(pid,value||'新会话',null,route):session(pid,value||'新会话');
-    if(route&&route!=='Director')s.direct=true;
+    const s=route?session(pid,value||'新会话',null,route):session(pid,value||'新会话');
+    if(route)s.direct=true;
     s.order=Date.now();s.fresh=!value;navigateSession(s.id);
   }else if(kind==='newJob'){
     const ids=[...modal.querySelectorAll('input:checked')].map(b=>Number(b.value));

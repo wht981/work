@@ -14,7 +14,7 @@
   const folderMark=open=>'<svg class="folder" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true">'+
     (open?'<path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v1M2 19l3.2-8h17.6l-3.1 8a1.5 1.5 0 0 1-1.4 1H3.5Q2 20 2 19Z"/>':
     '<path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/>')+'</svg>';
-  const label=s=>s.agent===0?'Director':s.client;
+  const label=s=>s.client;
   const smallAction=(name,id,glyph,title)=>act(name,id,icon(glyph),'tiny',title);
   const unique=xs=>[...new Set(xs)];
   const moveFocus=el=>{if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'});}};
@@ -29,6 +29,8 @@
   const shared=session(lab,'样本口径与训练集划分',0,'Codex','12 分钟','今天新采的样本能直接训练吗？','先核对重复记录，再按来源划分训练集。采集与训练共用这段讨论，各自保留交付结果。');
   const pipeline=session(lab,'断点续传与采集日志',1,'OpenCode','昨天','采集意外中断怎么办？','先核对最后一个完整批次。只从确认过的记录继续。');
   const train=session(lab,'训练基线与评估',2,'OpenCode','周一','哪组是基线？','固定同一份验证集，先比较两次训练的误差。');
+  // Keep historical authors on messages. Ordinary chats address a harness directly.
+  for(const s of sessions){s.direct=true;s.agent=null;}
   job('SG-01',glove,'确认重复素材的处理方式',2,[g.id],1,'同一张图片再次拖入时，保留一份文件，合并来源和标签。');
   job('SG-02',glove,'整理拖放区域',1,[g.id],1,'正在核对多张素材拖入时的反馈。');
   job('DC-01',lab,'核对样本去重规则',2,[shared.id,pipeline.id],1,'相同来源、相同内容只保留一条。不同来源的同一内容保留出处。');
@@ -273,7 +275,7 @@
   }
 
   const conditionField='<label>交付条件<input id="condition" required maxlength="160" placeholder="怎样才算完成？例如，320 px 下可操作"></label>';
-  const routeOptions=()=>'<label>对话对象<select id="newRoute">'+['Director',...Object.keys(clients)].map(name=>option(name,name)).join('')+'</select></label>';
+  const routeOptions=()=>'<label>Harness<select id="newRoute">'+Object.keys(clients).map(name=>option(name,name)).join('')+'</select></label>';
   const taskTools=t=>(t.condition?'<div class="criteria"><small>交付条件</small>'+esc(t.condition)+'</div>':'')+
     '<div class="linkTools">'+act('editChats',t.id,icon('link')+'管理关联','soft')+'</div>';
   const checkbox=(id,name,selected)=>'<label class="choice"><input type="checkbox" name="association" value="'+id+'" '+
@@ -313,7 +315,7 @@
     if(kind==='help')return {title:'试用统一列表',body:
       '<p>悬停「项目」，点「…」调整排序和时间。点击文件夹展开会话。悬停会话或任务可以移入浮窗操作，键盘用 → 进入、Esc 返回。</p>'+
       '<p>右侧图标依次表示客户端与模型，悬停图标可看全名。GitHub 编号仅打开本地模拟记录。</p>'+
-      '<p>点输入框展开，点对话对象切换 Director 或直接对话。＋ 可引用关联任务。Enter 在本页模拟发送，Shift + Enter 换行。点放大图标写长文，Esc 收回。</p>'+
+      '<p>点输入框展开，切换 Harness 和模型。＋ 可引用对话、试用技能或插件。听写只插入示例文字，不访问麦克风。Enter 在本页模拟发送，Shift + Enter 换行。点放大图标写长文，Esc 收回。</p>'+
       '<p>在「交互体验与协调」点「窄窗报告单独交付」，观察一项变两项。交付前可改成一起验收。</p>'+
       '<p>打开任务，核对交付条件，模拟交付后采纳或退回。已采纳的结果仍能从会话和全部任务找到。</p>'+
       '<p>在「核对样本去重规则」和「划分训练集和验证集」里打开同一段会话，检查草稿和选区。历史样例见「看板」。</p>'+
@@ -386,7 +388,9 @@
     $('review').hidden=true;
     $('tasks').dataset.do='allBoard';$('tasks').innerHTML=icon('board')+'看板';
     render();
-    window.taskRowTrial.setCurrent(list.id);queuePanel.select(1);
+    window.taskRowTrial.setCurrent(list.id);
+    if(location.hash==='#compose')go({sid:2},false);
+    else queuePanel.select(1);
   }
   function handover(){
     const running=t=>t?.status===1&&!t.archived;

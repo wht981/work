@@ -1,6 +1,19 @@
 # P0-D · 交互体验与协调
 
-## D27 · 对话输入框与 Agent 切换
+## D28 · 普通会话按 Harness 展开输入控件
+
+[直接进入普通会话](workspace/composer.html) · [原试验入口](workspace/trial.html) · [组件契约](components/ChatComposer.md) · [复测](workspace/check-composer.cjs)
+
+1. 在「输入框与快捷键」写半句话，点 Codex → OpenCode。比较 ＋ 里的技能和插件，观察听写和强度收起。点 Qwen3 → DeepSeek V3，Effort 出现。选 Low，切走再切回，检查模型、强度和选区。
+2. 切到 Claude Code，点麦克风取消一次，再打开插入示例文字。切 Sonnet → Opus，试调强度。按 Enter 后切换环境，核对历史署名。无真实设备权限请求或客户端调用。
+
+**范围**　#9 · `p0/9-d-experience` · 基于 `582ae67` · 离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8`。沿用同一工作台。普通会话与新建入口分离全局 Director，保留历史作者、原有小脸和任务视图。＋ 聚焦引用和工具。三个环境各自记忆模型、工具和按模型设置的强度。刷新清空。本轮未接入产品工程。
+
+**复测**　D21 无头环境，临时目录前缀 work-d28。在 workspace 下用 node 运行 check-composer.cjs、check-lists.cjs、check-preview.cjs、check-tuner.cjs、check.cjs 和 check-anchor.cjs。输入框在 1240、390、320 宽核对技能、插件、模型、强度、听写取消与插入、零设备请求、工具隔离、草稿、焦点、引用、历史来源、新建和重载。三种环境各测 16 个窗口宽度的工具栏边界。小脸首次检查等待元素超时，原脚本单独复跑 1360、960、390、320 全通过，未调整超时。测试上下文均随脚本关闭，无常驻服务。来源快照、git work backend、quality 和 test（52 项 Python、2 项 Node）通过。
+
+**边界**　配置仅为交互样例，未核实各客户端真实能力。未测实际音频、系统输入法、触控、读屏、其他浏览器、原生上下文交接或跨重启恢复。未做独立审查和本人验收。下一步请本人感受控件显隐、加号菜单及窄窗配置行。Director 后续单独打磨。
+
+## D27 · 对话输入框与 Agent 切换（历史版本）
 
 [直接试用](workspace/trial.html) · [组件契约](components/ChatComposer.md) · [设计总纲](DESIGN.md) · [回归脚本](workspace/check-composer.cjs) · [稳定版对照](workspace/index.html#chat)
 

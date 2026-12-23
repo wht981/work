@@ -537,7 +537,7 @@ window.listDock=(()=>{
   window.addEventListener('resize',()=>{fit();place();});
   return {fit,refresh,resumePreview,updateSessions,expand,setShape,reading,compare,deliver,navigated,reconcileArrivals};
 })();
-if(location.hash==='#chat'||(location.hash==='#tune'&&location.search==='?trial=Lists'))listDock.setShape('dock',false);
+if(location.hash==='#chat'||(['#tune','#compose'].includes(location.hash)&&location.search==='?trial=Lists'))listDock.setShape('dock',false);
 else {
   go({brief:22,project:3},false);
   queuePanel.select(1);

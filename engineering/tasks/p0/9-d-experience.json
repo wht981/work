@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D27 workspace/trial.html，components/ChatComposer.md。Chrome 1240、390、320 宽无头实测三种高度、键鼠切换 Agent 与模型、引用、光标和滚动、组词模拟事件、历史来源、颜色继承。稳定入口、列表、浮窗、调样式、小脸回归及快照、backend、quality、test 52+2 通过。见 engineering/p0/D/HANDOFF.md。",
-  "risks": "仅本页合成数据，刷新清空。未测真实输入法、触屏、读屏、其他浏览器、文件、真实 Agent、断线或持久化。",
-  "next": "请本人试用 D27 的动态展开、路由切换和回车行为。独立审查与本人验收待进行。"
+  "evidence": "D28 workspace/composer.html。普通会话与新建入口按 Harness 展示。无头 Chrome 1240、390、320 验证加号工具隔离、模型、Effort、模拟听写、选区和署名，另测 48 组控件边界。列表、预览、调样式、稳定版、小脸（单独复跑）、快照、backend、quality 和 test 52+2 通过。见 engineering/p0/D/HANDOFF.md。",
+  "risks": "能力矩阵为合成样例。未接真实语音、客户端或原生上下文。未测触控、读屏、系统输入法、其他浏览器和持久化。",
+  "next": "本人试用普通会话的 Harness 切换与控件显隐。等待独立审查和本人验收。Director 另行打磨。"
 }

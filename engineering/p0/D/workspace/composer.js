@@ -8,9 +8,25 @@
   const plus=tools.firstElementChild,route=$('route'),sendButton=$('send');
   const glyph=window.listTrial.glyph;
   const here=()=>sess(view.sid);
-  const target=s=>s.agent===0?'Director':s.client;
-  const mark=name=>name==='Director'?brand:glyph(name);
-  const recipient=s=>s.direct?s.client:agents[s.agent];
+  // Synthetic profiles illustrate conditional controls, not installed clients.
+  const profiles={
+    Codex:{voice:true,levels:{'GPT-5':['Low','Medium','High'],'GPT-5 mini':['Low','Medium']},
+      extras:[['spark','Skill','审查代码'],['paper','Skill','解释改动']]},
+    OpenCode:{voice:false,levels:{'DeepSeek V3':['Low','High']},
+      extras:[['link','插件','查找文档'],['search','插件','搜索代码'],['spark','Skill','解释代码']]},
+    'Claude Code':{voice:true,levels:{Opus:['Medium','High']},
+      extras:[['spark','Skill','梳理思路'],['paper','命令','总结对话']]}
+  };
+  function settings(s){
+    s.harnesses??={};
+    return s.harnesses[s.client]??={model:s.model,efforts:{}};
+  }
+  function effort(s){
+    const levels=profiles[s.client].levels[s.model];
+    return levels&&(settings(s).efforts[s.model]||levels[Math.floor(levels.length/2)]);
+  }
+  const micIcon='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>';
+  const meter=level=>'<span class="meter" aria-hidden="true" data-level="'+level+'"><i></i><i></i><i></i></span>';
   const button=(id,title,html)=>'<button type="button" id="'+id+'" aria-label="'+title+'" title="'+title+'">'+html+'</button>';
   const title=(el,name)=>{el.title=name;el.setAttribute('aria-label',name);};
   const expandPath='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></svg>';
@@ -23,12 +39,14 @@
   tools.insertAdjacentHTML('afterbegin',button('writeSize','展开长文编辑',expandPath));
   const size=$('writeSize'),context=$('contextLine');
   tools.prepend(plus);
-  size.insertAdjacentHTML('afterend','<span id="composeHint">Shift + Enter 换行</span>');
-  title(plus,'引用任务或新建任务');
+  route.insertAdjacentHTML('afterend',button('pickModel','选择模型','')+button('pickEffort','推理强度','')+
+    button('speak','模拟听写 · 不使用麦克风',micIcon));
+  const model=$('pickModel'),power=$('pickEffort'),voice=$('speak');
+  title(plus,'添加引用或工具');
   title(sendButton,'本地模拟发送 · Enter');
   editor.insertAdjacentHTML('beforeend','<div id="composeMenu" role="menu" hidden></div>');
   const menu=$('composeMenu');
-  for(const el of [plus,route]){
+  for(const el of [plus,route,model,power,voice]){
     delete el.dataset.do;
     el.setAttribute('aria-haspopup','menu');
     el.setAttribute('aria-expanded','false');
@@ -36,7 +54,7 @@
     el.onclick=()=>open(el);
   }
   const footer=host.querySelector('footer');
-  footer.textContent='本地模拟 · 消息不会外发';
+  footer.textContent='本地模拟 · 不调用客户端或麦克风';
   let anchor=null, editing=false, lastId;
   function close(){
     if(!anchor)return;
@@ -46,7 +64,7 @@
   function measure(){
     if(!view.sid||!draft.clientWidth)return;
     const s=here(),old=draft.scrollTop;
-    const writing=editing||!!s.large||!!draft.value||!!s.quote;
+    const writing=editing||!!s.large||!!draft.value||!!s.quote||!!settings(s).tool;
     editor.classList.toggle('writing',writing);
     editor.classList.toggle('large',!!s.large);
     // Measure wrapping at the final width. Only the outer frame animates.
@@ -59,15 +77,23 @@
     draft.scrollTop=old;
   }
   function restore(s){
-    if(s.id!==lastId){close();editing=false;lastId=s.id;}
-    const name=target(s);
-    route.innerHTML=mark(name)+'<span class="recipient">'+esc(name)+'</span>'+
-      '<span class="routeInfo">'+esc(s.direct?s.model:s.agent===0?'协调':agents[s.agent])+'</span>'+icon('down');
-    title(route,'切换 Agent · '+[recipient(s),s.direct?'':s.client,s.model].filter(Boolean).join(' · '));
-    draft.placeholder='想做点什么？';
-    context.hidden=!s.quote;
-    context.innerHTML=s.quote?'<span>'+icon('link')+short(s.quote)+button('unquote','移除引用',icon('close'))+'</span>':'';
-    if(s.quote)$('unquote').onclick=()=>{delete s.quote;restore(s);resume();};
+    if(s.id!==lastId){close();editing=document.activeElement===draft;lastId=s.id;}
+    const name=s.client,prefs=settings(s),profile=profiles[name],level=effort(s);
+    route.innerHTML=glyph(name)+'<span class="recipient">'+esc(name)+'</span>'+icon('down');
+    title(route,'切换 Harness · '+name);
+    title(plus,'添加引用或工具 · '+name);
+    model.innerHTML=esc(s.model)+icon('down');
+    title(model,'选择模型 · '+s.model);
+    power.hidden=!level;
+    power.innerHTML=level?meter(level)+'<span>'+level+'</span>'+icon('down'):'';
+    title(power,level?'Effort · '+level:'此模型未提供 Effort');
+    voice.hidden=!profile.voice;
+    const chip=(id,type,value)=>'<span title="'+esc(value)+'">'+icon(type)+short(value)+
+      button(id,'移除'+(id==='unquote'?'引用':'工具'),icon('close'))+'</span>';
+    context.hidden=!s.quote&&!prefs.tool;
+    context.innerHTML=(s.quote?chip('unquote','link',s.quote):'')+(prefs.tool?chip('removeTool','spark',prefs.tool):'');
+    if(s.quote)$('unquote').onclick=()=>{delete s.quote;resume();};
+    if(prefs.tool)$('removeTool').onclick=()=>{delete prefs.tool;resume();};
     size.innerHTML=s.large?shrinkPath:expandPath;
     size.setAttribute('aria-pressed',String(!!s.large));
     title(size,s.large?'收回长文编辑 · Esc':'展开长文编辑');
@@ -85,56 +111,86 @@
   const item=(value,body,checked)=>'<button type="button" role="menuitem'+
     (checked===undefined?'"':'radio" aria-checked="'+checked+'"')+' data-choice="'+esc(value)+'">'+body+
     (checked?icon('check'):'')+'</button>';
-  function routes(s){
-    const name=s.direct||s.agent===0?target(s):null;
-    return item('Director',brand+'Director<small>协调任务</small>',name==='Director')+
-      '<div class="menuLabel">直接对话</div>'+Object.keys(clients).map(c=>
-        item(c,glyph(c)+esc(c)+'<small>'+esc(name===c?s.model:s.routes?.[c]?.model||clients[c][0])+'</small>',c===name)).join('')+
-      item('options',icon('tune')+'角色与模型…'+(name?'':'<small>'+esc(agents[s.agent])+'</small>'+icon('check')));
+  const heading=text=>'<div class="menuLabel">'+esc(text)+'</div>';
+  const wave='<span class="voiceWave" aria-hidden="true">'+'<i></i>'.repeat(6)+'</span>';
+  const sample='请把这两种方案的差异整理成三点。';
+  function optionsFor(el,s){
+    const profile=profiles[s.client];
+    if(el===route)return heading('Harness · 模拟')+Object.keys(profiles).map(name=>
+      item(name,glyph(name)+esc(name)+'<small>'+esc(name===s.client?s.model:s.harnesses[name]?.model||clients[name][0])+'</small>',s.client===name)).join('');
+    if(el===model)return heading(s.client+' · 模型')+clients[s.client].map(name=>
+      item(name,esc(name)+(profile.levels[name]?'<small>Effort</small>':''),s.model===name)).join('');
+    if(el===power)return heading('Effort · 推理强度')+profile.levels[s.model].map(level=>
+      item(level,meter(level)+level+'<small>'+({Low:'低',Medium:'中',High:'高'})[level]+'</small>',level===effort(s))).join('');
+    if(el===voice)return heading('模拟听写 · 麦克风未开启')+
+      '<div class="dictation">'+wave+'<span>'+sample+'</span></div>'+
+      item('insert',icon('check')+'插入到光标处')+item('cancel',icon('close')+'取消');
+    return (s.messages.length?item('quote',icon('bubble')+'引用上一条回复'):'')+
+      heading(s.client+' · 可用工具')+profile.extras.map(([symbol,type,label],i)=>
+        item(String(i),icon(symbol)+esc(label)+'<small>'+type+'</small>',settings(s).tool===label)).join('');
   }
-  function references(s){
-    const tasks=related(s.id).filter(t=>!t.archived);
-    return (tasks.length?'<div class="menuLabel">引用关联任务</div>'+tasks.map(t=>
-      item(t.id,icon('link')+short(t.title)+'<small>'+esc(t.id)+'</small>')).join(''):'')+
-      item('new',icon('plus')+'从会话新建任务');
+  function positionMenu(){
+    if(!anchor)return;
+    const left=anchor.getBoundingClientRect().left-editor.getBoundingClientRect().left;
+    menu.style.left=Math.max(0,Math.min(left-6,editor.clientWidth-menu.offsetWidth))+'px';
   }
   function open(el){
     if(anchor===el){close();return;}
     close();save();
     anchor=el;
     el.setAttribute('aria-expanded','true');
-    const choosing=el===route;
-    menu.classList.toggle('pickAgent',choosing);
-    menu.setAttribute('aria-label',choosing?'切换 Agent':'添加上下文');
-    menu.innerHTML=choosing?routes(here()):references(here());
+    menu.setAttribute('aria-label',el.title);
+    menu.innerHTML=optionsFor(el,here());
     menu.hidden=false;
-    (menu.querySelector('[aria-checked=true]')||menu.querySelector('button')).focus({preventScroll:true});
+    positionMenu();
     const selected=menu.querySelector('[aria-checked=true]');
+    (selected||menu.querySelector('button')).focus({preventScroll:true});
     menu.scrollTop=selected?Math.max(0,selected.offsetTop+selected.offsetHeight-menu.clientHeight):0;
+  }
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  function animateControls(before){
+    if(reduce.matches)return;
+    for(const [el,x] of before){
+      if(!el.offsetWidth)continue;
+      const dx=x===null?0:x-el.offsetLeft;
+      if(dx||x===null||el===route)el.animate([
+        {transform:'translate('+dx+'px,'+(x===null?4:0)+'px)',opacity:x===null?0:.7},
+        {transform:'none',opacity:1}
+      ],{duration:190,easing:'cubic-bezier(.2,.72,.2,1)'});
+    }
   }
   menu.onclick=e=>{
     const choice=e.target.closest('[data-choice]')?.dataset.choice;
-    if(!choice)return;
-    const s=here(),choosing=anchor===route;
+    if(!choice||!anchor)return;
+    const s=here(),source=anchor,prefs=settings(s);
+    const before=[route,model,power,voice].map(el=>[el,el.offsetWidth?el.offsetLeft:null]);
     close();
-    if(choice==='options'){openPage({kind:'route'});return;}
-    if(choice==='new'){run('fromChat');return;}
-    if(choosing){
-      if(choice!==target(s)||(!s.direct&&s.agent!==0)){
-        s.routes??={};
-        if(s.direct||!s.agent)s.routes[target(s)]={client:s.client,model:s.model};
-        const direct=choice!=='Director',client=direct?choice:'Codex';
-        Object.assign(s,{direct,agent:direct?null:0,client,model:clients[client][0]},s.routes[choice]);
-        sidebar();
-      }
-    }else{
-      const t=task(choice);
-      if(t){
-        const version=t.id==='WK-42'?'C 版':'第 '+t.rev+' 版';
-        s.quote=t.id+' · '+version+' · '+t.title;
+    if(source===route&&choice!==s.client){
+      s.client=choice;
+      s.model=s.harnesses[choice]?.model||clients[choice][0];
+      sidebar();
+    }else if(source===model){
+      s.model=prefs.model=choice;
+    }else if(source===power){
+      prefs.efforts[s.model]=choice;
+    }else if(source===voice&&choice==='insert'){
+      resume();
+      draft.setRangeText(sample,draft.selectionStart,draft.selectionEnd,'end');
+      draft.dispatchEvent(new Event('input',{bubbles:true}));
+      return;
+    }else if(source===plus){
+      if(choice==='quote'){
+        const m=s.messages.at(-1);
+        const reply=[...$('stream').querySelectorAll('.author')].at(-1)?.nextElementSibling;
+        const text=reply?.querySelector('p')?.textContent||m.answer;
+        s.quote=(m.direct?m.client:agents[m.agent])+' · '+text;
+      }else{
+        const tool=profiles[s.client].extras[Number(choice)][2];
+        prefs.tool=prefs.tool===tool?null:tool;
       }
     }
     resume();
+    if(source===route||source===model)animateControls(before);
   };
   document.addEventListener('pointerdown',e=>{
     if(anchor&&!menu.contains(e.target)&&!anchor.contains(e.target))close();
@@ -151,7 +207,7 @@
       else if(here().large)toggleSize();
       else if(!draft.value&&!here().quote)document.activeElement.blur();
       else return;
-    }else if(e.key==='ArrowDown'&&(e.target===route||e.target===plus))open(e.target);
+    }else if(e.key==='ArrowDown'&&e.target.matches('[aria-haspopup=menu]'))open(e.target);
     else if(anchor&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
       const entries=[...menu.querySelectorAll('button')],i=entries.indexOf(document.activeElement);
       const next=e.key==='Home'?0:e.key==='End'?entries.length-1:i+(e.key==='ArrowDown'?1:-1);
@@ -166,17 +222,19 @@
   new ResizeObserver(([entry])=>{
     if(lastWidth===entry.contentRect.width)return;
     lastWidth=entry.contentRect.width;
-    measure();
+    measure();positionMenu();
   }).observe(host);
   window.addEventListener('resize',measure);
   style.onload=measure;
   document.head.append(style);
   const author=m=>m.direct?glyph(m.client)+esc(m.client):null;
   function reply(s){
-    const reference=s.quote;
+    const tool=settings(s).tool;
+    const reference=[s.quote,tool].filter(Boolean).join(' · ');
     delete s.quote;
+    for(const prefs of Object.values(s.harnesses))delete prefs.tool;
     s.large=false;
-    return {reference,direct:s.direct,answer:reference?'这条消息已引用「'+reference+'」。任务状态保持不变。':
+    return {reference,direct:true,effort:effort(s),answer:tool?'本条消息已选择「'+tool+'」，未执行真实工具。':
       '已在本页模拟收到消息。没有调用外部服务。'};
   }
   window.listTrial.composer={restore,author,reply};
