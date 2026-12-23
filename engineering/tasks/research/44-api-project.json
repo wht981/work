@@ -1,7 +1,7 @@
 {
   "branch": "research/44-api-project",
   "issue": 44,
-  "status": "active",
+  "status": "ready",
   "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
   "owner": "p1-f-api-project",
   "goal": "细化 #38 模块 01、02、07 的项目、任务、对话关联与负责标记，交付候选设计和离线验证。",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
-  ]
+  ],
+  "evidence": "入口 design/api/domains/project/README.md，设计与用例 4b1b6e2cf4273b7e229699581d17d2593b207478。规范离线快照 d34c291，另经 ls-remote 核实 main 同版。只读 #38 9560bc3a 和 #13 aee9452f 的 IPC 文档。python3 -B design/api/domains/project/check.py 13 项通过，覆盖十对关系、双向转移、旧修订与中断、撤权、依赖、版本和移除，模拟外调 0，六类计数正对照各 1。git work api、backend、quality、test（59 Python + 2 Node）通过。api --peers 8/8 静态通过，C bc616a45、D 16bcf11a、E 61e87e1f、G 2daf5387、H b1546454、I 94ecd22b、J d78fb351。",
+  "risks": "仅候选与内存合成样例。无根应用检查、真实账户、持久化、UI、跨域事务、外部执行或真实并发验证。未独立审查及本人验收。relay 44-45-project-membership 和 44-48-link-removal 为已采纳的非阻塞建议，等待目标提交后独立复验。",
+  "next": "从 README 两条路径复跑，检查解绑留存历史、转责不扩权和撤权不泄露。按 inbox 对照 #45 项目成员唯一写入及 #48 缺标记重读，按新 SHA 复验。重跑 api --peers、guard range 和 gate。候选字段、原子转移与删除保留边界待评审。#25 延期，不推进 P2。",
+  "compatibility": "不改正式契约、存储或 IPC v1 四命令。未知标记、缺能力或权限不明时只读，不能推断解除或默认授权。后续若获准先兼容核心再迁移消费者，保留修订、未知记录和去重依据。"
 }
