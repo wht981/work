@@ -462,6 +462,35 @@ def scenario_decision_guards(sim):
                       lambda: c.record_decision("req-r3", point, returned_revision,
                                                 "accept", ["ev"]),
                       "closed")
+    # 已退回不能再次退回, even through the correction path with a fresh
+    # basis and reason (delivery README:83).
+    history = list(c.decisions)
+    sim.expect_reject("returned-correction-return-rejected",
+                      lambda: c.record_decision("req-c3", point, returned_revision,
+                                                "return", ["ev"], reason="新理由",
+                                                supersedes_ids=["dec-2"]),
+                      "closed")
+    sim.check("rejected-re-return-keeps-history",
+              c.points[point].revision == returned_revision
+              and c.decisions == history)
+    # Every correction needs a concrete reason, accept included.
+    for blank in ("", "   "):
+        sim.expect_reject(f"correction-accept-blank-reason-{len(blank)}",
+                          lambda b=blank: c.record_decision(
+                              "req-c4" + str(len(b)), point, returned_revision,
+                              "accept", ["ev"], reason=b,
+                              supersedes_ids=["dec-2"]),
+                          "invalid")
+    sim.check("blank-correction-reason-keeps-state",
+              c.points[point].revision == returned_revision
+              and c.points[point].state == "returned")
+    # The allowed direction still works: returned corrected to accepted with
+    # supporting evidence, a reason and a changed conclusion.
+    c.record_decision("req-c5", point, returned_revision, "accept", ["ev"],
+                      reason="补充依据后验收", supersedes_ids=["dec-2"])
+    sim.check("returned-correction-accept-applies",
+              c.points[point].state == "accepted"
+              and c.decisions[-1]["supersedesId"] == "dec-2")
     # Deferred points allow resume and return, never a plain accept.
     point_d = c.register_delivery("del-D", "C", "doc-D", "auto-test", "auto")
     c.link_evidence("req-evd", "ev-D", "repD", "del-D", 1, "doc-D", "C",

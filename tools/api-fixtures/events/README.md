@@ -84,7 +84,12 @@ ProjectChanged/GoalCreated/TaskChanged 无时间戳。`model.py` 的
 - 更正必须走显式纠正路径：`supersedesIds` 须恰好引用该点当前决定
   （`decisionId`），否则拒绝为 `correction-required`；纠正动作限
   `accept` / `return`，且必须改变结论或依据，否则拒绝为 `invalid`。
-  本模拟器不支持其他纠正形式（如批量取代、非终态纠正）。
+  按 delivery README:83，**已退回不能再次退回**：当前结论为
+  `returned` 时纠正路径的 `return` 一律拒绝为 `closed`（与终态守卫
+  同码），`returned` 纠正为 `accept`（带支持依据、非空理由、结论
+  改变）仍允许。所有纠正动作（不只 `return`）都要求非空理由，缺失、
+  空串或仅空白字符拒绝为 `invalid`；普通非纠正 `accept` 不强制理由。
+  本模拟器不支持其他纠正形式（如批量取代、非终态纠正、采纳态纠正）。
 - `return` 必须给出具体理由：缺失、空串或仅空白字符的 `reason`
   一律拒绝为 `invalid`（参数错误），状态与修订不变。
 - `deferred` 判断点只允许 `resume`（恢复为 `pending`）与带理由的
@@ -96,6 +101,17 @@ ProjectChanged/GoalCreated/TaskChanged 无时间戳。`model.py` 的
 记入 `quarantine`（原因 `contradictory-receipt`）待人工核对，拒绝
 计数 `record_receipt:contradiction`，既不覆盖运行状态也不递增被
 保护状态的修订。`unknown` 状态下的 `not_sent` 仍按正常回执推进。
+已是 `not_sent` 终态的运行再收到不同 eventId 的**佐证** `not_sent`
+回执不是矛盾：按终态空操作处理（`record_receipt:terminal`），不进
+quarantine、不倒退状态、不递增修订；同 eventId 重放由回执事件
+去重，不重复计数。
+
+## 词映射取舍
+
+`finding=fail` 的相反依据在本模拟器中按无支持拒绝为 `no-support`；
+delivery README:83 对"分歧未说明"另设 `ExplainDisagreement`。本
+模拟器不实现双方展示与取舍说明流程，拒绝行为正确、仅错误词映射从简，
+在此标注以备契约定稿时对照。
 
 ## 证据与交付的关联适配
 
@@ -119,7 +135,7 @@ ProjectChanged/GoalCreated/TaskChanged 无时间戳。`model.py` 的
 | `same-version-different-target` | 同版本不同目标/标准/方法、旧版本 | 跨目标、跨标准、方法不匹配依据均拒绝（no-support）；旧版本依据拒绝；匹配依据才验收，另一目标点不动 |
 | `late-evidence-and-receipt` | 迟到证据、迟到回执、旧修订回执、矛盾回执、未知不重发 | 迟到 B 只补 B，C 点修订与结论不变；迟到回执只归原尝试，不覆盖新尝试；旧修订回执拒绝；`accepted` 收到 `not_sent` 矛盾回执隔离待核且不覆盖状态、不递增修订；Unknown 禁止自动重发（派发数不变） |
 | `revision-mismatch-rejected` | 版本与修订不匹配、墓碑 | 终态运行忽略迟到回执；旧判断点修订拒绝；旧修订事件不复活已删行 |
-| `decision-guards` | 空/混合依据、终态守卫、幂等重放、显式纠正、退回理由、deferred 状态机 | 空依据与混合依据拒绝 `no-support` 且状态修订不变；终态新请求拒绝 `closed`，同 requestId 幂等重放返回原结果；错误取代引用拒绝 `correction-required`，合法纠正改变结论；空白退回理由拒绝 `invalid`；deferred 只允许 resume/return |
+| `decision-guards` | 空/混合依据、终态守卫、幂等重放、显式纠正、退回理由、deferred 状态机 | 空依据与混合依据拒绝 `no-support` 且状态修订不变；终态新请求拒绝 `closed`，同 requestId 幂等重放返回原结果；错误取代引用拒绝 `correction-required`；已退回纠正再退回拒绝 `closed` 且历史不变；一切纠正空理由拒绝 `invalid`；returned→accept 带依据与理由的正向纠正通过；空白退回理由拒绝 `invalid`；deferred 只允许 resume/return |
 
 ## 负例测试
 

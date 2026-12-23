@@ -500,11 +500,13 @@ class Core:
         if not run:
             self.rejections.append("record_receipt:unknown-run")
             return None
-        if kind == "not_sent" and run.state != "unknown" \
+        if kind == "not_sent" and run.state not in ("unknown", "not_sent") \
                 and "overwrite-contradiction" not in self.bugs:
             # A not_sent proof contradicting an accepted/terminal run is
             # isolated for adjudication. It never overwrites the run and
-            # never bumps the protected revision.
+            # never bumps the protected revision. A corroborating not_sent
+            # against an already not_sent run is no contradiction: it falls
+            # through to the terminal no-op below.
             self.quarantine.append({"origin": list(origin),
                                     "reason": "contradictory-receipt"})
             self.rejections.append("record_receipt:contradiction")
@@ -609,6 +611,9 @@ class Core:
                 self.reject("record_decision", "correction-required")
             if action not in ("accept", "return"):
                 self.reject("record_decision", "invalid")
+            if point.state == "returned" and action == "return":
+                # 已退回不能再次退回 (delivery README:83).
+                self.reject("record_decision", "closed")
             previous = self.decisions[int(point.decision_id.split("-")[1]) - 1]
             current_action = {"accepted": "accept", "returned": "return"}[point.state]
             if action == current_action \
@@ -625,8 +630,10 @@ class Core:
                            "deferred": ("resume", "return")}[point.state]
             if action not in allowed:
                 self.reject("record_decision", "invalid")
-        if action == "return" and not reason.strip() \
+        if (action == "return" or supersedes_ids) and not reason.strip() \
                 and "blank-reason" not in self.bugs:
+            # Returns need a concrete reason, and so does every correction
+            # (delivery README:83); a plain non-correction accept does not.
             self.reject("record_decision", "invalid")
         if action == "accept" and "cross-target-evidence" not in self.bugs:
             # Acceptance requires positive supporting evidence for the

@@ -134,6 +134,60 @@ class DecisionGuardUnits(unittest.TestCase):
         self.assertEqual(corrected.state, "returned")
         self.assertEqual(self.core.decisions[-1]["supersedesId"], "dec-1")
 
+    def test_returned_point_never_returned_again_via_correction(self):
+        decided = self.core.record_decision("req-1", self.point, 1,
+                                            "accept", ["ev"])
+        corrected = self.core.record_decision("req-2", self.point,
+                                              decided.revision, "return", [],
+                                              reason="依据不足",
+                                              supersedes_ids=["dec-1"])
+        self.assertEqual(corrected.state, "returned")
+        history = list(self.core.decisions)
+        # Even with a fresh basis and reason, a returned point rejects a
+        # second return through the correction path.
+        self.assert_reject("closed",
+                           lambda: self.core.record_decision(
+                               "req-3", self.point, corrected.revision,
+                               "return", ["ev"], reason="新理由",
+                               supersedes_ids=["dec-2"]))
+        point = self.core.points[self.point]
+        self.assertEqual((point.state, point.revision),
+                         ("returned", corrected.revision))
+        self.assertEqual(self.core.decisions, history)
+        # The allowed direction still works: corrected to accepted with
+        # supporting evidence, a reason and a changed conclusion.
+        accepted = self.core.record_decision("req-4", self.point,
+                                             corrected.revision, "accept",
+                                             ["ev"], reason="补充依据后验收",
+                                             supersedes_ids=["dec-2"])
+        self.assertEqual(accepted.state, "accepted")
+        self.assertEqual(self.core.decisions[-1]["supersedesId"], "dec-2")
+
+    def test_correction_requires_concrete_reason(self):
+        decided = self.core.record_decision("req-1", self.point, 1,
+                                            "accept", ["ev"])
+        # A correction return on an accepted point needs a reason too.
+        self.assert_reject("invalid",
+                           lambda: self.core.record_decision(
+                               "req-c1", self.point, decided.revision,
+                               "return", [], reason="  ",
+                               supersedes_ids=["dec-1"]))
+        corrected = self.core.record_decision("req-2", self.point,
+                                              decided.revision, "return", [],
+                                              reason="依据不足",
+                                              supersedes_ids=["dec-1"])
+        # A correction accept with a blank reason is rejected as well.
+        for blank in ("", "   "):
+            self.assert_reject("invalid",
+                               lambda b=blank: self.core.record_decision(
+                                   "req-c2", self.point, corrected.revision,
+                                   "accept", ["ev"], reason=b,
+                                   supersedes_ids=["dec-2"]))
+        point = self.core.points[self.point]
+        self.assertEqual((point.state, point.revision),
+                         ("returned", corrected.revision))
+        self.assertEqual(len(self.core.decisions), 2)
+
     def test_blank_return_reason_rejected(self):
         for blank in ("", "   "):
             self.assert_reject("invalid",
@@ -200,6 +254,31 @@ class ContradictoryReceiptUnits(unittest.TestCase):
                             for item in core.quarantine))
         # The contradiction never overwrites the run or bumps its revision.
         self.assertEqual(core.runs[run.id], accepted)
+
+    def test_corroborating_not_sent_is_not_contradiction(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("execute", 1000)
+        run = core.submit_run("req-t1", "doc", "v1")
+        core.record_receipt("rc-1", run.id, "harness", "e1", "not_sent",
+                            run.revision, 1)
+        not_sent = core.runs[run.id]
+        self.assertEqual(not_sent.state, "not_sent")
+        quarantine_before = len(core.quarantine)
+        # A corroborating not_sent under a fresh eventId is a terminal
+        # no-op, never a contradiction: no quarantine, no regression, no
+        # revision bump.
+        core.record_receipt("rc-2", run.id, "harness", "e2", "not_sent",
+                            not_sent.revision, 2)
+        self.assertEqual(len(core.quarantine), quarantine_before)
+        self.assertNotIn("record_receipt:contradiction", core.rejections)
+        self.assertIn("record_receipt:terminal", core.rejections)
+        self.assertEqual(core.runs[run.id], not_sent)
+        # Replaying the same eventId does not inflate counts either.
+        core.record_receipt("rc-2", run.id, "harness", "e2", "not_sent",
+                            not_sent.revision, 2)
+        self.assertEqual(core.runs[run.id], not_sent)
+        self.assertEqual(len(core.quarantine), quarantine_before)
 
 
 class NegativeCheckerCatchesBug(unittest.TestCase):
