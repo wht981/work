@@ -24,4 +24,5 @@
 - [0004 D13 工作台使用可校验的桌面 IPC](0004-desktop-ipc.md)
 - [0005 桌面命令、前端类型和 API 参考共用 Rust 定义](0005-desktop-contract.md)
 - [0006 过期交付只读，笔记仍可恢复](0006-stale-reports.md)
+- [0007 桌面只装配，业务判断与执行归内嵌核心](0007-backend-boundaries.md)
 - [0008 核心给出交付状态并独占执行判断](0008-core-review.md)

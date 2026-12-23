@@ -339,6 +339,7 @@ async function historical(page) {
   console.log("PASS historical report, no stale decision and editable draft")
 }
 ;(async () => {
+  await require("./check-handoff.cjs")()
   await withPage(chromium, lostReadback, {
     viewport: { width: 820, height: 720 },
     channel: "chrome",

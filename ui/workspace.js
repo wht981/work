@@ -329,19 +329,20 @@ function results(q) {
 }
 function detail(t,page) {
   const conflict=t.id===HANDOFF_ID,historical=t.review?.history,old=historical&&page.version===historical.version;
+  const versions=conflict?`<div class="versions">${(historical?[t.report.version,historical.version]:[t.report.version]).map(v=>act('version',v,esc(v)+' 版',v===(page.version||t.report.version)?'active':'')).join('')}</div>`:'';
+  if(old)return `<h2>${esc(historical.title)}</h2>${versions}${note('历史版本 · '+historical.time+' · '+historical.event)}<p>${esc(historical.evidence)}</p>`;
   const r=reports[page.which||0];
   return `<h2>${esc(t.title)}</h2><div class="byline">${symbol(t.status)}${statusText(t)}<span>·</span>${avatar(t.owner)}${agents[t.owner]}</div>
     <p>${esc(t.body)}</p>
     ${t.issueDay?note('此操作仅针对 12 月 '+t.issueDay+' 日第 '+t.rev+' 版，不影响其他期次。'):''}
-    ${conflict?`<div class="versions">${(historical?[t.report.version,historical.version]:[t.report.version]).map(v=>act('version',v,esc(v)+' 版',v===(page.version||t.report.version)?'active':'')).join('')}</div>
-    ${old?note('历史版本 · '+historical.title+' · '+historical.time+' · '+historical.event+' · '+historical.evidence):`
+    ${conflict?`${versions}
     <p class="warn">${t.stale?'仅供查阅，当前无法处理。':'以下依据仅对应所选版本。'}</p>
     ${reports.map((item,i)=>act('report',i,`<strong>${item.choice}</strong><small>${agents[item.author]} · ${i?'OpenCode':'Codex'}${reportBadge(i?t.review?.second:t.review?.first)}</small>`,'report'+(r===item?' active':''))).join('')}
-    <p>${esc(t.report.evidence)}</p>${note(localBridge.basis())}<details><summary>查看差异</summary><del>原设计　回车行为未区分</del><ins>${r.diff}</ins></details>`}`:''}
+    <p>${esc(t.report.evidence)}</p>${note(localBridge.basis())}<details><summary>查看差异</summary><del>原设计　回车行为未区分</del><ins>${r.diff}</ins></details>`:''}
     ${t.id==='DEMO-43'&&t.status===3?jobRow(task(HANDOFF_ID)):''}
     <div class="caption">关联会话 · ${t.links.length}</div>
     ${t.links.map(id=>sessionRow(sess(id))).join('')||note('尚未关联会话。')}
-    ${!old&&t.history.length?'<div class="caption">处理记录 · '+(conflict?'已存本机':'本地模拟')+'</div>'+t.history.map(note).join(''):''}`;
+    ${t.history.length?'<div class="caption">处理记录 · '+(conflict?'已存本机':'本地模拟')+'</div>'+t.history.map(note).join(''):''}`;
 }
 function reportBadge(item) {
   if(!item)return ' · 仅供查阅';

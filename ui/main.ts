@@ -56,6 +56,44 @@ interface Window {
 function call<K extends keyof Commands>(command: K, args: Commands[K][0]) {
   return window.__TAURI__.core.invoke<Commands[K][1]>(command, args)
 }
+// Compare the v1 values, independent of IPC object key order.
+function sameScene(a: WorkIPC.Scene, b: WorkIPC.Scene) {
+  const anchor = (x: WorkIPC.Anchor, y: WorkIPC.Anchor) =>
+    x.start === y.start &&
+    x.end === y.end &&
+    x.direction === y.direction &&
+    x.scroll === y.scroll
+  return (
+    a.material === b.material &&
+    a.version === b.version &&
+    a.focus === b.focus &&
+    a.draft === b.draft &&
+    anchor(a.paper, b.paper) &&
+    anchor(a.note, b.note)
+  )
+}
+function sameTarget(
+  a: WorkIPC.Report | WorkIPC.ReviewItem | WorkIPC.Decision,
+  b: WorkIPC.Report | WorkIPC.Decision,
+) {
+  return a.target === b.target && a.event === b.event && a.version === b.version
+}
+function sameDecision(a: WorkIPC.Decision | null, b: WorkIPC.Decision | null) {
+  if (a === null || b === null) return a === b
+  return sameTarget(a, b) && a.action === b.action && a.reason === b.reason
+}
+const refused: readonly WorkIPC.DesktopErrors["save"][] = [
+  "sender",
+  "invalid",
+  "conflict or invalid change",
+  "locked",
+]
+const selectionRefused: readonly WorkIPC.DesktopErrors["select_report"][] = [
+  "sender",
+  "invalid",
+  "stale selection",
+  "locked",
+]
 function connect(initial: WorkIPC.Reading) {
   const events = initial.review
     ? [initial.review.first.event, initial.review.second.event]
@@ -79,6 +117,10 @@ function connect(initial: WorkIPC.Reading) {
     selected = initial.report,
     review: WorkIPC.Review | undefined = initial.review,
     revision = initial.revision
+  let savedDecision = initial.decision
+  let currentVersion = initial.current_version
+  const unknownMessage = "保存结果未知，请保留输入并重开核对"
+  let uncertain = false
   let failed = false,
     busy = false,
     restoring = false
@@ -102,18 +144,20 @@ function connect(initial: WorkIPC.Reading) {
     group.owner = reports[index()].author
     group.held = item?.can_resume ?? false
     const decision = item?.decision
-    group.body = !item
-      ? "无法核实现行版本，仅供查阅。可继续写笔记。"
-      : item.stale
-        ? selected.version +
-          " 版报告已过时，当前为 " +
-          item.current_version +
-          " 版。可继续写笔记或选择另一份交付。"
-        : review?.all_returned
-          ? "两份报告均已退回，等待重新交付。"
-          : decision?.action === "return"
-            ? "这份建议已退回，可查看另一份交付。"
-            : "手选一份报告查看依据。暂缓或退回只对当前报告生效。"
+    group.body = uncertain
+      ? unknownMessage
+      : !item
+        ? "无法核实现行版本，仅供查阅。可继续写笔记。"
+        : item.stale
+          ? selected.version +
+            " 版报告已过时，当前为 " +
+            item.current_version +
+            " 版。可继续写笔记或选择另一份交付。"
+          : review?.all_returned
+            ? "两份报告均已退回，等待重新交付。"
+            : decision?.action === "return"
+              ? "这份建议已退回，可查看另一份交付。"
+              : "手选一份报告查看依据。暂缓或退回只对当前报告生效。"
     group.history = decision
       ? [
           selected.target +
@@ -141,7 +185,9 @@ function connect(initial: WorkIPC.Reading) {
     recovery.hidden = !isPaper() || !failed
     footer.textContent = isPaper()
       ? failed
-        ? "未保存，请保留草稿"
+        ? uncertain
+          ? unknownMessage
+          : "未保存，请保留草稿"
         : "已存本机 · 仅本地笔记"
       : "本地模拟 · 消息不会外发"
     if (!isPaper()) return
@@ -226,17 +272,74 @@ function connect(initial: WorkIPC.Reading) {
     syncReader()
   }
   let last = JSON.stringify(scene)
-  function failure() {
+  function failure(unknown = false) {
     failed = true
-    status("未保存，请保留草稿并核对修订")
+    uncertain = unknown
+    if (unknown) {
+      // Do not keep offering actions from a pre-save projection.
+      review = undefined
+      update()
+    }
+    status(unknown ? unknownMessage : "未保存，请保留草稿并核对修订")
     recovery.hidden = !isPaper()
-    toast("保存失败，未覆盖原记录")
+    document.getElementById("retry")!.hidden = unknown
+    toast(unknown ? unknownMessage : "保存失败，未覆盖原记录")
     if (modal.open) {
+      if (unknown && stack.at(-1)?.kind === "detail") showPage()
       const warning = document.createElement("p")
       warning.role = "alert"
-      warning.textContent = "写入失败，意见未生效。请保留文字后返回。"
+      warning.textContent = unknown
+        ? unknownMessage
+        : "写入失败，意见未生效。请保留文字后返回。"
       modal.querySelector(".body")?.prepend(warning)
+      const comment = modal.querySelector<HTMLTextAreaElement>("#comment")
+      if (comment && unknown) {
+        const copy = document.getElementById(
+          "pendingComment",
+        ) as HTMLTextAreaElement
+        copy.hidden = false
+        copy.value = comment.value
+        comment.oninput = () => {
+          copy.value = comment.value
+        }
+        modal.querySelector<HTMLButtonElement>(
+          'button[type="submit"]',
+        )!.disabled = true
+      }
     }
+  }
+  async function verifySave(
+    snapshot: WorkIPC.Scene,
+    choice: WorkIPC.Decision | null,
+  ) {
+    const actual = await call("read", undefined)
+    const wanted = choice
+      ? choice.action === "resume"
+        ? null
+        : choice
+      : savedDecision
+    if (
+      actual.protocol !== 1 ||
+      actual.revision !== revision + 1 ||
+      !sameScene(actual.scene, snapshot) ||
+      !sameTarget(actual.report, selected) ||
+      actual.report.source !== selected.source ||
+      actual.report.account !== selected.account ||
+      actual.current_version !== currentVersion ||
+      !sameDecision(actual.decision, wanted)
+    )
+      return null
+    if (choice || review) {
+      const item = index() === 0 ? actual.review.first : actual.review.second
+      if (
+        !sameTarget(item, selected) ||
+        item.current_version !== currentVersion ||
+        !sameDecision(item.decision, wanted) ||
+        (choice && (item.stale || !sameTarget(choice, selected)))
+      )
+        return null
+    }
+    return actual
   }
   function checkpoint(choice: WorkIPC.Decision | null = null) {
     if (composition || restoring) return queue
@@ -251,31 +354,81 @@ function connect(initial: WorkIPC.Reading) {
     queue = queue
       .then(async () => {
         if (failed) return
-        const next = await call("save", {
-          change: { expected: revision, scene: snapshot, decision: choice },
-        })
-        if (next !== revision + 1) throw Error("revision")
-        revision = next
-        if (choice) {
-          // v1 save returns only a revision. Read back the committed core
-          // projection, never calculate the next decision in the renderer.
-          const actual = await call("read", undefined).catch(() => null)
-          if (
-            !actual ||
-            actual.revision !== revision ||
-            actual.report.event !== selected.event
-          ) {
-            // The write succeeded. Do not retry it or offer stale actions.
-            review = undefined
-          } else {
+        let acknowledged = false
+        try {
+          const next = await call("save", {
+            change: { expected: revision, scene: snapshot, decision: choice },
+          })
+          acknowledged = next === revision + 1
+        } catch (error) {
+          // Only a documented refusal proves that the transaction was rejected.
+          if (refused.some((code) => code === error)) return failure()
+        }
+        if (!acknowledged || choice) {
+          // A lost reply permits one read, never a replay. Compare the submitted
+          // snapshot, not a newer draft that may already be waiting in the queue.
+          const actual = await verifySave(snapshot, choice).catch(() => null)
+          if (!actual && !acknowledged) return failure(true)
+          if (actual && choice) {
             review = actual.review
             selected = actual.report
+            savedDecision = actual.decision
+          } else if (!actual) {
+            // The revision was acknowledged, but the projection is unavailable.
+            review = undefined
           }
         }
+        revision++
         if (key === last) status("已存本机 · 仅本地笔记")
       })
-      .catch(failure)
+      .catch(() => failure(true))
     return queue
+  }
+  async function selectReport(which: number, prior: WorkIPC.Review) {
+    const wanted = which === 0 ? prior.first : prior.second
+    const matches = (
+      next: WorkIPC.Snapshot,
+      item: WorkIPC.ReviewItem,
+      rev: number,
+    ) => {
+      const active =
+        item.event === events[0] ? next.review.first : next.review.second
+      return (
+        next.revision === rev &&
+        sameScene(next.scene, scene) &&
+        sameTarget(item, next.report) &&
+        sameTarget(active, next.report) &&
+        next.current_version === item.current_version &&
+        active.current_version === item.current_version &&
+        active.stale === item.stale &&
+        sameDecision(next.decision, item.decision) &&
+        sameDecision(active.decision, item.decision)
+      )
+    }
+    let rejected = false
+    try {
+      const next = await call("select_report", {
+        expected: revision,
+        event: wanted.event,
+      })
+      if (!wanted.stale && matches(next, wanted, revision + 1)) return next
+    } catch (error) {
+      rejected = selectionRefused.some((code) => code === error)
+    }
+    // Reconcile once. An unchanged snapshot alone cannot prove rejection.
+    const actual = await call("read", undefined)
+    if (actual.protocol !== 1) throw Error("incompatible")
+    if (!rejected && !wanted.stale && matches(actual, wanted, revision + 1))
+      return actual
+    const old = index() === 0 ? prior.first : prior.second
+    if (
+      !rejected ||
+      !matches(actual, old, revision) ||
+      actual.report.source !== selected.source ||
+      actual.report.account !== selected.account
+    )
+      throw Error("unconfirmed selection")
+    return null
   }
   async function pick(which: number) {
     if (busy || failed || !review || !events[which] || index() === which) return
@@ -283,15 +436,20 @@ function connect(initial: WorkIPC.Reading) {
     busy = true
     try {
       await checkpoint()
-      if (failed) return
-      const next = await call("select_report", {
-        expected: revision,
-        event: events[which],
-      })
-      if (next.report.event !== events[which] || next.revision !== revision + 1)
-        throw Error("selection")
+      if (failed || !review) return
+      const next = await selectReport(which, review)
+      if (!next) {
+        const warning = document.createElement("p")
+        warning.role = "alert"
+        warning.textContent = "这份报告已过时或不可用，仍保留原选择。"
+        if (!modal.querySelector('[role="alert"]'))
+          modal.querySelector(".body")?.prepend(warning)
+        return
+      }
       revision = next.revision
       selected = next.report
+      savedDecision = next.decision
+      currentVersion = next.current_version
       review = next.review
       update()
       render()
@@ -305,23 +463,7 @@ function connect(initial: WorkIPC.Reading) {
         resume()
       }
     } catch {
-      // A refused selection leaves the old revision and draft usable. Never
-      // retry the switch or apply a decision to an unconfirmed target.
-      try {
-        const actual = await call("read", undefined)
-        if (
-          actual.revision !== revision ||
-          actual.report.event !== selected.event
-        )
-          throw Error("unconfirmed selection")
-        const warning = document.createElement("p")
-        warning.role = "alert"
-        warning.textContent = "这份报告已过时或不可用，仍保留原选择。"
-        if (!modal.querySelector('[role="alert"]'))
-          modal.querySelector(".body")?.prepend(warning)
-      } catch {
-        failure()
-      }
+      failure(true)
     } finally {
       busy = false
     }
@@ -417,6 +559,7 @@ function connect(initial: WorkIPC.Reading) {
     }
   })
   document.getElementById("retry")!.onclick = () => {
+    if (uncertain) return
     failed = false
     last = ""
     recovery.hidden = true
@@ -435,10 +578,11 @@ function connect(initial: WorkIPC.Reading) {
       await pending
       if (queue === pending) break
     } while (!failed)
+    if (uncertain && modal.open) return
     if (failed && !isPaper()) {
       if (modal.open) closeModal()
       go({ sid: reader.id, y: scene.paper.scroll })
-      toast("论文笔记尚未保存，请先核对草稿")
+      toast(uncertain ? unknownMessage : "论文笔记尚未保存，请先核对草稿")
     }
     if (!failed && !busy && !composition) await call("finish", { quit })
   }

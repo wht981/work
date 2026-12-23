@@ -30,10 +30,10 @@
     "82fb3a8859eda10eaa61a453dcce0548bd1b1d79",
     "9e88d9b1ae31c91014019a71a9878298f2f30468"
   ],
-  "evidence": "44579b3 已复现未发仍占写权、无 B 显示通过及两份退回重开错态。本次将数据库与执行入口收回 core。Cargo metadata 核对宿主无直接 SQLite、模拟端仅开发依赖。npm run test:contract、git work quiet test/visual/e2e --dir .、npm run test:anchor 通过，15 项契约、旧调用编译、21 项 Rust、无头界面、四档定位及七次隐藏 Mac 进程。核心同实例手选及无许可申请、启动、发送均为 0，正对照各 1。未发后新批准可发送，丢回执重开只读，撤权零查询，重放与旧连接拒绝。git work test 46+2 通过。主线 14f069e 加本任务完整差异的隔离候选通过 git work quality --app。试用见 app/README.md。",
-  "risks": "原分支基线早于主线协作文档，14f069e 共享质量脚本在旧工作树直接执行报缺 engineering/COLLABORATION.md，已在包含主线的隔离候选验证。未合并主线。只用隔离样本与模拟端，未验证真实账号、费用、原生协议、外部派发、动态池、系统组字、前台 Dock、隔夜及安装包。报告删除与原文换版仍待 #15。新提交未推送、未跑远程 CI，三项阻塞待原方独立复验。",
-  "next": "按本地完整 SHA 交 #11、#8 独立复验。#7 两项仍延期至 #15 开放相关来源变更前。保留 #13 changes-requested 和 #33 草稿，阻塞通过后另做新 SHA 独立审查。推送、合入及进入 P2 均须另获授权。",
+  "evidence": "正常合入 d34c291（4f8ecbf）。在合入后复现历史 B 串入 C 决定及 save、select_report 已提交丢回执却报失败。ui/check-handoff.cjs 无头回归通过，含历史两种决定回切、连续输入与恢复暂缓、11 种保存及 8 种换选情形。中断后只读一次，不明保留输入、停止写入。git work test 59+2、backend、quality --app、npm run test:contract、test:records、test:adapter、test:pool、test:anchor、git work quiet visual/e2e --dir . 均通过。15 项契约及旧调用编译、21 项 Rust、四档定位、七次隐藏 Mac 进程。复核 44579b3 问题，手选和无许可均零申请、启动与发送，正对照各 1。未发释放写权，未知重开不重发，撤权零查询。无 B、迟到及重复 B、两份退回重开、旧连接和审批重放均有回归。试用见 app/README.md。",
+  "risks": "四档定位复跑曾分别在悬停与读取 body 时超时，保持原 4 秒限制单独重跑通过。IPC 故障仅由无头模拟注入，未知时未确认文字只保留在当前窗口。未测真实账号、费用、外部派发、动态池、系统输入法、前台 Dock、隔夜及安装包。#7 两项来源变化延至 #15。新提交未推送或跑远程 CI，五项阻塞待独立复验。",
+  "next": "将本地完整 SHA 及证据交 #11、#8 原方复验，主规划协调独立审查、推送及 CI。保留 #13 changes-requested、#33 草稿，待新 SHA 的 relay gate、审查与必需检查通过后再判断合入。#15 开放来源变更前复核已选报告删除与原文同修订换版。未代验收或启动 P2。",
   "rollback": "保留原档案，在副本验证。以新提交成套回退 UI、宿主和契约，保留可识别 not_sent 与历史证据的核心。不得重新派发旧尝试。001 备份恢复方法见 app/README.md。真实恢复另核授权。",
   "migration_test": "SQLite 保持 002。新库、001 升级与备份回读、磁盘满回滚、中断重试、换版续写、两份退回重开、not_sent 和 unknown 重开均通过。原有 unknown 不根据空租约推定未发送。",
-  "compatibility": "ADR 0008。桌面 v1 四命令、错误名、请求及已有返回字段不变，read/select_report 增加 review。旧页面可忽略新增字段，核心拒绝重复退回。先升级核心，旧核心缺 review 时新页面只查看并可保存笔记。旧 Rust 内部入口迁至 Core，不导出连接。全部消费者验证且另获授权后才移除旧协议入口。"
+  "compatibility": "ADR 0008。桌面 v1 四命令、错误名、请求及已有返回字段不变，read/select_report 增加 review。旧页面可忽略新增字段，核心拒绝重复退回。先升级核心，旧核心缺 review 时新页面只查看并可保存笔记。旧 Rust 内部入口迁至 Core，不导出连接。全部消费者验证且另获授权后才移除旧协议入口。 本轮补充 v1 回执核对和历史展示，IPC 与 SQLite 格式未改。"
 }

@@ -108,7 +108,18 @@ window.addEventListener("DOMContentLoaded", async () => {
         assert(
           !el("modal").querySelector('[data-do="later"],[data-do="reject"]'),
         )
+        assert(
+          !/已退回|已全部退回|已暂缓|第一份|关联会话/.test(
+            el("modal").textContent,
+          ),
+        )
+        assert(!el("modal").querySelector(".byline, .report"))
         click('#modal [data-do="version"][data-id="C"]')
+        assert(
+          returned(0) &&
+            returned(1) &&
+            el("modal").textContent.includes("第一份"),
+        )
         click('#modal [data-do="close"]')
       }
       await invoke("probe", { passed: true, stage })

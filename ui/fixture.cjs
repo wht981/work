@@ -86,7 +86,7 @@ exports.load = async (page, options = {}) => {
                 !item ||
                 (options.currentVersion === "D" && item.event === "design-c")
               )
-                throw Error("unknown")
+                throw "stale selection"
               if (!options.legacy) state.current_version = item.version
               state.report = item
               state.decision = decisions[item.event] ?? null
@@ -109,7 +109,7 @@ exports.load = async (page, options = {}) => {
               window.rejectWrite ||
               c.expected !== state.revision
             )
-              throw Error("conflict")
+              throw "conflict or invalid change"
             if (c.decision) {
               if (
                 ["target", "event", "version"].some(

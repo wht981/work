@@ -80,7 +80,10 @@
         </div>
       </div>
       <footer><span id="saveState" role="status">本地模拟 · 消息不会外发</span>
-        <span id="recovery" hidden><button id="retry">重试保存</button><button id="discard">放弃未存内容并退出</button></span>
+        <span id="recovery" hidden>
+          <textarea id="pendingComment" hidden readonly aria-label="待核对的退回意见"></textarea>
+          <button id="retry">重试保存</button><button id="discard">放弃未存内容并退出</button>
+        </span>
       </footer>
     </div>
   </section>
