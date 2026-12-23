@@ -1,0 +1,22 @@
+{
+  "branch": "integration/50-delivery-alignment",
+  "issue": 50,
+  "status": "active",
+  "base": "7baac52014ce71dcdb094d1f1c76e681f867b6c8",
+  "owner": "main-integration",
+  "goal": "对齐原型预览、交付版本与授权备份",
+  "acceptance": "键盘和指针预览不触发写入，保留手选与恢复。原型更新可检出，备份仅推已授权的同名任务 HEAD。",
+  "scope": [
+    "ui/",
+    "engineering/DELIVERY.md",
+    "engineering/INTEGRATION.md",
+    "tools/git_guard/delivery.py",
+    "tools/git_guard/test_delivery.py",
+    "tools/git_guard/sync.py",
+    "engineering/GIT.md"
+  ],
+  "depends": [
+    "7baac52014ce71dcdb094d1f1c76e681f867b6c8"
+  ],
+  "authorization": "本人本轮同意执行交付机制、原型差异检测和任务分支自动备份。保留现有推送权限及保护。"
+}

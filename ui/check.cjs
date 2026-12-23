@@ -158,6 +158,41 @@ async function check(page, width) {
     "PASS D13 report, selection, IME events, focus, decisions, conflict, zero network",
   )
 }
+async function previewReport(page) {
+  page.setDefaultTimeout(5000)
+  await load(page, { history: true })
+  await page.keyboard.press("Alt+j")
+  await page.click("#taskTab")
+  if (await page.isVisible("#clearArrivals")) await page.click("#clearArrivals")
+  const row = page.locator('#trayRows [data-event="design-c"] .openEntry')
+  const card = page.locator("#reportPeek")
+  await row.hover()
+  await card.waitFor()
+  const text = await card.innerText()
+  assert.match(text, /WK-42.*C 版/)
+  assert.match(text, /尚未验证系统输入法/)
+  assert.doesNotMatch(text, /B 版回归通过|WK-43/)
+  const box = await card.boundingBox()
+  const { width, height } = page.viewportSize()
+  assert(box.x >= 0 && box.x + box.width <= width)
+  assert(box.y >= 0 && box.y + box.height <= height)
+  if (process.env.WORK_ARTIFACTS)
+    await page.screenshot({ animations: "disabled", path: join(process.env.WORK_ARTIFACTS, width + "-preview.png") })
+  await page.mouse.move(0, 0)
+  await card.waitFor({ state: "detached" })
+  await row.focus()
+  await card.waitFor()
+  assert.equal(await row.getAttribute("aria-describedby"), "reportPeek")
+  await page.keyboard.press("Escape")
+  await card.waitFor({ state: "detached" })
+  assert.equal(await row.getAttribute("aria-describedby"), null)
+  assert(await row.evaluate(el => el === document.activeElement))
+  assert.deepEqual(await page.evaluate(() => window.calls), ["read"])
+  await page.keyboard.press("Enter")
+  await page.waitForSelector("#modal[open]")
+  assert.match(await page.innerText("#dialogTitle"), /WK-42/)
+  console.log("PASS read-only report preview", width)
+}
 async function queueTarget(page) {
   page.setDefaultTimeout(5500)
   await load(page)
@@ -339,6 +374,10 @@ async function historical(page) {
   console.log("PASS historical report, no stale decision and editable draft")
 }
 ;(async () => {
+  for (const width of [1240, 340])
+    await withPage(chromium, previewReport, {
+      viewport: { width, height: width === 340 ? 550 : 820 }, channel: "chrome",
+    })
   await require("./check-handoff.cjs")()
   await withPage(chromium, lostReadback, {
     viewport: { width: 820, height: 720 },
