@@ -1,0 +1,30 @@
+[
+  {
+    "id": "chat",
+    "owner": "#9",
+    "need": "切换执行环境、断线和丢失回执时保留输入，避免重复发送。",
+    "spec": "../COMPOSER-API.md",
+    "cases": "./chat.js",
+    "entry": "../workspace/scenarios.html",
+    "behavior": "./chat.check.cjs",
+    "browser": "../workspace/check-scenarios.cjs",
+    "consumers": [
+      {"kind": "component", "name": "ChatComposer", "uses": "*"},
+      {"kind": "page", "name": "普通会话", "uses": ["chat.ready", "chat.offline", "chat.unknown"]},
+      {"kind": "flow", "name": "发送后切换会话再核对", "uses": ["chat.unknown", "chat.revoked", "chat.expired", "chat.accepted"]}
+    ],
+    "provider": {
+      "owner": "#13",
+      "branch": "foundation/13-first-handoff",
+      "revision": "aee9452f84f7c0d8e9968096660c258853b4c0bc",
+      "feedback": "9-13-ui-contract-pilot rev 2",
+      "scope": "确认协作方法和核心模拟语义，未确认聊天 IPC 或正式接入",
+      "references": "core/src/boundary.rs",
+      "watch": ["contracts/src/desktop.rs", "contracts/desktop.schema.json", "core/src/execution.rs", "core/src/boundary.rs"],
+      "check": "../workspace/check-bridge.cjs"
+    },
+    "gap": "待 #16 能力证据及 #17 评估，尚无普通会话能力读取、发送和回执核对命令。",
+    "api": null,
+    "integration": null
+  }
+]

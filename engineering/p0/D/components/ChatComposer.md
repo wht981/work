@@ -1,5 +1,7 @@
 # ChatComposer · 同一段对话，切换执行环境
 
+D30 · [情景演练](../workspace/scenarios.html) · [共用情景与实接缺口](../COMPOSER-API.md) · [协作机制](../collab/README.md)。下方默认操作适用于「正常对话」。选择异常情景后按上方反馈操作，手动重置演练会保留文字。
+
 [直接试用](../workspace/composer.html) · [设计总纲](../DESIGN.md) · [回归脚本](../workspace/check-composer.cjs) · [交接](../HANDOFF.md)
 
 ## 1　场景与来源

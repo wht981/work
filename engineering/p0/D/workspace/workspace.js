@@ -183,6 +183,7 @@ function chatView() {
 function send() {
   if(!canSendDraft()||composition) return;
   const s=sess(view.sid), text=draft.value.trim();
+  if(window.listTrial&&!window.listTrial.composer.submit(s,text))return;
   const group=related(s.id);
   const reply=window.listTrial?.composer?.reply(s);
   const answer=reply?.answer??(group.length ? group.map(t=>t.id+' '+t.title+' · '+statusText(t)).join('。')+'。' :
@@ -498,7 +499,11 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   if(e.target===draft){
     const change=!!sess(view.sid).draft!==!!draft.value;
-    save();$('send').disabled=!canSendDraft();if(change)sidebar();
+    save();$('send').disabled=!canSendDraft();
+    if(change){
+      if(window.listTrial)window.listTrial.updateDraft(sess(view.sid));
+      else sidebar();
+    }
   }
   if(e.target.id==='query'&&!composition) results(e.target.value);
   e.target.setCustomValidity?.('');

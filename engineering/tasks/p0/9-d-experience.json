@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D29 workspace/composer.html 和 COMPOSER-API.md。核对 #13 aee9452 桌面 4 项命令、核心回执与适配器。check-bridge、无头输入框 1240/390/320 与 48 组宽度、列表、预览、调样式、小脸、稳定版、快照、backend、quality 文档及 test 52+2 通过。详见 engineering/p0/D/HANDOFF.md。",
-  "risks": "桌面 v1 暂无普通会话通路。样例不代表真实模型和权限。未联调真实客户端、音频、持久化、读屏、触屏和系统输入法。",
-  "next": "核对后续能力目录、授权与回执后再联调普通会话，保持未知不重发。待独立审查和本人验收。"
+  "evidence": "D30 engineering/p0/D/workspace/scenarios.html。#13 已确认协作方法和模拟语义。10 个共用情景在 1240/390/320 通过，5 项检查器测试、版本对照、设计快照、输入框、预览、列表、调样式、小脸、稳定入口、backend、quality 文档与 test 52+2 通过。预览修复及窄窗重跑详见 HANDOFF.md。",
+  "risks": "正式聊天能力和命令尚未接入。无真实发送、转写、跨进程和系统输入法验证。远程依赖端点 EOF，已核正文。窄窗单次点击超时后重跑通过。",
+  "next": "后续组件从 collab/TEMPLATE.md 登记情景。结合 #16 依据在 #17 评估公共契约后再实接复测。本人试用与独立审查待进行。"
 }

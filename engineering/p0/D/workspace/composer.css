@@ -157,3 +157,41 @@
   .conversation .editor.offline.writing {height:calc(64px + var(--writing-height,48px))}
   .conversation .offline .tools::after {display:none}
 }
+
+/* The extra controls belong only to the local trial. */
+#chooseScene,#compareIPC {display:inline-flex;align-items:center;gap:3px;font-size:11.5px;line-height:16px;padding:5px;color:#506e64}
+#chooseScene .ic {width:12px;height:12px}
+#chooseScene:hover,#trialNote button:hover {background:#eff4f2}
+#trialNote {display:flex;align-items:center;gap:10px;padding:0 6px 8px;color:#656e6b;font-size:12px;line-height:18px}
+#trialNote span {flex:1}
+#trialNote strong {font-weight:520;margin-right:9px;color:var(--compose-ink)}
+#trialNote button {font-size:12px;color:#296956;flex:none;padding:6px}
+#trialNote[data-result=unknown] strong {color:#8a5b25}
+#scenePicker[open] {display:flex;flex-direction:column;width:min(452px,100% - 24px);max-height:min(88dvh,650px);
+  border:1px solid #dfe5e2;color:#333936;background:white}
+.sceneHead {flex:none;display:flex;align-items:flex-start;padding:19px 16px 13px 22px;border-bottom:1px solid #edf0ee}
+.sceneHead div {flex:1}
+.sceneHead h2 {font-size:16px;font-weight:560;margin:0}
+.sceneHead p,.sceneTrace {font-size:12px;color:#69716d;margin:5px 0 0}
+.sceneHead button {padding:6px;color:#76807c}
+.sceneList {padding:0 10px 12px;overflow:auto;overscroll-behavior:contain}
+.sceneTrace {margin:12px 12px 2px;color:#345e50}
+.sceneList h3 {font-size:11.5px;font-weight:500;color:#747e7a;margin:14px 12px 5px}
+.sceneList button {text-align:left;width:100%;display:grid;grid-template-columns:110px 1fr 16px;align-items:center;
+  padding:10px 12px;font-size:13px;gap:5px}
+.sceneList small {font-size:12px;line-height:18px;color:#707975}
+.sceneList button[aria-pressed=true] {background:#eff5f2;color:#235d4b}
+.sceneList .ic {width:15px;height:15px}
+.sceneList button:focus-visible {outline-offset:-2px}
+@media(max-width:420px){
+  .sceneList button {grid-template-columns:1fr 16px;gap:2px;padding:8px 12px}
+  .sceneList small {grid-row:2;grid-column:1}
+  .sceneList .ic {grid-row:1 / 3;grid-column:2}
+}
+@container(max-width:370px){
+  .conversation footer {gap:2px}
+  .conversation footer .sceneHint {display:none}
+  #trialNote {gap:4px}
+  #trialNote strong {display:block}
+}
+@media(prefers-reduced-motion:reduce){#scenePicker {animation:none}}

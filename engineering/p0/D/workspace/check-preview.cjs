@@ -23,6 +23,14 @@ async function check(p){
   const cross=async(action,title)=>{
     const r=await card.locator(action).first().boundingBox();
     await p.mouse.move(r.x+r.width/2,r.y+r.height/2,{steps:24});
+    if(title==='输入框与快捷键'){
+      // The editor changes height and restores scroll without moving the list.
+      await p.locator('#draft').evaluate(el=>{
+        el.value='正在整理的文字\n'.repeat(90);
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+        el.scrollTop=50;
+      });
+    }
     await p.waitForTimeout(330);
     assert.equal(await card.locator('#previewTitle').innerText(),title);
     assert.ok(await card.isVisible());
@@ -36,7 +44,7 @@ async function check(p){
   const tools=by('[data-do=projectOptions]');
   const alpha=()=>tools.evaluate(el=>getComputedStyle(el).opacity);
   assert.equal(await alpha(),'0');
-  await header.hover();await p.waitForTimeout(200);
+  await header.hover();await tools.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
   assert.equal(await alpha(),'1');
   assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   await tools.click();await tools.click();assert.ok(await options.isHidden());

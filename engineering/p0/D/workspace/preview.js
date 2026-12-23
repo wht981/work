@@ -125,13 +125,23 @@
     const line=e.target.closest(selector);
     const toward=source!==line&&aim(e);
     lastPoint={x:e.clientX,y:e.clientY};
-    if(!line||line===source){if(line)cancel();return;}
+    if(!line){
+      // Keep tracking the pointer across the gutter between a row and the card.
+      if(toward)leave();
+      return;
+    }
+    if(line===source){cancel();return;}
     cancel();
     if(!source)show(line);
     else {pendingLine=line;changeTimer=setTimeout(()=>show(line),toward?225:95);}
   }
   // A dialog closing under a stationary pointer must not open the next card.
   rail.addEventListener('pointermove',track);
+  window.addEventListener('pointermove',e=>{
+    if(!source||rail.contains(e.target)||e.pointerType==='touch')return;
+    if(aim(e))leave();
+    lastPoint={x:e.clientX,y:e.clientY};
+  });
   rail.addEventListener('pointerout',e=>{
     const line=e.target.closest(selector);
     if(line&&!line.contains(e.relatedTarget))leave();
@@ -181,7 +191,9 @@
   window.addEventListener('pointerdown',e=>{if(!card.contains(e.target))hide();},true);
   window.addEventListener('click',e=>{if(!card.contains(e.target))hide();},true);
   window.addEventListener('scroll',e=>{
-    if(!source||card.contains(e.target))return;
+    // Reflow or restoring the draft can scroll the chat while the pointer enters
+    // this preview. Only a scroll along the source's ancestor chain can move it.
+    if(!source||card.contains(e.target)||!e.target.contains?.(source))return;
     // Browser focus or scrollIntoView can finish after the row receives the pointer.
     if(pendingLine?.matches(':hover'))show(pendingLine);
     else if(source.matches(':hover,:focus-within')&&source.offsetHeight)place();

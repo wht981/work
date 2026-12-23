@@ -10,8 +10,10 @@
   const here=()=>sess(view.sid);
   const samples=window.listTrial.composerSamples;
   const profiles=samples?.profiles||{};
-  let limited=!samples;
-  const available=s=>!limited&&!!profiles[s.client]?.models[s.model];
+  const {chatExamples,composerDemo,scenarioPicker}=window.listTrial;
+  const demo=samples&&chatExamples&&composerDemo&&scenarioPicker?composerDemo(chatExamples):null;
+  let limited=!demo;
+  const available=s=>!limited&&demo.canSend(s)&&!!profiles[s.client]?.models[s.model];
   const config=s=>profiles[s.client]?.models[s.model];
   function settings(s){
     s.harnesses??={};
@@ -52,8 +54,70 @@
     el.onclick=()=>open(el);
   }
   const footer=host.querySelector('footer');
-  footer.innerHTML='<span role="status"></span><button type="button" id="compareIPC"></button>';
-  const compare=$('compareIPC');
+  footer.innerHTML='<button type="button" id="chooseScene" aria-haspopup="dialog"></button>'+
+    '<span role="status"></span><button type="button" id="compareIPC"></button>';
+  editor.insertAdjacentHTML('beforebegin','<div id="trialNote" role="status" hidden><span></span><button type="button"></button></div>');
+  const compare=$('compareIPC'),choose=$('chooseScene'),notice=$('trialNote'),action=notice.querySelector('button');
+  const pick=demo&&scenarioPicker({
+    title:'输入框情景演练',description:'切换当前会话的模拟条件，保留草稿。所有操作仅在本页演示。',
+    examples:chatExamples,choose:id=>{demo.reset(here(),id);resume();},back:resume
+  });
+  choose.onclick=()=>{
+    if(limited||composition)return;
+    close();save();
+    const trial=demo.state(here());
+    const trace=trial.attempt?'上次演练 · '+trial.attempt.client+' / '+trial.attempt.model+
+      ' · 发送 '+trial.sent.length+' 次 · 核对 '+trial.reads.length+' 次。选择情景将重置本次演练。':'';
+    pick(trial.item.id,trace);
+  };
+  function presentTrial(s,ready){
+    choose.hidden=limited;
+    compare.hidden=!demo;
+    const status=footer.querySelector('span');
+    notice.hidden=true;
+    status.classList.toggle('sceneHint',!limited);
+    if(limited){
+      status.textContent=demo?'Work v1 · 仅本页编辑':'样例未加载 · 仅本页编辑';
+      return;
+    }
+    const {item,result,reads}=demo.state(s);
+    choose.innerHTML='模拟情景 · '+esc(item.name)+icon('down');
+    status.textContent=ready?'消息不外发':'仅本页编辑';
+    if(item.fixture==='reply'&&ready)return;
+    notice.hidden=false;
+    notice.dataset.result=result;
+    let label=item.name,detail=item.hint,button='恢复正常';
+    if(result==='ready'&&ready){
+      label='试发一条消息';detail=item.hint;button='退出演练';
+    }else if(result==='ready'||result==='reply'){
+      label='未取得模型能力';detail='已保留草稿，暂不能发送。';
+    }else if(result==='not-sent'){
+      label='确定未发出';detail='可继续编辑。再次发送需要重新授权。';button='重置演练';
+    }else if(result==='unknown'){
+      label='结果未知';
+      detail=demo.canRead(s)?(reads.length?'仍未查到回执。未重发。':'连接中断，只查原消息，不重发。'):
+        (item.fixture==='expired'?'读取许可已过期':'读取许可已撤销')+'，未查询或重发。';
+      button=demo.canRead(s)?(reads.length?'再次核对':'核对回执'):'重置演练';
+    }else if(result==='accepted'){
+      label='已受理';detail='对方已接手，尚无完成结果。';button='重置演练';
+    }
+    notice.firstElementChild.innerHTML='<strong>'+esc(label)+'</strong>'+esc(detail);
+    action.textContent=button;
+  }
+  action.onclick=()=>{
+    if(limited||composition)return;
+    save();
+    const s=here();
+    if(demo.canRead(s))demo.lookup(s);
+    else demo.reset(s);
+    resume();
+  };
+  function submit(s,text){
+    if(!available(s))return false;
+    if(demo.submit(s,text))return true;
+    save();resume();
+    return false;
+  }
   compare.onclick=()=>{
     close();save();limited=!limited;resume();
   };
@@ -83,11 +147,10 @@
     const name=s.client,prefs=settings(s),level=effort(s),ready=available(s);
     editor.classList.toggle('offline',!ready);
     for(const el of [plus,route,model])el.hidden=!ready;
-    compare.hidden=!samples;
+    presentTrial(s,ready);
     compare.textContent=limited?'返回模拟':'对照 Work v1';
-    footer.firstElementChild.textContent=ready?'本地模拟 · 消息不外发':!samples?'样例未加载 · 仅本页编辑':limited?'Work v1 · 仅本页编辑':'未取得模型能力 · 仅本页编辑';
     title(compare,limited?'恢复交互样例':'按 #13 接口范围预览，普通会话未接入');
-    title(sendButton,ready?'本地模拟发送 · Enter':'普通会话尚无发送接口');
+    title(sendButton,ready?'本地模拟发送 · Enter':limited?'普通会话尚无发送接口':'当前模拟情景暂不能发送');
     draft.placeholder=ready?'想做点什么？':'可在本页起草，暂不能发送';
     const variant=config(s)?.label==='变体';
     route.innerHTML=glyph(name)+'<span class="recipient">'+esc(name)+'</span>'+icon('down');
@@ -256,6 +319,7 @@
     return {reference,direct:true,effort:selection,answer:tool?'本条消息已选择「'+tool+'」，未执行真实工具。':
       '已在本页模拟收到消息。没有调用外部服务。'};
   }
-  window.listTrial.composer={restore,author,reply,available,get limited(){return limited;}};
+  window.listTrial.composer={restore,author,reply,available,submit,get limited(){return limited;}};
   if(view.sid){save();restoreDraft(false);}
+  if(location.hash==='#scenarios'&&demo&&view.sid)choose.click();
 })();

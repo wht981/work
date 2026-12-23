@@ -173,12 +173,23 @@
   }
 
   // One chat can be reached from several tasks. Only its stable id owns a draft.
+  const chatHint=(s,count)=>[s.title,label(s),s.draft?'有草稿':s.time,count+' 个关联任务'].join('，');
+  const chatBadge=s=>s.draft?icon('pencil'):showTime?esc(s.time):'';
+  // Updating draft presence must not replace the row under an open preview.
+  function updateDraft(s){
+    const hint=chatHint(s,related(s.id).length);
+    for(const row of tree.querySelectorAll('[data-chat="'+s.id+'"] .session')){
+      row.setAttribute('aria-label',hint);
+      row.querySelector('small').innerHTML=chatBadge(s);
+    }
+    window.listDock?.updateSessions();
+  }
   function chatLine(s){
     const current=s.id===view.sid, tasks=related(s.id);
-    const hint=[s.title,label(s),s.draft?'有草稿':s.time,tasks.length+' 个关联任务'].join('，');
+    const hint=chatHint(s,tasks.length);
     return '<div class="chatLine'+(current?' here':'')+'" data-chat="'+s.id+'">'+
       '<button data-do="session" data-id="'+s.id+'" class="session'+(current?' selected':'')+'" aria-label="'+esc(hint)+'"'+
-      (current?' aria-current="true"':'')+'>'+short(s.title)+'<small>'+(s.draft?icon('pencil'):showTime?esc(s.time):'')+'</small></button>'+
+      (current?' aria-current="true"':'')+'>'+short(s.title)+'<small>'+chatBadge(s)+'</small></button>'+
       '<div class="chatTools">'+smallAction('chatLinks',s.id,'link','查看关联任务 · '+tasks.length)+
       smallAction('archiveChat',s.id,'tray','归档会话')+'</div></div>';
   }
@@ -389,7 +400,7 @@
     $('tasks').dataset.do='allBoard';$('tasks').innerHTML=icon('board')+'看板';
     render();
     window.taskRowTrial.setCurrent(list.id);
-    if(location.hash==='#compose')go({sid:2},false);
+    if(['#compose','#scenarios'].includes(location.hash))go({sid:2},false);
     else queuePanel.select(1);
   }
   function handover(){
@@ -407,7 +418,7 @@
   for(const event of ['focusout','pointerleave']){
     tree.addEventListener(event,()=>setTimeout(queuePanel.settle,0));
   }
-  window.listTrial={tasks:taskMarkup,sidebar,dialog,submit,run:runTrial,archiveTask,taskHint,taskTools,browsing,
+  window.listTrial={tasks:taskMarkup,sidebar,updateDraft,dialog,submit,run:runTrial,archiveTask,taskHint,taskTools,browsing,
     coordination,conditionField,routeOptions,ready,projectMode,revealSession,handover,delivered,fromDraft:false};
   $('sheets').after(Object.assign(document.createElement('div'),{id:'undoArchive',hidden:true}));
   document.querySelector('.help span').innerHTML='<span id="versionPair"><span id="projectVersion">连接 D2…</span></span>';
@@ -479,6 +490,7 @@
   }
   loadScript('preview.js');loadScript('trial.js');loadScript('style-rules.js');
   loadScript('composer-samples.js');
+  loadScript('../collab/chat.js');loadScript('composer-demo.js');loadScript('scenario-picker.js');
   loadScript('composer.js');
   // The inspector reads its defaults from the host stylesheet on first paint.
   if(style.sheet)loadScript('tuner.js');

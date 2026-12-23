@@ -1,5 +1,7 @@
 # Work Design System v0.1
 
+[前后端协作与情景验证](collab/README.md) · [试用输入框的 10 个情景](workspace/scenarios.html)
+
 2026-12-23 · P0-D · [#9](https://github.com/wht981/work/issues/9) · 原型依据 D25 `7384dc0`
 
 [试用两份列表](workspace/trial.html) · [调样式](workspace/tune.html) · [查 D25 数值](UI.md) · [复制组件契约](components/CONTRACT.md) · [看任务行实例](components/TaskRow.md)
