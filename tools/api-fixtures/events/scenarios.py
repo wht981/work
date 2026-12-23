@@ -1,0 +1,366 @@
+"""Stable fault-injection scenarios for the #65 simulator.
+
+Each scenario is deterministic for a fixed seed. Synthetic rows derive from
+the mainline candidate samples in design/api/domains/ (events, delivery,
+execution, project): the C-version manual trial, the late B automated test,
+the un-adjudicated review run and the task-link transfer pair. No real
+accounts, models, adapters or files are touched.
+"""
+from dataclasses import replace
+
+from model import (DEFAULT_SEED, SOURCES, Core, Failure, Link, Reader, Row,
+                   replay_expected, verify_reader)
+
+
+class Sim:
+    def __init__(self, seed=DEFAULT_SEED, bugs=()):
+        self.core = Core(bugs)
+        self.reader = Reader(self.core)
+        self.seed = seed
+        self.assertions = []
+
+    def check(self, name, ok):
+        self.assertions.append({"name": name, "ok": bool(ok)})
+
+    def expect_reject(self, name, op, reason):
+        try:
+            op()
+        except Failure as err:
+            self.check(name, str(err) == reason)
+        else:
+            self.check(name, False)
+
+
+def scenario_out_of_order_batches(sim):
+    """Later batch first, replay, crash before apply, late duplicate."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    r.open()
+    c.now = 1
+    c.publish("u1", Row(("Run", "review"), "复检未核清", "C", 1, 1))
+    one = r.pull()
+    c.now = 2
+    c.publish("u2", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 2))
+    two = c.read(r.q, r.sub, one.end)
+    sim.expect_reject("later-batch-first-rejected-gap", lambda: r.apply(two), "gap")
+    sim.check("rows-untouched-after-gap", r.rows == {})
+    sim.check("re-read-from-own-cursor", r.pull() == one)
+    sim.expect_reject("crash-before-apply-raised", lambda: r.apply(one, crash=True), "crash")
+    sim.check("crash-preserves-rows-and-cursor", r.rows == {} and r.cursor == one.start)
+    r.sync()
+    r.sync()
+    r.apply(one)  # late duplicate of an applied batch
+    sim.check("cursor-never-regresses", r.cursor == two.end)
+    row = r.rows.get(("Run", "review"))
+    sim.check("final-row-is-accepted",
+              bool(row) and row.summary == "已受理，暂无结果" and row.revision == 2)
+
+
+def scenario_duplicate_replay_idempotent(sim):
+    """Duplicate events and batches are idempotent; conflicts quarantine."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    r.open()
+    row = Row(("Delivery", "auto"), "B 自动测试通过", "B", 1, 1)
+    c.publish("e1", row)
+    c.publish("e1", row)  # same event, same content: ignored
+    c.publish("e1", replace(row, summary="同号异内容"))  # conflict: quarantined
+    batch = r.pull()
+    r.apply(batch)
+    before = (dict(r.rows), r.cursor)
+    r.apply(batch)  # duplicate batch replay
+    sim.check("duplicate-batch-ignored", (dict(r.rows), r.cursor) == before)
+    sim.check("single-row-per-key", list(r.rows) == [("Delivery", "auto")])
+    sim.check("conflict-quarantined",
+              len(c.quarantine) == 1
+              and c.quarantine[0]["reason"] == "same-event-different-content")
+    sim.check("row-not-overwritten", r.rows[("Delivery", "auto")].summary == "B 自动测试通过")
+    sim.check("full-replay-identical",
+              {k: v for k, v in r.rows.items()} == replay_expected(c, len(c.log), r.q))
+
+
+def scenario_revocation_zero_reads(sim):
+    """Revoked read grant: zero queries, zero reads; re-grant needs new query."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    c.publish("u", Row(("Run", "review"), "复检未核清", "C", 1, 1))
+    r.open()
+    c.now = 1
+    c.publish("v", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1))
+    pending = r.pull()
+    c.revoke("view")
+    sim.expect_reject("pending-batch-after-revoke-denied", lambda: r.apply(pending), "denied")
+    sim.check("reader-cleared-after-revoke", r.rows == {} and r.cursor is None)
+    sim.expect_reject("page-after-revoke-denied", lambda: c.page(r.q), "denied")
+    sim.expect_reject("reconcile-after-revoke-denied", lambda: c.reconcile_run("run-1"), "denied")
+    sim.check("zero-external-queries", c.counts.get("external_queries", 0) == 0)
+    # Reading history or holding a subscription is not a write grant.
+    sim.expect_reject(
+        "view-history-is-not-write-grant",
+        lambda: c.link_evidence("req-ev", "ev", "report", "del", 1, "doc", "C",
+                                "auto-test", "auto", "pass"),
+        "denied")
+    sim.check("zero-evidence-writes", c.counts.get("evidence_writes", 0) == 0)
+    c.grant("view", 1000)
+    sim.expect_reject("old-cursor-rejected-after-regrant",
+                      lambda: c.subscribe(r.q, pending.start, "again"), "reset")
+    r.open("again")
+    row = r.rows.get(("Run", "review"))
+    sim.check("regrant-shows-latest-only",
+              bool(row) and row.summary == "已受理，暂无结果" and row.revision == 2)
+
+
+def scenario_disconnect_reconnect_resume(sim):
+    """Paused subscription resumes from the last applied cursor."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    r.open()
+    c.now = 1
+    c.publish("d1", Row(("Decision", "trial"), "本人已试用 C，自动测试未知", "C", 1, 1))
+    first = r.pull()  # fetched, then the connection drops before apply
+    c.pause(r.sub)
+    sim.expect_reject("read-while-paused-fails", r.pull, "paused")
+    c.now = 2
+    c.publish("d2", Row(("Run", "review"), "复检未核清", "C", 1, 2))
+    old_sub = r.sub
+    r.resume()
+    sim.check("resume-keeps-subscription", r.sub == old_sub)
+    sim.check("replay-returns-same-batch", r.pull() == first)
+    r.apply(r.pull())
+    second = r.pull()
+    sim.check("catch-up-single-change", len(second.changes) == 1)
+    r.apply(second)
+    r.apply(first)  # replayed old batch must be ignored
+    sim.check("final-rows-after-resume",
+              set(r.rows) == {("Decision", "trial"), ("Run", "review")})
+    sim.check("no-duplicate-applies", len(r.applied) == 2)
+
+
+def scenario_epoch_change_stale_handles(sim):
+    """Generation change invalidates old cursors, batches and grants."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    c.publish("u", Row(("Run", "review"), "复检未核清", "C", 1, 1))
+    r.open()
+    pending = r.pull()
+    c.rotate_epoch()  # service instance / connection generation change
+    sim.expect_reject("old-generation-batch-rejected", lambda: r.apply(pending), "denied")
+    sim.check("reader-cleared-after-rotation", r.rows == {} and r.cursor is None)
+    sim.expect_reject("old-generation-grant-denied", lambda: c.page(r.q), "denied")
+    c.grant("view", 1000)  # re-authorize under the new generation
+    r.open("new")
+    row = r.rows.get(("Run", "review"))
+    sim.check("new-generation-view-consistent",
+              bool(row) and row.summary == "复检未核清" and row.revision == 1)
+
+
+def scenario_link_pair_snapshot_required(sim):
+    """Task-link transfer needs a complete pair snapshot; no partial writes."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    left = Link("T", "Chat", "a", "assigned", 1)
+    right = Link("T", "Chat", "b", "related", 1)
+    c.seed_link(left)
+    c.seed_link(right)
+    r.open()
+    move = dict(taskId="T", targetKind="Chat", revision=2, changeId="transfer")
+    notice_a = dict(move, targetId="a", eventId="a2")  # legacy: no linked/mark
+    notice_b = dict(move, targetId="b", eventId="b2", linked=True)
+    new_left = replace(left, mark="related", revision=2)
+    new_right = replace(right, mark="assigned", revision=2)
+    full = {left.pair: new_left, right.pair: new_right}
+    sim.expect_reject("missing-end-rejects-whole-batch",
+                      lambda: c.link_commit([notice_b, notice_a],
+                                            {right.pair: new_right}),
+                      "reset")
+    sim.check("no-partial-write-on-missing-end",
+              c.links[left.pair] == left and c.links[right.pair] == right
+              and r.pull().changes == ())
+    c.link_commit([notice_a, notice_b], full)  # both ends re-read together
+    batch = r.pull()
+    sim.check("both-ends-in-one-batch", len(batch.changes) == 2)
+    sim.expect_reject("crash-before-apply-raised", lambda: r.apply(batch, crash=True), "crash")
+    left_key = ("TaskLink", "T", "Chat", "a")
+    right_key = ("TaskLink", "T", "Chat", "b")
+    sim.check("crash-keeps-old-relations",
+              r.rows[left_key].summary == "assigned" and r.rows[right_key].summary == "related")
+    r.sync()
+    kept = r.rows.get(left_key)
+    sim.check("missing-fields-never-unbind",
+              kept is not None and kept.summary == "related" and not kept.deleted)
+    moved = r.rows.get(right_key)
+    sim.check("both-ends-updated-together",
+              kept is not None and kept.summary == "related"
+              and moved is not None and moved.summary == "assigned")
+    c.link_notice(notice_a, full)  # re-delivered event: dedup, not merged by changeId
+    sim.check("shared-changeid-never-merges", r.pull().changes == ())
+    removed = replace(new_left, revision=3, deleted=True)
+    removal = dict(notice_a, revision=3, eventId="a3", changeId="unlink", linked=False)
+    c.link_notice(removal, {left.pair: removed})
+    r.sync()
+    sim.check("explicit-removal-with-snapshot",
+              left_key not in r.rows and right_key in r.rows)
+
+
+def scenario_same_version_different_target(sim):
+    """Same version string on another target/criterion/object never validates."""
+    c = sim.core
+    c.grant("view", 1000)
+    c.grant("evidence", 1000)
+    point_b = c.register_delivery("del-B", "1.0", "doc-B", "auto-test")
+    point_c = c.register_delivery("del-C", "1.0", "doc-C", "auto-test")
+    c.link_evidence("req-evB", "ev-B", "report-1", "del-B", 1, "doc-B", "1.0",
+                    "auto-test", "auto", "pass")
+    sim.expect_reject("cross-target-evidence-rejected",
+                      lambda: c.record_decision("req-x1", point_c, 1, "accept", ["ev-B"]),
+                      "no-support")
+    c.link_evidence("req-evC2", "ev-C2", "report-2", "del-C", 1, "doc-C", "1.0",
+                    "manual-trial", "manual", "pass")
+    sim.expect_reject("cross-criterion-evidence-rejected",
+                      lambda: c.record_decision("req-x2", point_c, 1, "accept", ["ev-C2"]),
+                      "no-support")
+    sim.expect_reject("old-version-evidence-rejected",
+                      lambda: c.link_evidence("req-evOld", "ev-old", "report-3", "del-C",
+                                              2, "doc-C", "0.9", "auto-test", "auto", "pass"),
+                      "wrong-evidence")
+    c.link_evidence("req-evC", "ev-C", "report-4", "del-C", 2, "doc-C", "1.0",
+                    "auto-test", "auto", "pass")
+    c.record_decision("req-ok", point_c, c.points[point_c].revision, "accept", ["ev-C"])
+    sim.check("matching-evidence-accepts", c.points[point_c].state == "accepted")
+    sim.check("other-target-point-untouched", c.points[point_b].state == "pending")
+
+
+def scenario_late_evidence_and_receipt(sim):
+    """Late B evidence fills only B; late receipts bind the original attempt."""
+    c = sim.core
+    c.grant("view", 1000)
+    c.grant("evidence", 1000)
+    c.grant("execute", 1000)
+    c.grant("query", 1000)
+    point_c = c.register_delivery("del-C", "C", "doc-C", "manual-trial")
+    c.link_evidence("req-evC", "ev-C", "report-c", "del-C", 1, "doc-C", "C",
+                    "manual-trial", "manual", "pass")
+    c.record_decision("req-accC", point_c, 1, "accept", ["ev-C"])
+    c_revision = c.points[point_c].revision
+    point_b = c.register_delivery("del-B", "B", "doc-B", "auto-test")
+    c.link_evidence("req-evB", "ev-B", "report-b", "del-B", 1, "doc-B", "B",
+                    "auto-test", "auto", "pass")
+    sim.check("late-b-never-touches-c",
+              c.points[point_c].revision == c_revision
+              and c.points[point_c].state == "accepted")
+    c.record_decision("req-accB", point_b, 1, "accept", ["ev-B"])
+    sim.check("b-accepted-on-own-history", c.points[point_b].state == "accepted")
+    run_t1 = c.submit_run("req-t1", "doc", "v1")
+    c.grant("execute", 1000)  # separate fresh approval for the retry
+    run_t2 = c.submit_run("req-t2", "doc", "v2")
+    c.record_receipt("rc-2", run_t2.id, "harness", "ext-2", "accepted",
+                     run_t2.revision, 5)
+    sim.check("newer-attempt-accepted", c.runs[run_t2.id].state == "accepted")
+    c.record_receipt("rc-1", run_t1.id, "harness", "ext-1", "accepted",
+                     run_t1.revision, 6)
+    sim.check("late-receipt-binds-original-attempt",
+              c.runs[run_t1.id].state == "accepted" and c.runs[run_t1.id].revision == 2)
+    sim.check("late-receipt-never-overwrites-newer",
+              c.runs[run_t2.id].revision == 2)
+    c.record_receipt("rc-3", run_t2.id, "harness", "ext-3", "succeeded",
+                     run_t2.revision - 1, 7)
+    sim.check("stale-revision-receipt-rejected",
+              "record_receipt:stale-revision" in c.rejections
+              and c.runs[run_t2.id].state == "accepted")
+    c.grant("execute", 1000)
+    run_t3 = c.submit_run("req-t3", "doc", "v3")
+    dispatches = c.counts["dispatches"]
+    observed = c.reconcile_run(run_t3.id)
+    sim.check("reconcile-returns-unknown", observed.state == "unknown")
+    sim.check("unknown-never-auto-resends", c.counts["dispatches"] == dispatches)
+
+
+def scenario_revision_mismatch_rejected(sim):
+    """Old revisions are rejected; tombstones block resurrection."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    c.grant("evidence", 1000)
+    c.grant("execute", 1000)
+    r.open()
+    run = c.submit_run("req-t1", "doc", "v1")
+    c.record_receipt("rc-1", run.id, "harness", "e1", "accepted", 1, 1)
+    c.record_receipt("rc-2", run.id, "harness", "e2", "succeeded", 2, 2)
+    c.record_receipt("rc-3", run.id, "harness", "e3", "accepted", 1, 3)
+    sim.check("terminal-run-ignores-late-receipt",
+              "record_receipt:terminal" in c.rejections)
+    sim.check("terminal-state-sticks", c.runs[run.id].state == "succeeded")
+    point = c.register_delivery("del", "C", "doc", "auto-test")
+    c.link_evidence("req-ev", "ev", "rep", "del", 1, "doc", "C",
+                    "auto-test", "auto", "pass")
+    sim.expect_reject("old-point-revision-rejected",
+                      lambda: c.record_decision("req-x", point, 9, "accept", ["ev"]),
+                      "revision-conflict")
+    row_v1 = Row(("Delivery", "auto"), "B 自动测试通过", "B", 1, 1)
+    c.publish("e-d1", row_v1)
+    r.sync_all()
+    sim.check("row-visible-before-removal", ("Delivery", "auto") in r.rows)
+    c.publish("e-d2", replace(row_v1, revision=3, updated=3, deleted=True))
+    r.sync_all()
+    sim.check("row-removed", ("Delivery", "auto") not in r.rows)
+    c.publish("e-d3", row_v1)  # old revision replay
+    r.sync_all()
+    sim.check("old-revision-never-resurrects", ("Delivery", "auto") not in r.rows)
+
+
+SCENARIOS = {
+    "out-of-order-batches": scenario_out_of_order_batches,
+    "duplicate-replay-idempotent": scenario_duplicate_replay_idempotent,
+    "revocation-zero-reads": scenario_revocation_zero_reads,
+    "disconnect-reconnect-resume": scenario_disconnect_reconnect_resume,
+    "epoch-change-stale-handles": scenario_epoch_change_stale_handles,
+    "link-pair-snapshot-required": scenario_link_pair_snapshot_required,
+    "same-version-different-target": scenario_same_version_different_target,
+    "late-evidence-and-receipt": scenario_late_evidence_and_receipt,
+    "revision-mismatch-rejected": scenario_revision_mismatch_rejected,
+}
+
+
+def _label(key):
+    return ":".join(str(part) for part in key)
+
+
+def final_state(sim):
+    c, r = sim.core, sim.reader
+    return {
+        "epoch": c.epoch,
+        "cursor": r.cursor,
+        "position": r.position,
+        "rows": {_label(key): {"summary": row.summary, "version": row.version,
+                               "revision": row.revision, "updated": row.updated}
+                 for key, row in r.rows.items()},
+        "runs": {run_id: {"state": run.state, "revision": run.revision,
+                          "targetVersion": run.target_version}
+                 for run_id, run in c.runs.items()},
+        "links": {":".join(pair): {"mark": link.mark, "revision": link.revision,
+                                   "deleted": link.deleted}
+                  for pair, link in c.links.items()},
+        "points": {point_id: {"state": point.state, "revision": point.revision}
+                   for point_id, point in c.points.items()},
+        "deliveries": {delivery_id: {"version": delivery.version,
+                                     "revision": delivery.revision}
+                       for delivery_id, delivery in c.deliveries.items()},
+    }
+
+
+def run_scenario(name, seed=DEFAULT_SEED, bugs=()):
+    sim = Sim(seed, bugs)
+    SCENARIOS[name](sim)
+    for problem in verify_reader(sim.core, sim.reader):
+        sim.check(f"consistency:{problem}", False)
+    return {
+        "schema": "work.api-fixtures.events/1",
+        "scenario": name,
+        "seed": seed,
+        "sources": SOURCES,
+        "sideEffects": dict(sim.core.counts),
+        "rejections": list(sim.core.rejections),
+        "quarantine": list(sim.core.quarantine),
+        "finalState": final_state(sim),
+        "assertions": sim.assertions,
+        "result": "pass" if all(item["ok"] for item in sim.assertions) else "fail",
+    }

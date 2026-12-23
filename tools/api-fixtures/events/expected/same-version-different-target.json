@@ -1,0 +1,76 @@
+{
+  "assertions": [
+    {
+      "name": "cross-target-evidence-rejected",
+      "ok": true
+    },
+    {
+      "name": "cross-criterion-evidence-rejected",
+      "ok": true
+    },
+    {
+      "name": "old-version-evidence-rejected",
+      "ok": true
+    },
+    {
+      "name": "matching-evidence-accepts",
+      "ok": true
+    },
+    {
+      "name": "other-target-point-untouched",
+      "ok": true
+    }
+  ],
+  "finalState": {
+    "cursor": null,
+    "deliveries": {
+      "del-B": {
+        "revision": 2,
+        "version": "1.0"
+      },
+      "del-C": {
+        "revision": 3,
+        "version": "1.0"
+      }
+    },
+    "epoch": 1,
+    "links": {},
+    "points": {
+      "point-del-B": {
+        "revision": 1,
+        "state": "pending"
+      },
+      "point-del-C": {
+        "revision": 2,
+        "state": "accepted"
+      }
+    },
+    "position": -1,
+    "rows": {},
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "record_decision:no-support",
+    "record_decision:no-support",
+    "link_evidence:wrong-evidence"
+  ],
+  "result": "pass",
+  "scenario": "same-version-different-target",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "decision_writes": 1,
+    "evidence_writes": 3
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

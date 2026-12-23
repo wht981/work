@@ -1,0 +1,70 @@
+{
+  "assertions": [
+    {
+      "name": "later-batch-first-rejected-gap",
+      "ok": true
+    },
+    {
+      "name": "rows-untouched-after-gap",
+      "ok": true
+    },
+    {
+      "name": "re-read-from-own-cursor",
+      "ok": true
+    },
+    {
+      "name": "crash-before-apply-raised",
+      "ok": true
+    },
+    {
+      "name": "crash-preserves-rows-and-cursor",
+      "ok": true
+    },
+    {
+      "name": "cursor-never-regresses",
+      "ok": true
+    },
+    {
+      "name": "final-row-is-accepted",
+      "ok": true
+    }
+  ],
+  "finalState": {
+    "cursor": "t2",
+    "deliveries": {},
+    "epoch": 1,
+    "links": {},
+    "points": {},
+    "position": 2,
+    "rows": {
+      "Run:review": {
+        "revision": 2,
+        "summary": "已受理，暂无结果",
+        "updated": 2,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [],
+  "result": "pass",
+  "scenario": "out-of-order-batches",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 5,
+    "pages": 1,
+    "subscribes": 1
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

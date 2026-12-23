@@ -1,0 +1,85 @@
+{
+  "assertions": [
+    {
+      "name": "pending-batch-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "reader-cleared-after-revoke",
+      "ok": true
+    },
+    {
+      "name": "page-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "reconcile-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "zero-external-queries",
+      "ok": true
+    },
+    {
+      "name": "view-history-is-not-write-grant",
+      "ok": true
+    },
+    {
+      "name": "zero-evidence-writes",
+      "ok": true
+    },
+    {
+      "name": "old-cursor-rejected-after-regrant",
+      "ok": true
+    },
+    {
+      "name": "regrant-shows-latest-only",
+      "ok": true
+    }
+  ],
+  "finalState": {
+    "cursor": "t2",
+    "deliveries": {},
+    "epoch": 1,
+    "links": {},
+    "points": {},
+    "position": 2,
+    "rows": {
+      "Run:review": {
+        "revision": 2,
+        "summary": "已受理，暂无结果",
+        "updated": 1,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "check:denied",
+    "check:denied",
+    "check:denied",
+    "check:denied",
+    "resolve:reset"
+  ],
+  "result": "pass",
+  "scenario": "revocation-zero-reads",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 1,
+    "cancels": 1,
+    "pages": 3,
+    "subscribes": 3
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

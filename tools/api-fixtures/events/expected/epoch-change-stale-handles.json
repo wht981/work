@@ -1,0 +1,62 @@
+{
+  "assertions": [
+    {
+      "name": "old-generation-batch-rejected",
+      "ok": true
+    },
+    {
+      "name": "reader-cleared-after-rotation",
+      "ok": true
+    },
+    {
+      "name": "old-generation-grant-denied",
+      "ok": true
+    },
+    {
+      "name": "new-generation-view-consistent",
+      "ok": true
+    }
+  ],
+  "finalState": {
+    "cursor": "t1",
+    "deliveries": {},
+    "epoch": 2,
+    "links": {},
+    "points": {},
+    "position": 1,
+    "rows": {
+      "Run:review": {
+        "revision": 1,
+        "summary": "复检未核清",
+        "updated": 1,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "check:denied",
+    "check:denied"
+  ],
+  "result": "pass",
+  "scenario": "epoch-change-stale-handles",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 1,
+    "cancels": 1,
+    "pages": 3,
+    "subscribes": 2
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

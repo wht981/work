@@ -1,0 +1,18 @@
+{
+  "branch": "test/65-api-event-fixtures",
+  "issue": 65,
+  "status": "ready",
+  "base": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+  "owner": "kimi-65",
+  "goal": "事件、证据与回执模拟器",
+  "acceptance": "重复乱序、撤权、缺端和跨目标证据均可独立复跑",
+  "scope": [
+    "tools/api-fixtures/events/"
+  ],
+  "depends": [
+    "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  ],
+  "evidence": "python3 -I -B tools/api-fixtures/events/cli.py --all：9 情景全 pass；--all --repeat 2 退出 0 且两次全量输出字节一致（cmp 通过）；--check 与 expected/ 九份固定预期一致；--selftest 9 项 unittest 全 OK，含 4 个注入缺陷负例（部分写入、缺字段误删关联、跨目标串证据、撤权后读取均被检查器抓出）与篡改预期文件负例。git work backend 通过；git work api --complete 8/8 通过；git work test 全绿（66 unittest + node + doctor）；git work quality 通过。",
+  "risks": "单进程内存合成演练：未覆盖真实数据库原子性、持久化重启、跨进程崩溃、撤权传播延迟、真实工具或 UI；只消费 design/api 候选样例，不代表正式类型。曾遇两项环境性干扰（WORK_KIMI_ID 污染 test_api_index_range_and_peers、手动单测在主线快照生成 __pycache__ 致 doctor 失败），均与本次改动无关，复跑已全绿。",
+  "next": "审查者在任务树跑 python3 -I -B tools/api-fixtures/events/cli.py --check 与 --selftest，对照 expected/*.json 与断言表复核九情景语义；relay inbox 无未结项。"
+}
