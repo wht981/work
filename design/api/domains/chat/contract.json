@@ -1,0 +1,99 @@
+{
+  "domain": "chat",
+  "issue": 41,
+  "modules": [4, 5],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Chat": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "revision": "integer", "title": "string", "state": "string",
+        "targetRevision": "integer", "targetId": "id?", "locationId": "id?",
+        "sourceChatId": "id?", "cutoffMessageId": "id?", "cutoffRevision": "integer?", "updatedAt": "timestamp"
+      },
+      "states": {"active": "正常", "archived": "已归档"}
+    },
+    "Message": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "chatId": "id", "revision": "integer", "sequence": "integer",
+        "source": "string", "authorId": "id?", "sourceRunId": "id?", "sourceRef": "id?",
+        "text": "string?", "referenceIds": "id[]", "routeId": "id?", "createdAt": "timestamp"
+      }
+    },
+    "ChatTarget": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "chatId": "id", "harnessId": "id", "scopeId": "id",
+        "mode": "string", "sessionId": "id?", "modelId": "id?", "optionsId": "id?",
+        "botId": "id?", "botRevision": "integer?", "locationId": "id?"
+      }
+    },
+    "Draft": {
+      "kind": "object",
+      "fields": {"id": "id", "chatId": "id", "revision": "integer", "text": "string", "referenceIds": "id[]"}
+    },
+    "Checkpoint": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "chatId": "id", "draftId": "id", "draftRevision": "integer",
+        "anchor": "integer", "focus": "integer", "scrollTop": "number", "focusArea": "string",
+        "materialId": "id?", "materialVersion": "string?", "positionId": "id?", "savedAt": "timestamp"
+      }
+    },
+    "ChatChanged": {"kind": "event", "fields": {"eventId": "id", "chatId": "id", "revision": "integer", "change": "string"}},
+    "MessageSaved": {"kind": "event", "fields": {"eventId": "id", "chatId": "id", "messageId": "id", "revision": "integer"}},
+    "CheckpointSaved": {"kind": "event", "fields": {"eventId": "id", "chatId": "id", "checkpointId": "id", "draftId": "id", "draftRevision": "integer"}},
+    "ReadChat": {
+      "kind": "action", "effect": "read", "permission": "read",
+      "fields": {"view": "string", "chatId": "id?", "messageId": "id?", "checkpointId": "id?", "cursorId": "id?", "limit": "integer?"}
+    },
+    "CreateChat": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "title": "string", "sourceChatId": "id?", "expectedRevision": "integer?", "cutoffMessageId": "id?", "cutoffRevision": "integer?", "referenceIds": "id[]"}
+    },
+    "ChangeChat": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "chatId": "id", "expectedRevision": "integer", "change": "string", "impactId": "id?"}
+    },
+    "SelectChatTarget": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "chatId": "id", "expectedRevision": "integer", "targetId": "id?", "locationId": "id?"}
+    },
+    "SaveMessage": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "chatId": "id", "expectedRevision": "integer", "text": "string", "referenceIds": "id[]", "targetId": "id?", "draftRevision": "integer?"}
+    },
+    "CorrectMessageTarget": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "chatId": "id", "messageId": "id", "expectedRevision": "integer", "targetId": "id"}
+    },
+    "SaveCheckpoint": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {
+        "requestId": "id", "chatId": "id", "draftId": "id", "expectedRevision": "integer",
+        "text": "string", "referenceIds": "id[]", "anchor": "integer", "focus": "integer",
+        "scrollTop": "number", "focusArea": "string", "materialId": "id?", "materialVersion": "string?", "positionId": "id?"
+      }
+    },
+    "RelocateCheckpoint": {
+      "kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "chatId": "id", "checkpointId": "id", "expectedRevision": "integer", "materialId": "id", "materialVersion": "string", "positionId": "id"}
+    }
+  },
+  "imports": {
+    "harness": {
+      "Harness": {"kind": "object", "fields": {"id": "id"}},
+      "Session": {"kind": "object", "fields": {"id": "id", "chatId": "id"}}
+    },
+    "execution": {
+      "Run": {"kind": "object", "fields": {"id": "id"}},
+      "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id"}}
+    },
+    "events": {"Cursor": {"kind": "object", "fields": {"id": "id"}}},
+    "files": {"Material": {"kind": "object", "fields": {"id": "id"}}},
+    "project": {"Task": {"kind": "object", "fields": {"id": "id"}}},
+    "coordination": {"Bot": {"kind": "object", "fields": {"id": "id"}}}
+  },
+  "requires": []
+}

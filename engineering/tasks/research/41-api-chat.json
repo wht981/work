@@ -1,0 +1,15 @@
+{
+  "branch": "research/41-api-chat",
+  "issue": 41,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-c-api-chat",
+  "goal": "为 #38 模块 04、05 设计 Chat、Message、草稿和接续点的候选接口，分清本地记录与执行权限。",
+  "acceptance": "A→B→A 后旧目录和原回执同时迟到，当前目标、反向选区和新草稿保持不变，回执只归原消息。对照 #9 十情景，离线复跑正反例并核对权限、调用次数、故障恢复及兼容降级。",
+  "scope": [
+    "design/api/domains/chat/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
