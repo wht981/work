@@ -78,7 +78,7 @@
       "Run": {"kind": "object", "fields": {"id": "id", "targetVersion": "string"}},
       "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id", "targetVersion": "string", "kind": "string", "eventId": "id"}}
     },
-    "project": {"Task": {"kind": "object", "fields": {"id": "id", "revision": "integer", "criteria": "string"}}},
+    "project": {"Task": {"kind": "object", "fields": {"id": "id", "revision": "integer", "criteria": "string", "deliveryId": "id?", "version": "string?"}}},
     "coordination": {"User": {"kind": "object", "fields": {"id": "id"}}},
     "files": {
       "Source": {"kind": "object", "fields": {"id": "id", "accountId": "id", "state": "string"}},

@@ -1,7 +1,7 @@
 {
   "branch": "research/47-api-delivery",
   "issue": 47,
-  "status": "active",
+  "status": "ready",
   "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
   "owner": "p1-i-api-delivery",
   "goal": "细化 #38 模块 11、12 的交付版本、证据、退回与本人验收候选 API，供 #13、#15、#17 及 E、F、J 对照。",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
-  ]
+  ],
+  "evidence": "入口 design/api/domains/delivery/README.md。基线与离线规范 d34c291，另经 GitHub API 核实 main 同版。按 #38 9560bc3、#13 aee9452、#9 9ab0a44 只读对照。python3 -I -B design/api/domains/delivery/check.py 16 项，另加 --sources 共 18 项通过。合成 JSON 重开，B 迟到不改 C，撤权、同版跨对象、两份退回、批量回滚、原工具换报告均有反例。回传换版曾计 2 次，4bae114 按原运行和调用修正为 1 次。git work api、backend、quality、test（59 Python + 2 Node）通过。api --peers 静态 8/8，通过 E 61e87e1、F 02189fe、J d78fb35 等本机提交。无界面、无业务外调、无持久档案。",
+  "risks": "候选设计。未运行根应用、真实客户端、原生回传、SQLite 迁移或跨进程重开，未测多产物联调、实际权限与跨天。固定来源只读比对。#44 提出的 44-47-task-version 已修订，待提出方按最终 SHA 独立复验。最小留存和未知执行接管仍待本人决定。",
+  "next": "复跑 README 命令，检查同版不同对象、B/C、暂缓与退回重开、无补送。按最新 E/F/J 提交再核对语义，#44 复验版本反馈，待独立审查及本人验收。#15 再验来源删除和换版，#17 另验外部次数。#25 延期，不推进 P2。",
+  "compatibility": "不改正式契约或存储。保留 v1 四命令，缺版本、权限、状态或 review 时禁用相关决定并保留草稿，另获授权后兼容核心先行。"
 }

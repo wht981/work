@@ -307,6 +307,21 @@ class Examples(unittest.TestCase):
         self.assertEqual(t.read(c), ("missing", set()))
         self.assertEqual(t.data["history"][0]["action"], "accept")
 
+    def test_same_version_is_not_the_same_target(self):
+        t = self.t
+        a = t.receive(report("first"))
+        b = t.receive(report("second", target="editor"))
+        t.write("trial", t.freeze(a), "accept", [a])
+        self.assertEqual(t.read(a)[0], "accepted")
+        self.assertEqual(t.read(b)[0], "pending")
+        self.reject("WrongEvidence", t.write, "reuse", t.freeze(b), "accept", [a])
+        forged = t.freeze(b)
+        forged[0][2] = "input"
+        self.reject("Stale", t.write, "wrong-target", forged, "accept", [a])
+        self.assertEqual(t.read(b)[0], "pending")
+        fields = CONTRACT["imports"]["project"]["Task"]["fields"]
+        self.assertEqual((fields["version"], fields["deliveryId"]), ("string?", "id?"))
+
     def test_batch_all_or_nothing_and_version_drift(self):
         t = self.t
         a, b = t.receive(report("x")), t.receive(report("y", target="editor"))

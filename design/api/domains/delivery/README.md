@@ -95,7 +95,7 @@ git work api --peers
 | 主责方 | 本域交接及拒绝条件 |
 | --- | --- |
 | E · #43 | 只引用 `Run / Receipt`，逐项匹配原运行、来源事件及目标版本。受理、成功终态和原工具收到报告分别取证。E 可按 `Delivery.id / version` 定位已交还内容。失联保留未知，不自动查或重发 |
-| F · #44 | `Task.id / revision / criteria` 用来确认交付范围。F 按显式关联读取本域交付和决定，核实任务、版本引用、标准、有效性及适用范围后独立改变阶段。`versionId` 须解析到约定目标版本引用，不能把显示文字当全局 ID。退回后等重新接手，重开不沿用旧版决定 |
+| F · #44 | `Task.id / revision / criteria` 用来确认交付范围。按 #44 `02189fe`，`Task.version` 与 `ChangeTask.version` 均为 `string?`，对照冻结的 `Delivery.version`。F 须同时核对 `deliveryId`、任务归属、适用目标及目标版本、标准、有效决定和各自修订。缺项或任一必需点未验收都不能完成需验收的任务。不能按显示文字或裸版本跨目标匹配。退回后等重新接手，重开不沿用旧版决定 |
 | G · #45、H · #46 | G 提供本人身份，消费获准报告与判断点来安排邀请。H 提供来源、引用和材料版本。暂缓不立即邀请，撤回不再显示正文。选择报告不转交文件、记忆或原文 |
 | J · #48 | 消费 `DeliveryChanged / EvidenceChanged / DecisionRecorded` 和对象引用。以交付为入口重新读取局部一致快照，按授权同步 Chat、Task、Director。通知无正文和意见，不能改写判断。游标、订阅和视图修订归 J |
 
