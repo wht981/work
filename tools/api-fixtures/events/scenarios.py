@@ -84,21 +84,27 @@ def scenario_revocation_zero_reads(sim):
     c, r = sim.core, sim.reader
     c.grant("view", 1000)
     c.publish("u", Row(("Run", "review"), "复检未核清", "C", 1, 1))
+    c.publish("d1", Row(("Decision", "trial"), "本人已试用 C，自动测试未知", "C", 1, 2))
+    c.publish("d2", Row(("Delivery", "auto"), "B 自动测试通过", "B", 1, 3))
     r.open()
     c.now = 1
-    c.publish("v", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1))
+    c.publish("v", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 4))
     pending = r.pull()
-    # mid-paging: the rest of the old snapshot must die with the grant
+    # True multi-paging: the first page is not the last, so its cursor is a
+    # real page cursor; revocation strikes between page one and page two.
     first_page = c.page(r.q, limit=1)
+    sim.check("snapshot-has-following-pages", first_page.kind == "page")
     old_sub, old_page = r.sub, first_page.cursor
+    queries_before = c.counts.get("external_queries", 0)
     c.revoke("view")
     sim.expect_reject("pending-batch-after-revoke-denied", lambda: r.apply(pending), "denied")
     sim.check("reader-cleared-after-revoke", r.rows == {} and r.cursor is None)
     sim.expect_reject("page-after-revoke-denied", lambda: c.page(r.q), "denied")
-    sim.expect_reject("mid-paging-old-cursor-denied",
+    sim.expect_reject("mid-paging-second-page-denied",
                       lambda: c.page(r.q, old_page, limit=1), "denied")
     sim.expect_reject("reconcile-after-revoke-denied", lambda: c.reconcile_run("run-1"), "denied")
-    sim.check("zero-external-queries", c.counts.get("external_queries", 0) == 0)
+    sim.check("zero-external-queries",
+              c.counts.get("external_queries", 0) == queries_before)
     # Reading history or holding a subscription is not a write grant.
     sim.expect_reject(
         "view-history-is-not-write-grant",
@@ -332,6 +338,17 @@ def scenario_late_evidence_and_receipt(sim):
     sim.check("stale-revision-receipt-rejected",
               "record_receipt:stale-revision" in c.rejections
               and c.runs[run_t2.id].state == "accepted")
+    # A not_sent proof against an accepted run is a contradiction: it is
+    # quarantined for adjudication and never overwrites state or revision.
+    t2_before = c.runs[run_t2.id]
+    c.record_receipt("rc-4", run_t2.id, "harness", "ext-4", "not_sent",
+                     t2_before.revision, 8)
+    sim.check("contradictory-receipt-quarantined",
+              "record_receipt:contradiction" in c.rejections
+              and any(item["reason"] == "contradictory-receipt"
+                      for item in c.quarantine))
+    sim.check("contradiction-never-overwrites",
+              c.runs[run_t2.id] == t2_before)
     c.grant("execute", 1000)
     run_t3 = c.submit_run("req-t3", "doc", "v3")
     dispatches = c.counts["dispatches"]
@@ -370,6 +387,98 @@ def scenario_revision_mismatch_rejected(sim):
     c.publish("e-d3", row_v1)  # old revision replay
     r.sync_all()
     sim.check("old-revision-never-resurrects", ("Delivery", "auto") not in r.rows)
+
+
+def scenario_decision_guards(sim):
+    """Decision guards: no empty basis, terminal points closed, returns need reason."""
+    c = sim.core
+    c.grant("view", 1000)
+    c.grant("evidence", 1000)
+    point = c.register_delivery("del", "C", "doc", "auto-test", "auto")
+    c.link_evidence("req-ev", "ev", "rep", "del", 1, "doc", "C",
+                    "auto-test", "auto", "pass")
+    c.link_evidence("req-ev2", "ev-other", "rep2", "del", 2, "doc", "C",
+                    "other-criterion", "auto", "pass")
+    revision = c.points[point].revision
+    # An empty basis can never accept a criterion.
+    sim.expect_reject("empty-evidence-rejected",
+                      lambda: c.record_decision("req-e0", point, revision, "accept", []),
+                      "no-support")
+    # A basis of only other-criterion evidence is rejected, as is a positive
+    # plus unrelated mix: the whole set must support the criterion.
+    sim.expect_reject("mixed-basis-rejected",
+                      lambda: c.record_decision("req-e1", point, revision,
+                                                "accept", ["ev", "ev-other"]),
+                      "no-support")
+    sim.check("rejections-change-nothing",
+              c.points[point].revision == revision and c.points[point].state == "pending")
+    # A return requires a concrete reason.
+    for blank in ("", "   "):
+        sim.expect_reject(f"blank-return-reason-rejected-{len(blank)}",
+                          lambda b=blank: c.record_decision(
+                              "req-r" + str(len(b)), point, revision, "return", [],
+                              reason=b),
+                          "invalid")
+    sim.check("blank-reason-keeps-state",
+              c.points[point].revision == revision and c.points[point].state == "pending")
+    # Accept once, then the terminal point has no normal decision actions.
+    c.record_decision("req-ok", point, revision, "accept", ["ev"])
+    accepted_revision = c.points[point].revision
+    sim.expect_reject("accepted-reject-second-accept",
+                      lambda: c.record_decision("req-a2", point, accepted_revision,
+                                                "accept", ["ev"]),
+                      "closed")
+    sim.expect_reject("accepted-reject-return",
+                      lambda: c.record_decision("req-a3", point, accepted_revision,
+                                                "return", [], reason="理由"),
+                      "closed")
+    # Idempotent replay of the same request returns the original outcome.
+    again = c.record_decision("req-ok", point, accepted_revision, "accept", ["ev"])
+    sim.check("idempotent-replay-no-side-effects",
+              again.state == "accepted" and again.revision == accepted_revision
+              and len(c.decisions) == 1)
+    # A correction must name the current decision and change conclusion or basis.
+    sim.expect_reject("correction-without-reference-rejected",
+                      lambda: c.record_decision("req-c0", point, accepted_revision,
+                                                "return", [], reason="理由",
+                                                supersedes_ids=["dec-99"]),
+                      "correction-required")
+    sim.expect_reject("no-change-correction-rejected",
+                      lambda: c.record_decision("req-c1", point, accepted_revision,
+                                                "accept", ["ev"],
+                                                supersedes_ids=["dec-1"]),
+                      "invalid")
+    c.record_decision("req-c2", point, accepted_revision, "return", [],
+                      reason="依据不足", supersedes_ids=["dec-1"])
+    sim.check("correction-applies",
+              c.points[point].state == "returned"
+              and c.decisions[-1]["supersedesId"] == "dec-1")
+    returned_revision = c.points[point].revision
+    sim.expect_reject("returned-reject-second-return",
+                      lambda: c.record_decision("req-r2", point, returned_revision,
+                                                "return", [], reason="再次退回"),
+                      "closed")
+    sim.expect_reject("returned-reject-accept",
+                      lambda: c.record_decision("req-r3", point, returned_revision,
+                                                "accept", ["ev"]),
+                      "closed")
+    # Deferred points allow resume and return, never a plain accept.
+    point_d = c.register_delivery("del-D", "C", "doc-D", "auto-test", "auto")
+    c.link_evidence("req-evd", "ev-D", "repD", "del-D", 1, "doc-D", "C",
+                    "auto-test", "auto", "pass")
+    c.record_decision("req-d1", point_d, 1, "defer", [])
+    sim.expect_reject("deferred-reject-plain-accept",
+                      lambda: c.record_decision("req-d2", point_d, 2, "accept", ["ev-D"]),
+                      "invalid")
+    sim.expect_reject("deferred-return-needs-reason",
+                      lambda: c.record_decision("req-d3", point_d, 2, "return", []),
+                      "invalid")
+    c.record_decision("req-d4", point_d, 2, "resume", [])
+    sim.check("resume-restores-pending",
+              c.points[point_d].state == "pending"
+              and c.points[point_d].decision_id is None)
+    c.record_decision("req-d5", point_d, 3, "accept", ["ev-D"])
+    sim.check("resumed-point-accepts", c.points[point_d].state == "accepted")
 
 
 def scenario_dedup_key_and_monotonicity(sim):
@@ -431,6 +540,23 @@ def scenario_envelope_source_normalization(sim):
     sim.expect_reject("missing-identity-field-rejected",
                       lambda: normalize_event("ViewChanged", "acct", {"rowId": "r"}),
                       "envelope-missing-id")
+    # An unknown event kind is rejected explicitly, never a raw KeyError.
+    sim.expect_reject("unknown-event-kind-rejected",
+                      lambda: normalize_event("UnknownEvent", "acct",
+                                              {"eventId": "u1"}),
+                      "unsupported")
+    # A foreign archive is refused at the entry point instead of being
+    # silently folded into the local dedup namespace.
+    foreign = normalize_event("TaskLinkChanged", "acct",
+                              {"eventId": "vc-9", "revision": 1, "at": 13},
+                              archive="archive-other")
+    quarantine_before = len(c.quarantine)
+    probe = Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1)
+    sim.expect_reject("foreign-archive-rejected",
+                      lambda: c.publish_envelope(foreign, probe),
+                      "foreign-archive")
+    sim.check("foreign-archive-quarantine-free",
+              len(c.quarantine) == quarantine_before)
     # Normalized envelopes feed the composite dedup key.
     row = Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1)
     c.publish_envelope(by_id, row)
@@ -454,6 +580,7 @@ SCENARIOS = {
     "same-version-different-target": scenario_same_version_different_target,
     "late-evidence-and-receipt": scenario_late_evidence_and_receipt,
     "revision-mismatch-rejected": scenario_revision_mismatch_rejected,
+    "decision-guards": scenario_decision_guards,
 }
 
 
@@ -477,17 +604,38 @@ def final_state(sim):
         "links": {":".join(pair): {"mark": link.mark, "revision": link.revision,
                                    "deleted": link.deleted}
                   for pair, link in c.links.items()},
-        "points": {point_id: {"state": point.state, "revision": point.revision}
+        "points": {point_id: {"state": point.state, "revision": point.revision,
+                              "decisionId": point.decision_id}
                    for point_id, point in c.points.items()},
         "deliveries": {delivery_id: {"version": delivery.version,
                                      "revision": delivery.revision}
                        for delivery_id, delivery in c.deliveries.items()},
+        "decisions": [{"id": item["id"], "pointId": item["pointId"],
+                       "action": item["action"],
+                       "evidenceIds": item["evidenceIds"],
+                       "supersedesId": item["supersedesId"]}
+                      for item in c.decisions],
     }
+
+
+COUNT_SEMANTICS = {
+    "attemptCounts": ("pages, reads, subscribes and resumes count local "
+                      "entry attempts, including ones rejected by "
+                      "authorization before any external effect"),
+    "externalEffects": ("external_queries, dispatches, evidence_writes and "
+                        "decision_writes count real external side effects "
+                        "only; a revoked grant keeps them at zero"),
+}
 
 
 def run_scenario(name, seed=DEFAULT_SEED, bugs=()):
     sim = Sim(seed, bugs)
-    SCENARIOS[name](sim)
+    try:
+        SCENARIOS[name](sim)
+    except Failure as err:
+        # A raised Failure escaping the scenario body is a harness error,
+        # not a passing rejection: report it as a failed assertion.
+        sim.check(f"scenario-completed:{err}", False)
     for problem in verify_reader(sim.core, sim.reader):
         sim.check(f"consistency:{problem}", False)
     return {
@@ -496,6 +644,7 @@ def run_scenario(name, seed=DEFAULT_SEED, bugs=()):
         "seed": seed,
         "sources": SOURCES,
         "sideEffects": dict(sim.core.counts),
+        "countSemantics": COUNT_SEMANTICS,
         "rejections": list(sim.core.rejections),
         "quarantine": list(sim.core.quarantine),
         "finalState": final_state(sim),

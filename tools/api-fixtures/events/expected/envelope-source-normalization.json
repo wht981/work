@@ -13,12 +13,29 @@
       "ok": true
     },
     {
+      "name": "unknown-event-kind-rejected",
+      "ok": true
+    },
+    {
+      "name": "foreign-archive-rejected",
+      "ok": true
+    },
+    {
+      "name": "foreign-archive-quarantine-free",
+      "ok": true
+    },
+    {
       "name": "normalized-dedup-composite-key",
       "ok": true
     }
   ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
   "finalState": {
     "cursor": null,
+    "decisions": [],
     "deliveries": {},
     "epoch": 1,
     "epochChanges": [],
@@ -40,6 +57,7 @@
     }
   ],
   "rejections": [
+    "publish_envelope:foreign-archive",
     "publish:conflict"
   ],
   "result": "pass",

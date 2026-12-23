@@ -25,6 +25,14 @@
       "ok": true
     },
     {
+      "name": "contradictory-receipt-quarantined",
+      "ok": true
+    },
+    {
+      "name": "contradiction-never-overwrites",
+      "ok": true
+    },
+    {
       "name": "reconcile-returns-unknown",
       "ok": true
     },
@@ -33,8 +41,32 @@
       "ok": true
     }
   ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
   "finalState": {
     "cursor": null,
+    "decisions": [
+      {
+        "action": "accept",
+        "evidenceIds": [
+          "ev-C"
+        ],
+        "id": "dec-1",
+        "pointId": "point-del-C",
+        "supersedesId": null
+      },
+      {
+        "action": "accept",
+        "evidenceIds": [
+          "ev-B"
+        ],
+        "id": "dec-2",
+        "pointId": "point-del-B",
+        "supersedesId": null
+      }
+    ],
     "deliveries": {
       "del-B": {
         "revision": 2,
@@ -50,10 +82,12 @@
     "links": {},
     "points": {
       "point-del-B": {
+        "decisionId": "dec-2",
         "revision": 2,
         "state": "accepted"
       },
       "point-del-C": {
+        "decisionId": "dec-1",
         "revision": 2,
         "state": "accepted"
       }
@@ -78,9 +112,20 @@
       }
     }
   },
-  "quarantine": [],
+  "quarantine": [
+    {
+      "origin": [
+        "archive-local",
+        "harness",
+        "local",
+        "ext-4"
+      ],
+      "reason": "contradictory-receipt"
+    }
+  ],
   "rejections": [
-    "record_receipt:stale-revision"
+    "record_receipt:stale-revision",
+    "record_receipt:contradiction"
   ],
   "result": "pass",
   "scenario": "late-evidence-and-receipt",

@@ -1,0 +1,185 @@
+{
+  "assertions": [
+    {
+      "name": "empty-evidence-rejected",
+      "ok": true
+    },
+    {
+      "name": "mixed-basis-rejected",
+      "ok": true
+    },
+    {
+      "name": "rejections-change-nothing",
+      "ok": true
+    },
+    {
+      "name": "blank-return-reason-rejected-0",
+      "ok": true
+    },
+    {
+      "name": "blank-return-reason-rejected-3",
+      "ok": true
+    },
+    {
+      "name": "blank-reason-keeps-state",
+      "ok": true
+    },
+    {
+      "name": "accepted-reject-second-accept",
+      "ok": true
+    },
+    {
+      "name": "accepted-reject-return",
+      "ok": true
+    },
+    {
+      "name": "idempotent-replay-no-side-effects",
+      "ok": true
+    },
+    {
+      "name": "correction-without-reference-rejected",
+      "ok": true
+    },
+    {
+      "name": "no-change-correction-rejected",
+      "ok": true
+    },
+    {
+      "name": "correction-applies",
+      "ok": true
+    },
+    {
+      "name": "returned-reject-second-return",
+      "ok": true
+    },
+    {
+      "name": "returned-reject-accept",
+      "ok": true
+    },
+    {
+      "name": "deferred-reject-plain-accept",
+      "ok": true
+    },
+    {
+      "name": "deferred-return-needs-reason",
+      "ok": true
+    },
+    {
+      "name": "resume-restores-pending",
+      "ok": true
+    },
+    {
+      "name": "resumed-point-accepts",
+      "ok": true
+    }
+  ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
+  "finalState": {
+    "cursor": null,
+    "decisions": [
+      {
+        "action": "accept",
+        "evidenceIds": [
+          "ev"
+        ],
+        "id": "dec-1",
+        "pointId": "point-del",
+        "supersedesId": null
+      },
+      {
+        "action": "return",
+        "evidenceIds": [],
+        "id": "dec-2",
+        "pointId": "point-del",
+        "supersedesId": "dec-1"
+      },
+      {
+        "action": "defer",
+        "evidenceIds": [],
+        "id": "dec-3",
+        "pointId": "point-del-D",
+        "supersedesId": null
+      },
+      {
+        "action": "resume",
+        "evidenceIds": [],
+        "id": "dec-4",
+        "pointId": "point-del-D",
+        "supersedesId": null
+      },
+      {
+        "action": "accept",
+        "evidenceIds": [
+          "ev-D"
+        ],
+        "id": "dec-5",
+        "pointId": "point-del-D",
+        "supersedesId": null
+      }
+    ],
+    "deliveries": {
+      "del": {
+        "revision": 3,
+        "version": "C"
+      },
+      "del-D": {
+        "revision": 2,
+        "version": "C"
+      }
+    },
+    "epoch": 1,
+    "epochChanges": [],
+    "links": {},
+    "points": {
+      "point-del": {
+        "decisionId": "dec-2",
+        "revision": 3,
+        "state": "returned"
+      },
+      "point-del-D": {
+        "decisionId": "dec-5",
+        "revision": 4,
+        "state": "accepted"
+      }
+    },
+    "position": -1,
+    "rows": {},
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "record_decision:no-support",
+    "record_decision:no-support",
+    "record_decision:invalid",
+    "record_decision:invalid",
+    "record_decision:closed",
+    "record_decision:closed",
+    "record_decision:correction-required",
+    "record_decision:invalid",
+    "record_decision:closed",
+    "record_decision:closed",
+    "record_decision:invalid",
+    "record_decision:invalid"
+  ],
+  "result": "pass",
+  "scenario": "decision-guards",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "decision_writes": 5,
+    "evidence_writes": 3
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

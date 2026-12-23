@@ -156,6 +156,7 @@ class DecisionPoint:
     method: str
     state: str = "pending"
     revision: int = 1
+    decision_id: object = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,8 @@ class NormalizedEnvelope:
 
 
 def normalize_event(kind, account, raw, archive=ARCHIVE):
+    if kind not in ENVELOPE_MAP:
+        raise Failure("unsupported")
     source, id_field, time_field = ENVELOPE_MAP[kind]
     event_id = raw.get(id_field)
     if not event_id:
@@ -330,7 +333,13 @@ class Core:
         return True
 
     def publish_envelope(self, envelope, row):
-        """Publish through a normalized source envelope (composite dedup key)."""
+        """Publish through a normalized source envelope (composite dedup key).
+
+        A foreign archive is rejected explicitly at the entry point instead of
+        being silently folded into the local dedup namespace.
+        """
+        if envelope.archive != ARCHIVE and "fold-foreign-archive" not in self.bugs:
+            self.reject("publish_envelope", "foreign-archive")
         return self.publish(envelope.event_id, row, source=envelope.source,
                             account=envelope.account)
 
@@ -491,6 +500,15 @@ class Core:
         if not run:
             self.rejections.append("record_receipt:unknown-run")
             return None
+        if kind == "not_sent" and run.state != "unknown" \
+                and "overwrite-contradiction" not in self.bugs:
+            # A not_sent proof contradicting an accepted/terminal run is
+            # isolated for adjudication. It never overwrites the run and
+            # never bumps the protected revision.
+            self.quarantine.append({"origin": list(origin),
+                                    "reason": "contradictory-receipt"})
+            self.rejections.append("record_receipt:contradiction")
+            return None
         if run.state in TERMINAL_RUN_STATES:
             self.rejections.append("record_receipt:terminal")
             return None
@@ -566,10 +584,14 @@ class Core:
         return evidence
 
     def record_decision(self, request_id, point_id, expected_revision, action,
-                        evidence_ids, reason=""):
+                        evidence_ids, reason="", supersedes_ids=None):
         self.check(None, "evidence")
+        frozen = (point_id, action, tuple(evidence_ids), reason,
+                  tuple(supersedes_ids or ()))
         if request_id in self.decision_requests:
-            if self.decision_requests[request_id] != (point_id, action):
+            # Idempotent replay of the same request returns the original
+            # outcome; only a changed payload is a conflict.
+            if self.decision_requests[request_id] != frozen:
                 self.reject("record_decision", "conflict")
             return self.points[point_id]
         point = self.points.get(point_id)
@@ -577,7 +599,40 @@ class Core:
             self.reject("record_decision", "not-found")
         if point.revision != expected_revision:
             self.reject("record_decision", "revision-conflict")
+        terminal = point.state in ("accepted", "returned")
+        if supersedes_ids:
+            # Explicit correction: only against a terminal point, naming its
+            # current decision, and the re-judgement must change conclusion
+            # or basis.
+            if not terminal or point.decision_id is None \
+                    or list(supersedes_ids) != [point.decision_id]:
+                self.reject("record_decision", "correction-required")
+            if action not in ("accept", "return"):
+                self.reject("record_decision", "invalid")
+            previous = self.decisions[int(point.decision_id.split("-")[1]) - 1]
+            current_action = {"accepted": "accept", "returned": "return"}[point.state]
+            if action == current_action \
+                    and tuple(evidence_ids) == tuple(previous["evidenceIds"]):
+                self.reject("record_decision", "invalid")
+        else:
+            # Terminal points have no normal decision actions at all.
+            if terminal:
+                if "reopen-terminal" not in self.bugs:
+                    self.reject("record_decision", "closed")
+                allowed = ("accept", "return", "defer")  # injected: reopened
+            else:
+                allowed = {"pending": ("accept", "return", "defer"),
+                           "deferred": ("resume", "return")}[point.state]
+            if action not in allowed:
+                self.reject("record_decision", "invalid")
+        if action == "return" and not reason.strip() \
+                and "blank-reason" not in self.bugs:
+            self.reject("record_decision", "invalid")
         if action == "accept" and "cross-target-evidence" not in self.bugs:
+            # Acceptance requires positive supporting evidence for the
+            # selected criterion; an empty basis can never pass.
+            if not evidence_ids and "empty-basis" not in self.bugs:
+                self.reject("record_decision", "no-support")
             for evidence_id in evidence_ids:
                 evidence = self.evidences.get(evidence_id)
                 if (not evidence or evidence.target_id != point.target_id
@@ -586,12 +641,18 @@ class Core:
                         or evidence.method != point.method
                         or evidence.finding != "pass"):
                     self.reject("record_decision", "no-support")
-        state = {"accept": "accepted", "return": "returned", "defer": "deferred"}[action]
-        self.decisions.append({"requestId": request_id, "pointId": point_id,
-                               "action": action, "evidenceIds": list(evidence_ids),
-                               "reason": reason})
-        self.decision_requests[request_id] = (point_id, action)
-        self.points[point_id] = replace(point, state=state, revision=point.revision + 1)
+        decision_id = f"dec-{len(self.decisions) + 1}"
+        state = {"accept": "accepted", "return": "returned",
+                 "defer": "deferred", "resume": "pending"}[action]
+        self.decisions.append({"id": decision_id, "requestId": request_id,
+                               "pointId": point_id, "action": action,
+                               "evidenceIds": list(evidence_ids),
+                               "reason": reason,
+                               "supersedesId": (supersedes_ids or [None])[0]})
+        self.decision_requests[request_id] = frozen
+        self.points[point_id] = replace(
+            point, state=state, revision=point.revision + 1,
+            decision_id=None if action in ("defer", "resume") else decision_id)
         self.counts["decision_writes"] += 1
         self.publish(f"decision-{request_id}",
                      Row(("Decision", point_id),

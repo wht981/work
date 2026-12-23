@@ -1,6 +1,10 @@
 {
   "assertions": [
     {
+      "name": "snapshot-has-following-pages",
+      "ok": true
+    },
+    {
       "name": "pending-batch-after-revoke-denied",
       "ok": true
     },
@@ -13,7 +17,7 @@
       "ok": true
     },
     {
-      "name": "mid-paging-old-cursor-denied",
+      "name": "mid-paging-second-page-denied",
       "ok": true
     },
     {
@@ -53,19 +57,36 @@
       "ok": true
     }
   ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
   "finalState": {
-    "cursor": "t3",
+    "cursor": "t5",
+    "decisions": [],
     "deliveries": {},
     "epoch": 1,
     "epochChanges": [],
     "links": {},
     "points": {},
-    "position": 2,
+    "position": 4,
     "rows": {
+      "Decision:trial": {
+        "revision": 1,
+        "summary": "本人已试用 C，自动测试未知",
+        "updated": 2,
+        "version": "C"
+      },
+      "Delivery:auto": {
+        "revision": 1,
+        "summary": "B 自动测试通过",
+        "updated": 3,
+        "version": "B"
+      },
       "Run:review": {
         "revision": 2,
         "summary": "已受理，暂无结果",
-        "updated": 1,
+        "updated": 4,
         "version": "C"
       }
     },
@@ -88,7 +109,7 @@
   "sideEffects": {
     "batch_reads": 1,
     "cancels": 1,
-    "pages": 5,
+    "pages": 7,
     "subscribes": 3
   },
   "sources": {
