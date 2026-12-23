@@ -56,7 +56,7 @@
 
 ## 错误映射
 
-canonical 蛇形码是唯一线上错误码；core Outcome 名只作内部判定，永不作为 IPC 错误码；v1 字符串在 v1 线原样保留；候选域名仅登记映射来源。 rows 与 nonErrorCandidates 穷尽覆盖八域已评审 README 点名的候选错误与结果类别（chat README 写权一节、coordination README 去重一段、project README 提示类别表、files README 动作表与并发恢复段、delivery README RegisterDelivery/RecordDecision/重验段、events README 游标段、execution/harness README 及演练脚本的 spent/busy/stale）。对象状态（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked）由各对象 states 文档承载，不是错误；chat 的 not-sent 是内部结果 NotSent；模拟器 rehearsal 脚本其余返回值（saved、created、existing、waiting、blocked、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。
+canonical 蛇形码是唯一线上错误码；core Outcome 名只作内部判定，永不作为 IPC 错误码；v1 字符串在 v1 线原样保留；候选域名仅登记映射来源。 rows 与 nonErrorCandidates 穷尽覆盖以下来源点名的候选错误与结果类别：chat README 写权一节与场景表；coordination README 去重段；project README 提示类别表全表 14 名；files README 动作表与并发恢复段；delivery README RegisterDelivery/RecordDecision/重验段；events README 游标段；harness README 动作、结果和错误表与同号异参段全表 11 名；execution 与 harness 演练脚本的 spent/busy/stale。不在覆盖范围：对象 states 取值（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked、Session 的归属状态）由各对象 states 文档承载；chat 的 not-sent 是内部结果 NotSent（见 resultOnlyOutcomes）；模拟器 rehearsal/check 脚本其余返回值（saved、created、existing、waiting、preview、relocate、restore、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。
 
 core 内部判定名（Denied、Conflict、Revoked、Expired、Stale、Busy、NotSent、Unknown、Accepted）只作内部判定；其中 NotSent、Accepted 是结果类别，永不映射为错误码。v1 线保留桌面专属错误 `hide`，不进入公共错误模型。
 
@@ -65,21 +65,21 @@ core 内部判定名（Denied、Conflict、Revoked、Expired、Stale、Busy、No
 | `sender` | 无 | 无 | 无 | 无 v1 或候选对应。 |
 | `invalid` | `conflict or invalid change` | 无 | chat.invalid = 冻结输入校验失败；delivery.CorrectionRequired = 纠正缺前件；delivery.NoSupport = 决定无支持依据；delivery.ExplainDisagreement = 分歧未说明；delivery.Unsupported = 不支持的状态，整批不落账；events.invalid = 非法查询条件拒绝；project.invalid = 参数或前置非法；project.cycle = 前置成环，需修正参数 | v1 串含空格且合并冲突与非法两种情形，v1 线原样保留；v0.1 拆分为 invalid 与 request_mismatch、revision_mismatch。delivery 用 PascalCase 候选名，仅作映射来源，线上不出现。 |
 | `unsupported_version` | 无 | 无 | events.unsupported = 视图同步中未知版本、必要字段缺失或无法辨认操作，停止增量 | 协商阶段拒绝先于目录校验；events 的 unsupported 是同步过程中的同类拒绝。 |
-| `capability_missing` | 无 | 无 | 无 | 必需能力未知或缺失时拒绝或只读降级。 |
+| `capability_missing` | 无 | 无 | project.unsupported = 缺能力、旧清单、陌生状态或不可解释标记，只读降级并保留未知；harness.unsupported = 预览方式不支持或无法证明读取无副作用 | 必需能力未知或缺失时拒绝或只读降级；project 与 harness 的 unsupported 同为缺能力/不支持方式的只读降级提示。 |
 | `read_only` | 无 | 无 | 无 | 协商 verdict 为 read_only 后一切写入与执行。 |
 | `action_unknown` | 无 | 无 | 无 | 动作名不在目录。 |
 | `target_missing` | 无 | 无 | 无 | 缺必需目标引用。 |
-| `target_mismatch` | 无 | 无 | delivery.SourceConflict = 同键异内容隔离，不覆盖、不猜最新；delivery.Clarify = 版本不唯一或来源含糊，需澄清；coordination.clarify = 引用缺失或歧义需澄清；files.clarify = 位置候选需选择；files.range = 选定范围失效需重选；project.ambiguous = 目标歧义需明确 | delivery 的澄清类候选归入本码并在 allowed 中给出澄清动作，属显式兼容映射，源域未改。 |
-| `not_permitted` | 无 | Denied | coordination.denied = 无权或不可见统一拒绝；files.denied = 越界访问；events.denied = 权限过期或越权；project.denied = 无权与目标不存在不提供可区分细节；chat.denied = 无权不启动 | 无 |
-| `revision_mismatch` | `stale selection` | Stale | project.conflict = 旧修订，即使同值；chat.stale = expectedRevision 与当前状态不符；coordination.stale = 旧窗口；delivery.RevisionConflict = 旧点修订；delivery.Stale = 旧版本；delivery.WrongEvidence = 依据错版；files.stale = 版本漂移；execution.stale = 预期修订过期（演练脚本） | project 的 conflict 与 chat、coordination 的 stale 同指旧修订；与 request_mismatch 行合看可见两组候选语义互换，映射以含义为准，不按名字合并。 |
-| `request_mismatch` | 无 | Conflict | project.reused = 同号换内容；chat.conflict = 同号变参；coordination.conflict = 同号换参；files.conflict = 同号换输入；events.conflict = 同号异参 | project 的 reused 与 chat、coordination 的 conflict 同指同号换参，与 revision_mismatch 行语义互换。 |
-| `authorization_expired` | 无 | Expired | coordination.expired = 许可失效；project.expired = 许可过期 | 无 |
+| `target_mismatch` | 无 | 无 | delivery.SourceConflict = 同键异内容隔离，不覆盖、不猜最新；delivery.Clarify = 版本不唯一或来源含糊，需澄清；coordination.clarify = 引用缺失或歧义需澄清；files.clarify = 位置候选需选择；files.range = 选定范围失效需重选；project.ambiguous = 目标歧义需明确；harness.ambiguous = 目标歧义，留在原处消歧；harness.scope_changed = 选择后范围已变，重读或重定位 | delivery 的澄清类候选归入本码并在 allowed 中给出澄清动作，属显式兼容映射，源域未改。 |
+| `not_permitted` | 无 | Denied | coordination.denied = 无权或不可见统一拒绝；files.denied = 越界访问；events.denied = 权限过期或越权；project.denied = 无权与目标不存在不提供可区分细节；chat.denied = 无权不启动；harness.denied = 越权或读权不足；harness.hidden = 未获读权时不揭示对象是否存在 | 无 |
+| `revision_mismatch` | `stale selection` | Stale | project.conflict = 旧修订，即使同值；chat.stale = expectedRevision 与当前状态不符；coordination.stale = 旧窗口；delivery.RevisionConflict = 旧点修订；delivery.Stale = 旧版本；delivery.WrongEvidence = 依据错版；files.stale = 版本漂移；execution.stale = 预期修订过期（演练脚本）；harness.stale = 预览依据或目录缓存过期，重读或重定位 | project 的 conflict 与 chat、coordination 的 stale 同指旧修订；与 request_mismatch 行合看可见两组候选语义互换，映射以含义为准，不按名字合并。 |
+| `request_mismatch` | 无 | Conflict | project.reused = 同号换内容；chat.conflict = 同号变参；coordination.conflict = 同号换参；files.conflict = 同号换输入；events.conflict = 同号异参；harness.conflict = 同号异参 | project 的 reused 与 chat、coordination 的 conflict 同指同号换参，与 revision_mismatch 行语义互换。 |
+| `authorization_expired` | 无 | Expired | coordination.expired = 许可失效；project.expired = 许可过期；harness.expired = 能力或读权过期 | 无 |
 | `authorization_withdrawn` | 无 | Revoked | files.revoked = 来源已撤回；project.revoked = 授权或来源撤回 | 无 |
 | `authorization_spent` | 无 | 无 | execution.spent = 单次许可已被原尝试核销（rehearsal.py:86，test_execution.py:89 断言）；harness.spent = 单次许可已被原尝试核销（rehearsal.py:176，test_harness.py:204 断言） | spent 在 execution 与 harness 的已评审演练脚本中同指许可已耗，语义与作者代码核实一致。 |
 | `write_lock_held` | `locked` | Busy | coordination.busy = 资源占用；files.busy = 范围重叠或无法排除占用；execution.busy = 写权占用（演练脚本）；harness.busy = 写权占用（演练脚本） | 无 |
-| `session_unavailable` | 无 | 无 | harness.unavailable = 保留归属，当前不可接续；harness.conflict = 归属证据冲突，隔离待核实 | 无 |
+| `session_unavailable` | 无 | 无 | harness.unavailable = 保留归属，当前不可接续；harness.conflict = 归属证据冲突，隔离待核实；harness.owner_conflict = Session 归属冲突，重查归属或另选方式 | 无 |
 | `outcome_uncertain` | 无 | Unknown | chat.unknown = 可能已发，结果未知；coordination.unknown = 传输中断结果未知；files.unknown = 证据不足按未知；project.interrupted = 提交中断，先查原结果；project.unknown = 提交结果未知 | 结果未知禁止自动重发，只允许在有效读取条件下核对原尝试。 |
-| `temporarily_unavailable` | `unavailable` | 无 | chat.unavailable = 持久化失败；files.unavailable = 来源暂时无法核实；project.unavailable = 来源暂时无法核实；delivery.Unavailable = 来源不可用 | unavailable 在 chat 指写入持久化失败、在 files/project 指来源状态，两义保留在候选层；线上按场景选择本码或 session_unavailable。 |
+| `temporarily_unavailable` | `unavailable` | 无 | chat.unavailable = 持久化失败；files.unavailable = 来源暂时无法核实；project.unavailable = 来源暂时无法核实；delivery.Unavailable = 来源不可用；harness.offline = 环境离线，旧缓存只可标时间查看 | unavailable 在 chat 指写入持久化失败、在 files/project 指来源状态，两义保留在候选层；线上按场景选择本码或 session_unavailable。 |
 
 下列候选名是游标/订阅生命周期或等待类提示，不是错误码：
 
@@ -91,6 +91,7 @@ core 内部判定名（Denied、Conflict、Revoked、Expired、Stale、Busy、No
 | `project.paused` | `waiting` | 暂停，等待条件满足 |
 | `project.blocked` | `waiting` | 等待条件，不替人判断 |
 | `chat.blocked` | `waiting` | 前置未获准，未启动 |
+| `harness.incomplete` | `partial` | 目录页不完整，返回缺页原因，补页另验 |
 
 ## 事件信封
 

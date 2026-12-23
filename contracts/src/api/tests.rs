@@ -820,6 +820,17 @@ const README_CANDIDATES: &[(&str, &str, &str)] = &[
     ("harness", "conflict", "code:session_unavailable"),
     ("harness", "spent", "code:authorization_spent"),
     ("harness", "busy", "code:write_lock_held"),
+    ("harness", "stale", "code:revision_mismatch"),
+    ("harness", "hidden", "code:not_permitted"),
+    ("harness", "ambiguous", "code:target_mismatch"),
+    ("harness", "unsupported", "code:capability_missing"),
+    ("harness", "scope_changed", "code:target_mismatch"),
+    ("harness", "owner_conflict", "code:session_unavailable"),
+    ("harness", "denied", "code:not_permitted"),
+    ("harness", "offline", "code:temporarily_unavailable"),
+    ("harness", "expired", "code:authorization_expired"),
+    ("harness", "incomplete", "non_error"),
+    ("project", "unsupported", "code:capability_missing"),
     ("execution", "spent", "code:authorization_spent"),
     ("execution", "busy", "code:write_lock_held"),
     ("execution", "stale", "code:revision_mismatch"),
@@ -831,8 +842,60 @@ const README_CANDIDATES: &[(&str, &str, &str)] = &[
     ("events", "closed", "non_error"),
 ];
 
+/// Source tables named by errorMapping.coverage, transcribed independently
+/// from the reviewed READMEs. Every name in each table must be classified in
+/// README_CANDIDATES, so dropping a classification fails the test even if the
+/// mapping and the candidate list were to drift together.
+/// design/api/domains/project/README.md 提示类别表（「失败」表全六行）。
+const PROJECT_HINT_TABLE: &[&str] = &[
+    "ambiguous",
+    "invalid",
+    "cycle",
+    "denied",
+    "expired",
+    "revoked",
+    "conflict",
+    "reused",
+    "basis",
+    "paused",
+    "blocked",
+    "interrupted",
+    "unknown",
+    "unsupported",
+];
+/// design/api/domains/harness/README.md 动作、结果和错误表（五个意图行的失败列）与同号异参段。
+const HARNESS_RESULT_TABLE: &[&str] = &[
+    "hidden",
+    "ambiguous",
+    "stale",
+    "unsupported",
+    "scope_changed",
+    "owner_conflict",
+    "denied",
+    "offline",
+    "expired",
+    "incomplete",
+    "conflict",
+];
+
 #[test]
 fn candidate_vocabulary_is_exhaustively_classified() {
+    for name in PROJECT_HINT_TABLE {
+        assert!(
+            README_CANDIDATES
+                .iter()
+                .any(|(d, n, _)| *d == "project" && *n == *name),
+            "project 提示类别表的 {name} 未分类"
+        );
+    }
+    for name in HARNESS_RESULT_TABLE {
+        assert!(
+            README_CANDIDATES
+                .iter()
+                .any(|(d, n, _)| *d == "harness" && *n == *name),
+            "harness 动作结果表的 {name} 未分类"
+        );
+    }
     let mapping = &descriptor()["errorMapping"];
     let rows = mapping["rows"].as_array().unwrap();
     let non_error = mapping["nonErrorCandidates"].as_array().unwrap();
@@ -951,6 +1014,11 @@ fn review_flagged_names_are_registered() {
     assert!(has(code::INVALID, "delivery", "Unsupported"));
     assert!(has(code::TARGET_MISMATCH, "coordination", "clarify"));
     assert!(has(code::UNSUPPORTED_VERSION, "events", "unsupported"));
+    assert!(has(code::REVISION_MISMATCH, "harness", "stale"));
+    assert!(has(code::CAPABILITY_MISSING, "project", "unsupported"));
+    assert!(has(code::CAPABILITY_MISSING, "harness", "unsupported"));
+    assert!(has(code::SESSION_UNAVAILABLE, "harness", "owner_conflict"));
+    assert!(has(code::TARGET_MISMATCH, "harness", "scope_changed"));
     let non_error = descriptor()["errorMapping"]["nonErrorCandidates"]
         .as_array()
         .unwrap()

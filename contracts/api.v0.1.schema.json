@@ -2228,7 +2228,7 @@
     }
   },
   "errorMapping": {
-    "coverage": "rows 与 nonErrorCandidates 穷尽覆盖八域已评审 README 点名的候选错误与结果类别（chat README 写权一节、coordination README 去重一段、project README 提示类别表、files README 动作表与并发恢复段、delivery README RegisterDelivery/RecordDecision/重验段、events README 游标段、execution/harness README 及演练脚本的 spent/busy/stale）。对象状态（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked）由各对象 states 文档承载，不是错误；chat 的 not-sent 是内部结果 NotSent；模拟器 rehearsal 脚本其余返回值（saved、created、existing、waiting、blocked、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。",
+    "coverage": "rows 与 nonErrorCandidates 穷尽覆盖以下来源点名的候选错误与结果类别：chat README 写权一节与场景表；coordination README 去重段；project README 提示类别表全表 14 名；files README 动作表与并发恢复段；delivery README RegisterDelivery/RecordDecision/重验段；events README 游标段；harness README 动作、结果和错误表与同号异参段全表 11 名；execution 与 harness 演练脚本的 spent/busy/stale。不在覆盖范围：对象 states 取值（如 Report 的 available/missing/withdrawn、Source 的 available/unavailable/revoked、Session 的归属状态）由各对象 states 文档承载；chat 的 not-sent 是内部结果 NotSent（见 resultOnlyOutcomes）；模拟器 rehearsal/check 脚本其余返回值（saved、created、existing、waiting、preview、relocate、restore、report-only 等）是业务结果词汇，由 #64/#65 模拟器定稿时对照本表映射。",
     "nonErrorCandidates": [
       {
         "domain": "events",
@@ -2265,6 +2265,12 @@
         "kind": "waiting",
         "meaning": "前置未获准，未启动",
         "name": "blocked"
+      },
+      {
+        "domain": "harness",
+        "kind": "partial",
+        "meaning": "目录页不完整，返回缺页原因，补页另验",
+        "name": "incomplete"
       }
     ],
     "outcomeNames": [
@@ -2355,9 +2361,20 @@
         "v1": []
       },
       {
-        "candidates": [],
+        "candidates": [
+          {
+            "domain": "project",
+            "meaning": "缺能力、旧清单、陌生状态或不可解释标记，只读降级并保留未知",
+            "name": "unsupported"
+          },
+          {
+            "domain": "harness",
+            "meaning": "预览方式不支持或无法证明读取无副作用",
+            "name": "unsupported"
+          }
+        ],
         "code": "capability_missing",
-        "note": "必需能力未知或缺失时拒绝或只读降级。",
+        "note": "必需能力未知或缺失时拒绝或只读降级；project 与 harness 的 unsupported 同为缺能力/不支持方式的只读降级提示。",
         "outcomes": [],
         "v1": []
       },
@@ -2413,6 +2430,16 @@
             "domain": "project",
             "meaning": "目标歧义需明确",
             "name": "ambiguous"
+          },
+          {
+            "domain": "harness",
+            "meaning": "目标歧义，留在原处消歧",
+            "name": "ambiguous"
+          },
+          {
+            "domain": "harness",
+            "meaning": "选择后范围已变，重读或重定位",
+            "name": "scope_changed"
           }
         ],
         "code": "target_mismatch",
@@ -2446,6 +2473,16 @@
             "domain": "chat",
             "meaning": "无权不启动",
             "name": "denied"
+          },
+          {
+            "domain": "harness",
+            "meaning": "越权或读权不足",
+            "name": "denied"
+          },
+          {
+            "domain": "harness",
+            "meaning": "未获读权时不揭示对象是否存在",
+            "name": "hidden"
           }
         ],
         "code": "not_permitted",
@@ -2496,6 +2533,11 @@
             "domain": "execution",
             "meaning": "预期修订过期（演练脚本）",
             "name": "stale"
+          },
+          {
+            "domain": "harness",
+            "meaning": "预览依据或目录缓存过期，重读或重定位",
+            "name": "stale"
           }
         ],
         "code": "revision_mismatch",
@@ -2533,6 +2575,11 @@
             "domain": "events",
             "meaning": "同号异参",
             "name": "conflict"
+          },
+          {
+            "domain": "harness",
+            "meaning": "同号异参",
+            "name": "conflict"
           }
         ],
         "code": "request_mismatch",
@@ -2552,6 +2599,11 @@
           {
             "domain": "project",
             "meaning": "许可过期",
+            "name": "expired"
+          },
+          {
+            "domain": "harness",
+            "meaning": "能力或读权过期",
             "name": "expired"
           }
         ],
@@ -2643,6 +2695,11 @@
             "domain": "harness",
             "meaning": "归属证据冲突，隔离待核实",
             "name": "conflict"
+          },
+          {
+            "domain": "harness",
+            "meaning": "Session 归属冲突，重查归属或另选方式",
+            "name": "owner_conflict"
           }
         ],
         "code": "session_unavailable",
@@ -2706,6 +2763,11 @@
             "domain": "delivery",
             "meaning": "来源不可用",
             "name": "Unavailable"
+          },
+          {
+            "domain": "harness",
+            "meaning": "环境离线，旧缓存只可标时间查看",
+            "name": "offline"
           }
         ],
         "code": "temporarily_unavailable",
