@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D30 engineering/p0/D/workspace/scenarios.html。#13 已确认协作方法和模拟语义。10 个共用情景在 1240/390/320 通过，5 项检查器测试、版本对照、设计快照、输入框、预览、列表、调样式、小脸、稳定入口、backend、quality 文档与 test 52+2 通过。预览修复及窄窗重跑详见 HANDOFF.md。",
-  "risks": "正式聊天能力和命令尚未接入。无真实发送、转写、跨进程和系统输入法验证。远程依赖端点 EOF，已核正文。窄窗单次点击超时后重跑通过。",
-  "next": "后续组件从 collab/TEMPLATE.md 登记情景。结合 #16 依据在 #17 评估公共契约后再实接复测。本人试用与独立审查待进行。"
+  "evidence": "D31 workspace/same-chat.html。chat.unknown 同一 Chat A1→B2→A3，乱序、错配、重复及失效目录，发 1 查 2。无头 1240/320 验证新草稿和反向选区、焦点与滚动。D30 十情景三档、协作检查及自测、设计快照、backend、quality 文档、api --peers 8/8、test 59+2 通过。见 engineering/p0/D/HANDOFF.md。",
+  "risks": "独立合成变体，D30 工作台未接真实异步目录与回执。未测网络、授权实接、重启恢复或系统输入法。",
+  "next": "由 #38 按 38-9-same-chat-route 对实际提交独立复验，主会话汇总。"
 }

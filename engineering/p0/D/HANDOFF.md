@@ -1,5 +1,16 @@
 # P0-D · 交互体验与协调
 
+## D31 · 同一 Chat 内切回原环境
+
+[直接演练](workspace/same-chat.html) · [判定依据](COMPOSER-API.md) · [可复跑检查](workspace/check-same-chat.cjs) · [原 D30](workspace/scenarios.html)
+
+1. 沿 A → B → A 逐步操作。在 B 核对一次后，改写 M2，反向选中几个字，再切回 A 并再次核对。第 1 次选择 A 时的目录和原回执同批到达。仅 M1 变为已受理。没有恢复 m7 或发送权限，M2、选区和焦点仍在，显示发送 1 次、核对 2 次。
+2. 在 #9 根目录运行 `node engineering/p0/D/workspace/check-same-chat.cjs`。调换两种事件的到达顺序，拒绝其他聊天、线程、环境、消息、尝试、版本及空白、重复回执。时钟到期和无权目录不生效，有效 A3 目录可读，旧 A1 无法覆盖。
+
+**范围和依据**　`38-9-same-chat-route`。#9 `p0/9-d-experience` 基于 `9ab0a44ac8db72c582817d863c88cae1ae0a1e90`。对照 #38 `9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0`。离线规范 `7baac52014ce71dcdb094d1f1c76e681f867b6c8`。原脚本只跨 Chat 返回。新演练在独立输入区复用 D30 的 chat.unknown 和模拟传输，十个 ID、原版实现与入口保持不变。未改产品、公共接口、#23 或 #25。
+
+**证据**　[静默环境](collab/README.md)中使用 work-d31 临时目录，加 `--browser` 在 1240×820 和 320×568 验证键盘、长文、反向选区、滚动、焦点和零外部请求。D30 check-scenarios.cjs 三档、协作检查及 5 项自测、设计快照、链接、backend、quality 文档检查、git work test 59+2 通过。git work api 本树无候选声明，--peers 核对 8/8。未测真实网络时序、账户、IPC、重启恢复或系统输入法。完成后由 #38 按实际修订独立复验，不代本人验收。
+
 ## D30 · 共用行为情景，先在对话输入框试用
 
 [打开演练](workspace/scenarios.html) · [协作方法](collab/README.md) · [需求模板](collab/TEMPLATE.md) · [登记表](collab/registry.json) · [输入框对照](COMPOSER-API.md)

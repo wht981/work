@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同一会话切换执行环境 · Work 离线演练</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f8f7;color:#2b302e;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(580px,100% - 32px);margin:clamp(16px,7vh,72px) auto}
+header,footer,.row,.path{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header,small,label,footer{font-size:12px;color:#68726f}
+a{color:#326455;text-underline-offset:3px}h1{font-size:22px;font-weight:570;margin:22px 0 14px}
+.path{justify-content:start;gap:9px;color:#87908c;flex-wrap:wrap}
+.path span{padding:4px 9px;border-radius:6px;font-size:13px}
+.path [aria-current]{color:#165b4b;background:#e1f0eb;font-weight:550}
+article{background:white;border:1px solid #e2e7e4;border-radius:16px;margin:19px 0 12px;padding:4px 20px 16px}
+.row{padding:15px 0;border-bottom:1px solid #eef0ef}.row span{color:#52645c;text-align:right;font-size:13px}
+label{display:block;margin:15px 0 6px}textarea,button{font:inherit}
+textarea{display:block;width:100%;resize:vertical;border:1px solid #d5deda;color:inherit;border-radius:11px;padding:12px;min-height:82px;line-height:1.6}
+textarea::selection{background:#c9e4db}
+:focus-visible{outline:2px solid #618c7d;outline-offset:2px}
+#note{font-size:13px;min-height:3.2em;color:#4d5854;margin:12px 0}
+button{border:0;color:white;background:#245e50;border-radius:9px;padding:9px 15px;cursor:pointer}
+button:hover{background:#194c40}
+footer{flex-wrap:wrap;font-variant-numeric:tabular-nums}
+@media(max-width:440px){article{padding:2px 13px 14px}main{width:calc(100% - 24px)}.path{gap:4px}.path span{padding:3px 5px}h1{font-size:19px;margin:12px 0}.row{flex-wrap:wrap;padding:10px 0;gap:4px}button{width:100%}}
+</style>
+<main>
+  <header>Work · 本地模拟 · 会话 W<a href="scenarios.html">返回十个情景</a></header>
+  <h1>回到 A，原消息有回执了吗？</h1>
+  <div class="path" aria-label="当前选择"><span>A · 第 1 次</span>→<span>B · 第 2 次</span>→<span>A · 第 3 次</span></div>
+  <article>
+    <div class="row">M1　请复核 B 版<span id="receipt"></span></div>
+    <div class="row">当前模型<span id="model"></span></div>
+    <label for="draft">M2 · 新草稿，仅保留在本页</label>
+    <textarea rows="2" id="draft" spellcheck="false">接着核对新方案，保留这段思路。</textarea>
+    <p id="note" role="status"></p>
+    <footer><small id="counts"></small><button type="button" id="advance"></button></footer>
+  </article>
+  <footer>所有数据均为合成样例，不连接客户端。<a href="same-chat.html">重新演练</a></footer>
+</main>
+<script>window.listTrial={};</script>
+<script src="../collab/chat.js"></script>
+<script src="composer-demo.js"></script>
+<script src="same-chat.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const editor=$('draft'),advance=$('advance');
+const replay=listTrial.sameChat(listTrial.composerDemo,listTrial.chatExamples);
+const steps=[
+  ['模拟发送 M1','在 A 用 m7 发出原消息。下面的草稿是下一条消息，随时可以编辑。',()=>replay.send()],
+  ['切到 B','回执丢失。切换环境只改变下一条消息的目标。',()=>replay.switchTo('B')],
+  ['核对原消息','仍在同一段对话里。核对将只读取 A 的原尝试。',()=>replay.lookup()],
+  ['切回 A','尚未查到回执。现在可以改写新草稿，或反向选中一段文字。',()=>replay.switchTo('A')],
+  ['再次核对','这次选择 A 有新的序号。下一步让旧目录和原消息回执同时到达。',()=>{
+    const [catalog,receipt]=replay.lookup();
+    const ignored=!replay.deliver(catalog);
+    const attached=replay.deliver(receipt);
+    if(!ignored||!attached)throw Error('请检查目录和回执归属');
+  }],
+  ['','第 1 次选择的目录已忽略。原回执只更新 M1，尚未完成。新草稿仍可编辑。']
+];
+let step=0;
+function paint(){
+  const state=replay.view();
+  document.querySelectorAll('.path span').forEach((el,i)=>{
+    if(i+1===state.current.sequence)el.setAttribute('aria-current','step');
+    else el.removeAttribute('aria-current');
+  });
+  $('receipt').textContent=state.m1+(state.original?' · A / T1':'');
+  $('model').textContent=(state.selection||'未选择')+(state.canWrite?' · 仅此一次模拟':' · 未获新发送权限');
+  $('counts').textContent='模拟发送 '+state.sends+' 次 · 核对 '+state.reads+' 次';
+  advance.textContent=steps[step][0];advance.hidden=!advance.textContent;
+  $('note').textContent=steps[step][1];
+}
+advance.onclick=()=>{
+  const {selectionStart,selectionEnd,selectionDirection,scrollTop}=editor;
+  steps[step][2]();step++;paint();
+  editor.focus({preventScroll:true});
+  editor.setSelectionRange(selectionStart,selectionEnd,selectionDirection);
+  editor.scrollTop=scrollTop;
+};
+paint();
+</script>
+</html>
