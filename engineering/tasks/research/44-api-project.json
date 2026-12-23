@@ -1,0 +1,15 @@
+{
+  "branch": "research/44-api-project",
+  "issue": 44,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-f-api-project",
+  "goal": "细化 #38 模块 01、02、07 的项目、任务、对话关联与负责标记，交付候选设计和离线验证。",
+  "acceptance": "无项目可聊天。一个任务关联多段对话，解绑一处不删历史，转移负责不扩大权限。核对字段、操作、事件、权限、并发恢复与兼容，合成正反例复跑可见结果与禁止副作用，对照 C、G、H、I 声明。",
+  "scope": [
+    "design/api/domains/project/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
