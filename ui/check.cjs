@@ -3,6 +3,10 @@ const { join } = require("node:path")
 const { chromium } = require("playwright-core")
 const { withPage } = require("../tools/quiet/web.cjs")
 const { load } = require("./fixture.cjs")
+// CI validates only the committed catalog. Other worktrees are optional local evidence.
+const { execFileSync } = require("node:child_process")
+execFileSync("python3", ["-I", "-B", "ui/acceptance/check.py"], { stdio: "inherit" })
+execFileSync("python3", ["-I", "-B", "-m", "unittest", "discover", "-s", "ui/acceptance"], { stdio: "inherit" })
 async function check(page, width) {
   const errors = []
   page.setDefaultTimeout(6000)

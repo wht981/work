@@ -1,0 +1,16 @@
+[
+  {
+    "id": "SidebarList",
+    "quote": "我实际满意的是侧栏列表",
+    "scope": "仅列表视觉参考",
+    "version": null,
+    "decision": "视觉参考"
+  },
+  {
+    "id": "ChatComposer",
+    "quote": "对话框我指的是底部的输入框，目前还在打磨。",
+    "scope": "普通对话底部输入框",
+    "version": null,
+    "decision": "打磨中"
+  }
+]
