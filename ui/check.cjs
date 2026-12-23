@@ -161,11 +161,23 @@ async function check(page, width) {
 async function previewReport(page) {
   page.setDefaultTimeout(5000)
   await load(page, { history: true })
+  // Entering the tray can checkpoint the paper selection on blur. Make that
+  // write explicit and separate it from the zero-IPC preview interval.
+  await page.fill("#draft", "保留预览前的草稿")
   await page.keyboard.press("Alt+j")
   await page.click("#taskTab")
   if (await page.isVisible("#clearArrivals")) await page.click("#clearArrivals")
   const row = page.locator('#trayRows [data-event="design-c"] .openEntry')
   const card = page.locator("#reportPeek")
+  const trace = () => page.evaluate(async () => {
+    await window.localBridge.checkpoint()
+    return { calls: window.calls, writes: window.writes }
+  })
+  const before = await trace()
+  assert.equal(before.writes.at(-1).scene.draft, "保留预览前的草稿")
+  assert(before.writes.every(change => !change.decision))
+  assert.equal(before.calls[0], "read")
+  assert(before.calls.slice(1).every(cmd => cmd === "save"))
   await row.hover()
   await card.waitFor()
   const text = await card.innerText()
@@ -187,7 +199,7 @@ async function previewReport(page) {
   await card.waitFor({ state: "detached" })
   assert.equal(await row.getAttribute("aria-describedby"), null)
   assert(await row.evaluate(el => el === document.activeElement))
-  assert.deepEqual(await page.evaluate(() => window.calls), ["read"])
+  assert.deepEqual(await trace(), before)
   await page.keyboard.press("Enter")
   await page.waitForSelector("#modal[open]")
   assert.match(await page.innerText("#dialogTitle"), /WK-42/)
