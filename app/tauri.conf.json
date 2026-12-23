@@ -1,0 +1,14 @@
+{
+  "productName": "Work",
+  "identifier": "local.work.handoff",
+  "version": "0.1.0",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    }
+  }
+}
