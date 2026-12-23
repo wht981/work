@@ -1,0 +1,304 @@
+{
+  "domain": "execution",
+  "issue": 43,
+  "modules": [
+    9,
+    10
+  ],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Run": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "requestId": "id",
+        "revision": "integer",
+        "state": "string",
+        "actorId": "id",
+        "scopeId": "id",
+        "grantId": "id",
+        "targetVersion": "string",
+        "originId": "id",
+        "messageId": "id?",
+        "chatId": "id?",
+        "sessionId": "id?",
+        "harnessId": "id?",
+        "botId": "id?",
+        "parentRunId": "id?",
+        "retryOf": "id?",
+        "deliveryIds": "id[]?",
+        "nativeRunId": "id?",
+        "checkedAt": "timestamp?"
+      },
+      "states": {
+        "unknown": "可能已发，尚无可核实的受理或终态依据",
+        "not_sent": "已确认未发并持久记录",
+        "accepted": "已核实受理，终态待核实",
+        "succeeded": "有对应版本的成功终态依据",
+        "failed": "有对应版本的失败终态依据",
+        "interrupted": "有对应尝试的中断确认"
+      }
+    },
+    "Receipt": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "runId": "id",
+        "sourceId": "id",
+        "eventId": "id",
+        "targetVersion": "string",
+        "kind": "string",
+        "evidenceId": "id",
+        "observedAt": "timestamp",
+        "runRevision": "integer"
+      }
+    },
+    "ExecutionScope": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "revision": "integer",
+        "actorId": "id",
+        "originId": "id",
+        "action": "string",
+        "accountId": "id",
+        "profileId": "id",
+        "targetId": "id",
+        "targetVersion": "string",
+        "contentRef": "id",
+        "routeRef": "id",
+        "capabilityRevision": "integer",
+        "limitsRef": "id",
+        "expiresAt": "timestamp"
+      }
+    },
+    "ExecutionGrant": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "revision": "integer",
+        "scopeId": "id",
+        "scopeRevision": "integer",
+        "authorityId": "id",
+        "permission": "string",
+        "expiresAt": "timestamp",
+        "revoked": "boolean",
+        "spentBy": "id?"
+      }
+    },
+    "RunApproval": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "runId": "id",
+        "revision": "integer",
+        "routeId": "id",
+        "itemId": "id",
+        "nativeApprovalId": "id",
+        "scopeId": "id",
+        "expiresAt": "timestamp",
+        "state": "string"
+      }
+    },
+    "RunStop": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "runId": "id",
+        "routeId": "id",
+        "revision": "integer",
+        "state": "string",
+        "effectsRef": "id?"
+      }
+    },
+    "ToolReturn": {
+      "kind": "object",
+      "fields": {
+        "id": "id",
+        "runId": "id",
+        "callId": "id",
+        "reviewRunId": "id",
+        "deliveryId": "id",
+        "version": "string",
+        "routeId": "id",
+        "revision": "integer",
+        "state": "string"
+      }
+    },
+    "ReadRun": {
+      "kind": "action",
+      "fields": {"requestId": "id?", "runId": "id?", "messageId": "id?"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "ReadExecutionScope": {
+      "kind": "action",
+      "fields": {"scopeId": "id"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "RequestExecutionApproval": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id"},
+      "effect": "write",
+      "permission": "write"
+    },
+    "DecideExecutionGrant": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id", "decision": "string"},
+      "effect": "approve",
+      "permission": "approve"
+    },
+    "RevokeExecutionGrant": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "grantId": "id"},
+      "effect": "write",
+      "permission": "write"
+    },
+    "AnswerRunApproval": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "approvalId": "id", "decision": "string"},
+      "effect": "approve",
+      "permission": "approve"
+    },
+    "SubmitRun": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id"},
+      "effect": "dispatch",
+      "permission": "execute"
+    },
+    "ReconcileRun": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"},
+      "effect": "query",
+      "permission": "external_read"
+    },
+    "ReconcileToolReturn": {
+      "kind": "action",
+      "fields": {"requestId": "id", "returnId": "id", "expectedRevision": "integer"},
+      "effect": "query",
+      "permission": "external_read"
+    },
+    "StopRun": {
+      "kind": "action",
+      "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"},
+      "effect": "dispatch",
+      "permission": "execute"
+    },
+    "ReturnToolResult": {
+      "kind": "action",
+      "fields": {
+        "requestId": "id",
+        "expectedRevision": "integer",
+        "runId": "id",
+        "callId": "id",
+        "reviewRunId": "id",
+        "deliveryId": "id",
+        "version": "string"
+      },
+      "effect": "disclose",
+      "permission": "disclose"
+    },
+    "RunChanged": {
+      "kind": "event",
+      "fields": {
+        "eventId": "id",
+        "runId": "id",
+        "state": "string",
+        "receiptId": "id?",
+        "revision": "integer",
+        "occurredAt": "timestamp"
+      }
+    },
+    "ReceiptRecorded": {
+      "kind": "event",
+      "fields": {"eventId": "id", "runId": "id", "receiptId": "id", "revision": "integer", "occurredAt": "timestamp"}
+    },
+    "ExecutionGrantChanged": {
+      "kind": "event",
+      "fields": {"eventId": "id", "grantId": "id", "revision": "integer", "occurredAt": "timestamp"}
+    },
+    "RunApprovalChanged": {
+      "kind": "event",
+      "fields": {
+        "eventId": "id",
+        "approvalId": "id",
+        "runId": "id",
+        "state": "string",
+        "revision": "integer",
+        "occurredAt": "timestamp"
+      }
+    },
+    "RunStopChanged": {
+      "kind": "event",
+      "fields": {
+        "eventId": "id",
+        "stopId": "id",
+        "runId": "id",
+        "state": "string",
+        "revision": "integer",
+        "occurredAt": "timestamp"
+      }
+    },
+    "ToolReturnChanged": {
+      "kind": "event",
+      "fields": {
+        "eventId": "id",
+        "returnId": "id",
+        "runId": "id",
+        "state": "string",
+        "revision": "integer",
+        "occurredAt": "timestamp"
+      }
+    }
+  },
+  "imports": {
+    "chat": {
+      "Chat": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "targetRevision": "integer"}
+      },
+      "Message": {
+        "kind": "object",
+        "fields": {"id": "id", "chatId": "id", "revision": "integer"}
+      }
+    },
+    "harness": {
+      "Harness": {
+        "kind": "object",
+        "fields": {"id": "id", "sourceId": "id", "accountId": "id", "profileId": "id", "revision": "integer"}
+      },
+      "SessionRoute": {
+        "kind": "object",
+        "fields": {"id": "id", "chatId": "id", "harnessId": "id", "sessionId": "id?", "mode": "string", "capabilitiesId": "id", "selection": "integer"}
+      },
+      "HarnessCapabilities": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "expiresAt": "timestamp", "actions": "string[]", "complete": "boolean"}
+      },
+      "Session": {
+        "kind": "object",
+        "fields": {"id": "id", "chatId": "id", "harnessId": "id", "revision": "integer", "state": "string"},
+        "states": {"bound": "已核实唯一归属"}
+      }
+    },
+    "coordination": {
+      "CoordinationStep": {
+        "kind": "object",
+        "fields": {"id": "id", "proposalId": "id", "inputRefs": "id[]", "returnScopeRef": "id", "expiresAt": "timestamp"}
+      },
+      "Bot": {
+        "kind": "object",
+        "fields": {"id": "id", "configVersion": "integer", "state": "string"},
+        "states": {"enabled": "可按权限选择"}
+      }
+    },
+    "delivery": {
+      "Delivery": {
+        "kind": "object",
+        "fields": {"id": "id", "version": "string", "runId": "id?", "receiptId": "id?"}
+      }
+    }
+  },
+  "requires": []
+}
