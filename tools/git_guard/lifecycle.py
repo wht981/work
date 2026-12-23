@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 
 from issues import association, claim, number
+import api_domains as api
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
+POLICY = ("engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
 CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
@@ -48,6 +49,8 @@ def schema(data, branch, ready=False, archived=False):
         require(isinstance(s, str) and all(p not in ("", ".", "..", ".git")
                 for p in s.removesuffix("/").split("/")) and not re.search(r'[\\*?\[\]\x00-\x1f]', s)
                 and not covers(s, ROOT) and not s.startswith(ROOT), f"无效范围 {s!r}")
+        if covers(s.casefold(), api.ROOT) or s.casefold().startswith(api.ROOT) or s.casefold() == api.ROOT.rstrip("/"):
+            require(fixed in api.BRANCHES, "领域设计范围需对应工单")
         if fixed in SCOPES:
             require(any(covers(p, s) for p in SCOPES[fixed]), f"超出固定分工 {s}")
     deps = data.get("depends")
@@ -207,6 +210,8 @@ def main():
             require(path.is_file(), "先领取任务")
             data = decode(path.read_bytes())
             data["status"] = "ready"
+            if fixed_branch(branch) in api.BRANCHES:
+                api.check(required=api.BRANCHES[fixed_branch(branch)], peers=True)
         data.update({k: v for k, v in args.items() if v is not None})
         schema(data, branch)
         dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
