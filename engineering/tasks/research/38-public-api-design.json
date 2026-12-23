@@ -4,14 +4,14 @@
   "status": "ready",
   "base": "4d0d5a32861091c644af93f1106a1320f84704c8",
   "owner": "p1-b-public-api-design",
-  "goal": "提出普通会话的 Work 公共业务契约 v0.1 候选，供界面和可信核心共同评审。",
-  "acceptance": "从 README 理解对象、权限及切换 Harness，推演能力、提交、断线与核对，逐条核对 #9 十个稳定情景、计数和证据层级，离线正反检查可重放，写清兼容回退和扩展边界。",
+  "goal": "提出 Work 公共业务契约 v0.1 总体设计，保留普通会话作为第一条可复核的完整路径。",
+  "acceptance": "从 README 看全局业务对象与关系、各模块职责和接口目录，分清公共意图、核心专属动作、已实现与候选。普通会话仍逐条核对 #9 十个情景、计数、证据与兼容回退。",
   "scope": [
     "design/api/v0.1/"
   ],
   "depends": [],
-  "evidence": "design/api/v0.1/README.md 评审入口，CHECKS.md 记录基线与固定提交。Python 3.9.6 运行 python3 -I -B design/api/v0.1/checks/check.py 及 --sources，10 行合成结果与计数一致、13 个反例被拒绝、同对话 A→B→A 通过，git show 对照 #9 与 #13 六文件。git work test 52 Python + 2 Node、backend、quality 文档和暂存差异检查通过。已登记 38-9-same-chat-route 非阻塞建议。",
-  "risks": "仅为 P1 候选。无普通聊天桌面命令。未跑应用、其他分支代码、真实 Harness、账户、计费、跨进程或联调。待本人评审最小历史保留与未知期间替代执行限制，尚无独立审查和本人验收。",
-  "next": "从 README 走完切换和核对，按 SCENARIOS 与 CHECKS 复跑。#16 提供能力证据，#26 验证进程生命周期，#17 获准后评估接入。正式契约、ADR、推送和下一阶段另需授权，#25 保持延期。",
-  "compatibility": "保留桌面 v1 四命令，旧端只做本地交接。见 COMPATIBILITY.md 的组合、降级和回退。未修改生产类型或存储。"
+  "evidence": "design/api/v0.1/README.md 为全局入口，OBJECTS.md 和 CATALOG.md 说明对象与接口，CHAT.md 保留分领域样例。规范 c7162f7。Python 3.9.6 运行 python3 -I -B design/api/v0.1/checks/check.py 及 --sources，4 组 14 模块与 17 组对象一致，另验 3 个目录变异，10 个情景、13 个反例、A→B→A 和固定 6 文件通过。Mermaid 无头 Chrome 隔离渲染 18 节点 23 连线。git work test 52 Python + 2 Node、backend、quality、差异检查通过。详见 CHECKS.md。",
+  "risks": "总体分工、接口目录及对象关系为候选，目录检查不能验证业务行为。无正式聊天命令，未接真实账户、厂商和产品 UI，未做跨进程联调。独立审查和本人验收未进行。",
+  "next": "先看 README 的三条路径和四组职责，再按相同编号对读 OBJECTS、CATALOG。具体字段、交接内容、替代执行等留给分领域评审。保留 38-9-same-chat-route 非阻塞反馈，#25 继续延期。",
+  "compatibility": "本轮只扩展候选设计和离线检查，生产契约、存储、桌面 IPC v1 四命令不变。获准落地另评 ADR、生成物、兼容与回退。"
 }

@@ -169,6 +169,34 @@ def negative(rows):
     print(f"拒绝 {len(probes)} 个反例")
 
 
+def overview():
+    """Cross-check module ownership without treating the proposal as production types."""
+    readme, objects, catalog = [
+        (HERE / name).read_text(encoding="utf-8")
+        for name in ("README.md", "OBJECTS.md", "CATALOG.md")
+    ]
+    groups = re.findall(r"^\| \*\*(.+?)\*\* [^|]+\| ([^|]+)\|", readme, re.M)
+    sections = re.split(r"^## (.+)$", catalog, flags=re.M)
+    require(len(groups) == 4, "总览应有四组职责")
+    keys = []
+    for group, summary in groups:
+        require(sections.count(group) == 1, "接口分组缺失或重复 " + group)
+        section = sections[sections.index(group) + 1]
+        for line in section.splitlines():
+            if not re.match(r"^\| [0-9]", line):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            require(len(cells) == 4 and all(cells), "缺职责、查询、操作或结果")
+            name = cells[0].split(" · ")[0]
+            require(name in summary, "总览与目录不符 " + name)
+            keys.append(name.split()[0])
+    expected = [f"{n:02}" for n in range(1, 15)]
+    require(keys == expected, "模块编号缺失、重复或错序")
+    owners = re.findall(r"^\| (\d+) \|", objects, re.M)
+    require(set(owners) == set(keys), "对象归属与目录不符")
+    print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
+
+
 def sources(found, markdown):
     def show(sha, path):
         # Never fetch a missing object in a partial clone.
@@ -217,6 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("--sources", action="store_true")
     args = parser.parse_args()
     try:
+        overview()
         doc = (HERE / "SCENARIOS.md").read_text(encoding="utf-8")
         cases = matrix(doc)
         results = check(cases)
