@@ -74,11 +74,11 @@
     "chat": {
       "Chat": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer"}
       },
       "Message": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "chatId": "id"}
       },
       "ChatChanged": {
         "kind": "event",
@@ -92,11 +92,11 @@
     "harness": {
       "Harness": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer"}
       },
       "Session": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "chatId": "id", "harnessId": "id"}
       },
       "SessionAvailabilityChanged": {
         "kind": "event",
@@ -106,11 +106,11 @@
     "execution": {
       "Run": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "state": "string", "targetVersion": "string", "chatId": "id?", "messageId": "id?"}
       },
       "Receipt": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "runId": "id", "targetVersion": "string", "runRevision": "integer"}
       },
       "RunChanged": {
         "kind": "event",
@@ -127,16 +127,20 @@
       "ExecutionGrantChanged": {
         "kind": "event",
         "fields": {"eventId": "id", "revision": "integer", "grantId": "id"}
+      },
+      "ToolReturn": {
+        "kind": "object",
+        "fields": {"id": "id", "deliveryId": "id", "version": "string", "runId": "id", "reviewRunId": "id", "state": "string", "revision": "integer"}
       }
     },
     "project": {
       "Project": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer"}
       },
       "Task": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "phase": "string", "paused": "boolean"}
       },
       "TaskChanged": {
         "kind": "event",
@@ -144,19 +148,39 @@
       },
       "TaskLinkChanged": {
         "kind": "event",
-        "fields": {"eventId": "id", "revision": "integer", "taskId": "id", "targetKind": "string", "targetId": "id", "mark": "string?", "changeId": "id"}
+        "fields": {"eventId": "id", "revision": "integer", "taskId": "id", "targetKind": "string", "targetId": "id", "changeId": "id"}
+      },
+      "TaskLink": {
+        "kind": "object",
+        "fields": {"taskId": "id", "targetKind": "string", "targetId": "id", "mark": "string", "revision": "integer"}
       }
     },
     "coordination": {
       "Bot": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer"}
+      },
+      "Director": {
+        "kind": "object",
+        "fields": {"userId": "id", "scopeRef": "id", "botId": "id?", "expiresAt": "timestamp?", "revision": "integer"}
+      },
+      "DirectorChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "userId": "id", "scopeRef": "id", "revision": "integer"}
+      },
+      "InvitationChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "proposalId": "id", "userId": "id", "revision": "integer"}
+      },
+      "CoordinationChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "proposalId": "id", "revision": "integer"}
       }
     },
     "files": {
       "Material": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "versionId": "id?", "sourceId": "id"}
       },
       "SourceChanged": {
         "kind": "event",
@@ -170,11 +194,11 @@
     "delivery": {
       "Delivery": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "version": "string", "reportIds": "id[]", "runId": "id?", "taskIds": "id[]"}
       },
       "Decision": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "deliveryId": "id", "version": "string", "evidenceIds": "id[]", "action": "string"}
       },
       "DeliveryChanged": {
         "kind": "event",
@@ -187,6 +211,14 @@
       "EvidenceChanged": {
         "kind": "event",
         "fields": {"eventId": "id", "revision": "integer", "deliveryId": "id", "reportId": "id", "evidenceId": "id?"}
+      },
+      "DecisionPoint": {
+        "kind": "object",
+        "fields": {"id": "id", "deliveryId": "id", "version": "string", "state": "string", "revision": "integer"}
+      },
+      "DecisionPointChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "pointId": "id", "deliveryId": "id", "revision": "integer"}
       }
     }
   },

@@ -1,7 +1,7 @@
 {
   "branch": "research/48-api-events",
   "issue": 48,
-  "status": "active",
+  "status": "ready",
   "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
   "owner": "p1-j-api-events",
   "goal": "为 #38 模块 14 设计按权限查询、订阅、增量重放和去重，让 Chat、Task 与 Director 读取同一已提交事实，保留事件产生方语义。",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
-  ]
+  ],
+  "evidence": "入口 design/api/domains/events/README.md。规范同步使用离线快照 d34c291c9f7fc1a3e22cd9d0001403e84526adb8，另经 GitHub API 核对 main 同版。#38 固定 9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0。python3 -I -B design/api/domains/events/check.py --sources 通过 15 组用例与十情景、三条独立回传记录对照。合成内存演练，无外部执行。git work api、api --peers 8/8、backend、quality、test 59 Python + 2 Node 通过。 对照提交 chat 23ce5e5c57484124d854e2b10c60ca23a358902e，harness 3f69ff2c6215a1dc11dd562d08a46caea4c6cc74，execution 6d82f9e04825654d82879b42ebf7492dc7fb4ad7，project 151ec53b936878880043edfee8ac517c46fb4017，coordination 050e027c583d5b571f224af12b91466aad1466cd，files 64d1dbc4fde47c7efa50f416d1e4a806c5d29c8e，delivery 8a5bda42ed1c45a7c77f96fc4dc2c8f89804c507。",
+  "risks": "仅候选，八域清单不证明联调。未测真实鉴权、撤权传播、数据库与跨进程并发、持久重启、原生工具或 UI。无根应用检查。保留范围、期限与未知执行接管条件待本人决定。#25 仍延期。",
+  "next": "从 README 三个场景复跑，按最新七域 SHA 重跑 git work api --peers。请 #44 独立复验 relay 44-48-link-removal 的双端重读、裁剪与事务恢复。待本提交独立审查与本人验收，不推进 P2。",
+  "compatibility": "桌面 v1 四命令与正式契约不变。缺订阅能力只读已获准快照，游标失效重建，撤权停止并清除派生缓存。兼容核心先行，回退保留尝试和草稿，不补送。"
 }
