@@ -1,0 +1,19 @@
+{
+  "branch": "research/43-api-execution",
+  "issue": 43,
+  "status": "ready",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-e-api-execution",
+  "goal": "设计 #38 模块 09、10 的 Run、授权、审批、请求去重、定向停止与失联回执核对，保持单一可信执行入口。",
+  "acceptance": "按 #13 与十个普通会话情景离线复跑正反例，确认未发才释放、未知不重发、撤权零查询、停止不串线，交还断线与规则重放不补送或新增分析 Run。提交字段、动作、事件、兼容恢复说明和可对照清单。",
+  "scope": [
+    "design/api/domains/execution/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ],
+  "evidence": "设计与用例 b10d608e02fc6a6cbb05ec1bff3f55dc052ac57e。入口 design/api/domains/execution/README.md。按页内命令离线运行 21 项和 2 项来源检查通过，#9 十情景与 #38 次数一致，静态核 #13 四命令、核心与审批模拟。失联发 1 查 2，失权查 0，确证未发才释放，定向停止不串线。原工具交还断线后 2 Run、交还 1、补送及新增分析均 0。规范离线快照 d34c291 与 GitHub API 的 main 一致。git work api、backend、quality、test（59 Python + 2 Node）通过。git work api --peers 8/8，C 23ce5e5、D c62c0fb、F 151ec53、G 050e027、H 64d1dbc、I 8a5bda4、J d78fb35。relay gate 无阻塞。",
+  "risks": "仅合成状态机、固定源码和静态声明。未运行 #13 Rust、根应用、真实原生等待及中断、权限服务、计费、跨进程并发和持久恢复。43-45-return-query 为非阻塞协作项，待 G 对照独立的工具交还核对。内容保留及未知尝试接管条件待本人决定。",
+  "next": "复跑 README 两条 unittest 命令及 git work api --peers。先对照 C/D/E 同次提交、换环境后只查原尝试，再查 G/I 的交还断线与规则重放。按 relay 最新版本独立复验。待独立审查、本人验收及另行授权，不推进 P2，#25 仍延期。",
+  "compatibility": "候选清单不改正式契约和桌面 v1。旧端仅可验证的本地读写，缺能力禁止执行与查询。兼容核心先行，回退保留原尝试、已耗许可、交还去重及写权。"
+}

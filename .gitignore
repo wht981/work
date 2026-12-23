@@ -7,3 +7,7 @@ node_modules/
 .env.*
 !.env.example
 !.env.template
+/.local/
+/target/
+/app/dist/
+/app/gen/

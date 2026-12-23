@@ -1,0 +1,85 @@
+{
+  "domain": "coordination",
+  "issue": 45,
+  "modules": [3, 13],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "User": {"kind": "object", "fields": {"id": "id", "name": "string", "revision": "integer"}},
+    "Team": {"kind": "object", "fields": {"id": "id", "name": "string", "ownerId": "id", "revision": "integer"}},
+    "Participation": {"kind": "object", "fields": {"subjectKind": "string", "subjectId": "id", "containerKind": "string", "containerId": "id", "present": "boolean", "revision": "integer"}},
+    "Bot": {
+      "kind": "object",
+      "fields": {"id": "id", "ownerId": "id", "name": "string", "revision": "integer", "configVersion": "integer", "state": "string"},
+      "states": {"enabled": "可按权限选择", "disabled": "禁止新派发与自动触发", "deleted": "仅保留允许的历史出处"}
+    },
+    "BotConfig": {"kind": "object", "fields": {"botId": "id", "version": "integer", "duty": "string", "skillRefs": "id[]", "tools": "string[]", "harnessId": "id?", "modelRef": "id?"}},
+    "BotMemory": {"kind": "object", "fields": {"id": "id", "botId": "id", "sourceRef": "id", "scopeRef": "id", "contentRef": "id?", "expiresAt": "timestamp", "revision": "integer"}},
+    "Director": {"kind": "object", "fields": {"userId": "id", "scopeRef": "id", "botId": "id?", "revision": "integer", "expiresAt": "timestamp?"}},
+    "CoordinationProposal": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "revision": "integer", "userId": "id", "scopeRef": "id", "originRef": "id", "originKind": "string",
+        "botId": "id?", "configVersion": "integer?", "directorRevision": "integer?", "chatId": "id?", "taskId": "id?",
+        "reason": "string", "impact": "string", "uncertainty": "string?", "evidenceRefs": "id[]", "stepIds": "id[]",
+        "asOf": "timestamp", "expiresAt": "timestamp", "state": "string"
+      },
+      "states": {"open": "可阅读或澄清", "selected": "已选方案，仍需逐步核权", "withdrawn": "不再提出新步骤", "stale": "需重新预览"}
+    },
+    "CoordinationStep": {"kind": "object", "fields": {
+      "id": "id", "proposalId": "id", "purpose": "string", "targetRef": "id", "inputRefs": "id[]", "after": "id[]",
+      "returnScopeRef": "id", "limitRef": "id", "expiresAt": "timestamp"
+    }},
+    "DirectorInvitation": {"kind": "object", "fields": {"proposalId": "id", "userId": "id", "revision": "integer", "notBefore": "timestamp", "muted": "boolean"}},
+    "ReadCoordination": {"kind": "action", "effect": "read", "permission": "read", "fields": {"scopeRef": "id", "view": "string", "targetRef": "id?", "pageRef": "id?"}},
+    "SaveBot": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id?", "expectedRevision": "integer", "name": "string", "configRef": "id"}},
+    "ChangeBotState": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id", "expectedRevision": "integer", "state": "string", "impactRef": "id?"}},
+    "SaveTeam": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "teamId": "id?", "expectedRevision": "integer", "name": "string"}},
+    "SetParticipation": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "subjectKind": "string", "subjectId": "id", "containerKind": "string", "containerId": "id", "containerRevision": "integer", "present": "boolean", "expectedRevision": "integer"}},
+    "ChangeBotMemory": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id", "memoryId": "id?", "expectedRevision": "integer", "operation": "string", "draftRef": "id?"}},
+    "SetDirector": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "userId": "id", "scopeRef": "id", "expectedRevision": "integer", "botId": "id?", "expiresAt": "timestamp?"}},
+    "ProposeCoordination": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "draftRef": "id", "supersedesId": "id?", "expectedRevision": "integer"}},
+    "SelectCoordination": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "proposalId": "id", "expectedRevision": "integer", "choice": "string"}},
+    "SetInvitation": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "proposalId": "id", "expectedRevision": "integer", "notBefore": "timestamp", "muted": "boolean"}},
+    "ParticipantChanged": {"kind": "event", "fields": {"eventId": "id", "kind": "string", "targetRef": "id", "revision": "integer", "at": "timestamp"}},
+    "DirectorChanged": {"kind": "event", "fields": {"eventId": "id", "userId": "id", "scopeRef": "id", "revision": "integer", "at": "timestamp"}},
+    "CoordinationChanged": {"kind": "event", "fields": {"eventId": "id", "proposalId": "id", "revision": "integer", "state": "string", "at": "timestamp"}},
+    "InvitationChanged": {"kind": "event", "fields": {"eventId": "id", "proposalId": "id", "userId": "id", "revision": "integer", "at": "timestamp"}}
+  },
+  "imports": {
+    "chat": {
+      "Chat": {"kind": "object", "fields": {"id": "id", "revision": "integer", "targetRevision": "integer"}},
+      "Message": {"kind": "object", "fields": {"id": "id", "chatId": "id", "revision": "integer"}}
+    },
+    "harness": {
+      "Harness": {"kind": "object", "fields": {"id": "id", "revision": "integer"}},
+      "Session": {"kind": "object", "fields": {"id": "id", "chatId": "id", "harnessId": "id", "state": "string", "revision": "integer"}},
+      "SessionRoute": {"kind": "object", "fields": {"id": "id", "chatId": "id", "mode": "string", "harnessId": "id", "sessionId": "id?", "capabilitiesId": "id", "differences": "string[]"}},
+      "HarnessCapabilities": {"kind": "object", "fields": {"id": "id", "revision": "integer", "expiresAt": "timestamp", "actions": "string[]"}}
+    },
+    "execution": {
+      "Run": {"kind": "object", "fields": {"id": "id", "revision": "integer", "state": "string", "parentRunId": "id?", "targetVersion": "string", "sessionId": "id?", "chatId": "id?"}},
+      "Receipt": {"kind": "object", "fields": {"runId": "id", "targetVersion": "string", "eventId": "id"}},
+      "ExecutionScope": {"kind": "object", "fields": {"id": "id", "revision": "integer", "limitsRef": "id", "expiresAt": "timestamp"}},
+      "ToolReturn": {"kind": "object", "fields": {"id": "id", "runId": "id", "callId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string", "routeId": "id", "revision": "integer", "state": "string"}},
+      "ReturnToolResult": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id", "callId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string"}, "effect": "disclose", "permission": "disclose"},
+      "SubmitRun": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id"}, "effect": "dispatch", "permission": "execute"},
+      "ReconcileRun": {"kind": "action", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"}, "effect": "query", "permission": "external_read"},
+      "ReconcileToolReturn": {"kind": "action", "fields": {"requestId": "id", "returnId": "id", "expectedRevision": "integer"}, "effect": "query", "permission": "external_read"}
+    },
+    "project": {
+      "Project": {"kind": "object", "fields": {"id": "id", "revision": "integer"}},
+      "Task": {"kind": "object", "fields": {"id": "id", "revision": "integer", "paused": "boolean"}},
+      "TaskLink": {"kind": "object", "fields": {"taskId": "id", "targetKind": "string", "targetId": "id", "mark": "string", "revision": "integer"}}
+    },
+    "files": {
+      "Reference": {"kind": "object", "fields": {"id": "id", "versionId": "id", "revision": "integer", "state": "string"}}
+    },
+    "delivery": {
+      "Delivery": {"kind": "object", "fields": {"id": "id", "revision": "integer", "version": "string", "reportIds": "id[]", "runId": "id?"}},
+      "Report": {"kind": "object", "fields": {"id": "id", "state": "string", "revision": "integer", "textRef": "id?"}},
+      "DecisionPoint": {"kind": "object", "fields": {"id": "id", "deliveryId": "id", "version": "string", "state": "string", "revision": "integer"}},
+      "Decision": {"kind": "object", "fields": {"id": "id", "version": "string", "revision": "integer", "deliveryId": "id"}}
+    }
+  },
+  "requires": []
+}

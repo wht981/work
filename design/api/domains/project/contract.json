@@ -1,0 +1,85 @@
+{
+  "domain": "project",
+  "issue": 44,
+  "modules": [1, 2, 7],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Project": {
+      "kind": "object",
+      "fields": {"id": "id", "name": "string", "revision": "integer", "archived": "boolean"}
+    },
+    "ProjectLink": {
+      "kind": "object",
+      "fields": {"projectId": "id", "targetKind": "string", "targetId": "id", "revision": "integer"}
+    },
+    "Goal": {"kind": "object", "fields": {"id": "id", "outcome": "string", "revision": "integer"}},
+    "Task": {
+      "kind": "object",
+      "fields": {
+        "id": "id", "title": "string", "revision": "integer", "phase": "string",
+        "criteria": "string", "reviewRequired": "boolean", "paused": "boolean", "archived": "boolean",
+        "parentId": "id?", "goalIds": "id[]", "deliveryId": "id?", "decisionId": "id?",
+        "version": "string?", "reason": "string?"
+      },
+      "states": {"pending": "待开始", "active": "进行中", "review": "待验收", "completed": "已完成", "cancelled": "已取消"}
+    },
+    "TaskDependency": {
+      "kind": "object",
+      "fields": {"taskId": "id", "prerequisiteId": "id", "scope": "string", "condition": "string", "revision": "integer"}
+    },
+    "TaskLink": {
+      "kind": "object",
+      "fields": {"taskId": "id", "targetKind": "string", "targetId": "id", "mark": "string", "revision": "integer"},
+      "states": {"related": "相关", "assigned": "负责"}
+    },
+    "ReadProject": {"kind": "action", "effect": "read", "permission": "read",
+      "fields": {"projectId": "id?", "name": "string?", "includeArchived": "boolean"}},
+    "CreateProject": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "name": "string", "sourceId": "id?", "sourceRevision": "integer?"}},
+    "ChangeProject": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "projectId": "id", "expectedRevision": "integer", "intent": "string", "name": "string?"}},
+    "SetProjectLink": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "projectId": "id", "expectedRevision": "integer", "targetKind": "string", "targetId": "id", "targetRevision": "integer", "linked": "boolean"}},
+    "ReadTask": {"kind": "action", "effect": "read", "permission": "read",
+      "fields": {"taskId": "id?", "goalId": "id?", "includeArchived": "boolean"}},
+    "CreateGoal": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "outcome": "string"}},
+    "CreateTask": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "title": "string", "criteria": "string", "reviewRequired": "boolean", "goalIds": "id[]", "parentId": "id?", "parentRevision": "integer?"}},
+    "SetTaskDependency": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "taskId": "id", "expectedRevision": "integer", "prerequisiteId": "id", "prerequisiteRevision": "integer", "scope": "string", "condition": "string?", "linked": "boolean"}},
+    "ChangeTask": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "taskId": "id", "expectedRevision": "integer", "intent": "string", "reason": "string?", "basisId": "id?", "version": "string?", "basisRevision": "integer?"}},
+    "ReadTaskLinks": {"kind": "action", "effect": "read", "permission": "read",
+      "fields": {"taskId": "id?", "targetKind": "string?", "targetId": "id?", "mark": "string?", "history": "boolean"}},
+    "SetTaskLink": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "taskId": "id", "targetKind": "string", "targetId": "id", "expectedRevision": "integer", "linked": "boolean", "mark": "string?"}},
+    "TransferTaskLink": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "taskId": "id", "fromKind": "string", "fromId": "id", "fromRevision": "integer", "toKind": "string", "toId": "id", "toRevision": "integer"}},
+    "PreviewRemoval": {"kind": "action", "effect": "read", "permission": "read",
+      "fields": {"objectKind": "string", "objectId": "id"}},
+    "ConfirmRemoval": {"kind": "action", "effect": "write", "permission": "write",
+      "fields": {"requestId": "id", "objectKind": "string", "objectId": "id", "expectedRevision": "integer", "previewId": "id"}},
+    "ProjectChanged": {"kind": "event", "fields": {"eventId": "id", "projectId": "id", "revision": "integer", "intent": "string"}},
+    "GoalCreated": {"kind": "event", "fields": {"eventId": "id", "goalId": "id", "revision": "integer"}},
+    "TaskChanged": {"kind": "event", "fields": {"eventId": "id", "taskId": "id", "revision": "integer", "intent": "string"}},
+    "TaskLinkChanged": {"kind": "event",
+      "fields": {"eventId": "id", "taskId": "id", "targetKind": "string", "targetId": "id", "revision": "integer", "linked": "boolean", "mark": "string?", "changeId": "id", "actorId": "id", "at": "timestamp"}}
+  },
+  "imports": {
+    "chat": {"Chat": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}},
+    "coordination": {
+      "Bot": {"kind": "object", "fields": {"id": "id", "state": "string"}, "states": {"disabled": "禁止新派发与自动触发", "deleted": "仅保留允许的历史出处"}},
+      "User": {"kind": "object", "fields": {"id": "id"}},
+      "Participation": {"kind": "object", "fields": {"subjectKind": "string", "subjectId": "id", "containerKind": "string", "containerId": "id", "present": "boolean", "revision": "integer"}}
+    },
+    "files": {"Source": {"kind": "object", "fields": {"id": "id", "revision": "integer", "state": "string"}, "states": {"available": "已核实可达", "revoked": "来源已撤回", "unavailable": "暂时无法核实"}}},
+    "delivery": {
+      "Delivery": {"kind": "object", "fields": {"id": "id", "revision": "integer", "version": "string", "criteria": "string", "taskIds": "id[]"}},
+      "DecisionPoint": {"kind": "object", "fields": {"id": "id", "state": "string", "decisionId": "id?", "revision": "integer"},
+        "states": {"accepted": "本人已按该版本和标准验收", "returned": "已记录本地退回意见"}},
+      "Decision": {"kind": "object", "fields": {"id": "id", "revision": "integer", "pointId": "id", "deliveryId": "id", "targetId": "id", "version": "string", "criterion": "string"}}
+    }
+  },
+  "requires": []
+}

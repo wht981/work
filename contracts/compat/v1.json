@@ -1,0 +1,100 @@
+{
+  "protocol": 1,
+  "commands": {
+    "finish": {
+      "input": "FinishArgs",
+      "output": "()",
+      "errors": [
+        "hide"
+      ]
+    },
+    "read": {
+      "input": "NoArgs",
+      "output": "Reading",
+      "errors": [
+        "unavailable",
+        "locked"
+      ]
+    },
+    "save": {
+      "input": "SaveArgs",
+      "output": "i64",
+      "errors": [
+        "conflict or invalid change",
+        "locked"
+      ]
+    },
+    "select_report": {
+      "input": "Selection",
+      "output": "Snapshot",
+      "errors": [
+        "stale selection",
+        "locked"
+      ]
+    }
+  },
+  "types": {
+    "Anchor": {
+      "direction": "String",
+      "end": "u32",
+      "scroll": "u32",
+      "start": "u32"
+    },
+    "Change": {
+      "decision": "Option<Decision>",
+      "expected": "i64",
+      "scene": "Scene"
+    },
+    "Decision": {
+      "action": "String",
+      "event": "String",
+      "reason": "String",
+      "target": "String",
+      "version": "String"
+    },
+    "FinishArgs": {
+      "quit": "bool"
+    },
+    "NoArgs": {},
+    "Reading": {
+      "decision": "Option<Decision>",
+      "paper": "String",
+      "protocol": "Protocol",
+      "report": "Report",
+      "revision": "i64",
+      "scene": "Scene"
+    },
+    "Report": {
+      "account": "String",
+      "attempt": "Option<String>",
+      "event": "String",
+      "evidence": "String",
+      "source": "String",
+      "target": "String",
+      "time": "String",
+      "title": "String",
+      "version": "String"
+    },
+    "SaveArgs": {
+      "change": "Change"
+    },
+    "Scene": {
+      "draft": "String",
+      "focus": "String",
+      "material": "String",
+      "note": "Anchor",
+      "paper": "Anchor",
+      "version": "String"
+    },
+    "Selection": {
+      "event": "String",
+      "expected": "i64"
+    },
+    "Snapshot": {
+      "decision": "Option<Decision>",
+      "report": "Report",
+      "revision": "i64",
+      "scene": "Scene"
+    }
+  }
+}

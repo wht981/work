@@ -1,0 +1,19 @@
+{
+  "branch": "research/44-api-project",
+  "issue": 44,
+  "status": "ready",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-f-api-project",
+  "goal": "细化 #38 模块 01、02、07 的项目、任务、对话关联与负责标记，交付候选设计和离线验证。",
+  "acceptance": "无项目可聊天。一个任务关联多段对话，解绑一处不删历史，转移负责不扩大权限。核对字段、操作、事件、权限、并发恢复与兼容，合成正反例复跑可见结果与禁止副作用，对照 C、G、H、I 声明。",
+  "scope": [
+    "design/api/domains/project/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ],
+  "evidence": "入口 design/api/domains/project/README.md。#38 9560bc3a 候选。本轮规范离线快照 7baac520，另经 ls-remote 核实 main 同版。50-44-cancelled-restart 修复 be8e9890ce8f91acfebf8e8c4f10f5f61f9682d5。隔离运行同一新回归，151ec53 取消后直接启动未拒绝，修复后拒绝，状态不变。原 review 退回可接手。显式重开清除旧退回与版本，保留归档，须有新依据。python3 -B design/api/domains/project/check.py 14 项通过，另验 80 组状态组合。git work api、api --peers 8/8、backend、quality、test（59 Python + 2 Node）、guard range 通过。#45 49f855c7、#47 8a5bda42、#48 9de8222a 的专题复验已按 SHA 登记。",
+  "risks": "仅本域候选内存样例，未实测产品、持久化、UI、跨进程或真实执行，根应用检查未运行。50-44-cancelled-restart 仍须原提出方按最终 HEAD 独立复验。未获本人验收。",
+  "next": "请 #50 在最终 HEAD 运行 python3 -B design/api/domains/project/check.py Lifecycle.test_cancelled_return_requires_reopen Lifecycle.test_pause_archive_return_and_version，核对取消不得跳过重开和普通退回可重新接手，按 relay 签回复验结论。再查 gate。#25 延期，不推进 P2。",
+  "compatibility": "仅收紧合成 advance 示例遵循原 README。未改清单、正式契约、存储或 IPC v1。旧退回标记仅在 review 有效，重开不沿用旧依据。"
+}
