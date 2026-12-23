@@ -146,3 +146,14 @@
 @media (prefers-reduced-motion:reduce){
   #composer.conversation * {animation:none;transition:none}
 }
+.conversation footer {display:flex;align-items:center;justify-content:center;gap:6px;padding-block:5px 10px}
+#compareIPC {font-size:11.5px;font-weight:450;color:#506e64;padding:5px 6px;border-radius:6px}
+#compareIPC:hover {background:#f0f4f2}
+.conversation .editor.offline:not(.writing) #draft {left:17px;right:52px}
+.conversation .offline #send {margin-left:auto}
+.conversation .offline #writeSize {margin-right:0}
+.conversation .meter[data-level=默认] i {opacity:.4}
+@container (max-width:430px) {
+  .conversation .editor.offline.writing {height:calc(64px + var(--writing-height,48px))}
+  .conversation .offline .tools::after {display:none}
+}

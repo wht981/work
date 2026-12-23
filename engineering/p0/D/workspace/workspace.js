@@ -103,6 +103,9 @@ function save() {
     view.x=$('collection').scrollLeft;
   }
 }
+function canSendDraft(){
+  return !!draft.value.trim()&&(!window.listTrial||!!window.listTrial.composer?.available(sess(view.sid)));
+}
 function restoreDraft(focus=true) {
   const s=sess(view.sid);
   if(draft.value!==s.draft) draft.value=s.draft;
@@ -110,7 +113,7 @@ function restoreDraft(focus=true) {
   if(focus) draft.focus({preventScroll:true});
   draft.setSelectionRange(...s.range);
   draft.scrollTop=s.scroll;
-  $('send').disabled=!s.draft.trim();
+  $('send').disabled=!canSendDraft();
 }
 function go(to,history=true) {
   save();
@@ -178,7 +181,7 @@ function chatView() {
   $('log').scrollTop=view.y??$('log').scrollHeight;
 }
 function send() {
-  if(!draft.value.trim()||composition) return;
+  if(!canSendDraft()||composition) return;
   const s=sess(view.sid), text=draft.value.trim();
   const group=related(s.id);
   const reply=window.listTrial?.composer?.reply(s);
@@ -280,7 +283,7 @@ function showPage() {
   }else if(kind==='newChat'){
     title='新建会话';
     body=pick(Number(id))+(window.listTrial?.routeOptions()||'')+field('会话标题（可选）','留空时使用第一条消息').replace('required','')+
-      note('可以随时切换执行环境。普通对话不会自动创建任务。');
+      note(window.listTrial?.composer?.limited?'仅在本页起草，刷新后清空。暂不能发送。':'可以随时切换执行环境。普通对话不会自动创建任务。');
     foot=actions('开始对话');
   }else if(kind==='route'){
     title='会话路由';
@@ -476,7 +479,7 @@ function run(action,id){
   else if(action==='newJob'||action==='fromChat'){
     openPage({kind:'newJob',project:view.sid?sess(view.sid).project:view.project===-1?lastProject:view.project,sid:view.sid});
   }else if(action==='send'){
-    if(window.listTrial?.composer)send();
+    if(window.listTrial)send();
     else if(draft.value.trim()&&!composition)openPage({kind:'preview'});
   }else if(action==='version'||action==='report'){
     stack.at(-1)[action==='version'?'version':'which']=action==='version'?id:Number(id);
@@ -495,7 +498,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   if(e.target===draft){
     const change=!!sess(view.sid).draft!==!!draft.value;
-    save();$('send').disabled=!draft.value.trim();if(change)sidebar();
+    save();$('send').disabled=!canSendDraft();if(change)sidebar();
   }
   if(e.target.id==='query'&&!composition) results(e.target.value);
   e.target.setCustomValidity?.('');
@@ -530,7 +533,7 @@ modal.addEventListener('submit',e=>{
   }else if(kind==='newChat'){
     const route=$('newRoute')?.value;
     const s=route?session(pid,value||'新会话',null,route):session(pid,value||'新会话');
-    if(route)s.direct=true;
+    if(window.listTrial){s.direct=true;s.agent=null;}
     s.order=Date.now();s.fresh=!value;navigateSession(s.id);
   }else if(kind==='newJob'){
     const ids=[...modal.querySelectorAll('input:checked')].map(b=>Number(b.value));
@@ -573,6 +576,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();openPage({kind:'search'});
   }
   if(e.key==='Enter'&&e.target===draft&&!e.shiftKey){
+    if(window.listTrial&&!window.listTrial.composer?.available(sess(view.sid)))return;
     e.preventDefault();
     if(!e.repeat)run('send');
   }

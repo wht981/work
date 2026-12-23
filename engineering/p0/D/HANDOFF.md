@@ -1,5 +1,18 @@
 # P0-D · 交互体验与协调
 
+## D29 · 普通会话与桌面接口对照
+
+[直接试用](workspace/composer.html) · [逐项核对与来源](COMPOSER-API.md) · [组件契约](components/ChatComposer.md) · [界面复测](workspace/check-composer.cjs) · [静态检查](workspace/check-bridge.cjs)
+
+1. 写两行并反选几个字，点下方「对照 Work v1」。环境、工具和听写收起，发送禁用。点「返回模拟」核对选区。再切到对照状态，按 Enter 只换行。刷新清空。
+2. 模拟中从 Codex 换到 OpenCode，选 DeepSeek V3 的 fast 变体。比较 ＋ 菜单，切换环境后听写仍可插入示例。没有设备请求、真实消息或工具执行。
+
+**范围**　#9 · `p0/9-d-experience` · 基于 `d02684a23f25b0fa9fca69863f220ea35b0ed16f` · 离线规范 `4d0d5a32861091c644af93f1106a1320f84704c8`。对照 #13 未合入的 `aee9452f84f7c0d8e9968096660c258853b4c0bc`。桌面 v1 仅用于本地交接。输入框模拟数据与实际接口范围分开。协作记录 `9-13-composer-capabilities` 供后续普通会话设计参考。未改产品、协议、任务界面或 Director。
+
+**复测**　在 workspace 运行 node check-bridge.cjs 对照本地 #13 分支。按 D21 隔离环境以 work-d28 和 work-d29 为临时前缀，无头运行 check-composer.cjs、check-lists.cjs、check-preview.cjs、check.cjs、check-tuner.cjs、check-anchor.cjs 均通过。输入框 1240、390、320 宽覆盖语义色继承、选区方向、滚动、焦点、组字事件、缺样例、对照模式禁发、模拟听写、工具隔离和历史来源，另有 48 组工具栏边界。新建弹窗文案调整后重跑输入框和小脸。快照、backend、quality 文档检查及 git work test（52 项 Python、2 项 Node）通过。本分支无根应用，quality 未运行应用检查。
+
+**限制和接续**　只查源代码、公开文档和静态结构，未联调供应方、运行桌面后端、转写音频或跨进程恢复。未测真实输入法、触屏、读屏和其他浏览器。下一步按实际开放的能力及回执验证未发出、结果未知与已受理。独立审查、本人试用验收待进行。下方 D28 及更早记录仅描述对应版本。
+
 ## D28 · 普通会话按 Harness 展开输入控件
 
 [直接进入普通会话](workspace/composer.html) · [原试验入口](workspace/trial.html) · [组件契约](components/ChatComposer.md) · [复测](workspace/check-composer.cjs)

@@ -60,21 +60,30 @@ async function check(p){
   await input.evaluate(e=>{e.setSelectionRange(2,6,'backward');e.scrollTop=57;});
   const before=await state();
   assert.deepEqual(before,[text,2,6,'backward',57,true]);
+  await click('#compareIPC');
+  assert.deepEqual(await state(),before);
+  for(const id of [add,'#route','#pickModel','#pickEffort','#speak'])await visible(id,false);
+  assert.ok(await by('#send').isDisabled());
+  await p.evaluate(()=>run('send'));
+  assert.equal(await count(),1);assert.deepEqual(await state(),before);
+  await click('#compareIPC');assert.deepEqual(await state(),before);
   await change('Codex');
   assert.equal(await recipient(),'Codex');assert.deepEqual(await state(),before);
   await click('#route');await key('ArrowDown');await key('Enter');
   assert.equal(await recipient(),'OpenCode');assert.deepEqual(await state(),before);
   await click('#route');await key('Escape');assert.deepEqual(await state(),before);
-  await visible('#speak',false);await visible('#pickEffort',false);
+  await visible('#speak',true);await visible('#pickEffort',false);
   await choose('#pickModel','DeepSeek V3');
   await visible('#pickEffort',true);
-  await choose('#pickEffort','Low');
-  await click(add);assert.match(await menu.innerText(),/插件/);await click(choice('0'));
+  await click('#pickEffort');
+  assert.match(await menu.innerText(),/模型变体/);assert.doesNotMatch(await menu.innerText(),/Effort/);
+  await click(choice('fast'));
+  await click(add);assert.match(await menu.innerText(),/命令/);assert.doesNotMatch(await menu.innerText(),/插件/);await click(choice('0'));
   assert.match(await by('#contextLine').innerText(),/查找文档/);
   await change('Codex');
   await visible('#speak',true);await visible('#pickEffort',true);
   await visible('#contextLine',false);
-  await click(add);assert.match(await menu.innerText(),/审查代码/);await click(choice('0'));
+  await click(add);assert.match(await menu.innerText(),/审查代码/);assert.doesNotMatch(await menu.innerText(),/已停用/);await click(choice('0'));
   await choose('#pickEffort','High');await choose('#pickModel','GPT-5 mini');
   await click('#pickEffort');assert.doesNotMatch(await menu.innerText(),/High/);await key('Escape');
   await choose('#pickModel','GPT-5');assert.match(await by('#pickEffort').getAttribute('title'),/High/);
@@ -82,7 +91,7 @@ async function check(p){
   assert.deepEqual(await state(),before);
   await change('OpenCode');
   assert.match(await by('#pickModel').innerText(),/DeepSeek V3/);
-  assert.match(await by('#pickEffort').getAttribute('title'),/Low/);
+  assert.match(await by('#pickEffort').getAttribute('title'),/变体 · fast/);
   assert.match(await by('#contextLine').innerText(),/查找文档/);
   await choose(add,'quote');
   assert.match(await by('#contextLine').innerText(),/行距和图标/);assert.deepEqual(await state(),before);
@@ -124,7 +133,7 @@ async function check(p){
   await key('Enter');assert.equal(await count(),2);assert.equal(await input.inputValue(),'');
   assert.ok(await by('#contextLine').isHidden());
   await change('Codex');
-  assert.match(await by('.source').last().innerText(),/Claude Code · Opus · Medium/);
+  assert.match(await by('.source').last().innerText(),/Claude Code · Opus · Effort · Medium/);
   assert.ok(await by('#contextLine').isHidden());
   assert.match(await by('.author').last().innerText(),/Claude Code/);
   assert.match(await by('.ask').last().innerText(),/行距和图标[\s\S]+下一行 <测试>/);
@@ -133,6 +142,16 @@ async function check(p){
   assert.match(await by('.author').first().innerText(),/Director/);
   assert.ok(await editor.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&document.body.scrollWidth<=innerWidth));
   assert.equal(await p.evaluate(()=>window.micRequests),0);
+  await click('#compareIPC');await input.fill('只写在本页');await key('Enter');
+  assert.equal(await count(),3);assert.equal(await input.inputValue(),'只写在本页\n');
+  assert.ok(await by('#send').isDisabled());
+  if(width===1240){
+    await click('[data-do=newChat]');
+    assert.equal(await by('#newRoute').count(),0);
+    assert.match(await by('#modal').innerText(),/暂不能发送/);
+    await key('Escape');
+  }
+  await click('#compareIPC');assert.equal(await input.inputValue(),'只写在本页\n');
   await input.fill('刷新不保留');await p.reload();await by('#route .recipient').waitFor();
   assert.equal(await input.inputValue(),'');assert.equal(await count(),1);
   if(width===1240){
@@ -175,6 +194,14 @@ async function check(p){
         assert.deepEqual(bad,[],client+' at '+w);
       }
     }
+  }
+  if(width===390){
+    await p.route('**/composer-samples.js',route=>route.abort());
+    await p.reload();await by('#composer.conversation').waitFor();
+    await input.fill('未取得能力');await key('Enter');
+    assert.ok(await by('#send').isDisabled());assert.equal(await count(),1);
+    await visible('#route',false);await visible('#compareIPC',false);
+    assert.match(await by('#composer footer').innerText(),/样例未加载/);
   }
   assert.deepEqual(errors,[]);
   console.log('PASS composer',width,'expand, harness, model, effort, mic, tools, reference, switch, selection, IME events, history, reset');

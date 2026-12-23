@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D28 workspace/composer.html。普通会话与新建入口按 Harness 展示。无头 Chrome 1240、390、320 验证加号工具隔离、模型、Effort、模拟听写、选区和署名，另测 48 组控件边界。列表、预览、调样式、稳定版、小脸（单独复跑）、快照、backend、quality 和 test 52+2 通过。见 engineering/p0/D/HANDOFF.md。",
-  "risks": "能力矩阵为合成样例。未接真实语音、客户端或原生上下文。未测触控、读屏、系统输入法、其他浏览器和持久化。",
-  "next": "本人试用普通会话的 Harness 切换与控件显隐。等待独立审查和本人验收。Director 另行打磨。"
+  "evidence": "D29 workspace/composer.html 和 COMPOSER-API.md。核对 #13 aee9452 桌面 4 项命令、核心回执与适配器。check-bridge、无头输入框 1240/390/320 与 48 组宽度、列表、预览、调样式、小脸、稳定版、快照、backend、quality 文档及 test 52+2 通过。详见 engineering/p0/D/HANDOFF.md。",
+  "risks": "桌面 v1 暂无普通会话通路。样例不代表真实模型和权限。未联调真实客户端、音频、持久化、读屏、触屏和系统输入法。",
+  "next": "核对后续能力目录、授权与回执后再联调普通会话，保持未知不重发。待独立审查和本人验收。"
 }
