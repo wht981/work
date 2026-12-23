@@ -12,7 +12,7 @@
   "depends": [
     "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
   ],
-  "evidence": "python3 -I -B tools/api-fixtures/events/cli.py --all：9 情景全 pass；--all --repeat 2 退出 0 且两次全量输出字节一致（cmp 通过）；--check 与 expected/ 九份固定预期一致；--selftest 9 项 unittest 全 OK，含 4 个注入缺陷负例（部分写入、缺字段误删关联、跨目标串证据、撤权后读取均被检查器抓出）与篡改预期文件负例。git work backend 通过；git work api --complete 8/8 通过；git work test 全绿（66 unittest + node + doctor）；git work quality 通过。",
-  "risks": "单进程内存合成演练：未覆盖真实数据库原子性、持久化重启、跨进程崩溃、撤权传播延迟、真实工具或 UI；只消费 design/api 候选样例，不代表正式类型。曾遇两项环境性干扰（WORK_KIMI_ID 污染 test_api_index_range_and_peers、手动单测在主线快照生成 __pycache__ 致 doctor 失败），均与本次改动无关，复跑已全绿。",
-  "next": "审查者在任务树跑 python3 -I -B tools/api-fixtures/events/cli.py --check 与 --selftest，对照 expected/*.json 与断言表复核九情景语义；relay inbox 无未结项。"
+  "evidence": "按协调者只读审查 6 点返工：1) 去重键明确为 (archive,source,account,eventId) 复合键，新情景 dedup-key-and-monotonicity 分开验证同键异内容隔离、跨账户独立与旧 unknown 不回退新 accepted；2) link-pair-snapshot-required 补单通知即重读本端、陈旧快照与错误端对 reset，对齐 relay 44-48-link-removal 已复验语义；3) revocation-zero-reads 补分页中段撤权（次页旧游标 denied）与重授后旧订阅句柄 closed、须新快照新订阅；4) Evidence 记录去除 deliveryId 字段（适配经 LinkEvidence 输入与交付登记处，README 说明），判断点冻结 method，补方法不匹配 no-support；5) epoch-change-stale-handles 显式构造连接代次与服务/协议代次两次换代，旧代回执与事件被忽略不污染新代，订阅保持 closed；6) 新增 ENVELOPE_MAP 归一化层（id/eventId、occurredAt/at/recordedAt/无时间戳），单测对照 design/api/domains 契约导出方校验映射表，新增 envelope-source-normalization 情景。11 情景全 pass，--check 与 expected 11 份一致，--all --repeat 2 两次字节一致，自测 10 项全 OK 含 4 注入缺陷负例与篡改预期负例。git work backend、api --complete 8/8、quality 通过；git work test 全绿（不带 WORK_KIMI_ID 复跑）。",
+  "risks": "单进程内存合成演练：未覆盖真实数据库原子性、持久化重启、跨进程崩溃、撤权传播延迟、真实工具或 UI；换代 epoch 为合成注入字段，候选信封本身无代次（README 标为已知候选缺口）。#63 尚无提交，信封统一建议暂存于交付报告未走 relay report。",
+  "next": "审查者在任务树复跑 python3 -I -B tools/api-fixtures/events/cli.py --check 与 --selftest，按 README 映射表与断言表复核 11 情景；relay inbox 无未结项。"
 }

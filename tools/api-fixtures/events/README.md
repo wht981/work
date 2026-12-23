@@ -12,7 +12,7 @@
 在仓库根目录或本目录运行：
 
 ```sh
-# 全量九个情景，输出确定性 JSON（任一断言失败退出码为 1）
+# 全部十一个情景，输出确定性 JSON（任一断言失败退出码为 1）
 python3 -I -B tools/api-fixtures/events/cli.py --all
 
 # 只跑指定情景
@@ -24,7 +24,7 @@ python3 -I -B tools/api-fixtures/events/cli.py --all --repeat 2
 # 与固定预期结果文件对照
 python3 -I -B tools/api-fixtures/events/cli.py --check
 
-# 全量自测（含负例测试）
+# 全量自测（含负例测试与信封映射表契约对照）
 python3 -I -B tools/api-fixtures/events/cli.py --selftest
 python3 -I -B -m unittest discover -s tools/api-fixtures/events -v
 ```
@@ -41,10 +41,31 @@ python3 -I -B -m unittest discover -s tools/api-fixtures/events -v
 - `sideEffects`：副作用计数（`pages`、`subscribes`、`batch_reads`、
   `cancels`、`external_queries`、`dispatches`、`evidence_writes`、
   `decision_writes`；未发生则不出现）。
-- `rejections` / `quarantine`：被拒绝操作与同号异内容隔离记录。
-- `finalState`：最终状态摘要（行、运行、关联、判断点、交付、游标、代次、
-  日志位置）。
+- `rejections` / `quarantine`：被拒绝操作与同号异内容隔离记录（含复合
+  去重键 `archive / source / account / eventId`）。
+- `finalState`：最终状态摘要（行、运行、关联、判断点、交付、游标、代次
+  及换代记录、日志位置）。
 - `assertions`：逐条行为断言结果；`result` 全过为 `pass`。
+
+## 事件信封归一化
+
+候选各域的事件信封不一致：`events` 的 `ViewChanged` 身份字段是 `id`，
+其余域均为 `eventId`；时间戳有 `occurredAt`（execution）、`at`
+（project 的 TaskLinkChanged、coordination、files）、`recordedAt`
+（delivery）三种写法，chat 全部事件及 project 的
+ProjectChanged/GoalCreated/TaskChanged 无时间戳。`model.py` 的
+`ENVELOPE_MAP` 逐事件类型记录身份与时间字段名，`normalize_event` 归一化
+为内部 `NormalizedEnvelope`（**仅 fixture 内部表示，不冒充生产公共类型**）。
+单测 `test_mapping_table_covers_contract_event_fields` 会对照
+`design/api/domains/*/contract.json` 的导出方字段重新校验整张映射表。
+去重键固定为复合键 `(archive, source, account, eventId)`。
+
+## 证据与交付的关联适配
+
+候选 `Evidence` 对象本身没有 `deliveryId` 字段，而 `EvidenceChanged`
+事件信封带 `deliveryId`。本 fixture 通过 `LinkEvidence` 动作输入
+（`deliveryId + expectedRevision`）加交付登记处维持关联，不在 Evidence
+记录上新增字段，不修改候选类型。
 
 ## 情景与故障注入
 
@@ -52,11 +73,13 @@ python3 -I -B -m unittest discover -s tools/api-fixtures/events -v
 | --- | --- | --- |
 | `out-of-order-batches` | 乱序批次、原游标重读、应用前崩溃、迟到重复 | 后批先到按 gap 拒绝且行不变；崩溃后行与游标不变；游标不倒退；最终只有已受理 |
 | `duplicate-replay-idempotent` | 重复事件幂等、重放合并、同号异内容 | 重复批次忽略；同号异内容隔离且不覆盖；全量重放与现状一致 |
-| `revocation-zero-reads` | 撤权、重授 | 撤权后在途批、取页、核对全部拒绝，外部查询 0；看历史/订阅不等于写权，依据写入 0；旧游标拒绝，重授后只显示最新 |
+| `dedup-key-and-monotonicity` | 复合去重键、状态单调性（与去重分开验证） | 同键异内容隔离并记录四元组来源；另一账户同 eventId 独立不互染；较旧 unknown 不回退较新 accepted |
+| `revocation-zero-reads` | 撤权穿插分页与订阅中段、重授 | 撤权后在途批、次页旧游标、核对全部拒绝，外部查询 0；看历史/订阅不等于写权，依据写入 0；旧订阅句柄不可恢复，重授必须新快照新订阅 |
 | `disconnect-reconnect-resume` | 断线重连 | 暂停期间读取失败；原订阅原游标恢复，重放同批；补读不重复 |
-| `epoch-change-stale-handles` | 服务实例/连接换代 | 旧代批、旧代授权、旧句柄全部失效；新代重建后一致 |
-| `link-pair-snapshot-required` | 关联缺失、两端快照不完整、共用 changeId、崩溃 | 缺任一端整批拒绝且不部分写入；缺 `linked`/`mark` 不解绑，以两端重读快照为准；共用 changeId 不合并两端；崩溃保留原关系；显式 `linked=false` 加快照才移除 |
-| `same-version-different-target` | 同版本不同目标/标准/对象、旧版本 | 跨目标、跨标准依据拒绝；旧版本依据拒绝；匹配依据才验收，另一目标点不动 |
+| `epoch-change-stale-handles` | 连接代次与服务/协议代次两次换代 | 旧代批、授权、订阅句柄失效且订阅保持 closed；旧代回执与旧代事件被忽略不污染新代；两次换代均记录 |
+| `envelope-source-normalization` | 信封来源差异归一化 | `id`/`eventId` 归一同一身份；三种时间戳与无时间戳正确映射；缺身份字段拒绝；归一化后按复合键去重与隔离 |
+| `link-pair-snapshot-required` | 关联缺失、两端快照不完整、共用 changeId、崩溃、陈旧与错误端对 | 缺任一端整批拒绝且不部分写入；缺 `linked`/`mark` 不解绑，以两端重读快照为准；单条通知即重读本端快照，不等第二条；陈旧或错误端对快照 reset 且不动现状；共用 changeId 不合并两端；崩溃保留原关系；显式 `linked=false` 加快照才移除 |
+| `same-version-different-target` | 同版本不同目标/标准/方法、旧版本 | 跨目标、跨标准、方法不匹配依据均拒绝（no-support）；旧版本依据拒绝；匹配依据才验收，另一目标点不动 |
 | `late-evidence-and-receipt` | 迟到证据、迟到回执、旧修订回执、未知不重发 | 迟到 B 只补 B，C 点修订与结论不变；迟到回执只归原尝试，不覆盖新尝试；旧修订回执拒绝；Unknown 禁止自动重发（派发数不变） |
 | `revision-mismatch-rejected` | 版本与修订不匹配、墓碑 | 终态运行忽略迟到回执；旧判断点修订拒绝；旧修订事件不复活已删行 |
 
@@ -67,6 +90,16 @@ python3 -I -B -m unittest discover -s tools/api-fixtures/events -v
 `read-after-revoke`），证明检查器能抓出：部分写入（行已变而游标未推进）、
 误删关联（缺字段推断解绑）、跨目标串证据（用 B 的依据验收 C）和撤权后
 读取；另有篡改预期文件对照证明 `--check` 能发现内容不一致。
+
+## 已知候选缺口（不修改候选类型，仅标注）
+
+- 候选事件信封缺统一身份字段名与时间字段（见上节映射表）；`events`
+  用 `id`，其余用 `eventId`，chat 无时间戳。换代所需的连接代次与协议
+  代次在候选契约中只出现在 Cursor 绑定描述里，事件信封本身不带代次
+  字段，本 fixture 以显式 `epoch` 参数注入并标注为合成补充。
+- 建议 #63 正式公共事件信封统一身份字段名与时间字段命名。截至本提交
+  #63（integration/63-api-contracts）尚无提交，此反馈先汇总在交付
+  报告；#63 有提交后可经 `git work relay report` 登记。
 
 ## 边界
 

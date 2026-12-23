@@ -25,6 +25,7 @@
     "cursor": "t1",
     "deliveries": {},
     "epoch": 1,
+    "epochChanges": [],
     "links": {},
     "points": {},
     "position": 1,
@@ -41,7 +42,9 @@
   "quarantine": [
     {
       "origin": [
+        "archive-local",
         "Delivery",
+        "local",
         "e1"
       ],
       "reason": "same-event-different-content"

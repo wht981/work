@@ -9,7 +9,7 @@ accounts, models, adapters or files are touched.
 from dataclasses import replace
 
 from model import (DEFAULT_SEED, SOURCES, Core, Failure, Link, Reader, Row,
-                   replay_expected, verify_reader)
+                   normalize_event, replay_expected, verify_reader)
 
 
 class Sim:
@@ -88,10 +88,15 @@ def scenario_revocation_zero_reads(sim):
     c.now = 1
     c.publish("v", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1))
     pending = r.pull()
+    # mid-paging: the rest of the old snapshot must die with the grant
+    first_page = c.page(r.q, limit=1)
+    old_sub, old_page = r.sub, first_page.cursor
     c.revoke("view")
     sim.expect_reject("pending-batch-after-revoke-denied", lambda: r.apply(pending), "denied")
     sim.check("reader-cleared-after-revoke", r.rows == {} and r.cursor is None)
     sim.expect_reject("page-after-revoke-denied", lambda: c.page(r.q), "denied")
+    sim.expect_reject("mid-paging-old-cursor-denied",
+                      lambda: c.page(r.q, old_page, limit=1), "denied")
     sim.expect_reject("reconcile-after-revoke-denied", lambda: c.reconcile_run("run-1"), "denied")
     sim.check("zero-external-queries", c.counts.get("external_queries", 0) == 0)
     # Reading history or holding a subscription is not a write grant.
@@ -102,9 +107,14 @@ def scenario_revocation_zero_reads(sim):
         "denied")
     sim.check("zero-evidence-writes", c.counts.get("evidence_writes", 0) == 0)
     c.grant("view", 1000)
+    sim.check("revoke-drops-old-subscription", old_sub not in c.subs)
     sim.expect_reject("old-cursor-rejected-after-regrant",
                       lambda: c.subscribe(r.q, pending.start, "again"), "reset")
+    sim.expect_reject("old-subscription-handle-unrecoverable",
+                      lambda: c.resume(r.q, old_sub, pending.start), "closed")
     r.open("again")
+    sim.check("regrant-requires-new-snapshot-and-subscription",
+              r.sub in c.subs and c.subs[r.sub][0] == r.q)
     row = r.rows.get(("Run", "review"))
     sim.check("regrant-shows-latest-only",
               bool(row) and row.summary == "已受理，暂无结果" and row.revision == 2)
@@ -137,21 +147,49 @@ def scenario_disconnect_reconnect_resume(sim):
 
 
 def scenario_epoch_change_stale_handles(sim):
-    """Generation change invalidates old cursors, batches and grants."""
+    """Generation changes invalidate old cursors, batches, receipts, events."""
     c, r = sim.core, sim.reader
     c.grant("view", 1000)
     c.publish("u", Row(("Run", "review"), "复检未核清", "C", 1, 1))
     r.open()
     pending = r.pull()
-    c.rotate_epoch()  # service instance / connection generation change
+    old_sub = r.sub
+    c.rotate_epoch("connection")  # connection generation change
     sim.expect_reject("old-generation-batch-rejected", lambda: r.apply(pending), "denied")
     sim.check("reader-cleared-after-rotation", r.rows == {} and r.cursor is None)
     sim.expect_reject("old-generation-grant-denied", lambda: c.page(r.q), "denied")
     c.grant("view", 1000)  # re-authorize under the new generation
+    sim.expect_reject("old-subscription-stays-closed",
+                      lambda: c.resume(r.q, old_sub, pending.start), "closed")
     r.open("new")
     row = r.rows.get(("Run", "review"))
     sim.check("new-generation-view-consistent",
               bool(row) and row.summary == "复检未核清" and row.revision == 1)
+    # receipts and events stamped with an old generation never pollute the new
+    c.grant("execute", 1000)
+    run = c.submit_run("req-t1", "doc", "v1")
+    c.record_receipt("rc-old", run.id, "harness", "ext-old", "accepted",
+                     run.revision, 6, epoch=run_epoch_before(c))
+    sim.check("old-epoch-receipt-ignored",
+              "record_receipt:old-epoch" in c.rejections
+              and c.runs[run.id].state == "unknown")
+    c.publish("stale-gen", Row(("Delivery", "auto"), "B 自动测试通过", "B", 1, 1),
+              epoch=run_epoch_before(c))
+    sim.check("old-epoch-event-ignored",
+              "publish:old-epoch" in c.rejections
+              and ("Delivery", "auto") not in c.current)
+    c.record_receipt("rc-new", run.id, "harness", "ext-new", "accepted",
+                     run.revision, 7)
+    sim.check("new-epoch-receipt-applies", c.runs[run.id].state == "accepted")
+    c.rotate_epoch("service")  # service / protocol generation change
+    sim.expect_reject("second-rotation-denied-again", lambda: c.page(r.q), "denied")
+    sim.expect_reject("second-rotation-sync-denied", r.sync, "denied")
+    sim.check("two-rotations-recorded",
+              [e["kind"] for e in c.epoch_changes] == ["connection", "service"])
+
+
+def run_epoch_before(core):
+    return core.epoch - 1
 
 
 def scenario_link_pair_snapshot_required(sim):
@@ -192,10 +230,30 @@ def scenario_link_pair_snapshot_required(sim):
     sim.check("both-ends-updated-together",
               kept is not None and kept.summary == "related"
               and moved is not None and moved.summary == "assigned")
+    # Either notice alone triggers an authorized re-read of its own pair and
+    # is applied immediately; it never waits for or guesses the other end.
+    solo_left = replace(new_left, mark="assigned", revision=4)
+    back_a = dict(move, targetId="a", eventId="a4", revision=4,
+                  changeId="transfer-back", linked=True, mark="assigned")
+    c.link_notice(back_a, {left.pair: solo_left})
+    r.sync()
+    sim.check("single-notice-rereads-own-pair",
+              r.rows[left_key].summary == "assigned"
+              and r.rows[right_key].summary == "assigned")
+    # A stale or wrong pair snapshot resets without touching current rows.
+    stale_b = dict(move, targetId="b", eventId="b4", revision=5,
+                   changeId="transfer-back")
+    sim.expect_reject("stale-pair-snapshot-resets",
+                      lambda: c.link_notice(stale_b, {right.pair: new_right}), "reset")
+    sim.expect_reject("wrong-pair-snapshot-resets",
+                      lambda: c.link_notice(stale_b, {left.pair: solo_left}), "reset")
+    sim.check("resets-keep-current-rows",
+              r.rows[left_key].summary == "assigned"
+              and r.rows[right_key].summary == "assigned")
     c.link_notice(notice_a, full)  # re-delivered event: dedup, not merged by changeId
     sim.check("shared-changeid-never-merges", r.pull().changes == ())
-    removed = replace(new_left, revision=3, deleted=True)
-    removal = dict(notice_a, revision=3, eventId="a3", changeId="unlink", linked=False)
+    removed = replace(solo_left, revision=5, deleted=True)
+    removal = dict(notice_a, revision=5, eventId="a3", changeId="unlink", linked=False)
     c.link_notice(removal, {left.pair: removed})
     r.sync()
     sim.check("explicit-removal-with-snapshot",
@@ -203,12 +261,12 @@ def scenario_link_pair_snapshot_required(sim):
 
 
 def scenario_same_version_different_target(sim):
-    """Same version string on another target/criterion/object never validates."""
+    """Same version string on another target/criterion/method never validates."""
     c = sim.core
     c.grant("view", 1000)
     c.grant("evidence", 1000)
-    point_b = c.register_delivery("del-B", "1.0", "doc-B", "auto-test")
-    point_c = c.register_delivery("del-C", "1.0", "doc-C", "auto-test")
+    point_b = c.register_delivery("del-B", "1.0", "doc-B", "auto-test", "auto")
+    point_c = c.register_delivery("del-C", "1.0", "doc-C", "auto-test", "auto")
     c.link_evidence("req-evB", "ev-B", "report-1", "del-B", 1, "doc-B", "1.0",
                     "auto-test", "auto", "pass")
     sim.expect_reject("cross-target-evidence-rejected",
@@ -219,11 +277,18 @@ def scenario_same_version_different_target(sim):
     sim.expect_reject("cross-criterion-evidence-rejected",
                       lambda: c.record_decision("req-x2", point_c, 1, "accept", ["ev-C2"]),
                       "no-support")
+    c.link_evidence("req-evM", "ev-M", "report-5", "del-C", 2, "doc-C", "1.0",
+                    "auto-test", "manual", "pass")
+    sim.expect_reject("method-mismatch-rejected",
+                      lambda: c.record_decision(
+                          "req-x3", point_c, c.points[point_c].revision,
+                          "accept", ["ev-M"]),
+                      "no-support")
     sim.expect_reject("old-version-evidence-rejected",
                       lambda: c.link_evidence("req-evOld", "ev-old", "report-3", "del-C",
-                                              2, "doc-C", "0.9", "auto-test", "auto", "pass"),
+                                              3, "doc-C", "0.9", "auto-test", "auto", "pass"),
                       "wrong-evidence")
-    c.link_evidence("req-evC", "ev-C", "report-4", "del-C", 2, "doc-C", "1.0",
+    c.link_evidence("req-evC", "ev-C", "report-4", "del-C", 3, "doc-C", "1.0",
                     "auto-test", "auto", "pass")
     c.record_decision("req-ok", point_c, c.points[point_c].revision, "accept", ["ev-C"])
     sim.check("matching-evidence-accepts", c.points[point_c].state == "accepted")
@@ -237,12 +302,12 @@ def scenario_late_evidence_and_receipt(sim):
     c.grant("evidence", 1000)
     c.grant("execute", 1000)
     c.grant("query", 1000)
-    point_c = c.register_delivery("del-C", "C", "doc-C", "manual-trial")
+    point_c = c.register_delivery("del-C", "C", "doc-C", "manual-trial", "manual")
     c.link_evidence("req-evC", "ev-C", "report-c", "del-C", 1, "doc-C", "C",
                     "manual-trial", "manual", "pass")
     c.record_decision("req-accC", point_c, 1, "accept", ["ev-C"])
     c_revision = c.points[point_c].revision
-    point_b = c.register_delivery("del-B", "B", "doc-B", "auto-test")
+    point_b = c.register_delivery("del-B", "B", "doc-B", "auto-test", "auto")
     c.link_evidence("req-evB", "ev-B", "report-b", "del-B", 1, "doc-B", "B",
                     "auto-test", "auto", "pass")
     sim.check("late-b-never-touches-c",
@@ -289,7 +354,7 @@ def scenario_revision_mismatch_rejected(sim):
     sim.check("terminal-run-ignores-late-receipt",
               "record_receipt:terminal" in c.rejections)
     sim.check("terminal-state-sticks", c.runs[run.id].state == "succeeded")
-    point = c.register_delivery("del", "C", "doc", "auto-test")
+    point = c.register_delivery("del", "C", "doc", "auto-test", "auto")
     c.link_evidence("req-ev", "ev", "rep", "del", 1, "doc", "C",
                     "auto-test", "auto", "pass")
     sim.expect_reject("old-point-revision-rejected",
@@ -307,12 +372,84 @@ def scenario_revision_mismatch_rejected(sim):
     sim.check("old-revision-never-resurrects", ("Delivery", "auto") not in r.rows)
 
 
+def scenario_dedup_key_and_monotonicity(sim):
+    """Composite dedup key (archive, source, account, eventId); state is monotonic."""
+    c, r = sim.core, sim.reader
+    c.grant("view", 1000)
+    r.open()
+    row = Row(("Delivery", "auto"), "B 自动测试通过", "B", 1, 1)
+    c.publish("evt-7", row, source="delivery", account="alpha")
+    c.publish("evt-7", row, source="delivery", account="alpha")  # identical replay
+    c.publish("evt-7", replace(row, summary="同号异内容"),
+              source="delivery", account="alpha")  # conflict: quarantined
+    other = Row(("Delivery", "beta"), "B 自动测试通过", "B", 1, 2)
+    c.publish("evt-7", other, source="delivery", account="beta")  # another account
+    sim.check("same-key-conflict-quarantined",
+              len(c.quarantine) == 1
+              and c.quarantine[0]["reason"] == "same-event-different-content")
+    sim.check("quarantine-records-composite-key",
+              c.quarantine[0]["origin"] == ["archive-local", "delivery", "alpha", "evt-7"])
+    sim.check("other-account-not-contaminated",
+              c.current[("Delivery", "beta")].summary == "B 自动测试通过"
+              and ("Delivery", "auto") in c.current)
+    # State monotonicity is verified separately from dedup: an older unknown
+    # event must never roll back a newer accepted row.
+    c.publish("acc", Row(("Run", "review"), "已受理，暂无结果", "C", 2, 2),
+              source="execution", account="alpha")
+    c.publish("late", Row(("Run", "review"), "复检未核清", "C", 1, 3),
+              source="execution", account="alpha")
+    sim.check("older-unknown-never-regresses",
+              c.current[("Run", "review")].revision == 2
+              and c.current[("Run", "review")].summary == "已受理，暂无结果")
+    r.sync_all()
+    sim.check("reader-sees-both-accounts",
+              ("Delivery", "auto") in r.rows and ("Delivery", "beta") in r.rows)
+    sim.check("reader-row-stays-accepted",
+              r.rows[("Run", "review")].revision == 2)
+
+
+def scenario_envelope_source_normalization(sim):
+    """Source envelope identity/timestamp variants normalize explicitly."""
+    c = sim.core
+    c.grant("view", 1000)
+    # events ViewChanged uses `id`; other domains use `eventId`.
+    by_id = normalize_event("ViewChanged", "acct", {"id": "vc-9", "rowId": "r",
+                                                    "revision": 1})
+    by_event = normalize_event("TaskLinkChanged", "acct",
+                               {"eventId": "vc-9", "revision": 1, "at": 12})
+    sim.check("identity-field-variants-normalized",
+              by_id.event_id == by_event.event_id == "vc-9"
+              and by_id.source == "events" and by_event.source == "project")
+    # occurredAt / at / recordedAt map to one field; chat events have none.
+    sim.check("timestamp-variants-mapped",
+              by_event.occurred == 12 and by_id.occurred is None
+              and normalize_event("ChatChanged", "acct",
+                                  {"eventId": "c1", "revision": 1}).occurred is None
+              and normalize_event("DeliveryChanged", "acct",
+                                  {"eventId": "d1", "revision": 1,
+                                   "recordedAt": 9}).occurred == 9)
+    sim.expect_reject("missing-identity-field-rejected",
+                      lambda: normalize_event("ViewChanged", "acct", {"rowId": "r"}),
+                      "envelope-missing-id")
+    # Normalized envelopes feed the composite dedup key.
+    row = Row(("Run", "review"), "已受理，暂无结果", "C", 2, 1)
+    c.publish_envelope(by_id, row)
+    c.publish_envelope(by_id, row)  # identical replay through normalization
+    c.publish_envelope(by_id, replace(row, summary="同号异内容"))
+    sim.check("normalized-dedup-composite-key",
+              len(c.quarantine) == 1
+              and c.quarantine[0]["origin"] == ["archive-local", "events", "acct", "vc-9"]
+              and c.current[("Run", "review")].summary == "已受理，暂无结果")
+
+
 SCENARIOS = {
     "out-of-order-batches": scenario_out_of_order_batches,
     "duplicate-replay-idempotent": scenario_duplicate_replay_idempotent,
+    "dedup-key-and-monotonicity": scenario_dedup_key_and_monotonicity,
     "revocation-zero-reads": scenario_revocation_zero_reads,
     "disconnect-reconnect-resume": scenario_disconnect_reconnect_resume,
     "epoch-change-stale-handles": scenario_epoch_change_stale_handles,
+    "envelope-source-normalization": scenario_envelope_source_normalization,
     "link-pair-snapshot-required": scenario_link_pair_snapshot_required,
     "same-version-different-target": scenario_same_version_different_target,
     "late-evidence-and-receipt": scenario_late_evidence_and_receipt,
@@ -328,6 +465,7 @@ def final_state(sim):
     c, r = sim.core, sim.reader
     return {
         "epoch": c.epoch,
+        "epochChanges": list(c.epoch_changes),
         "cursor": r.cursor,
         "position": r.position,
         "rows": {_label(key): {"summary": row.summary, "version": row.version,

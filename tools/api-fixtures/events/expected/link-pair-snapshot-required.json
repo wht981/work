@@ -29,6 +29,22 @@
       "ok": true
     },
     {
+      "name": "single-notice-rereads-own-pair",
+      "ok": true
+    },
+    {
+      "name": "stale-pair-snapshot-resets",
+      "ok": true
+    },
+    {
+      "name": "wrong-pair-snapshot-resets",
+      "ok": true
+    },
+    {
+      "name": "resets-keep-current-rows",
+      "ok": true
+    },
+    {
       "name": "shared-changeid-never-merges",
       "ok": true
     },
@@ -38,14 +54,15 @@
     }
   ],
   "finalState": {
-    "cursor": "t2",
+    "cursor": "t3",
     "deliveries": {},
     "epoch": 1,
+    "epochChanges": [],
     "links": {
       "T:Chat:a": {
         "deleted": true,
-        "mark": "related",
-        "revision": 3
+        "mark": "assigned",
+        "revision": 5
       },
       "T:Chat:b": {
         "deleted": false,
@@ -54,7 +71,7 @@
       }
     },
     "points": {},
-    "position": 5,
+    "position": 6,
     "rows": {
       "TaskLink:T:Chat:b": {
         "revision": 2,
@@ -67,6 +84,8 @@
   },
   "quarantine": [],
   "rejections": [
+    "link_notice:reset",
+    "link_notice:reset",
     "link_notice:reset"
   ],
   "result": "pass",
@@ -74,7 +93,7 @@
   "schema": "work.api-fixtures.events/1",
   "seed": 20261224,
   "sideEffects": {
-    "batch_reads": 5,
+    "batch_reads": 6,
     "pages": 1,
     "subscribes": 1
   },

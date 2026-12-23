@@ -33,6 +33,7 @@
     "cursor": "t2",
     "deliveries": {},
     "epoch": 1,
+    "epochChanges": [],
     "links": {},
     "points": {},
     "position": 2,

@@ -21,6 +21,47 @@ SOURCES = {
     "domains": ["events", "delivery", "execution", "project"],
 }
 
+ARCHIVE = "archive-local"
+
+# Event-envelope field names differ across the candidate domains. This table
+# records, per event kind, the identity field and the timestamp field exactly
+# as exported by design/api/domains/*/contract.json (chat-style events have
+# no timestamp at all). The unittest suite re-checks the table against those
+# contract files; the normalized output below is an internal replay identity
+# and is not a production public type.
+ENVELOPE_MAP = {
+    "ViewChanged": ("events", "id", None),
+    "ChatChanged": ("chat", "eventId", None),
+    "MessageSaved": ("chat", "eventId", None),
+    "CheckpointSaved": ("chat", "eventId", None),
+    "SessionAvailabilityChanged": ("harness", "eventId", None),
+    "HarnessCapabilitiesChanged": ("harness", "eventId", None),
+    "SessionBound": ("harness", "eventId", None),
+    "RunChanged": ("execution", "eventId", "occurredAt"),
+    "ReceiptRecorded": ("execution", "eventId", "occurredAt"),
+    "ExecutionGrantChanged": ("execution", "eventId", "occurredAt"),
+    "RunApprovalChanged": ("execution", "eventId", "occurredAt"),
+    "RunStopChanged": ("execution", "eventId", "occurredAt"),
+    "ToolReturnChanged": ("execution", "eventId", "occurredAt"),
+    "ProjectChanged": ("project", "eventId", None),
+    "GoalCreated": ("project", "eventId", None),
+    "TaskChanged": ("project", "eventId", None),
+    "TaskLinkChanged": ("project", "eventId", "at"),
+    "DirectorChanged": ("coordination", "eventId", "at"),
+    "InvitationChanged": ("coordination", "eventId", "at"),
+    "CoordinationChanged": ("coordination", "eventId", "at"),
+    "ParticipantChanged": ("coordination", "eventId", "at"),
+    "SourceChanged": ("files", "eventId", "at"),
+    "MaterialVersionObserved": ("files", "eventId", "at"),
+    "ReferenceChanged": ("files", "eventId", "at"),
+    "LocationChanged": ("files", "eventId", "at"),
+    "GitObserved": ("files", "eventId", "at"),
+    "DeliveryChanged": ("delivery", "eventId", "recordedAt"),
+    "EvidenceChanged": ("delivery", "eventId", "recordedAt"),
+    "DecisionPointChanged": ("delivery", "eventId", "recordedAt"),
+    "DecisionRecorded": ("delivery", "eventId", "recordedAt"),
+}
+
 TERMINAL_RUN_STATES = ("succeeded", "failed", "interrupted", "not_sent")
 
 
@@ -112,15 +153,40 @@ class DecisionPoint:
     target_id: str
     version: str
     criterion: str
+    method: str
     state: str = "pending"
     revision: int = 1
+
+
+@dataclass(frozen=True)
+class NormalizedEnvelope:
+    """Internal replay identity derived from one source event envelope.
+
+    Fixture-local representation only; it must never be presented as a
+    production public type.
+    """
+
+    archive: str
+    source: str
+    account: str
+    event_id: str
+    revision: int
+    occurred: object  # synthetic tick or None when the source has no timestamp
+
+
+def normalize_event(kind, account, raw, archive=ARCHIVE):
+    source, id_field, time_field = ENVELOPE_MAP[kind]
+    event_id = raw.get(id_field)
+    if not event_id:
+        raise Failure("envelope-missing-id")
+    return NormalizedEnvelope(archive, source, account, event_id,
+                              raw.get("revision", 0), raw.get(time_field))
 
 
 @dataclass(frozen=True)
 class Evidence:
     id: str
     report_id: str
-    delivery_id: str
     target_id: str
     version: str
     criterion: str
@@ -178,6 +244,7 @@ class Core:
         self.decision_requests = {}
         self.links = {}
         self._run_seq = 0
+        self.epoch_changes = []
 
     # ---- rejections -------------------------------------------------
 
@@ -197,10 +264,12 @@ class Core:
         if scope == "view":
             self._drop_handles()
 
-    def rotate_epoch(self):
-        # Service instance / connection generation change: every handle,
-        # cursor and pending reply from the old generation becomes invalid.
+    def rotate_epoch(self, kind="connection"):
+        # Service instance / protocol / connection generation change: every
+        # handle, cursor and pending reply from the old generation becomes
+        # invalid. `kind` only records what was rotated.
         self.epoch += 1
+        self.epoch_changes.append({"epoch": self.epoch, "kind": kind, "at": self.now})
         self._drop_handles()
 
     def _drop_handles(self):
@@ -228,17 +297,21 @@ class Core:
 
     # ---- view rows: trusted owner publish path -----------------------
 
-    def publish(self, event_id, row):
-        origin = (row.key[0], event_id)
+    def publish(self, event_id, row, source=None, account="local", epoch=None):
+        # Dedup key is the composite (archive, source, account, eventId).
+        if epoch is not None and epoch != self.epoch:
+            self.rejections.append("publish:old-epoch")
+            return False
+        origin = (ARCHIVE, source or row.key[0], account, event_id)
         if origin in self.seen:
             if self.seen[origin] != row:
-                self.quarantine.append({"origin": [origin[0], origin[1]],
+                self.quarantine.append({"origin": list(origin),
                                         "reason": "same-event-different-content"})
                 self.rejections.append("publish:conflict")
             return False
         old = self.current.get(row.key)
         if old and old.revision == row.revision and old != row:
-            self.quarantine.append({"origin": [origin[0], origin[1]],
+            self.quarantine.append({"origin": list(origin),
                                     "reason": "same-revision-different-content"})
             self.rejections.append("publish:conflict")
             return False
@@ -255,6 +328,11 @@ class Core:
         self.log.append((origin, visible, row))
         self.transaction_end.setdefault(len(self.log), len(self.log))
         return True
+
+    def publish_envelope(self, envelope, row):
+        """Publish through a normalized source envelope (composite dedup key)."""
+        return self.publish(envelope.event_id, row, source=envelope.source,
+                            account=envelope.account)
 
     # ---- cursors, pages, subscriptions -------------------------------
 
@@ -396,12 +474,15 @@ class Core:
         return run
 
     def record_receipt(self, receipt_id, run_id, source, event_id, kind,
-                       run_revision, observed):
-        origin = (source, event_id)
+                       run_revision, observed, epoch=None):
+        if epoch is not None and epoch != self.epoch:
+            self.rejections.append("record_receipt:old-epoch")
+            return None
+        origin = (ARCHIVE, source, "local", event_id)
         content = (receipt_id, run_id, kind, run_revision)
         if origin in self.receipt_events:
             if self.receipt_events[origin] != content:
-                self.quarantine.append({"origin": [origin[0], origin[1]],
+                self.quarantine.append({"origin": list(origin),
                                         "reason": "receipt-conflict"})
                 self.rejections.append("record_receipt:conflict")
             return None
@@ -438,13 +519,15 @@ class Core:
 
     # ---- delivery: evidence and decisions ----------------------------
 
-    def register_delivery(self, delivery_id, version, target_id, criterion):
+    def register_delivery(self, delivery_id, version, target_id, criterion,
+                          method):
         # Trusted fixture seeding of an already recorded delivery plus its
-        # decision point; both start at revision 1.
+        # decision point; both start at revision 1. The point freezes the
+        # criterion and the required verification method.
         self.deliveries[delivery_id] = Delivery(delivery_id, version, target_id, criterion)
         point_id = f"point-{delivery_id}"
         self.points[point_id] = DecisionPoint(point_id, delivery_id, target_id,
-                                              version, criterion)
+                                              version, criterion, method)
         self.publish(f"delivery-{delivery_id}",
                      Row(("Delivery", delivery_id), f"交付 {delivery_id} {version}",
                          version, 1, self.now))
@@ -466,7 +549,11 @@ class Core:
             self.reject("link_evidence", "wrong-target")
         if version != delivery.version:
             self.reject("link_evidence", "wrong-evidence")
-        evidence = Evidence(evidence_id, report_id, delivery_id, target_id,
+        # The candidate Evidence record has no deliveryId field; the
+        # EvidenceChanged envelope carries it. This fixture keeps the
+        # association through the LinkEvidence input plus the delivery
+        # registry, never through a field on the evidence itself.
+        evidence = Evidence(evidence_id, report_id, target_id,
                             version, criterion, method, finding)
         self.evidences[evidence_id] = evidence
         self.evidence_requests[request_id] = evidence_id
@@ -496,6 +583,7 @@ class Core:
                 if (not evidence or evidence.target_id != point.target_id
                         or evidence.version != point.version
                         or evidence.criterion != point.criterion
+                        or evidence.method != point.method
                         or evidence.finding != "pass"):
                     self.reject("record_decision", "no-support")
         state = {"accept": "accepted", "return": "returned", "defer": "deferred"}[action]

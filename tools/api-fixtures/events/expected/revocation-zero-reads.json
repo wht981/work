@@ -13,6 +13,10 @@
       "ok": true
     },
     {
+      "name": "mid-paging-old-cursor-denied",
+      "ok": true
+    },
+    {
       "name": "reconcile-after-revoke-denied",
       "ok": true
     },
@@ -29,7 +33,19 @@
       "ok": true
     },
     {
+      "name": "revoke-drops-old-subscription",
+      "ok": true
+    },
+    {
       "name": "old-cursor-rejected-after-regrant",
+      "ok": true
+    },
+    {
+      "name": "old-subscription-handle-unrecoverable",
+      "ok": true
+    },
+    {
+      "name": "regrant-requires-new-snapshot-and-subscription",
       "ok": true
     },
     {
@@ -38,9 +54,10 @@
     }
   ],
   "finalState": {
-    "cursor": "t2",
+    "cursor": "t3",
     "deliveries": {},
     "epoch": 1,
+    "epochChanges": [],
     "links": {},
     "points": {},
     "position": 2,
@@ -60,7 +77,9 @@
     "check:denied",
     "check:denied",
     "check:denied",
-    "resolve:reset"
+    "check:denied",
+    "resolve:reset",
+    "resume:closed"
   ],
   "result": "pass",
   "scenario": "revocation-zero-reads",
@@ -69,7 +88,7 @@
   "sideEffects": {
     "batch_reads": 1,
     "cancels": 1,
-    "pages": 3,
+    "pages": 5,
     "subscribes": 3
   },
   "sources": {

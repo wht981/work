@@ -11,7 +11,34 @@ import unittest
 from pathlib import Path
 
 from cli import check_expected, render_json, run_scenario, scenario_names
+from model import ENVELOPE_MAP
 from scenarios import DEFAULT_SEED
+
+CONTRACTS = Path(__file__).resolve().parents[3] / "design" / "api" / "domains"
+
+
+class EnvelopeMapMatchesContracts(unittest.TestCase):
+    def test_mapping_table_covers_contract_event_fields(self):
+        seen = {}
+        exported = {}
+        for contract in sorted(CONTRACTS.glob("*/contract.json")):
+            doc = json.loads(contract.read_text(encoding="utf-8"))
+            for name, spec in doc.get("exports", {}).items():
+                if spec.get("kind") == "event":
+                    seen.setdefault(name, set()).add(doc["domain"])
+                    exported.setdefault(name, spec.get("fields", {}))
+            for domain, entries in doc.get("imports", {}).items():
+                for name, spec in entries.items():
+                    if spec.get("kind") == "event":
+                        seen.setdefault(name, set()).add(domain)
+        self.assertEqual(set(seen), set(ENVELOPE_MAP))
+        for name, (domain, id_field, time_field) in ENVELOPE_MAP.items():
+            self.assertIn(domain, seen[name], name)
+            fields = exported.get(name)
+            self.assertIsNotNone(fields, f"{name} has no owning export")
+            self.assertIn(id_field, fields, name)
+            present = [f for f in ("occurredAt", "at", "recordedAt") if f in fields]
+            self.assertEqual(time_field, present[0] if present else None, name)
 
 
 class ScenarioPasses(unittest.TestCase):

@@ -1,0 +1,60 @@
+{
+  "assertions": [
+    {
+      "name": "identity-field-variants-normalized",
+      "ok": true
+    },
+    {
+      "name": "timestamp-variants-mapped",
+      "ok": true
+    },
+    {
+      "name": "missing-identity-field-rejected",
+      "ok": true
+    },
+    {
+      "name": "normalized-dedup-composite-key",
+      "ok": true
+    }
+  ],
+  "finalState": {
+    "cursor": null,
+    "deliveries": {},
+    "epoch": 1,
+    "epochChanges": [],
+    "links": {},
+    "points": {},
+    "position": -1,
+    "rows": {},
+    "runs": {}
+  },
+  "quarantine": [
+    {
+      "origin": [
+        "archive-local",
+        "events",
+        "acct",
+        "vc-9"
+      ],
+      "reason": "same-event-different-content"
+    }
+  ],
+  "rejections": [
+    "publish:conflict"
+  ],
+  "result": "pass",
+  "scenario": "envelope-source-normalization",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {},
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

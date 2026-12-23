@@ -9,6 +9,10 @@
       "ok": true
     },
     {
+      "name": "method-mismatch-rejected",
+      "ok": true
+    },
+    {
       "name": "old-version-evidence-rejected",
       "ok": true
     },
@@ -29,11 +33,12 @@
         "version": "1.0"
       },
       "del-C": {
-        "revision": 3,
+        "revision": 4,
         "version": "1.0"
       }
     },
     "epoch": 1,
+    "epochChanges": [],
     "links": {},
     "points": {
       "point-del-B": {
@@ -53,6 +58,7 @@
   "rejections": [
     "record_decision:no-support",
     "record_decision:no-support",
+    "record_decision:no-support",
     "link_evidence:wrong-evidence"
   ],
   "result": "pass",
@@ -61,7 +67,7 @@
   "seed": 20261224,
   "sideEffects": {
     "decision_writes": 1,
-    "evidence_writes": 3
+    "evidence_writes": 4
   },
   "sources": {
     "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
