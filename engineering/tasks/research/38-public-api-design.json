@@ -10,8 +10,8 @@
     "design/api/v0.1/"
   ],
   "depends": [],
-  "evidence": "design/api/v0.1/README.md 为全局入口，OBJECTS.md 和 CATALOG.md 说明对象与接口，CHAT.md 保留分领域样例。规范 c7162f7。Python 3.9.6 运行 python3 -I -B design/api/v0.1/checks/check.py 及 --sources，4 组 14 模块与 17 组对象一致，另验 3 个目录变异，10 个情景、13 个反例、A→B→A 和固定 6 文件通过。Mermaid 无头 Chrome 隔离渲染 18 节点 23 连线。git work test 52 Python + 2 Node、backend、quality、差异检查通过。详见 CHECKS.md。",
-  "risks": "总体分工、接口目录及对象关系为候选，目录检查不能验证业务行为。无正式聊天命令，未接真实账户、厂商和产品 UI，未做跨进程联调。独立审查和本人验收未进行。",
-  "next": "先看 README 的三条路径和四组职责，再按相同编号对读 OBJECTS、CATALOG。具体字段、交接内容、替代执行等留给分领域评审。保留 38-9-same-chat-route 非阻塞反馈，#25 继续延期。",
-  "compatibility": "本轮只扩展候选设计和离线检查，生产契约、存储、桌面 IPC v1 四命令不变。获准落地另评 ADR、生成物、兼容与回退。"
+  "evidence": "design/api/v0.1/README.md 为总览，OBJECTS.md、CATALOG.md、CHAT.md 为分层候选，CHECKS.md 记录既有验证。本轮新增 AGENT-RESEARCH.md，对照 Orca 1.4.291 和 1.4.320 的 Bot、原生会话与切换源码，另查五款产品及两篇论文。规范 c7162f7。git work test 52 Python + 2 Node、backend 通过。python3 -I -B design/api/v0.1/checks/check.py --sources 覆盖 14 模块、17 组对象、10 情景、13 反例、切回和固定 6 文件。",
+  "risks": "调研是源码、文档和论文证据，未启动客户端、实测厂商行为或做角色效果对照试验。无正式聊天命令。既有设计仍为候选，未作独立审查和本人验收。",
+  "next": "优先评审 AGENT-RESEARCH.md 中原生角色、可复用预设和长期受托身份的边界，再决定是否调整 03、07、08。保留 38-9-same-chat-route 非阻塞反馈，#25 继续延期。",
+  "compatibility": "本轮只补调研记录，未改候选对象、共同用语、生产契约、存储和桌面 IPC。落地须另评 ADR、生成物、兼容与回退。"
 }
