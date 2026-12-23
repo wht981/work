@@ -32,7 +32,7 @@ async function checkProvider(page) {
       getComputedStyle(item).boxShadow,item.querySelector('.change').getClientRects().length]
   })
   const literal = '<span>文字</span>'
-  assert.deepEqual(values,[1,'T10','BUTTON','button',246,literal,literal,literal,'已暂缓',0,'none',0])
+  assert.deepEqual(values,[1,'T11','BUTTON','button',246,literal,literal,literal,'已暂缓',0,'none',0])
   const byId = id => page.locator('#'+id)
   assert.equal(await byId('plain').locator('.harness,.github').count(),0)
   assert.match(await byId('plain').getAttribute('aria-label'),/等待回复/)
@@ -504,13 +504,24 @@ async function run(page) {
   }
   assert.equal(await page.locator('#children:visible').count(),1)
   await at('childrenToggle').click()
+  // Let hit testing run with a stationary pointer across overlay and layout changes.
+  // Do not move it away or retry Esc: both would mask an unwanted preview.
+  const paint = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   // A folded item must fit next to the independent disclosure target.
   for (let i = 0; i < 8; i++) {
     await at('childrenToggle').click()
     const child = at('sub'+i)
     await child.click()
+    await paint()
     await key('Escape')
+    await paint()
+    await focus('sub'+i)
+    assert.equal(await at('result').isVisible(),false)
+    assert.equal(await open(),'true')
+    assert.equal(await page.locator(':popover-open').count(),0,'返回后静止指针不应重开预览')
     await key('Escape')
+    await focus('childrenToggle')
     assert.deepEqual(await selected(),['sub'+i])
     assert.equal(await page.locator('#branch .entry:visible').count(),2)
     assert.equal((await at('parent').boundingBox()).height,32)
@@ -523,8 +534,14 @@ async function run(page) {
         name.getBoundingClientRect().right - parseFloat(getComputedStyle(name).paddingRight) <= archive.getBoundingClientRect().left
     }),'折叠标题与归档按钮不应重叠，分任务 '+i)
   }
+  // Removing the folded child moves another row under the click point on desktop.
   await row.click()
+  await paint()
+  await focus('back')
+  assert.equal(await page.locator(':popover-open').count(),0,'行移动到静止指针下不应打开预览')
   await key('Escape')
+  await focus('task46')
+  assert.equal(await at('result').isVisible(),false)
   assert.equal(await page.locator('#branch .entry:visible').count(),1)
   // Only the archive button replaces the status. It never activates the title.
   const tool = (id,name) => at(id).locator('..').locator('.row-tools .'+name)
@@ -544,6 +561,14 @@ async function run(page) {
   await exposed('study',1)
   await slot('study',true)
   await key('Escape')
+  await exposed('study',0)
+  const study = await at('study').boundingBox()
+  await page.mouse.move(study.x+12,study.y+12)
+  assert.equal(await page.locator(':popover-open').count(),0,'Esc 后同一标题内轻移不应重开')
+  await page.mouse.move(1,1)
+  await at('study').hover()
+  await exposed('study',1)
+  await page.mouse.move(1,1)
   await exposed('study',0)
   assert.deepEqual(await selected(),['task46'])
   assert.equal(await at('result').isVisible(),false)

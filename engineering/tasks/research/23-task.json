@@ -10,7 +10,7 @@
     "prototypes/task/"
   ],
   "depends": [],
-  "evidence": "T10 row.html 当前项和普通项均为 32 像素，状态靠右，悬浮原位换归档，详情浮窗，移除置顶。契约 13 字段、入口、共享脚本版本一致。静默 test、e2e、visual 通过，三档 Chrome 验证键鼠、归档往返、8 项分任务、原位返回、减少动效和独立 ShadowRoot。页面外部请求 0。git work test 41+2 通过。",
-  "risks": "仅本页模拟顺序和归档。依赖原生 Popover。未测真实触控、系统输入法、读屏、其他浏览器、统一宿主、持久化及真实调度。",
-  "next": "看第二行转圈变黑点，再悬浮和归档恢复。供统一宿主读取 T10 版本并接入 onArchive，待本人试用及独立复核。"
+  "evidence": "T11 row.html 修复 9-23-escape-row。原版三档各 5 次复现，修复后三档各 16 次通过。git work quiet e2e --dir prototypes/task 连续两轮全过，test 与 visual 通过，Chrome 159 页面外部请求 0。8 个子项双 Esc 分步检查、宽窗重排单次 Esc 返回、悬浮重入、键盘、组合输入及独立 ShadowRoot 通过。git work test 66+2、backend、quality 通过。",
+  "risks": "原方独立复验前保留阻塞。规范离线快照 2dc0a7a。仅本地模拟，未测统一原型宿主、读屏、系统输入法、真实触控和其他浏览器。",
+  "next": "#9 按本次完整提交独立复跑三档静默端到端，检查详情返回和分任务收起，按 9-23-escape-row 登记复验结论。未改远程状态，待验收。"
 }

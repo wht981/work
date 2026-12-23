@@ -1,6 +1,6 @@
 ;(function () {
   'use strict'
-  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T10') return
+  if (window.WorkTaskRow?.api === 1 && window.WorkTaskRow.revision === 'T11') return
 
   const css = `
 .entry,.entry *,.row-tools,.row-tools * { box-sizing:border-box }
@@ -160,9 +160,15 @@
         if (!tip.matches(':popover-open')) close()
       },opts)
     }
-    button.addEventListener('pointerenter',event => {
-      if (event.pointerType !== 'touch') show()
+    // Layout changes alone can generate pointerenter under a stationary pointer.
+    // Require movement and let Esc dismiss the preview until the next visit.
+    let previewed = false
+    button.addEventListener('pointermove',event => {
+      if (previewed || event.pointerType === 'touch' || event.buttons) return
+      previewed = true
+      show()
     })
+    button.addEventListener('pointerleave',() => { previewed = false })
     button.addEventListener('focus',() => {
       if (button.matches(':focus-visible')) show()
     })
@@ -247,5 +253,5 @@
     }
     return update(button,{status,hint,lead,density,hideProject:false})
   }
-  window.WorkTaskRow = {api:1,revision:'T10',css,create,update,actions,dismiss:() => closePreview?.()}
+  window.WorkTaskRow = {api:1,revision:'T11',css,create,update,actions,dismiss:() => closePreview?.()}
 })()
