@@ -1,0 +1,85 @@
+{
+  "domain": "delivery",
+  "issue": 47,
+  "modules": [11, 12],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Artifact": {"kind": "object", "fields": {
+      "id": "id", "currentVersion": "string?", "revision": "integer"
+    }},
+    "ArtifactVersion": {"kind": "object", "fields": {
+      "id": "id", "artifactId": "id", "version": "string", "materialId": "id?", "materialVersion": "string?"
+    }},
+    "Report": {"kind": "object", "fields": {
+      "id": "id", "sourceId": "id", "accountId": "id", "externalId": "id", "eventId": "id",
+      "observedAt": "timestamp", "recordedAt": "timestamp", "textRef": "id?", "state": "string", "revision": "integer"
+    }, "states": {"available": "可按权限查阅", "missing": "来源缺失", "withdrawn": "来源已撤回"}},
+    "Delivery": {"kind": "object", "fields": {
+      "id": "id", "version": "string", "revision": "integer", "artifactVersionIds": "id[]",
+      "reportIds": "id[]", "recipientId": "id", "criteria": "string", "taskIds": "id[]",
+      "runId": "id?", "receiptId": "id?", "supersedesId": "id?", "recordedAt": "timestamp"
+    }},
+    "Evidence": {"kind": "object", "fields": {
+      "id": "id", "reportId": "id", "targetId": "id", "version": "string", "criterion": "string",
+      "method": "string", "finding": "string", "supersedesId": "id?", "revision": "integer"
+    }},
+    "DecisionPoint": {"kind": "object", "fields": {
+      "id": "id", "groupId": "id", "deliveryId": "id", "targetId": "id", "version": "string",
+      "criterion": "string", "revision": "integer", "state": "string", "decisionId": "id?"
+    }, "states": {
+      "pending": "等待本人判断", "deferred": "保留问题，暂停邀请", "adopted": "已采纳建议，未验收",
+      "returned": "已记录本地退回意见", "accepted": "本人已按该版本和标准验收"
+    }},
+    "Decision": {"kind": "object", "fields": {
+      "id": "id", "pointId": "id", "deliveryId": "id", "targetId": "id", "version": "string",
+      "criterion": "string", "actorId": "id", "action": "string", "evidenceIds": "id[]", "reason": "string",
+      "revision": "integer", "supersedesId": "id?", "recordedAt": "timestamp"
+    }},
+    "ReadDeliveries": {"kind": "action", "effect": "read", "permission": "read", "fields": {
+      "deliveryIds": "id[]?", "taskId": "id?", "after": "id?", "limit": "integer", "includeHistory": "boolean"
+    }},
+    "RegisterDelivery": {"kind": "action", "effect": "write", "permission": "write", "fields": {
+      "requestId": "id", "reportIds": "id[]", "artifactVersionIds": "id[]", "recipientId": "id",
+      "criteria": "string", "taskIds": "id[]", "supersedesId": "id?", "expectedRevision": "integer?"
+    }},
+    "LinkEvidence": {"kind": "action", "effect": "write", "permission": "write", "fields": {
+      "requestId": "id", "deliveryId": "id", "expectedRevision": "integer", "reportId": "id",
+      "targetId": "id", "version": "string", "criterion": "string", "method": "string",
+      "finding": "string", "supersedesId": "id?", "reason": "string?"
+    }},
+    "MarkReportUnavailable": {"kind": "action", "effect": "write", "permission": "write", "fields": {
+      "requestId": "id", "reportId": "id", "expectedRevision": "integer", "state": "string"
+    }},
+    "RegroupDecisionPoints": {"kind": "action", "effect": "write", "permission": "write", "fields": {
+      "requestId": "id", "pointIds": "id[]", "expectedRevisions": "integer[]", "operation": "string"
+    }},
+    "RecordDecision": {"kind": "action", "effect": "write", "permission": "write", "fields": {
+      "requestId": "id", "pointIds": "id[]", "expectedRevisions": "integer[]", "deliveryIds": "id[]",
+      "targetIds": "id[]", "versions": "string[]", "criterion": "string", "action": "string",
+      "evidenceIds": "id[]", "reason": "string", "supersedesIds": "id[]?"
+    }},
+    "DeliveryChanged": {"kind": "event", "fields": {
+      "eventId": "id", "deliveryId": "id", "version": "string", "revision": "integer", "recordedAt": "timestamp"
+    }},
+    "EvidenceChanged": {"kind": "event", "fields": {
+      "eventId": "id", "deliveryId": "id", "reportId": "id", "evidenceId": "id?",
+      "revision": "integer", "recordedAt": "timestamp"
+    }},
+    "DecisionPointChanged": {"kind": "event", "fields": {
+      "eventId": "id", "pointId": "id", "deliveryId": "id", "revision": "integer", "recordedAt": "timestamp"
+    }},
+    "DecisionRecorded": {"kind": "event", "fields": {
+      "eventId": "id", "decisionId": "id", "pointId": "id", "deliveryId": "id",
+      "version": "string", "revision": "integer", "recordedAt": "timestamp"
+    }}
+  },
+  "imports": {
+    "execution": {
+      "Run": {"kind": "object", "fields": {"id": "id"}},
+      "Receipt": {"kind": "object", "fields": {"id": "id"}}
+    },
+    "project": {"Task": {"kind": "object", "fields": {"id": "id"}}},
+    "files": {"Material": {"kind": "object", "fields": {"id": "id"}}}
+  },
+  "requires": []
+}

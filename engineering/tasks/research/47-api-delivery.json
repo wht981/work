@@ -1,0 +1,15 @@
+{
+  "branch": "research/47-api-delivery",
+  "issue": 47,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-i-api-delivery",
+  "goal": "细化 #38 模块 11、12 的交付版本、证据、退回与本人验收候选 API，供 #13、#15、#17 及 E、F、J 对照。",
+  "acceptance": "离线重放受理、完成、交付与本人验收，分别可查。迟到的 B 报告不为 C 背书，退回不派发、验收不发布，重开保留决定与现场。核对权限、并发、失败恢复、兼容和跨域清单，分列候选、确认、实现及实接证据。",
+  "scope": [
+    "design/api/domains/delivery/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
