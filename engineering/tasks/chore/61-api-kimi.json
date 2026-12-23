@@ -1,0 +1,34 @@
+{
+  "branch": "chore/61-api-kimi",
+  "issue": 61,
+  "status": "ready",
+  "base": "6f4c1ce440f2f617933d48dcc9e4feceb0d8bfab",
+  "owner": "main-api-kimi",
+  "goal": "规划 API 实现及 Kimi 并行协作",
+  "acceptance": "首批能隔离领取、按身份复验，GitHub 依赖与计划一致，误领越界被拒绝",
+  "scope": [
+    "AGENTS.md",
+    "engineering/API-IMPLEMENTATION.md",
+    "engineering/KIMI.md",
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/API-DESIGN.md",
+    "engineering/COLLABORATION.md",
+    "engineering/ISSUES.md",
+    "tools/git_guard/relay.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/guard.py",
+    "tools/git_guard/kimi.py",
+    "tools/git_guard/test_kimi.py",
+    "tools/git_guard/test_relay.py",
+    "tools/git_guard/issue_events.py",
+    "tools/git_guard/test_issues.py"
+  ],
+  "depends": [
+    "6f4c1ce440f2f617933d48dcc9e4feceb0d8bfab"
+  ],
+  "authorization": "本人要求创建 API 实现 Epic、清理设计工单、更新计划与依赖、适配 Kimi 规范和自动化并经 CI 合入。仅协作机制和开发计划。",
+  "evidence": "已核对 #62 的 12 个子项、44 条真实依赖、#40 与九份设计待验收状态。候选 Python 64 项、Node 2 项、更新后的 relay 与 Kimi 10 项、双版 quality、backend、api --complete 8/8 通过。临时克隆模拟 gh 和宿主输入，两 Kimi 身份与 Codex 往返，拒绝错签与重领。",
+  "risks": "未调用真实模型，未验证桌面实际会话注入或空闲唤醒。跨克隆不共享台账。#50 持有 DELIVERY.md，以 STAGES 和 BACKEND-PLAN 接入独立实施计划。",
+  "next": "独立复核，CI 通过后按授权合入，核验主线和三张 ready 工单。按 KIMI.md 在本克隆配置钩子并用合成事件核验。#13 仍待本人验收。"
+}

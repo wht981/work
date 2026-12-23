@@ -11,7 +11,8 @@ import api_domains as api
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
+POLICY = ("engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
+          "engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
 CONTRACTS = ("contracts/", "shared/contracts/", "engineering/ARCHITECTURE.md")
@@ -216,6 +217,9 @@ def main():
         schema(data, branch)
         dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
         no_overlap(data, active())
+        if cmd == "start":
+            from relay import check_registration
+            check_registration(data)
         if cmd == "start" and not offline:
             claim(data["issue"])
         save(path, data)

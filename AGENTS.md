@@ -4,6 +4,8 @@
 
 新任务、继续、返工和审查都先使用本轮 Work 钩子返回的规范目录。若本轮没有同步结果，执行 `git work sync`。按输出的主线 AGENTS.md 执行一次，不递归同步。规范从 `git work root` 指向的版本读取，工具用 `git work` 调用，业务和任务记录保留在当前工作树。离线须标明版本。新克隆、同步失败或工具缺失按 [同步与恢复](engineering/SYNC.md) 处理，禁止从任务分支重装。
 
+Kimi Code 聊天先读 [Kimi 入口](engineering/KIMI.md)，沿用本聊天的 WORK_KIMI_ID。API 实现按[分工与依赖](engineering/API-IMPLEMENTATION.md)领取，设计工单不重复领取。
+
 ## 先定位
 
 运行 `git status --short --branch`、`git worktree list`、`git rev-parse HEAD`。只读咨询和独立审查不改工作树，审查按 [REVIEW](engineering/REVIEW.md) 绑定实际提交。产品语义见 [共同用语](design/CONTEXT.md)。

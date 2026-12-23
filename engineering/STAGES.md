@@ -8,6 +8,8 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 
 [Epic #40](https://github.com/wht981/work/issues/40) 聚合 P1-B 与 [P1-C 至 P1-J 的并行设计](API-DESIGN.md)。八域同时起草、分组验收，不要求其他领域先完成。设计验收不开放实现、P2 或外部执行。
 
+[实现 Epic #62](https://github.com/wht981/work/issues/62) 按[实施计划](API-IMPLEMENTATION.md)接续。首批 P1-K 至 M 只做兼容契约和离线工具，不改变 P2 的本人放行条件。
+
 ## 什么时候请本人决定
 
 汇总主会话在收到关键交付、出现影响下一步的新证据，或准备追加一轮实验时，先核对下表。**只要能提出下一阶段的具体范围，就把建议和剩余风险交给本人。** 不用等全部工单结束。只有本人明确同意，才按确认范围进入下一阶段。工单依赖、验收、合入和发布授权仍分别核对。
@@ -56,10 +58,22 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P1-H | 材料、工作位置与 Git API 详细设计 | [#46](https://github.com/wht981/work/issues/46) | — |
 | P1-I | 交付、证据与验收 API 详细设计 | [#47](https://github.com/wht981/work/issues/47) | — |
 | P1-J | 查询、事件与状态同步 API 详细设计 | [#48](https://github.com/wht981/work/issues/48) | — |
+| P1-K | 兼容契约、公共类型与错误模型 | [#63](https://github.com/wht981/work/issues/63) | — |
+| P1-L | 普通会话与多环境离线模拟器 | [#64](https://github.com/wht981/work/issues/64) | — |
+| P1-M | 事件、证据与回执故障模拟器 | [#65](https://github.com/wht981/work/issues/65) | — |
 | P2-A | 界面与返回现场 | [#14](https://github.com/wht981/work/issues/14) | 01 |
 | P2-B | 工作记录与判断 | [#15](https://github.com/wht981/work/issues/15) | 02 |
 | P2-C | Codex 适配与协议连接 | [#16](https://github.com/wht981/work/issues/16) | 03 |
 | P2-D | 统一进程池 | [#26](https://github.com/wht981/work/issues/26) | — |
+| P2-E | 对话、消息、草稿与接续 | [#66](https://github.com/wht981/work/issues/66) | — |
+| P2-F | 项目、任务和多对多关联 | [#67](https://github.com/wht981/work/issues/67) | — |
+| P2-G | 材料、工作位置与可选 Git 引用 | [#68](https://github.com/wht981/work/issues/68) | — |
+| P2-H | Harness 能力和 Session 路由 | [#69](https://github.com/wht981/work/issues/69) | — |
+| P2-I | 授权、单写与尝试回执 | [#70](https://github.com/wht981/work/issues/70) | — |
+| P2-J | Bot、Director 与跨环境协作 | [#71](https://github.com/wht981/work/issues/71) | — |
+| P2-K | 交付、证据与版本验收接口 | [#72](https://github.com/wht981/work/issues/72) | — |
+| P2-L | 查询、事件与权限变化同步 | [#73](https://github.com/wht981/work/issues/73) | — |
+| P2-M | 接入核心并验证八域契约 | [#74](https://github.com/wht981/work/issues/74) | — |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

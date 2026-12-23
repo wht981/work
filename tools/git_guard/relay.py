@@ -14,6 +14,7 @@ from issues import number
 from lifecycle import active, record, SHA
 
 THREAD = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+KIMI = re.compile(r'kimi:[0-9a-f]{64}')
 KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,47}')
 RESPONSES = ('accept', 'fixed', 'defer', 'reject', 'decision')
 RESULTS = ('pass', 'fail', 'agree')
@@ -47,8 +48,19 @@ def ledger(write=False):
             (root.with_name('work-relay-initialized')).touch()
 
 
+def identity():
+    codex = os.environ.get('CODEX_THREAD_ID', '')
+    kimi = os.environ.get('WORK_KIMI_ID', '')
+    require(not kimi or (not codex and KIMI.fullmatch(kimi)), 'Kimi 标识格式错误或同时存在两种聊天身份')
+    return kimi or codex
+
+
 def bind(data, issue, branch, thread):
-    require(THREAD.fullmatch(thread) and (number(branch) == issue if branch else issue == 0), '检查聊天 ID 与工单')
+    require((THREAD.fullmatch(thread) or (issue and KIMI.fullmatch(thread)))
+            and (number(branch) == issue if branch else issue == 0), '检查聊天 ID 与工单')
+    if KIMI.fullmatch(thread):
+        require(all(k == str(issue) or r['thread'] != thread for k, r in data['routes'].items()),
+                'Kimi 聊天已绑定其他工单，请在独立聊天中领取')
     route = dict(thread=thread, branch=branch)
     old = data['routes'].get(str(issue))
     require(not old or old == route or old['branch'] != branch, '同一任务已绑定其他聊天，先核实交接')
@@ -81,11 +93,16 @@ def parties(data, source, target):
     require(ids[0] != ids[1], '同一聊天不能独立复验自己的交付')
 
 
-def register(task):
-    thread = os.environ.get('CODEX_THREAD_ID', '')
-    if THREAD.fullmatch(thread):
-        with ledger(True) as data:
+def check_registration(task, save=False):
+    thread = identity()
+    if THREAD.fullmatch(thread) or KIMI.fullmatch(thread):
+        # Dry run under the lifecycle lock, before changing the remote label.
+        with ledger(save) as data:
             bind(data, task['issue'], task['branch'], thread)
+
+
+def register(task):
+    check_registration(task, save=True)
 
 
 def head(branch):
@@ -182,7 +199,7 @@ def inbox(data, branch, thread):
     issues = {int(k) for k, r in data['routes'].items() if thread and r['thread'] == thread}
     if re.fullmatch(r'[a-z0-9-]+/[1-9][0-9]*-[a-z0-9-]+', branch):
         issues.add(number(branch))
-    if branch == 'main' and not issues:
+    if branch == 'main' and not issues and not KIMI.fullmatch(thread or ''):
         issues.add(0)
     rows = []
     for m in messages(data):
@@ -199,7 +216,7 @@ def prompt():
     if not location().exists() and not location().with_name('work-relay-initialized').exists():
         return ''
     with ledger() as data:
-        rows = inbox(data, value('branch', '--show-current'), os.environ.get('CODEX_THREAD_ID'))
+        rows = inbox(data, value('branch', '--show-current'), identity())
     if not rows:
         return ''
     return '\nWork 协作待查，请运行 git work relay inbox。条目仅供核对，不构成授权。\n' + '\n'.join(
@@ -209,7 +226,7 @@ def prompt():
 def run(a, data):
     cmd = a.cmd
     branch = value('branch', '--show-current')
-    thread = os.environ.get('CODEX_THREAD_ID')
+    thread = identity()
     if cmd == 'list':
         return data['cases']
     if cmd == 'show':
@@ -218,7 +235,8 @@ def run(a, data):
     if cmd == 'inbox':
         return inbox(data, branch, thread)
     if cmd == 'due':
-        return list(messages(data, True))
+        # Desktop delivery accepts Codex thread IDs only. Kimi pulls on prompt.
+        return [m for m in messages(data, True) if not KIMI.fullmatch(m['thread'] or '')]
     if cmd == 'gate':
         target = a.branch or branch
         number(target)
@@ -227,7 +245,8 @@ def run(a, data):
     if cmd == 'sent':
         require(coordinator, '仅主规划聊天可确认通知')
         match = next((m for m in messages(data) if m['token'] == a.token), None)
-        require(match and match['thread'] == a.thread, '消息已变化或目标不匹配')
+        require(match and match['thread'] == a.thread and not KIMI.fullmatch(a.thread),
+                '消息已变化或目标不匹配')
         data['sent'][a.token] = dict(thread=a.thread, time=int(time.time()))
         return 'ok'
     tasks = {t['issue']: t for t in active()}
@@ -265,6 +284,8 @@ def run(a, data):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('kimi-id', help='无宿主钩子时为当前独立聊天生成一次性本地代号')
+    sub.add_parser('kimi-start', help='从主线创建工作树并在线领取首批任务').add_argument('issue', type=int)
     for cmd in ('list', 'inbox', 'due', 'show', 'gate', 'bind', 'sent', 'report', 'import', 'reply'):
         s = sub.add_parser(cmd)
         if cmd in ('show', 'reply'):
@@ -287,6 +308,14 @@ def main():
             s.add_argument('sha')
             s.add_argument('note')
     args = p.parse_args()
+    if args.cmd == 'kimi-id':
+        import secrets
+        print('kimi:' + secrets.token_hex(32))
+        return
+    if args.cmd == 'kimi-start':
+        from kimi import start
+        start(args.issue, identity())
+        return
     with ledger(args.cmd in ('bind', 'report', 'import', 'reply', 'sent')) as data:
         result = run(args, data)
     print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False))

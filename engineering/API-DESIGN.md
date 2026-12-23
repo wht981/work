@@ -2,6 +2,10 @@
 
 [开发计划](DELIVERY.md) · [阶段索引](STAGES.md) · [Epic #40](https://github.com/wht981/work/issues/40) · [总体稿 #38](https://github.com/wht981/work/issues/38) · [后端职责](BACKEND-PLAN.md)
 
+## 设计交付状态
+
+主线 `6f4c1ce` 已收录 #38、#41–#48 的候选设计和离线检查，现待本人验收。下列分工保留供复核，不重新领取。后续开发按[实现计划](API-IMPLEMENTATION.md)和 [#62](https://github.com/wht981/work/issues/62) 进行。
+
 ## 从一份候选设计并行起草
 
 2026-12-23 本人授权同时开展八项详细设计。P1-B 保留总体稿和普通会话十情景。八项设计是独立工单，互相引用，不互设开工阻塞。与 P1-A 的本地交接分别验收，不改变 P2 的启动条件。只做设计和合成验证，不改正式契约、产品、真实账户、外部执行或其他领域文件。
