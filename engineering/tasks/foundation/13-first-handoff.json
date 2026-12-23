@@ -30,9 +30,9 @@
     "82fb3a8859eda10eaa61a453dcce0548bd1b1d79",
     "9e88d9b1ae31c91014019a71a9878298f2f30468"
   ],
-  "evidence": "正常合入 d34c291（4f8ecbf）。在合入后复现历史 B 串入 C 决定及 save、select_report 已提交丢回执却报失败。ui/check-handoff.cjs 无头回归通过，含历史两种决定回切、连续输入与恢复暂缓、11 种保存及 8 种换选情形。中断后只读一次，不明保留输入、停止写入。git work test 59+2、backend、quality --app、npm run test:contract、test:records、test:adapter、test:pool、test:anchor、git work quiet visual/e2e --dir . 均通过。15 项契约及旧调用编译、21 项 Rust、四档定位、七次隐藏 Mac 进程。复核 44579b3 问题，手选和无许可均零申请、启动与发送，正对照各 1。未发释放写权，未知重开不重发，撤权零查询。无 B、迟到及重复 B、两份退回重开、旧连接和审批重放均有回归。试用见 app/README.md。",
-  "risks": "四档定位复跑曾分别在悬停与读取 body 时超时，保持原 4 秒限制单独重跑通过。IPC 故障仅由无头模拟注入，未知时未确认文字只保留在当前窗口。未测真实账号、费用、外部派发、动态池、系统输入法、前台 Dock、隔夜及安装包。#7 两项来源变化延至 #15。新提交未推送或跑远程 CI，五项阻塞待独立复验。",
-  "next": "将本地完整 SHA 及证据交 #11、#8 原方复验，主规划协调独立审查、推送及 CI。保留 #13 changes-requested、#33 草稿，待新 SHA 的 relay gate、审查与必需检查通过后再判断合入。#15 开放来源变更前复核已选报告删除与原文同修订换版。未代验收或启动 P2。",
+  "evidence": "c975d81 无头复现直接回执和丢回复后读回各自仅改 source 或 account，四种情况均可写 WK-43。限定桌面 v1 固定目录 manual/sample 后，ui/check-handoff.cjs 13 种换选及 11 种保存场景通过。另用临时无头桥接真实 Rust Core 和六份 SQLite，直接错配仅 select_report，丢回复错配仅 select_report/read，均保留草稿并停写。逐库只读核对，四个异常档案决定数均为 0，两个正常对照各 1。git work test 59+2、backend、quality --app、git work quiet e2e --dir .、npm run test:records、test:adapter、test:pool 通过。15 项契约、21 项 Rust、无头历史与换选、七次隐藏 Mac 进程重验。未发释放写权、未知不重发、手选和无许可零启动零派发、无 B 与迟到重复 B、退回重开和审批换代回归通过。试用见 app/README.md。",
+  "risks": "换选异常由无头桥接层模拟，未篡改真实档案。未知时未确认输入只保留在当前窗口。多来源需 #14、#15 另行对照，#7 来源变更两项仍待 #15。沿用原超时与断言，本次无布局改动，未重跑四档定位。未测真实账户、外部派发、动态池、系统输入法、前台 Dock、隔夜与安装包。新提交尚未推送、运行远程 CI 或独立复验。",
+  "next": "主规划按本地完整 SHA 协调 #11 和 #8 复验、独立审查、推送及 CI。重点核对换选直接回执和丢回复的来源、账号单字段错配，原选择和新选择都不得再写决定，正常对照只写一次。维持 #33 草稿，待 relay gate、审查及必需检查通过后再判断合入。",
   "rollback": "保留原档案，在副本验证。以新提交成套回退 UI、宿主和契约，保留可识别 not_sent 与历史证据的核心。不得重新派发旧尝试。001 备份恢复方法见 app/README.md。真实恢复另核授权。",
   "migration_test": "SQLite 保持 002。新库、001 升级与备份回读、磁盘满回滚、中断重试、换版续写、两份退回重开、not_sent 和 unknown 重开均通过。原有 unknown 不根据空租约推定未发送。",
   "compatibility": "ADR 0008。桌面 v1 四命令、错误名、请求及已有返回字段不变，read/select_report 增加 review。旧页面可忽略新增字段，核心拒绝重复退回。先升级核心，旧核心缺 review 时新页面只查看并可保存笔记。旧 Rust 内部入口迁至 Core，不导出连接。全部消费者验证且另获授权后才移除旧协议入口。 本轮补充 v1 回执核对和历史展示，IPC 与 SQLite 格式未改。"

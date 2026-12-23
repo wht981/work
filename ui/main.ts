@@ -386,6 +386,12 @@ function connect(initial: WorkIPC.Reading) {
   }
   async function selectReport(which: number, prior: WorkIPC.Review) {
     const wanted = which === 0 ? prior.first : prior.second
+    // Both v1 targets belong to the fixed local catalog in core/src/reports.rs.
+    // A different origin is a contradiction, not a missing reply to reconcile.
+    const requireCatalogOrigin = (report: WorkIPC.Report) => {
+      if (report.source !== "manual" || report.account !== "sample")
+        throw Error("untrusted selection origin")
+    }
     const matches = (
       next: WorkIPC.Snapshot,
       item: WorkIPC.ReviewItem,
@@ -406,18 +412,23 @@ function connect(initial: WorkIPC.Reading) {
       )
     }
     let rejected = false
+    let next: WorkIPC.Snapshot | undefined
     try {
-      const next = await call("select_report", {
+      next = await call("select_report", {
         expected: revision,
         event: wanted.event,
       })
-      if (!wanted.stale && matches(next, wanted, revision + 1)) return next
     } catch (error) {
       rejected = selectionRefused.some((code) => code === error)
+    }
+    if (next) {
+      requireCatalogOrigin(next.report)
+      if (!wanted.stale && matches(next, wanted, revision + 1)) return next
     }
     // Reconcile once. An unchanged snapshot alone cannot prove rejection.
     const actual = await call("read", undefined)
     if (actual.protocol !== 1) throw Error("incompatible")
+    requireCatalogOrigin(actual.report)
     if (!rejected && !wanted.stale && matches(actual, wanted, revision + 1))
       return actual
     const old = index() === 0 ? prior.first : prior.second

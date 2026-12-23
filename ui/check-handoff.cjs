@@ -161,7 +161,7 @@ async function draftReceipt(page) {
   console.log("PASS queued draft snapshots and resume on lost replies")
 }
 
-async function lostSelection(page, fault) {
+async function selectionReceipt(page, fault) {
   await load(page, { held: true })
   await page.fill("#draft", "换选前未丢的草稿")
   await page.evaluate(() => window.localBridge.checkpoint())
@@ -169,16 +169,24 @@ async function lostSelection(page, fault) {
   await page.evaluate((mode) => {
     const ipc = window.__TAURI__.core,
       invoke = ipc.invoke
+    const alterOrigin = (snapshot) => {
+      if (mode.endsWith("-source")) snapshot.report.source = "other"
+      if (mode.endsWith("-account")) snapshot.report.account = "another"
+      return snapshot
+    }
     window.trace = []
     ipc.invoke = async (cmd, args) => {
       window.trace.push(cmd)
       if (cmd === "select_report") {
         if (mode === "refused") throw "stale selection"
+        if (mode.startsWith("direct"))
+          return alterOrigin(await invoke(cmd, args))
         if (mode !== "before") await invoke(cmd, args)
         throw Error("lost selection reply")
       }
       const actual = await invoke(cmd, args)
       if (cmd === "read") {
+        if (mode.startsWith("read-")) return alterOrigin(actual)
         if (mode === "offline") throw Error("read unavailable")
         if (mode === "target") actual.report.target = "WK-42"
         if (mode === "scene") actual.scene.draft = "不同的现场"
@@ -194,11 +202,13 @@ async function lostSelection(page, fault) {
       document.querySelector("#dialogTitle").textContent.includes("WK-43") ||
       document.querySelector("#modal [role=alert]"),
   )
-  const trace = ["select_report", "read"]
+  const trace = fault.startsWith("direct")
+    ? ["select_report"]
+    : ["select_report", "read"]
   assert.deepEqual(await page.evaluate(() => window.trace), trace)
   assert.equal(await page.inputValue("#draft"), "换选前未丢的草稿")
   assert.doesNotMatch(await page.innerText("#modal"), /意见未生效/)
-  if (fault === "committed") {
+  if (fault === "committed" || fault === "direct") {
     assert.match(await page.innerText("#dialogTitle"), /WK-43/)
     await page.click('#modal [data-do="later"]')
     await page.waitForSelector("#modal", { state: "hidden" })
@@ -227,6 +237,11 @@ async function lostSelection(page, fault) {
     })
     assert.deepEqual(await page.evaluate(() => window.trace), trace)
     assert.match(await page.innerText("#saveState"), /未知/)
+    assert.equal(await page.inputValue("#draft"), "继续保留，不自动写入")
+    assert.equal(
+      await page.evaluate(() => window.writes.some((w) => w.decision)),
+      false,
+    )
   }
   console.log("PASS selection receipt", fault)
 }
@@ -242,6 +257,11 @@ async function run() {
       { channel: "chrome", viewport: { width: 820, height: 720 } },
     )
   for (const fault of [
+    "direct",
+    "direct-source",
+    "direct-account",
+    "read-source",
+    "read-account",
     "committed",
     "before",
     "offline",
@@ -251,7 +271,7 @@ async function run() {
     "decision",
     "refused",
   ])
-    await check((page) => lostSelection(page, fault))
+    await check((page) => selectionReceipt(page, fault))
   await check(draftReceipt)
   for (const fault of [
     "committed",
