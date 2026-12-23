@@ -219,6 +219,52 @@ def workspace_examples():
     print(f"生命周期和工作位置检查通过，{len(rows)} 个合成场景")
 
 
+def git_examples():
+    """Exercise the proposed gates in memory. Never run Git or a harness."""
+    sample = (HERE / "GIT.md").read_text(encoding="utf-8").partition("## 离线样例")[2]
+    rows = [[c.strip() for c in line.strip("|").split("|")]
+            for line in sample.splitlines() if line.startswith("| ")][2:]
+    variants = {
+        "普通目录": {"缺 Git": {"git": False}},
+        "创建": {"Harness 不可用": {"harness": False}, "路径已占用": {"free": False},
+               "原尝试未知": {"unknown": True}},
+        "接续写入": {"换 Harness 复核通过": {"harness": True}, "旧写入未核清": {"idle": False},
+                  "缺 Git": {"git": False}, "新环境不可达": {"harness": False}},
+        "完成任务": {"无变化": {}},
+        "移除": {"无变化": {}, "主工作树": {"primary": True},
+               "Harness 管理": {"owner": "harness"}, "外部管理": {"owner": "external"},
+               "归属未知": {"owner": None}, "确认后换树": {"checkout": "replacement"},
+               "未跟踪文件": {"clean": False}, "旧写入未核清": {"idle": False},
+               "原尝试未知": {"unknown": True}},
+    }
+    expected = {(op, label) for op, cases in variants.items() for label in cases}
+    require(len(rows) == len(expected) and all(len(r) == 4 for r in rows)
+            and {(r[0], r[1]) for r in rows} == expected, "Git 样例缺失、重复或多列")
+
+    def preflight(op, *, git=True, harness=True, free=True, idle=True, unknown=False,
+                  owner="work", primary=False, checkout="38", clean=True):
+        if op == "完成任务":
+            return "保留", 0
+        if op == "普通目录":
+            return "可用", 0
+        if unknown:
+            return "只核对", 0
+        if git:
+            if op == "接续写入" and harness and idle:
+                return "可用", 0
+            if op == "创建" and free:
+                return "可提交", 1
+            if (op == "移除" and owner == "work" and not primary
+                    and idle and clean and checkout == "38"):
+                return "可提交", 1
+        return "阻止", 0
+
+    for op, label, result, calls in rows:
+        decision, writes = preflight(op, **variants[op][label])
+        require((decision, str(writes)) == (result, calls), f"Git 预检或调用次数不符 {op} {label}")
+    print(f"可选 Git 与工作位置检查通过，{len(rows)} 个合成场景")
+
+
 def overview():
     """Cross-check module ownership without treating the proposal as production types."""
     readme, objects, catalog = [
@@ -227,7 +273,7 @@ def overview():
     ]
     groups = re.findall(r"^\| \*\*(.+?)\*\* [^|]+\| ([^|]+)\|", readme, re.M)
     sections = re.split(r"^## (.+)$", catalog, flags=re.M)
-    require(len(groups) == 4, "总览应有四组职责")
+    require(len(groups) == 5, "总览应有五组职责")
     keys = []
     for group, summary in groups:
         require(sections.count(group) == 1, "接口分组缺失或重复 " + group)
@@ -240,13 +286,14 @@ def overview():
             name = cells[0].split(" · ")[0]
             require(name in summary, "总览与目录不符 " + name)
             keys.append(name.split()[0])
-    expected = [f"{n:02}" for n in range(1, 15)]
+    expected = [f"{n:02}" for n in range(1, 16)]
     require(keys == expected, "模块编号缺失、重复或错序")
     owners = re.findall(r"^\| (\d+) \|", objects, re.M)
     require(set(owners) == set(keys), "对象归属与目录不符")
     work_example(objects)
     print("并行样例通过，十条两端关系及局部改标")
     workspace_examples()
+    git_examples()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
