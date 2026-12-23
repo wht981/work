@@ -1,0 +1,19 @@
+{
+  "branch": "chore/27-p1-b-plan",
+  "issue": 27,
+  "status": "ready",
+  "base": "4d0d5a32861091c644af93f1106a1320f84704c8",
+  "owner": "stage-names",
+  "goal": "把 P1-B #38 纳入 P1 开发计划和阶段索引，明确普通会话候选设计的协作关系",
+  "acceptance": "从总纲和阶段索引能找到 #38、十个情景的离线验收和实施边界。核对 #9、#13、#16、#26、#17 的职责，#25 仍延期，既有阶段和依赖不变。",
+  "scope": [
+    "README.md",
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md"
+  ],
+  "depends": [],
+  "authorization": "本人明确同意 P1-B 方案并要求纳入计划、更新协作工单、提交推送并在 CI 通过后合入。仅调整规划文字，保留 #13 的 DELIVERY.md 和 #38 的设计目录，不改保护规则。",
+  "evidence": "主线 4d0d5a3 缺 P1-B。核对 #9 9ab0a44 和 #38 484ec30 的 10 个情景 ID 一致，阶段表仅新增 #38，原有映射与转阶段行不变。总纲和后端计划链接、git work backend、quality 及 diff --check 通过。相关 GitHub 工单只追加协作说明。",
+  "risks": "仅规划，未合入或验收候选设计、产品和真实接入。主计划 DELIVERY.md 仍由 #13 占用，本次通过其阶段索引和后端开发计划维护并行分工。",
+  "next": "从 README 的后端开发计划查看 P1-B，按 #38 实际提交单独评审。#13 仍按原条件验收。后续同步 DELIVERY.md 时保留两项分工及原阶段依赖。"
+}

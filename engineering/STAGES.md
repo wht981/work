@@ -4,6 +4,8 @@
 
 [后端开发计划与工单验收](BACKEND-PLAN.md)补充 P1 至 P3 的模块分工和返工条件。
 
+P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计。两者可并行，互不阻塞。P1-B 的离线检查只验证设计与情景的一致性，不计入 P1-A 的产品验收，也不增加 P1 → P2 的前置条件。
+
 ## 什么时候请本人决定
 
 汇总主会话在收到关键交付、出现影响下一步的新证据，或准备追加一轮实验时，先核对下表。**只要能提出下一阶段的具体范围，就把建议和剩余风险交给本人。** 不用等全部工单结束。只有本人明确同意，才按确认范围进入下一阶段。工单依赖、验收、合入和发布授权仍分别核对。
@@ -43,6 +45,7 @@
 | P0-H | Project / Files · 项目与文件 | [#24](https://github.com/wht981/work/issues/24) | — |
 | P0-I | Chat / Session · 对话与会话 | [#25](https://github.com/wht981/work/issues/25) | — |
 | P1-A | 工程骨架与本地交接 | [#13](https://github.com/wht981/work/issues/13) | 00 |
+| P1-B | [公共 API 契约设计 v0.1，普通会话情景评审](BACKEND-PLAN.md) | [#38](https://github.com/wht981/work/issues/38) | — |
 | P2-A | 界面与返回现场 | [#14](https://github.com/wht981/work/issues/14) | 01 |
 | P2-B | 工作记录与判断 | [#15](https://github.com/wht981/work/issues/15) | 02 |
 | P2-C | Codex 适配与协议连接 | [#16](https://github.com/wht981/work/issues/16) | 03 |
