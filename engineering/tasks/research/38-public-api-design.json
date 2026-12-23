@@ -1,0 +1,17 @@
+{
+  "branch": "research/38-public-api-design",
+  "issue": 38,
+  "status": "ready",
+  "base": "4d0d5a32861091c644af93f1106a1320f84704c8",
+  "owner": "p1-b-public-api-design",
+  "goal": "提出普通会话的 Work 公共业务契约 v0.1 候选，供界面和可信核心共同评审。",
+  "acceptance": "从 README 理解对象、权限及切换 Harness，推演能力、提交、断线与核对，逐条核对 #9 十个稳定情景、计数和证据层级，离线正反检查可重放，写清兼容回退和扩展边界。",
+  "scope": [
+    "design/api/v0.1/"
+  ],
+  "depends": [],
+  "evidence": "design/api/v0.1/README.md 评审入口，CHECKS.md 记录基线与固定提交。Python 3.9.6 运行 python3 -I -B design/api/v0.1/checks/check.py 及 --sources，10 行合成结果与计数一致、13 个反例被拒绝、同对话 A→B→A 通过，git show 对照 #9 与 #13 六文件。git work test 52 Python + 2 Node、backend、quality 文档和暂存差异检查通过。已登记 38-9-same-chat-route 非阻塞建议。",
+  "risks": "仅为 P1 候选。无普通聊天桌面命令。未跑应用、其他分支代码、真实 Harness、账户、计费、跨进程或联调。待本人评审最小历史保留与未知期间替代执行限制，尚无独立审查和本人验收。",
+  "next": "从 README 走完切换和核对，按 SCENARIOS 与 CHECKS 复跑。#16 提供能力证据，#26 验证进程生命周期，#17 获准后评估接入。正式契约、ADR、推送和下一阶段另需授权，#25 保持延期。",
+  "compatibility": "保留桌面 v1 四命令，旧端只做本地交接。见 COMPATIBILITY.md 的组合、降级和回退。未修改生产类型或存储。"
+}

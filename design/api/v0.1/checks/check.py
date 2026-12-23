@@ -1,0 +1,230 @@
+"""Only synthetic examples. Read the review table, never run code from other branches."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+HERE = Path(__file__).resolve().parents[1]
+D = "9ab0a44ac8db72c582817d863c88cae1ae0a1e90"
+A = "aee9452f84f7c0d8e9968096660c258853b4c0bc"
+
+# Frozen #9 inputs. No expected counts or results are passed to the rehearsal.
+CASES = {
+    "chat.ready": ("reply", "通则"),
+    "chat.loading": ("loading", "通则"),
+    "chat.empty": ("empty", "通则"),
+    "chat.offline": ("offline", "通则"),
+    "chat.denied": ("denied", "无许可"),
+    "chat.not-sent": ("not-sent", "申请失败"),
+    "chat.unknown": ("lost", "丢回执"),
+    "chat.revoked": ("revoked", "失权"),
+    "chat.expired": ("expired", "失权"),
+    "chat.accepted": ("accepted", "单写"),
+}
+REFS = {
+    "无许可": "no_grant_and_manual_report_never_reach_service",
+    "申请失败": "failed_acquire_is_final_and_releases_writer_only_for_fresh_grant",
+    "丢回执": "lost_receipt_reopens_unknown_and_only_reads_original_attempt",
+    "失权": "no_lookup_without_live_read_scope",
+    "单写": "once_only_and_single_writer",
+}
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def rehearse(fixture):
+    """Count effects at the simulated recipient. No IPC or native connection."""
+    sent, reads = [], []
+    original = ("W", "A", "a7", "T", "原稿")
+    if fixture in {"loading", "empty", "offline", "denied"}:
+        state = "blocked"
+    elif fixture == "not-sent":
+        state = "not-sent"  # instance unavailable before the transport
+    else:
+        sent.append(original)
+        state = {"reply": "reply", "accepted": "accepted"}.get(fixture, "unknown")
+    if state == "unknown":
+        now = 20 if fixture == "expired" else 19
+        visible = fixture != "revoked" and now < 20
+        # Two deliberate actions. Duplicate delivery of Q1 and a late Q3 are probes.
+        seen = set()
+        for click, match in [("Q1", False), ("Q1", True), ("Q2", True), ("Q3", True)]:
+            if not visible or state != "unknown" or click in seen:
+                continue
+            seen.add(click)
+            reads.append(sent[0])
+            if match:
+                state = "accepted"
+        require(all(item is original for item in reads), "核对串线")
+        if fixture == "lost":
+            require(seen == {"Q1", "Q2"}, "重复核对或错误受理")
+    return str(len(sent)), str(len(reads)), state
+
+
+def switch_back():
+    """Probe two independent decisions: apply a catalog vs attach a receipt."""
+    # Same display name and thread number, distinct scope. Minute 5 is expiry.
+    first = ("W", "A", "a7", 1)
+    other = ("W", "B", "a7", 2)
+    active = ("W", "A", "a7", 3)
+    catalogs = [
+        (first, "m7", 5, True),
+        (other, "m7", 5, True),
+        (active, "m7", 5, False),
+        (active, "m7", 4, True),
+        (active, "m9", 5, True),
+    ]
+
+    def available(now):
+        return [model for scope, model, expiry, allowed in catalogs
+                if scope == active and now < expiry and allowed]
+
+    require(available(4) == ["m9"] and available(5) == [], "目录错用、撤权或到期")
+    # A receipt remains bound to the frozen original, never to the active selection.
+    original = ("W", "A", "a7", "T1", "B")
+    wrong = [
+        ("W", "B", "a7", "T1", "B"),
+        ("W", "A", "a7", "T2", "B"),
+        ("W", "A", "a7", "T1", "C"),
+    ]
+    before = {"M1": "unknown", "M2": "unknown", "稿": ("新文字", 0, 2, "backward")}
+
+    def receive(events):
+        view = before.copy()
+        for identity, receipt in events:
+            if identity == original and receipt.strip():
+                view["M1"] = "accepted"
+        return view
+
+    ignored = [(item, "回执") for item in wrong] + [(original, " ")]
+    require(receive(ignored) == before, "错认其他环境、尝试、版本或空回执")
+    late = [(original, "回执")] * 2 + ignored
+    require(receive(late) == dict(before, M1="accepted"), "迟到回执覆盖现场或状态倒退")
+    print("同一对话 A → B → A 的目录和回执检查通过")
+
+
+def matrix(markdown):
+    rows = []
+    for line in markdown.splitlines():
+        if not line.startswith("|"):
+            continue
+        fields = [s.strip() for s in line.split("|")[1:-1]]
+        if fields[0] == "ID":
+            require(len(fields) == 12, "表头")
+            continue
+        if fields[0] != "---" and (len(fields) == 12 or fields[0].startswith("chat.")):
+            rows.append(fields)
+    return rows
+
+
+def check(rows):
+    found = {}
+    for row in rows:
+        require(len(row) == 12 and all(row), "缺列或空值")
+        key = row[0]
+        require(key in CASES, "未知 ID " + key)
+        require(key not in found, "重复 ID " + key)
+        fixture, ref = CASES[key]
+        require(row[9] == ref, "依据错配 " + key)
+        require(row[10:] == ["—", "—"], "无接口或联调证据 " + key)
+        observed = rehearse(fixture)
+        require(tuple(row[6:9]) == observed, f"{key} 计数或结果应为 {observed}")
+        found[key] = observed
+    require(found.keys() == CASES.keys(), f"遗漏 {sorted(CASES.keys() - found.keys())}")
+    return found
+
+
+def negative(rows):
+    def change(key, column, value):
+        copy = [row[:] for row in rows]
+        next(row for row in copy if row[0] == key)[column] = value
+        return copy
+
+    probes = {
+        "遗漏": rows[:-1],
+        "重复": rows + [rows[0]],
+        "替换": change("chat.ready", 0, "chat.other"),
+        "缺禁止项": change("chat.ready", 5, ""),
+        "未发误计": change("chat.not-sent", 6, "1"),
+        "撤权仍查": change("chat.revoked", 7, "1"),
+        "过期仍查": change("chat.expired", 7, "1"),
+        "少查": change("chat.unknown", 7, "1"),
+        "重发": change("chat.unknown", 6, "2"),
+        "冒充完成": change("chat.accepted", 8, "completed"),
+        "错误依据": change("chat.loading", 9, "单写"),
+        "虚构接口": change("chat.ready", 10, "send"),
+        "虚构实接": change("chat.ready", 11, "已实接"),
+    }
+    for name, bad in probes.items():
+        try:
+            check(bad)
+        except ValueError:
+            continue
+        raise ValueError("漏报反例 " + name)
+    print(f"拒绝 {len(probes)} 个反例")
+
+
+def sources(found, markdown):
+    def show(sha, path):
+        # Never fetch a missing object in a partial clone.
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "show", f"{sha}:{path}"],
+            cwd=HERE, encoding="utf-8",
+            env=dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL=""),
+        )
+
+    prefix = "engineering/p0/D/"
+    js = show(D, prefix + "collab/chat.js")
+    registry, = json.loads(show(D, prefix + "collab/registry.json"))
+    notes = show(D, prefix + "COMPOSER-API.md")
+    api = show(A, "contracts/API.md")
+    execution = show(A, "core/src/execution.rs")
+    tests = show(A, "core/src/boundary.rs")
+    provider = registry["provider"]
+    require(registry["id"] == "chat" and provider["revision"] == A
+            and provider["feedback"] == "9-13-ui-contract-pilot rev 2"
+            and registry["api"] is None and registry["integration"] is None, "登记范围变化")
+    require(all(sha in (HERE / "CHECKS.md").read_text(encoding="utf-8")
+                for sha in (A, D)), "复跑记录版本不符")
+    commands = re.findall(r"^\| `([a-z_]+)` \|", api.split("## 数据结构")[0], re.M)
+    require(sorted(commands) == ["finish", "read", "save", "select_report"], "v1 命令不符")
+    for name in ("mock_approve", "dispatch", "reconcile"):
+        require(f"pub fn {name}(" in execution, "缺核心定位 " + name)
+    # Specific to the pinned literal layout. Fail on unfamiliar syntax; never eval JS.
+    aliases = dict(re.findall(r"const (\w+)='(\w+)'", js))
+    items = re.findall(r"\{id:'([^']+)',(.*?)expect:\{sends:(\d+),reads:(\d+),result:'([^']+)'\}\}", js, re.S)
+    require(len(items) == len(found) == js.count("{id:") and
+            {item[0] for item in items} == found.keys(), "#9 ID 集合不符")
+    for key, body, sends, reads, result in items:
+        fixture, ref = CASES[key]
+        require(key in notes and f"fixture:'{fixture}'" in body
+                and found[key] == (sends, reads, result), "来源不符 " + key)
+        pointer = re.search(r"reference:'?(\w+)", body)
+        name = pointer.group(1) if pointer else None
+        require(aliases.get(name, name) == REFS.get(ref), "指针不符 " + key)
+        if ref in REFS:
+            require(f"fn {REFS[ref]}(" in tests and REFS[ref] in markdown, "缺测试名 " + key)
+    print("固定来源 6 文件符合，未执行其他分支代码")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sources", action="store_true")
+    args = parser.parse_args()
+    try:
+        doc = (HERE / "SCENARIOS.md").read_text(encoding="utf-8")
+        cases = matrix(doc)
+        results = check(cases)
+        for case, (s, r, state) in results.items():
+            print(f"{case:16} {s}/{r} {state}")
+        negative(cases)
+        switch_back()
+        if args.sources:
+            sources(results, doc)
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"检查失败或来源未核对：{exc}")
