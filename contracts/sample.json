@@ -1,0 +1,60 @@
+{
+  "paper": "在相同维度下比较两组向量，点积越大，说明查询和键越接近。可是，当向量有了更多维度，分数也更容易落在远离零的位置。\n\n假设每一维都是相互独立、均值为零、方差为一的随机变量。两个向量的点积相当于将 d 个乘积相加。每个乘积的方差仍为一，和的方差就是 d。\n\n于是，分数的典型尺度随维度的平方根增长。若直接把它交给 softmax，少量较大的分数会分走大部分权重，其余位置的梯度就变得很小。\n\n                s = (q · k) / √d\n\n将点积除以 √d，方差会回到一附近。这个系数只取决于键的维数，不随句子中词的个数变化。\n\n例如，维度从 64 增到 256 时，未经缩放的标准差从 8 增到 16。分别除以 8 和 16 后，两组分数又回到相似的尺度。\n\n这个推导有一个条件。若不同维度之间存在显著相关性，和的方差还要计入协方差。缩放仍可使用，但不能仅凭维数断言结果的方差恰好为一。\n\n再看一个极端的情形。如果所有维度重复同一个数，相加就相当于乘以 d。此时除以平方根后，分数的标准差仍会随维数增长。\n\n回到学习得到的向量，我们可以把缩放前后的分数分别画成直方图，再观察注意力权重是否过早集中到单个位置。",
+  "scene": {
+    "material": "paper:scale",
+    "version": "1",
+    "paper": { "start": 0, "end": 0, "direction": "none", "scroll": 0 },
+    "draft": "如果不除以根号，维度越大，",
+    "note": { "start": 13, "end": 13, "direction": "none", "scroll": 0 },
+    "focus": "paper"
+  },
+  "reports": [
+    {
+      "source": "manual",
+      "account": "sample",
+      "event": "design-c",
+      "target": "WK-42",
+      "version": "C",
+      "time": "2026-12-21 16:20",
+      "title": "回车应该发送吗？",
+      "evidence": "对照稿 C · 方案一按回车发送，方案二按 ⌘ + 回车发送。前端建议采用方案一，减少一次按键。尚未验证系统输入法。",
+      "attempt": null
+    },
+    {
+      "source": "manual",
+      "account": "sample",
+      "event": "ime-c",
+      "target": "WK-43",
+      "version": "C",
+      "time": "2026-12-21 16:35",
+      "title": "组字期间保留回车",
+      "evidence": "合成组字事件里，回车用于确认候选。建议采用方案二，避免误发。",
+      "attempt": null
+    },
+    {
+      "source": "manual",
+      "account": "sample",
+      "event": "test-b",
+      "target": "WK-42",
+      "version": "B",
+      "time": "2026-12-21 17:05",
+      "title": "迟到的测试",
+      "evidence": "B 版回归通过，未覆盖 C。",
+      "attempt": null
+    }
+  ],
+  "request": {
+    "id": "check-1",
+    "target": "WK-42",
+    "version": "C",
+    "intent": "recheck",
+    "source": "mock",
+    "account": "sample",
+    "profile": "isolated",
+    "thread": "thread-1",
+    "scope": "snapshot:C",
+    "tool": "inspect",
+    "destination": "local",
+    "budget": 1
+  }
+}
