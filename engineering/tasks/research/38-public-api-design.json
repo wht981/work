@@ -10,8 +10,8 @@
     "design/api/v0.1/"
   ],
   "depends": [],
-  "evidence": "总览 design/api/v0.1/README.md，既有 AGENT-RESEARCH.md 见 Bot 与执行环境对照。本轮 CHAT-AND-ATTENTION.md 研究混合意图、人机并发、上下文与人的注意力。文内 Python 合成 200 条动态，10 条待判断引用归 3 组。去掉版本、权限、分组范围或分组版本，或把建议直接写成决定，5 次变异均触发断言。规范 c7162f7。git work test 52 Python + 2 Node、backend、quality 通过。python3 -I -B design/api/v0.1/checks/check.py --sources 核对 14 模块、17 组对象、10 情景、13 反例、切回及固定 6 文件。",
-  "risks": "合成样例预填意图、来源和决定，无法证明语义分类、模型隔离、真实并发、人的接续效率或通知策略。未接真实账户、原生客户端或运行模型。未独立审查、本人验收。",
-  "next": "先看 CHAT-AND-ATTENTION.md 的 #38 打岔场景和误判补救。记录用户希望引入长期 Bot、Director 可由其特化。待评审哪些请求允许静默关联、哪些变更需明确目标、如何保留人的接续点。#25 仍延期，38-9-same-chat-route 保持非阻塞。",
-  "compatibility": "本轮只增加研究和文内独立示例，普通 Chat 与长期 Bot 的方向不改变生产契约、共同用语、存储和 IPC。实际落地须另评 ADR、兼容与恢复。"
+  "evidence": "design/api/v0.1/README.md 总图和三个入口，OBJECTS.md 数量关系及并行样例，CATALOG.md 14 模块。规范 c7162f7。check.py 与 --sources 核对 19 组对象、九行分工、10 情景、13 反例、切回及 6 个固定文件。另拒绝 3 个目录与 7 个关系变异。Mermaid 静默渲染两图，分别 8 节点 11 边、13 节点 14 边。git work test、backend、quality 通过，详见 CHECKS.md。",
+  "risks": "候选关系和样例不代表实际接口。未实测 Bot 记忆隔离、授权、并发写入、Director 协调、真实厂商或 UI 联调，未做独立审查和本人验收。",
+  "next": "先按 OBJECTS.md 的 #38 样例核对只指定工作 Chat、指名 Bot、换任与旧回执。Chat、Task 和 Director 三入口均保留，默认入口留给产品交互设计。07 暂按分工和约定组织，长期委托是否另设资源留待验证。#25 仍延期，38-9-same-chat-route 保持非阻塞。",
+  "compatibility": "仅更新 P1 候选关系、接口目录、分领域说明和离线检查。不改变共同用语、正式契约、存储或桌面 IPC v1。历史关联不推断分工或许可，旧端不能确认时保留未知。"
 }

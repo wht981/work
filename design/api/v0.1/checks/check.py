@@ -169,6 +169,27 @@ def negative(rows):
     print(f"拒绝 {len(probes)} 个反例")
 
 
+def work_example(objects):
+    """Check the published #38 example from both ends, not a storage schema."""
+    sample = objects.partition("## 并行开发样例\n")[2].partition("**双向查。**")[0]
+    rows = [tuple(c.strip() for c in line.strip("|").split("|"))
+            for line in sample.splitlines() if line.startswith("| ")][2:]
+    require(len(rows) == 9 and all(len(r) == 5 and all(r) for r in rows),
+            "并行样例应有九行及五列")
+    links = [(c, t, kind, actor) for c, t, kind, actor, _ in rows]
+    require(("随问", "—", "无", "—") in links and ("—", "草案", "无", "—") in links,
+            "应能单独建立对话和任务")
+    require({(t, k) for c, t, k, _ in links if c == "设计"} ==
+            {("#38", "分工"), ("#9", "参考"), ("#13", "参考")}, "设计对话的参考被改成分工")
+    require({(c, k, a) for c, t, k, a in links if t == "#38"} ==
+            {("汇总", "参考", "—"), ("设计", "分工", "—"), ("复核", "分工", "R")},
+            "#38 的对话位置或承担者错误")
+    require({(c, t) for c, t, k, a in links if k == "分工" and a == "R"} ==
+            {("复核", "#38"), ("复核", "#9")}, "复核 Bot 的两项分工不全")
+    require(("—", "#13", "分工", "H") in links, "缺少未指定对话的分工")
+    require(all(a == "—" or k == "分工" for _, _, k, a in links), "参考不能指定承担者")
+
+
 def overview():
     """Cross-check module ownership without treating the proposal as production types."""
     readme, objects, catalog = [
@@ -194,6 +215,8 @@ def overview():
     require(keys == expected, "模块编号缺失、重复或错序")
     owners = re.findall(r"^\| (\d+) \|", objects, re.M)
     require(set(owners) == set(keys), "对象归属与目录不符")
+    work_example(objects)
+    print("并行样例通过，Chat、Task、Bot 三向查询及独立创建")
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
