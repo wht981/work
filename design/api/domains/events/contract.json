@@ -1,0 +1,226 @@
+{
+  "domain": "events",
+  "issue": 48,
+  "modules": [
+    14
+  ],
+  "baseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+  "exports": {
+    "Cursor": {
+      "kind": "object",
+      "fields": {"id": "id", "kind": "string", "expiresAt": "timestamp"}
+    },
+    "ViewQuery": {
+      "kind": "object",
+      "fields": {"id": "id", "entry": "string", "anchorId": "id", "scopeId": "id", "mode": "string", "term": "string?", "day": "string?", "zone": "string?", "limit": "integer"}
+    },
+    "ViewRow": {
+      "kind": "object",
+      "fields": {"id": "id", "sourceKind": "string", "sourceId": "id", "revision": "integer", "updatedAt": "timestamp", "summary": "string", "provenance": "id[]", "gaps": "string[]", "allowed": "string[]", "version": "string?", "sourceRevision": "integer"}
+    },
+    "ViewPage": {
+      "kind": "object",
+      "fields": {"queryId": "id", "asOf": "timestamp", "rowIds": "id[]", "pageCursorId": "id?", "changeCursorId": "id?"}
+    },
+    "ViewSubscription": {
+      "kind": "object",
+      "fields": {"id": "id", "queryId": "id", "state": "string", "expiresAt": "timestamp"},
+      "states": {
+        "live": "允许接收当前范围的变化",
+        "paused": "传递中断，等候补读",
+        "closed": "停止传递，旧订阅不可恢复"
+      }
+    },
+    "ViewChanged": {
+      "kind": "event",
+      "fields": {"id": "id", "rowId": "id", "sourceKind": "string", "sourceId": "id", "revision": "integer", "op": "string", "valueId": "id?", "sourceRevision": "integer"}
+    },
+    "ViewBatch": {
+      "kind": "object",
+      "fields": {"subscriptionId": "id", "fromCursorId": "id", "nextCursorId": "id", "asOf": "timestamp", "changeIds": "id[]", "more": "boolean"}
+    },
+    "QueryView": {
+      "kind": "action",
+      "fields": {"queryId": "id", "pageCursorId": "id?"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "SubscribeView": {
+      "kind": "action",
+      "fields": {"queryId": "id", "changeCursorId": "id", "requestId": "id"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "ReadViewChanges": {
+      "kind": "action",
+      "fields": {"subscriptionId": "id", "changeCursorId": "id"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "CancelView": {
+      "kind": "action",
+      "fields": {"subscriptionId": "id"},
+      "effect": "read",
+      "permission": "read"
+    },
+    "RebuildView": {
+      "kind": "action",
+      "fields": {"queryId": "id"},
+      "effect": "read",
+      "permission": "read"
+    }
+  },
+  "imports": {
+    "chat": {
+      "Chat": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer"}
+      },
+      "Message": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "chatId": "id"}
+      },
+      "ChatChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "chatId": "id"}
+      },
+      "MessageSaved": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "chatId": "id", "messageId": "id"}
+      }
+    },
+    "harness": {
+      "Harness": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer"}
+      },
+      "Session": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "chatId": "id", "harnessId": "id"}
+      },
+      "SessionAvailabilityChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "sessionId": "id"}
+      }
+    },
+    "execution": {
+      "Run": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "state": "string", "targetVersion": "string", "chatId": "id?", "messageId": "id?"}
+      },
+      "Receipt": {
+        "kind": "object",
+        "fields": {"id": "id", "runId": "id", "targetVersion": "string", "runRevision": "integer"}
+      },
+      "RunChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "runId": "id"}
+      },
+      "ReceiptRecorded": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "runId": "id", "receiptId": "id"}
+      },
+      "ToolReturnChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "runId": "id", "returnId": "id"}
+      },
+      "ExecutionGrantChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "grantId": "id"}
+      },
+      "ToolReturn": {
+        "kind": "object",
+        "fields": {"id": "id", "deliveryId": "id", "version": "string", "runId": "id", "reviewRunId": "id", "state": "string", "revision": "integer"}
+      }
+    },
+    "project": {
+      "Project": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer"}
+      },
+      "Task": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "phase": "string", "paused": "boolean"}
+      },
+      "TaskChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "taskId": "id"}
+      },
+      "TaskLinkChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "taskId": "id", "targetKind": "string", "targetId": "id", "changeId": "id"}
+      },
+      "TaskLink": {
+        "kind": "object",
+        "fields": {"taskId": "id", "targetKind": "string", "targetId": "id", "mark": "string", "revision": "integer"}
+      }
+    },
+    "coordination": {
+      "Bot": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer"}
+      },
+      "Director": {
+        "kind": "object",
+        "fields": {"userId": "id", "scopeRef": "id", "botId": "id?", "expiresAt": "timestamp?", "revision": "integer"}
+      },
+      "DirectorChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "userId": "id", "scopeRef": "id", "revision": "integer"}
+      },
+      "InvitationChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "proposalId": "id", "userId": "id", "revision": "integer"}
+      },
+      "CoordinationChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "proposalId": "id", "revision": "integer"}
+      }
+    },
+    "files": {
+      "Material": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "versionId": "id?", "sourceId": "id"}
+      },
+      "SourceChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "sourceId": "id"}
+      },
+      "MaterialVersionObserved": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "materialId": "id", "versionId": "id"}
+      }
+    },
+    "delivery": {
+      "Delivery": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "version": "string", "reportIds": "id[]", "runId": "id?", "taskIds": "id[]"}
+      },
+      "Decision": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "deliveryId": "id", "version": "string", "evidenceIds": "id[]", "action": "string"}
+      },
+      "DeliveryChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "deliveryId": "id", "version": "string"}
+      },
+      "DecisionRecorded": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "decisionId": "id", "deliveryId": "id", "version": "string"}
+      },
+      "EvidenceChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "revision": "integer", "deliveryId": "id", "reportId": "id", "evidenceId": "id?"}
+      },
+      "DecisionPoint": {
+        "kind": "object",
+        "fields": {"id": "id", "deliveryId": "id", "version": "string", "state": "string", "revision": "integer"}
+      },
+      "DecisionPointChanged": {
+        "kind": "event",
+        "fields": {"eventId": "id", "pointId": "id", "deliveryId": "id", "revision": "integer"}
+      }
+    }
+  },
+  "requires": []
+}
