@@ -10,7 +10,9 @@
 
 ## 当前进度与依赖
 
-[P0 父任务 #5](https://github.com/wht981/work/issues/5) 下的 A–F 和三个组件原型 G–I 为[汇总 #12](https://github.com/wht981/work/issues/12)提供证据。2026-12-22 本人确认[三项首版决定](decisions/0002-local-handoff.md)。建议在 #12 完成后进入 [P1-A #13](https://github.com/wht981/work/issues/13)，只做本地骨架。原型分别验收，下一次转阶段按[推进条件与工单索引](STAGES.md)重新核对。
+P1-A 已通过 #33 合入本地交接，仍待本人试用。P1-B 至 P1-J 按 #40 分域审查并保留候选性质。参见[原型、设计与产品的对照和归档](INTEGRATION.md)。#50 的预览与交付工具单独核对，界面等待逐项反馈。#23 的 Esc 仍待修复，#25 保持延期。P2 需本人明确同意。
+
+[P0 父任务 #5](https://github.com/wht981/work/issues/5) 下的 A–F 和三个组件原型 G–I 为[汇总 #12](https://github.com/wht981/work/issues/12)提供证据。2026-12-22 本人确认[三项首版决定](decisions/0002-local-handoff.md)。[P1-A #13](https://github.com/wht981/work/issues/13) 只做本地骨架。原型分别验收，下一次转阶段按[推进条件与工单索引](STAGES.md)重新核对。
 
 [首批任务书](FIRST-WAVE.md) · [工单流程](ISSUES.md) · [P2-A 界面 #14](https://github.com/wht981/work/issues/14) · [P2-B 记录 #15](https://github.com/wht981/work/issues/15) · [P2-C 协议 #16](https://github.com/wht981/work/issues/16) · [P2-D 进程池 #26](https://github.com/wht981/work/issues/26) · [P3-A 集成 #17](https://github.com/wht981/work/issues/17)
 

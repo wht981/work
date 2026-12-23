@@ -15,7 +15,7 @@ from guard import ancestor, exists, git, require, value
 
 HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "reference-transaction")
 ALIAS = '!python3 -EsB "$(git rev-parse --git-common-dir)/work-policy/current/tools/git_guard/sync.py"'
-TOOLS = {"api": "git_guard/api_domains.py", "backend": "git_guard/backend.py", "relay": "git_guard/relay.py", "guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
+TOOLS = {"delivery": "git_guard/delivery.py", "api": "git_guard/api_domains.py", "backend": "git_guard/backend.py", "relay": "git_guard/relay.py", "guard": "git_guard/guard.py", "lifecycle": "git_guard/lifecycle.py",
          "quality": "git_guard/quality.py", "issues": "git_guard/issues.py",
          "quiet": "quiet/run.py", "ego": "quiet/ego.py"}
 DOCS = ("engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/ARCHITECTURE.md", "engineering/decisions/0007-backend-boundaries.md",
@@ -24,7 +24,7 @@ DOCS = ("engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering
         "engineering/REVIEW.md", "engineering/RELEASE.md", "engineering/FIRST-WAVE.md")
 SUPPORT = ("README.md", "design/", "engineering/", ".codex/hooks.json",
            ".github/main-ruleset.json", ".github/workflows/git-policy.yml")
-DEPENDENCIES = ("git_guard/test_api_domains.py", "git_guard/test_backend.py", "git_guard/test_relay.py", "git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
+DEPENDENCIES = ("git_guard/test_delivery.py", "git_guard/test_api_domains.py", "git_guard/test_backend.py", "git_guard/test_relay.py", "git_guard/quiet.py", "git_guard/sync.py", "git_guard/review.py",
                 "git_guard/quiet-cases.json", "git_guard/test_guard.py", "git_guard/test_quiet.py",
                 "git_guard/test_lifecycle.py", "git_guard/test_issues.py", "quiet/runtime.test.cjs",
                 "quiet/electron.cjs", "quiet/probe.cjs", "quiet/web.cjs")
@@ -329,9 +329,14 @@ def with_inbox(context):
     # A broken inbox must not discard the verified policy or expose arbitrary text.
     try:
         from relay import prompt
-        return context + prompt()
+        context += prompt()
     except (Exception, SystemExit):
         return context + "\n协作收件箱异常，先用 git work relay inbox 排查，暂停放行。"
+    try:
+        from delivery import prompt as delivery_prompt
+        return context + delivery_prompt()
+    except (Exception, SystemExit):
+        return context + "\n原型版本检查异常，用 git work delivery 核对。"
 
 
 def main(action="sync", *args):
