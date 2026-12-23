@@ -6,7 +6,7 @@
 
 ## 每轮先定位自己的身份
 
-Kimi 的 UserPromptSubmit 钩子返回主线规范、待办摘要和 `WORK_KIMI_ID=kimi:…`。只使用当前聊天自己的代号，作为每次 shell 调用的环境变量。终端之间不一定继承环境。没有钩子时先运行 `git work sync`。新聊天首次可执行 `git work relay kimi-id` 生成本地代号，在同一聊天内沿用并手动查收。不得把代号提交、从其他聊天复制、在丢失后用新代号覆盖原绑定，或借用 CODEX_THREAD_ID。恢复时未能确认原身份就暂停写入。主规划角色仍由已登记的 Codex 聊天承担。
+Kimi 的 UserPromptSubmit 钩子返回主线规范、待办摘要和 `WORK_KIMI_ID=kimi:…`。只使用当前聊天自己的代号，作为每次 shell 调用的环境变量。终端之间不一定继承环境。没有钩子时先运行 `git work sync`。新聊天首次可执行 `git work relay kimi-id` 生成本地代号，在同一聊天内沿用并手动查收。不得把代号提交、从其他聊天复制、在丢失后用新代号覆盖原绑定，或借用 CODEX_THREAD_ID。恢复时未能确认原身份就暂停写入。本地交接和提交都会核对绑定，缺少原身份时保留现场并暂停。主规划角色仍由已登记的 Codex 聊天承担。
 
 ## 领取示例
 
@@ -40,7 +40,7 @@ git work relay kimi-start 64
 ```toml
 [[hooks]]
 event = "UserPromptSubmit"
-command = "/usr/bin/python3 -EsB /Users/hotan/Repositories/work/.git/work-policy/current/tools/git_guard/kimi.py"
+command = 'case "$PWD" in /Users/hotan/Repositories/work|/Users/hotan/.codex/worktrees/*/work) if test -f "/Users/hotan/Repositories/work/.git/work-policy/current/tools/git_guard/kimi.py"; then /usr/bin/python3 -EsB "/Users/hotan/Repositories/work/.git/work-policy/current/tools/git_guard/kimi.py"; fi ;; esac'
 timeout = 20
 ```
 

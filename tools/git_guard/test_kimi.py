@@ -17,6 +17,16 @@ K = 'kimi:' + '1' * 64
 
 
 class Boundaries(unittest.TestCase):
+    def test_pending_before_old_receipts(self):
+        old = dict(action='pass', level='block', thread=K, issue=64, id='old', token='read')
+        rows = [old] * 12 + [dict(old, action='report', id='urgent')]
+        with patch.object(relay, 'messages', return_value=rows):
+            data = dict(cases={k:dict(target='test/64-api-chat-fixtures') for k in ('old','urgent')},
+                        routes={}, sent={})
+            inbox = relay.inbox(data, 'test/64-api-chat-fixtures', None)
+            self.assertEqual(inbox[0]['id'], 'urgent')
+            self.assertNotIn(K, str(inbox))
+
     def test_scope(self):
         for branch, scopes in guard.SCOPES.items():
             if 63 <= guard.number(branch) <= 74:
@@ -68,6 +78,32 @@ class KimiFlow(unittest.TestCase):
     run_cmd = test_guard.GitPolicy.run_cmd
     git = test_guard.GitPolicy.git
     guard = test_guard.GitPolicy.guard
+
+    def test_handoff_and_commit_require_original_chat(self):
+        with patch.dict(os.environ):
+            os.environ.pop('CODEX_THREAD_ID', None)
+            os.environ.pop('WORK_KIMI_ID', None)
+            test_guard.GitPolicy.setUp(self)
+        branch = 'test/64-api-chat-fixtures'
+        self.git('switch', '-c', branch)
+        self.env['WORK_KIMI_ID'] = K
+        self.git('work', 'lifecycle', 'start', '--offline', '--owner', 'author',
+                 '--goal', 'mock', '--acceptance', 'sample')
+        path = self.repo / 'engineering/tasks' / (branch + '.json')
+        before = path.read_bytes()
+        finish = ('work', 'lifecycle', 'finish', '--evidence', 'tested', '--risks', 'simulated', '--next', 'review')
+        commit = ('commit', '-m', 'test: fixture')
+        self.git('add', '--', str(path))
+        for wrong in ('kimi:' + '2'*64, ''):
+            self.env['WORK_KIMI_ID'] = wrong
+            self.git(*finish, error='归属')
+            self.assertEqual(path.read_bytes(), before)
+            self.git(*commit, error='归属')
+        self.env['WORK_KIMI_ID'] = K
+        self.git(*finish)
+        self.git('add', '--', str(path))
+        self.git(*commit)
+        self.assertIn('Refs #64', self.git('log', '-1', '--format=%B'))
 
     def test_claim_hook_and_receipt(self):
         with patch.dict(os.environ):

@@ -28,7 +28,7 @@
     "6f4c1ce440f2f617933d48dcc9e4feceb0d8bfab"
   ],
   "authorization": "本人要求创建 API 实现 Epic、清理设计工单、更新计划与依赖、适配 Kimi 规范和自动化并经 CI 合入。仅协作机制和开发计划。",
-  "evidence": "已核对 #62 的 12 个子项、44 条真实依赖、#40 与九份设计待验收状态。候选 Python 64 项、Node 2 项、更新后的 relay 与 Kimi 10 项、双版 quality、backend、api --complete 8/8 通过。临时克隆模拟 gh 和宿主输入，两 Kimi 身份与 Codex 往返，拒绝错签与重领。",
-  "risks": "未调用真实模型，未验证桌面实际会话注入或空闲唤醒。跨克隆不共享台账。#50 持有 DELIVERY.md，以 STAGES 和 BACKEND-PLAN 接入独立实施计划。",
-  "next": "独立复核，CI 通过后按授权合入，核验主线和三张 ready 工单。按 KIMI.md 在本克隆配置钩子并用合成事件核验。#13 仍待本人验收。"
+  "evidence": "GitHub #62 已读回 12 子项和 44 条依赖，#40 和九份设计待验收。主线 59+2、初版候选 64+2、relay 与 Kimi 定向回归 10 项通过。785e379 审查发现错身份仍可交接及提交，返工后 7 项 Kimi 测试含原身份正例、错身份及缺身份拒绝、摘要阻塞优先、模拟 gh 和跨客户端复验通过。双版 quality、backend、api --complete 8/8 通过。",
+  "risks": "未调用真实模型，未验证宿主真实会话和空闲唤醒。跨克隆不共享台账。#50 持有 DELIVERY.md，STAGES 和 BACKEND-PLAN 接入独立实施计划。",
+  "next": "按最新 HEAD 独立复验，CI 通过后合入并检查主线和首批三项状态。按 KIMI.md 在本克隆配置本机钩子，合成事件核验。#13 仍待本人验收。"
 }

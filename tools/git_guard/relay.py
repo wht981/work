@@ -105,6 +105,17 @@ def register(task):
     check_registration(task, save=True)
 
 
+def check_writer(task):
+    """Local finish and pre-commit only. CI inspects commits without the ledger."""
+    thread = identity()
+    with ledger() as data:
+        route = data['routes'].get(str(task['issue']), {})
+        if (KIMI.fullmatch(thread) or KIMI.fullmatch(route.get('thread', ''))
+                or task['owner'] == f"kimi-{task['issue']}"):
+            require(route == dict(thread=thread, branch=task['branch']) and thread,
+                    '当前聊天与任务归属不符，暂停交接及提交')
+
+
 def head(branch):
     return value('rev-parse', '--verify', 'refs/heads/' + branch)
 
@@ -204,11 +215,14 @@ def inbox(data, branch, thread):
     rows = []
     for m in messages(data):
         if m['issue'] in issues and (m['action'] not in ('pass', 'agree', 'accept') or m['token'] not in data['sent']):
+            # A different caller inspecting a task does not need its Kimi identity.
+            if KIMI.fullmatch(m.get('thread') or ''):
+                m = {k: v for k, v in m.items() if k != 'thread'}
             rows.append(m)
         owner = number(data['cases'][m['id']]['target'])
         if m['action'] == 'accept' and owner in issues:
             rows.append(dict(id=m['id'], issue=owner, action='pending', level=m['level'], rev=m['rev'], head=m['head']))
-    return rows
+    return sorted(rows, key=lambda m: (m['action'] in ('pass', 'agree'), m['level'] != 'block'))
 
 
 def prompt():
