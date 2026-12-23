@@ -192,6 +192,25 @@ class Lifecycle(unittest.TestCase):
         advance(t, "cancel", "no longer needed")
         self.assertEqual(t["phase"], "cancelled")
 
+    def test_cancelled_return_requires_reopen(self):
+        t = dict(phase="pending", paused=False, archived=True, version=None)
+        advance(t, "start", "accepted")
+        advance(t, "submit", "C")
+        advance(t, "return", ("38", "C", "returned"))
+        advance(t, "cancel", "no longer needed")
+        self.assertEqual(t["phase"], "cancelled")
+        cancelled = t.copy()
+        with self.assertRaisesRegex(Failure, "^invalid$"):
+            advance(t, "start", "accepted")
+        self.assertEqual(t, cancelled)
+
+        advance(t, "reopen")
+        self.assertEqual(t, dict(phase="pending", paused=False, archived=True, version=None))
+        with self.assertRaisesRegex(Failure, "^basis$"):
+            advance(t, "start")
+        advance(t, "start", "accepted")
+        self.assertEqual(t["phase"], "active")
+
     def test_project_links_and_revocation(self):
         project = {"revision": 1, "links": set()}
         catalog = {("Source", "s"): (2, "available"), ("Chat", "c"): (4, "active"),

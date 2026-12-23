@@ -142,12 +142,13 @@ def advance(task, intent, basis=None):
         require(basis, "basis")
         task.update(phase="cancelled", paused=False)
     elif intent == "reopen" and phase in ("cancelled", "completed"):
-        task.update(phase="pending", version=None)
+        task.update(phase="pending", version=None, paused=False)
+        task.pop("returned", None)
     elif intent in ("pause", "resume") and phase in ("pending", "active", "review"):
         task["paused"] = intent == "pause"
     elif task["paused"]:
         raise Failure("paused")
-    elif intent == "start" and (phase == "pending" or task.get("returned")):
+    elif intent == "start" and (phase == "pending" or (phase == "review" and task.get("returned"))):
         require(basis == "accepted", "basis")
         task.update(phase="active", version=None)
         task.pop("returned", None)
