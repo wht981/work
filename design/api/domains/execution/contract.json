@@ -250,7 +250,7 @@
     "chat": {
       "Chat": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "revision": "integer", "targetRevision": "integer"}
       },
       "Message": {
         "kind": "object",
@@ -260,17 +260,31 @@
     "harness": {
       "Harness": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "sourceId": "id", "accountId": "id", "profileId": "id", "revision": "integer"}
+      },
+      "SessionRoute": {
+        "kind": "object",
+        "fields": {"id": "id", "chatId": "id", "harnessId": "id", "sessionId": "id?", "mode": "string", "capabilitiesId": "id", "selection": "integer"}
+      },
+      "HarnessCapabilities": {
+        "kind": "object",
+        "fields": {"id": "id", "revision": "integer", "expiresAt": "timestamp", "actions": "string[]", "complete": "boolean"}
       },
       "Session": {
         "kind": "object",
-        "fields": {"id": "id", "chatId": "id", "harnessId": "id", "revision": "integer"}
+        "fields": {"id": "id", "chatId": "id", "harnessId": "id", "revision": "integer", "state": "string"},
+        "states": {"bound": "已核实唯一归属"}
       }
     },
     "coordination": {
+      "CoordinationStep": {
+        "kind": "object",
+        "fields": {"id": "id", "proposalId": "id", "inputRefs": "id[]", "returnScopeRef": "id", "expiresAt": "timestamp"}
+      },
       "Bot": {
         "kind": "object",
-        "fields": {"id": "id"}
+        "fields": {"id": "id", "configVersion": "integer", "state": "string"},
+        "states": {"enabled": "可按权限选择"}
       }
     },
     "delivery": {
