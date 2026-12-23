@@ -12,8 +12,8 @@
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
   ],
-  "evidence": "入口 design/api/domains/project/README.md，设计与用例 4b1b6e2cf4273b7e229699581d17d2593b207478。规范离线快照 d34c291，另经 ls-remote 核实 main 同版。只读 #38 9560bc3a 和 #13 aee9452f 的 IPC 文档。python3 -B design/api/domains/project/check.py 13 项通过，覆盖十对关系、双向转移、旧修订与中断、撤权、依赖、版本和移除，模拟外调 0，六类计数正对照各 1。git work api、backend、quality、test（59 Python + 2 Node）通过。api --peers 8/8 静态通过，C bc616a45、D c62c0fb0、E 61e87e1f、G 050e027c、H b1546454、I 4bae1145、J d78fb351。已按 050e027c 独立复验 #45 的 Checks.test_project_membership 与本域成员越界用例，relay 44-45-project-membership 记 pass。",
-  "risks": "仅候选与内存合成样例。无根应用检查、真实账户、持久化、UI、跨域事务、外部执行或真实并发验证。未独立审查及本人验收。relay 44-47-task-version 和 44-48-link-removal 是非阻塞建议，复验状态以 relay 对应 SHA 为准。",
-  "next": "从 README 两条路径复跑，检查解绑留存历史、转责不扩权和撤权不泄露。按 inbox 对照 #47 版本与适用对象及 #48 缺标记重读，目标更新后按完整 SHA 复验。重跑 api --peers、guard range 和 gate。候选字段、原子转移与删除保留边界待评审。#25 延期，不推进 P2。",
-  "compatibility": "不改正式契约、存储或 IPC v1 四命令。未知标记、缺能力或权限不明时只读，不能推断解除或默认授权。后续若获准先兼容核心再迁移消费者，保留修订、未知记录和去重依据。"
+  "evidence": "入口 design/api/domains/project/README.md。#38 9560bc3a 候选。本轮规范离线快照 7baac520，另经 ls-remote 核实 main 同版。50-44-cancelled-restart 修复 be8e9890ce8f91acfebf8e8c4f10f5f61f9682d5。隔离运行同一新回归，151ec53 取消后直接启动未拒绝，修复后拒绝，状态不变。原 review 退回可接手。显式重开清除旧退回与版本，保留归档，须有新依据。python3 -B design/api/domains/project/check.py 14 项通过，另验 80 组状态组合。git work api、api --peers 8/8、backend、quality、test（59 Python + 2 Node）、guard range 通过。#45 49f855c7、#47 8a5bda42、#48 9de8222a 的专题复验已按 SHA 登记。",
+  "risks": "仅本域候选内存样例，未实测产品、持久化、UI、跨进程或真实执行，根应用检查未运行。50-44-cancelled-restart 仍须原提出方按最终 HEAD 独立复验。未获本人验收。",
+  "next": "请 #50 在最终 HEAD 运行 python3 -B design/api/domains/project/check.py Lifecycle.test_cancelled_return_requires_reopen Lifecycle.test_pause_archive_return_and_version，核对取消不得跳过重开和普通退回可重新接手，按 relay 签回复验结论。再查 gate。#25 延期，不推进 P2。",
+  "compatibility": "仅收紧合成 advance 示例遵循原 README。未改清单、正式契约、存储或 IPC v1。旧退回标记仅在 review 有效，重开不沿用旧依据。"
 }
