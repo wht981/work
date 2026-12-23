@@ -10,6 +10,8 @@ Issue 记录目标、阻塞、本人反馈和验收。分支的任务 JSON 保�
 
 大型目标作为 type:epic，按独立验收单元建子 Issue。父子关系用于聚合，只有确实无法推进时才设置 GitHub 的 Blocked by。前置代码合入后另用 start 的 --depends 指明实际主线 SHA。不要把未完成的可选接入设成整条路径的阻塞。
 
+[实现 Epic 与设计工单](API-IMPLEMENTATION.md)分别验收。完整候选以部分交付合入后，汇总方核对独立审查和版本，将待本人验收的设计标为 acceptance。不要按 ready 误领已经交付的候选稿。Kimi 在同一克隆用[专属入口](KIMI.md)调用相同的领取检查。
+
 ## 领取和接续
 
 1. 在 [首批任务书](FIRST-WAVE.md) 或 [开发计划](DELIVERY.md) 找到所负责的 Issue。执行 `git work issues 6` 查看工单和阻塞，再读工单正文与评论。先检查活跃任务和开放 PR。

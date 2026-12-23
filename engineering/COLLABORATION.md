@@ -19,6 +19,10 @@ git work relay reply 11-13-acquire 2 pass "$fixed_sha" '隔离副本重开，首
 
 重复提交相同事件不重复入账。版本冲突先查历史。目标全部阻塞项通过才可生成 `git work relay gate` 回执。允许继续提交修复与推送已获准的草稿。出现新阻塞时，已授权的工单负责人同步 `changes-requested` 并保持草稿。核实本人授权、解决阻塞且复验通过后再恢复 `in-review`，勿覆盖其他人工状态。已通过的远程检查不会因本地变化自行失效。
 
+## Kimi 与 Codex 同克隆协作
+
+按 [Kimi 入口](KIMI.md) 使用单独命名的聊天代号。Kimi 在每次新输入或手动同步时查收，不走 Codex 发送队列。`relay due` 只供桌面协调端，核对所有客户端未结事项仍用 `relay list` 和每个任务的 `gate`。双方共享问题、修复、退回和原方复验规则。不同克隆、离线聊天或错误绑定不得标为送达。
+
 ## 自动提醒与故障处理
 
 - 新任务由 `lifecycle start` 在有 `CODEX_THREAD_ID` 时登记。已有聊天可在本任务工作树用 `git work relay bind 13 "$CODEX_THREAD_ID"` 登记自身。主规划聊天在 main 核对实际任务和聊天后可补登记，编号 0 代表主规划聊天。不要按标题猜测收件人。一个人或同一聊天不能代替另一方复验。

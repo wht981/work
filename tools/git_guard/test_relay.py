@@ -16,7 +16,7 @@ class Relay(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_', 'CODEX_'))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_', 'CODEX_', 'WORK_KIMI_'))}
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
         self.src, self.dst = 'test/77-check', 'feature/13-app'
         self.a, self.b = 'a'*40, 'b'*40

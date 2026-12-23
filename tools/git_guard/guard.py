@@ -15,6 +15,18 @@ P0 = dict(zip(("p0/6-a-desktop", "p0/7-b-records", "p0/8-c-codex", "p0/9-d-exper
 SCOPES = {branch: (f"engineering/p0/{letter}/",) for branch, letter in P0.items()}
 SCOPES.update({branch: (api.ROOT + domain + "/",) for branch, domain in api.BRANCHES.items()})
 SCOPES.update({
+    "integration/63-api-contracts": ("contracts/", "engineering/decisions/",),
+    "test/64-api-chat-fixtures": ("tools/api-fixtures/chat/",),
+    "test/65-api-event-fixtures": ("tools/api-fixtures/events/",),
+    "feature/66-api-chat": ("core/src/chat/",),
+    "feature/67-api-project": ("core/src/project/",),
+    "feature/68-api-files": ("core/src/materials/",),
+    "feature/69-api-harness": ("core/src/harness/",),
+    "feature/70-api-execution": ("core/src/dispatch/",),
+    "feature/71-api-coordination": ("core/src/coordination/",),
+    "feature/72-api-delivery": ("core/src/delivery/",),
+    "feature/73-api-events": ("core/src/events/",),
+    "integration/74-api-compose": ("core/", "contracts/", "tools/api-fixtures/", "engineering/decisions/",),
     "feature/14-return-to-reading": ("ui/",),
     "feature/15-evidence-and-decisions": ("core/",),
     "integration/16-codex-read-only": ("adapters/codex/",),
