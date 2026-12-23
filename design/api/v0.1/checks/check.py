@@ -393,6 +393,74 @@ def message_runs():
     print(f"消息与派发检查通过，{len(rows)} 步，{len(registered)} 次尝试，{len(sent)} 次模拟派发")
 
 
+def coordination_examples():
+    """Each case starts with a submitted draft. No model, Git or native process."""
+    doc = (HERE / "COORDINATION.md").read_text(encoding="utf-8")
+    table = doc.partition("## 离线推演")[2]
+    rows = [tuple(c.strip() for c in line.strip("|").split("|"))
+            for line in table.splitlines() if line.startswith("| ")][2:]
+    cases = {(p, "正常"): {} for p in "BCD"}
+    cases.update({
+        ("B", "只有回复文字"): {"tool": False},
+        ("B", "伪造发起方"): {"claimed": "other"},
+        ("C", "还没有稿件版本"): {"version": None},
+        ("D", "许可撤回"): {"allowed": False},
+        ("B", "委托达到深度上限"): {"remaining": 0},
+        ("C", "预算不足"): {"budget": 0},
+        ("B", "重放相同工具提议"): {"repeat": True},
+        ("D", "重放同一步骤"): {"repeat": True},
+        ("C", "登记后申请实例失败"): {"acquired": False},
+        ("B", "断线后重放提议"): {"lost": True, "repeat": True},
+    })
+    require(len(rows) == len(cases) and all(len(r) == 6 for r in rows)
+            and {r[:2] for r in rows} == cases.keys(), "跨环境案例缺失或重复")
+
+    def simulate(path, *, tool=True, claimed=None, version="v2", allowed=True,
+                 remaining=1, budget=1, acquired=True, lost=False, repeat=False):
+        draft, review = path + "1", path + "2"
+        director = "C0" if path == "C" else None
+        parents = {director: None} if director else {}
+        parents[draft] = director
+        source = {"B": draft, "C": director, "D": None}[path]
+        submitted, sent, native = {}, list(parents), {}
+        key = (source, "tool-call-1") if source else ("flow-1", "step-2")
+
+        def propose():
+            if key in submitted:
+                return submitted[key]
+            if not tool:
+                return "缺提议"
+            if claimed is not None and claimed != source:
+                return "拒绝"
+            if version is None:
+                return "等待"
+            if not allowed or remaining <= 0 or budget <= 0:
+                return "拒绝"
+            require(review not in parents and (source is None or source in parents),
+                    "发起方缺失、重复登记或形成环")
+            parents[review] = source
+            status = "确定未发"
+            if acquired:
+                sent.append(review)
+                status = "结果未知" if lost else "已受理"
+                if not lost:
+                    native[review] = ("OpenCode", "review-session", "external-7")
+            submitted[key] = status
+            return status
+
+        status = propose()
+        if repeat:
+            require(propose() == status, "重放改变复核结果")
+        require((review in native) == (status == "已受理"), "合成原生引用归属错误")
+        parent = (parents[review] or "无") if review in parents else "—"
+        return str(len(parents)), str(len(sent)), parent, status
+
+    for path, label, *expected in rows:
+        require(simulate(path, **cases[path, label]) == tuple(expected),
+                f"发起方、复核状态或次数错误 {path} {label}")
+    print(f"跨 Harness 协作检查通过，{len(rows)} 个合成案例")
+
+
 def overview():
     """Cross-check module ownership without treating the proposal as production types."""
     readme, objects, catalog = [
@@ -428,6 +496,7 @@ def overview():
     git_examples()
     session_examples()
     message_runs()
+    coordination_examples()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
