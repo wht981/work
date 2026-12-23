@@ -461,6 +461,60 @@ def coordination_examples():
     print(f"跨 Harness 协作检查通过，{len(rows)} 个合成案例")
 
 
+def review_returns():
+    """Synthetic B path. Viewing a report, returning a tool result and dispatching differ."""
+    doc = (HERE / "COORDINATION.md").read_text(encoding="utf-8")
+    section = doc.partition("## 临时复核怎样返回")[2].partition("\n## ")[0]
+    rows = [[cell.strip() for cell in line.strip("|").split("|")]
+            for line in section.splitlines() if line.startswith("| ")][2:]
+    cases = {
+        "仅受理": dict(complete=False, waiting=True),
+        "原工具等待": dict(waiting=True),
+        "报告重复到达": dict(waiting=True, repeats=2),
+        "原运行结束": {},
+        "用户要求接续": dict(trigger="user"),
+        "已授权规则重复触发": dict(trigger="rule", repeats=2),
+        "交还结果未知": dict(unknown=True, trigger="rule"),
+        "披露许可撤回": dict(allowed=False, waiting=True, trigger="rule"),
+        "S1 被占用": dict(busy=True, trigger="user"),
+        "已换成 D 版": dict(current="D", trigger="rule"),
+        "明确分叉跟进": dict(fork=True),
+    }
+    require(len(rows) == len(cases) and {row[0] for row in rows} == cases.keys(),
+            "复核返回案例缺失或重复")
+
+    def simulate(*, complete=True, waiting=False, repeats=1, trigger=None,
+                 allowed=True, busy=False, current="C", unknown=False, fork=False):
+        owners = {"S1": "设计", "S2": "设计"}
+        runs = {"B1": "S1", "B2": "S2"}
+        reports, delivered = set(), {}
+        for _ in range(repeats):
+            if not complete:
+                continue
+            key = ("B2", "C", "报告1")
+            reports.add(key)
+            if key in delivered or not allowed or current != key[1]:
+                continue
+            if unknown:
+                delivered[key] = "待核对"
+            elif waiting:
+                delivered[key] = "B1 原工具"
+            elif trigger in ("user", "rule") and not busy:
+                require("B3" not in runs, "重复接续")
+                runs["B3"] = "S1"
+                delivered[key] = "B3 新派发"
+        if fork and reports:
+            owners["S3"] = "跟进"
+        require(owners[runs["B2"]] == owners[runs["B1"]] and runs["B1"] != runs["B2"],
+                "临时复核改变 Chat 或复用原 Session")
+        return [str(len(set(owners.values()))), str(len(owners)), str(len(reports)),
+                next(iter(delivered.values()), "无"), str(len(runs))]
+
+    for label, *expected in rows:
+        require(simulate(**cases[label]) == expected, "复核报告返回或接续错误 " + label)
+    print(f"复核返回检查通过，{len(rows)} 个合成案例")
+
+
 def overview():
     """Cross-check module ownership without treating the proposal as production types."""
     readme, objects, catalog = [
@@ -497,6 +551,7 @@ def overview():
     session_examples()
     message_runs()
     coordination_examples()
+    review_returns()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
