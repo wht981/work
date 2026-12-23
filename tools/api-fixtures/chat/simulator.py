@@ -38,17 +38,30 @@ class Scene:
 
 
 class Archive:
-    """One current draft per chat plus immutable checkpoint history."""
+    """One current draft per chat plus immutable checkpoint history.
+
+    Fixture-local rule for the draft-creation gap in the candidate contract:
+    the first open of a chat allocates a stable draftId, idempotently; only an
+    explicit save creates a revision. SaveCheckpoint requires that draftId.
+    """
     def __init__(self):
         self.history = {}
         self.writes = {}
+        self.drafts = {}
 
-    def save(self, key, chat, expected, scene, allowed=True):
+    def allocate(self, chat):
+        if chat not in self.drafts:
+            self.drafts[chat] = "D%d" % (len(self.drafts) + 1)
+        return self.drafts[chat]
+
+    def save(self, key, chat, draft, expected, scene, allowed=True):
         if not allowed:
             return "denied"
-        args = (chat, expected, scene)
+        args = (chat, draft, expected, scene)
         if key in self.writes:
             return expected + 1 if self.writes[key] == args else "conflict"
+        if not draft or self.drafts.get(chat) != draft:
+            return "invalid"
         history = self.history.get(chat, [])
         if expected != len(history):
             return "stale"
@@ -114,7 +127,7 @@ class Composer:
         if not self.catalog:
             return False
         choice, models, expiry = self.catalog
-        return now < expiry and self.choice.model in models
+        return choice == self.choice and now < expiry and self.choice.model in models
 
 
 @dataclass(frozen=True)
@@ -128,6 +141,7 @@ class Binding:
     message_revision: int = 1
     run: str = "T1"
     version: str = "B"
+    thread: str = "a7"
 
 
 @dataclass(frozen=True)
@@ -215,10 +229,19 @@ class World:
         self.read_enabled = True
         self.online = True
         self.generation = 3
-        self.grants = {"G1": "fresh", "G2": "fresh"}
+        # Grants bind harness, model and connection generation: they never
+        # transfer across environments, models or reconnects.
+        self.grants = {name: {"state": "fresh", "harness": "A", "model": "m7",
+                              "generation": self.generation}
+                       for name in ("G1", "G2")}
 
     def editor(self, chat="W"):
         return self.editors[chat]
+
+    def open_draft(self, chat="W"):
+        # First open allocates a stable draftId, idempotently (fixture-local
+        # rule; the candidate contract has no CreateDraft action).
+        return self.archive.allocate(chat)
 
     def reopen(self):
         # New window generation restores recorded facts only; nothing resends.
@@ -230,9 +253,9 @@ class World:
         self.online = True
 
     def spend(self, grant):
-        if self.grants.get(grant) != "fresh":
+        if self.grants.get(grant, {}).get("state") != "fresh":
             return False
-        self.grants[grant] = "spent"
+        self.grants[grant]["state"] = "spent"
         return True
 
     def owns(self, sid, editor):
@@ -252,7 +275,14 @@ class World:
         # attempt actually enters the ledger.
         if trace.original is not None:
             return trace.submit(editor, key)
-        if self.grants.get(grant) != "fresh":
+        permit = self.grants.get(grant)
+        if permit is None:
+            return "denied"
+        choice = editor.choice
+        if (permit["harness"], permit["model"], permit["generation"]) != (
+                choice.harness, choice.model, self.generation):
+            return "denied"
+        if permit["state"] != "fresh":
             return "spent"
         if composing or not allowed or not self.online or not editor.ready(self.now):
             return "blocked"

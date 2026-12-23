@@ -126,12 +126,16 @@ class ArchiveRules(unittest.TestCase):
         store = Archive()
         first = Scene()
         second = Scene("新稿还有两行", 6, 1, 70)
-        self.assertEqual(store.save("k", "W", 0, first), 1)
-        self.assertEqual(store.save("k", "W", 0, first), 1)
-        self.assertEqual(store.save("k", "W", 0, second), "conflict")
-        self.assertEqual(store.save("k", "W", 0, first, allowed=False), "denied")
-        self.assertEqual(store.save("k2", "W", 1, second), 2)
-        self.assertEqual(store.save("old", "W", 1, first), "stale")
+        draft = store.allocate("W")
+        self.assertEqual(store.allocate("W"), draft)
+        self.assertIsNone(store.history.get("W"))
+        self.assertEqual(store.save("k0", "W", "D9", 0, first), "invalid")
+        self.assertEqual(store.save("k", "W", draft, 0, first), 1)
+        self.assertEqual(store.save("k", "W", draft, 0, first), 1)
+        self.assertEqual(store.save("k", "W", draft, 0, second), "conflict")
+        self.assertEqual(store.save("k", "W", draft, 0, first, allowed=False), "denied")
+        self.assertEqual(store.save("k2", "W", draft, 1, second), 2)
+        self.assertEqual(store.save("old", "W", draft, 1, first), "stale")
         self.assertEqual(store.restore("W", 1, ("paper", "C")), ("preview", first))
         self.assertEqual(store.restore("X", 2, ("paper", "C")), ("missing", None))
         self.assertEqual(store.restore("W", 2, ("paper", "C"), dirty=True),
@@ -141,7 +145,7 @@ class ArchiveRules(unittest.TestCase):
                              ("relocate", replace(second, position=None)))
         self.assertEqual(store.restore("W", 2, ("paper", "C")), ("restore", second))
         moved = replace(second, version="D", position="p9")
-        self.assertEqual(store.save("confirm", "W", 2, moved), 3)
+        self.assertEqual(store.save("confirm", "W", draft, 2, moved), 3)
         self.assertEqual(store.history["W"], [first, second, moved])
 
     def test_selection_units(self):
@@ -150,6 +154,12 @@ class ArchiveRules(unittest.TestCase):
         for offset in (-1, 2, 5, True):
             self.assertFalse(replace(scene, focus=offset).valid())
         self.assertTrue(replace(scene, anchor=1).valid())
+        # "a🪴b" is 3 code points but 4 UTF-16 code units: offset 2 splits the
+        # surrogate pair even though code-point counting would accept it.
+        self.assertEqual(len("a🪴b"), 3)
+        self.assertEqual(len("a🪴b".encode("utf-16-le")) // 2, 4)
+        self.assertFalse(Scene("a🪴b", 2, 0).valid())
+        self.assertTrue(Scene("a🪴b", 3, 1).valid())
 
 
 class ReceiptOwnership(unittest.TestCase):
@@ -164,7 +174,9 @@ class ReceiptOwnership(unittest.TestCase):
         ui.scene = Scene("改了后半句")
         self.assertEqual(world.submit(trace, ui), "conflict")
         for wrong in (replace(original, target=replace(original.target, chat="X")),
+                      replace(original, target=replace(original.target, harness="B")),
                       replace(original, run="T2"),
+                      replace(original, thread="b9"),
                       replace(original, message="M2"),
                       replace(original, version="C"),
                       replace(original, message_revision=2),
@@ -190,6 +202,25 @@ class ReceiptOwnership(unittest.TestCase):
         self.assertEqual(trace.original.target.harness, "A")
         self.assertEqual((ui.choice, ui.scene), before)
         self.assertFalse(ui.ready(world.now))
+
+    def test_grant_not_inherited(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        ui.switch("B", "m2")
+        ui.receive(ui.choice, ("m2",), now=world.now)
+        self.assertEqual(world.submit(Trace(), ui), "denied")
+        ui.switch("A", "m9")
+        ui.receive(ui.choice, ("m9",), now=world.now)
+        self.assertEqual(world.submit(Trace(), ui), "denied")
+        ui.switch("A", "m7")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        self.assertEqual(world.submit(Trace(), ui), "unknown")
+        world.reopen()
+        self.assertFalse(ui.ready(world.now))
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        self.assertTrue(ui.ready(world.now))
+        self.assertEqual(world.submit(Trace(), ui), "denied")
 
     def test_not_sent_needs_fresh_grant(self):
         world = World()

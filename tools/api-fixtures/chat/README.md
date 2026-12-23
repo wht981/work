@@ -25,11 +25,19 @@ python3 -I -B -m unittest discover -s tools/api-fixtures/chat -v
 
 | 情景 | 覆盖点 |
 | --- | --- |
-| `chat.aba-switch` | A→B→A 环境切换：旧 A、B 目录按选择序号丢弃，跨聊天回执拒绝，仅本次 A 目录可用；反向选区（anchor 7、focus 2）与焦点不动，S1 归属不变，发 1 查 2。单元测试另枚举四类迟到数据的全部 24 种顺序 |
-| `chat.checkpoint` | 草稿修订与接续点：同号重放读旧结果、异参冲突、旧窗口 stale、旧修订只预览、材料换版先重定位再另存，全程零副作用 |
+| `chat.aba-switch` | A→B→A 每次切换（含切回）选择序号递增：旧 A、B 目录按序号丢弃，仅本次 A 目录可用；错 Chat、错环境、错尝试、错线程、空证据的回执逐一拒绝；A 的许可在 B 上 denied 不继承；反向选区（anchor 7、focus 2）与焦点不动，S1 归属不变，发 1 查 2。单元测试另枚举四类迟到数据的全部 24 种顺序，并覆盖同环境换模型 m9、连接换代后旧批准失效 |
+| `chat.checkpoint` | 草稿修订与接续点：首次打开幂等分配稳定 draftId，仅明确保存产生可跨重开修订；无 draftId 或错 draftId 的保存 invalid；同号重放读旧结果、异参冲突、旧窗口 stale、旧修订只预览、材料换版先重定位再另存，全程零副作用 |
 | `chat.manual-pick` | 手选材料并预览路由后取消：零申请、零启动、零发送、零查询，草稿与 Session 不变 |
 
-关键不变量：迟到回执只作用于原尝试（绑定逐字段相等、修订更高、状态仍未知），不覆盖新草稿、新选区或其他聊天；未知结果绝不自动重发，主动核对先登记且每个标识至多查一次，撤权或到期零查询；确证未发才释放写权且已耗许可不可复用；已受理不再查受理、不标完成。
+关键不变量：迟到回执只作用于原尝试（绑定逐字段相等、修订更高、状态仍未知），不覆盖新草稿、新选区或其他聊天；未知结果绝不自动重发，主动核对先登记且每个标识至多查一次，核对标识 Q 与提交标识 K 互不干扰，撤权或到期零查询；确证未发才释放写权且已耗许可不可复用；已受理不再查受理、不标完成；许可与能力快照绑定环境、模型与连接代次，不跨环境继承。
+
+**fixture 本地规则（非生产契约）。** 候选清单只有 SaveCheckpoint（要求既有 draftId），没有创建 Draft 的动作；chat README 只写「首次打开分配稳定 draftId」。本模拟器把分配建模为 `World.open_draft` 的幂等本地行为：首次打开分配 D1…，重复打开返回原值，分配本身不产生修订。此规则仅为测试输入，不新增生产契约动作。
+
+**反向选区与 UTF-16。** anchor、focus 按 UTF-16 码元计，anchor > focus 表示反向选区，保存、恢复、重定位全程不排序、不丢方向；偏移不得切开代理对（`Scene("a🪴b", 2, 0)` 按码点看似合法，按 UTF-16 无效）。与 v1 Anchor 语义一致，未简化成码点截断。
+
+**十情景计数来源核对。** 发/查计数已在六处原文一致：#38 `9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0` 的 v0.1/SCENARIOS.md、主线 chat 域 README 与 check.py、harness 域 README、execution 域 README 与 test_execution.py、events 域 check.py、delivery 域 check.py 与 README：ready 1/0、unknown 1/2、revoked 1/0、expired 1/0、accepted 1/0，其余 0/0。
+
+**来源命名差异（仅记录，不统一）。** 情景结果写 `not-sent`，#43 Run 状态写 `not_sent`；去重与修订错误名各域不一：project 域同号异参报 `reused`、旧修订报 `conflict`，chat 域同号异参报 `conflict`、预期修订不符报 `stale`。本工具输出固定使用 fixtures.json 的稳定写法，跨域联调时按上表对照。
 
 ## 故障注入负例
 

@@ -83,13 +83,17 @@ def run_ten(row, faults=()):
     if fixture == "lost":
         other = world.editor("X")
         other.scene = Scene("另一段文字")
-        ui.scene = Scene("回来改新稿")
         mismatch = Proof(replace_binding(trace.original, version="C"), 1, "ack")
         trace.lookup("Q1", mismatch, scope_live=world.read_scope_live())
         check(record, "first-lookup-stays-unknown", trace.state == "unknown", trace.state)
         trace.lookup("Q1", mismatch, scope_live=world.read_scope_live())
         check(record, "duplicate-lookup-not-queried", trace.count("query") == 1,
               "query=%d" % trace.count("query"))
+        resubmit = world.submit(trace, ui)
+        check(record, "query-and-submit-independent",
+              resubmit == "unknown" and trace.count("send") == 1,
+              "resubmit=%s send=%d" % (resubmit, trace.count("send")))
+        ui.scene = Scene("回来改新稿")
         world.reopen()
         trace.resend()
         trace.lookup("Q2", Proof(trace.original, 2, "ack"),
@@ -129,8 +133,8 @@ def run_ten(row, faults=()):
         check(record, "reply-is-not-acceptance", trace.state == "accepted",
               "display only")
     if fixture in ("loading", "empty", "denied"):
-        check(record, "grant-not-spent", world.grants["G1"] == "fresh",
-              world.grants["G1"])
+        check(record, "grant-not-spent", world.grants["G1"]["state"] == "fresh",
+              world.grants["G1"]["state"])
         check(record, "no-auto-reselect", ui.choice.harness == "A" and ui.choice.model == "m7",
               "%s/%s" % (ui.choice.harness, ui.choice.model))
     if fixture not in ("lost",):
@@ -165,19 +169,29 @@ def run_aba(row, faults=()):
 
     b = ui.switch("B", "m2")
     ui.scene = Scene("写到这里，继续", 7, 2, 63)
+    cross = world.submit(Trace(faults), ui)
+    check(record, "grant-not-inherited", cross == "denied" and trace.count("send") == 1,
+          "cross=%s" % cross)
     a3 = ui.switch("A", "m7")
 
     stale_a = ui.receive(a1, ("m9",), now=world.now)
-    foreign = trace.receipt(replace_binding(
-        original, target=replace_binding(original.target, chat="X"), message="M9"),
-        2, "ack")
+    mismatches = [
+        replace_binding(original, target=replace_binding(original.target, chat="X"),
+                        message="M9"),
+        replace_binding(original, target=replace_binding(original.target, harness="B")),
+        replace_binding(original, run="T2"),
+        replace_binding(original, thread="b9"),
+    ]
+    rejected = [trace.receipt(wrong, 2, "ack") for wrong in mismatches]
+    empty = trace.receipt(original, 2, "")
     stale_b = ui.receive(b, ("m2",), now=world.now)
     fresh = ui.receive(a3, ("m7",), now=world.now)
     trace.lookup("Q2", Proof(original, 2, "ack"), scope_live=world.read_scope_live())
 
     check(record, "stale-catalog-rejected", not stale_a and not stale_b,
           "old-A=%s B=%s" % (stale_a, stale_b))
-    check(record, "foreign-receipt-rejected", not foreign, "accepted=%s" % foreign)
+    check(record, "foreign-receipt-rejected", not any(rejected) and not empty,
+          "accepted=%s empty=%s" % (rejected, empty))
     check(record, "fresh-catalog-accepted", fresh, "fresh=%s" % fresh)
     check(record, "selection-advanced", ui.choice == a3 and a3.selection == 3,
           "selection=%d" % ui.choice.selection)
@@ -206,12 +220,21 @@ def run_checkpoint(row, faults=()):
     first = Scene()
     second = Scene("新稿还有两行", 6, 1, 70)
 
+    draft = world.open_draft("W")
+    check(record, "draft-id-stable", world.open_draft("W") == draft == "D1", draft)
+    check(record, "open-creates-no-revision", store.history.get("W") is None,
+          "history empty before first save")
+    check(record, "save-requires-draft-id",
+          store.save("k0", "W", "D9", 0, first) == "invalid"
+          and store.save("k0", "W", None, 0, first) == "invalid",
+          "unknown or missing draftId rejected")
+
     steps = [
-        ("save-first", store.save("k1", "W", 0, first), 1),
-        ("save-duplicate", store.save("k1", "W", 0, first), 1),
-        ("save-conflict", store.save("k1", "W", 0, Scene("别的文字")), "conflict"),
-        ("save-stale-window", store.save("old", "W", 0, first), "stale"),
-        ("save-second", store.save("k2", "W", 1, second), 2),
+        ("save-first", store.save("k1", "W", draft, 0, first), 1),
+        ("save-duplicate", store.save("k1", "W", draft, 0, first), 1),
+        ("save-conflict", store.save("k1", "W", draft, 0, Scene("别的文字")), "conflict"),
+        ("save-stale-window", store.save("old", "W", draft, 0, first), "stale"),
+        ("save-second", store.save("k2", "W", draft, 1, second), 2),
     ]
     for aid, got, want in steps:
         check(record, aid, got == want, "%s != %s" % (got, want) if got != want else str(got))
@@ -228,7 +251,7 @@ def run_checkpoint(row, faults=()):
           relocate[0])
 
     moved = Scene("新稿还有两行", 6, 1, 70, version="D", position="p9")
-    third = store.save("k3", "W", 2, moved)
+    third = store.save("k3", "W", draft, 2, moved)
     restored = store.restore("W", 3, ("paper", "D"))
     check(record, "save-relocated", third == 3, str(third))
     check(record, "restore-latest", restored == ("restore", moved), restored[0])
@@ -253,7 +276,7 @@ def run_manual(row, faults=()):
     check(record, "local-read-only", picked == ("C:2-3",) and preview["parts"] == picked,
           "parts=%s" % (picked,))
     check(record, "zero-side-effects",
-          trace.calls == [] and world.grants["G1"] == "fresh"
+          trace.calls == [] and world.grants["G1"]["state"] == "fresh"
           and world.sessions == {"S1": ("W", "A", ui.choice.key("a7"))},
           "no acquire/start/send/query")
     check(record, "draft-preserved", ui.scene == Scene(), ui.scene.text)
