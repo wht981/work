@@ -1,0 +1,15 @@
+{
+  "branch": "research/43-api-execution",
+  "issue": 43,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-e-api-execution",
+  "goal": "设计 #38 模块 09、10 的 Run、授权、审批、请求去重、定向停止与失联回执核对，保持单一可信执行入口。",
+  "acceptance": "按 #13 与十个普通会话情景离线复跑正反例，确认未发才释放、未知不重发、撤权零查询、停止不串线，交还断线与规则重放不补送或新增分析 Run。提交字段、动作、事件、兼容恢复说明和可对照清单。",
+  "scope": [
+    "design/api/domains/execution/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
