@@ -1,0 +1,18 @@
+{
+  "branch": "test/64-api-chat-fixtures",
+  "issue": 64,
+  "status": "ready",
+  "base": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+  "owner": "kimi-64",
+  "goal": "会话与环境切换模拟器",
+  "acceptance": "十情景及 A→B→A 可复跑，不串线、不重发",
+  "scope": [
+    "tools/api-fixtures/chat/"
+  ],
+  "depends": [
+    "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  ],
+  "evidence": "tools/api-fixtures/chat/ 新增 simulator.py、scenarios.py、test_simulator.py、fixtures.json、README.md。python3 -I -B tools/api-fixtures/chat/scenarios.py --check 退出 0，13 情景（十个稳定名 chat.ready/loading/empty/offline/denied/not-sent/unknown/revoked/expired/accepted + chat.aba-switch/checkpoint/manual-pick）全过，5 个故障注入全部检出；连续两次运行 cmp 字节级一致。python3 -I -B -m unittest discover -s tools/api-fixtures/chat 14 项通过，含 A→B→A 迟到数据 24 种顺序、草稿修订与反向选区、外域/重复回执、未发需新许可、撤权到期零查询、确定性。对照复跑 design/api/domains chat 9 项、harness 14 项、execution 21 项通过。git work backend 通过；git work api --complete 8/8；git work test 通过（注意：须不携带 WORK_KIMI_ID，否则 git_guard 沙盒用例误报 Kimi 绑定冲突）；git work quality 通过。合成数据对应主线 2dc0a7a 候选契约与 #38 9560bc3、#9 9ab0a44 来源。",
+  "risks": "仅单进程内存合成观测：未验证真实网络次数、授权隔离、窗口焦点、重开持久性、并发事务与厂商服务。#63 契约尚未合入，fixtures.json 的来源字段以主线 2dc0a7a 与候选基线为准，正式类型落地后需对照修订。未发现需上报 #63 的契约差异。",
+  "next": "联调方按 fixtures.json 的十个稳定情景名与副作用计数对照各自实现；复跑 python3 -I -B tools/api-fixtures/chat/scenarios.py --check 与 unittest discover。独立审查本提交后可 reply 复验结果；#63 合入后对照正式契约类型核对 fixtures.json 来源字段。"
+}

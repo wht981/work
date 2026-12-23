@@ -1,0 +1,42 @@
+# 普通会话与多环境离线模拟器
+
+P1-L · [#64](https://github.com/wht981/work/issues/64) · 父项 #62 · 设计依据 #41、#42、#43
+
+在对话 W 里写到一半，从环境 A 切到 B 又回到 A：旧目录、跨聊天回执和迟到的受理各自到达。本目录用纯标准库脚本复跑这条时间线和普通会话十情景，输出确定性 JSON，供 #63 契约与后续实现联调对照。不启动产品、客户端、真实账户或模型，全部外部效果为零。
+
+## 复跑
+
+在任务树根目录，Python 3.9+ 标准库，无需网络：
+
+```sh
+python3 -I -B tools/api-fixtures/chat/scenarios.py            # 完整 JSON 报告
+python3 -I -B tools/api-fixtures/chat/scenarios.py --check    # 断言失败时退出码 1
+python3 -I -B tools/api-fixtures/chat/scenarios.py --scenario chat.unknown
+python3 -I -B -m unittest discover -s tools/api-fixtures/chat -v
+```
+
+相同输入重复运行输出字节级一致（`test_determinism` 与 `cmp` 均可核对）。报告含设计来源版本、情景名、观察到的状态、逐项断言和副作用计数（`acquire` 实例申请、`start` 启动、`send` 发送、`query` 查回执；本模拟中派发即 `send`）。读取本地记录、目录、预览均不计入。
+
+## 情景
+
+十个稳定情景名与 #9 `9ab0a44ac8db72c582817d863c88cae1ae0a1e90` 的 `engineering/p0/D/collab/chat.js` 及 #38 `9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0` 的 `design/api/v0.1/SCENARIOS.md` 逐行一致：`chat.ready`、`chat.loading`、`chat.empty`、`chat.offline`、`chat.denied`、`chat.not-sent`、`chat.unknown`、`chat.revoked`、`chat.expired`、`chat.accepted`。发/查期望值见 [fixtures.json](fixtures.json)，与 `design/api/domains/chat/check.py --sources` 对照的同一表格相同。
+
+另有三行扩展覆盖：
+
+| 情景 | 覆盖点 |
+| --- | --- |
+| `chat.aba-switch` | A→B→A 环境切换：旧 A、B 目录按选择序号丢弃，跨聊天回执拒绝，仅本次 A 目录可用；反向选区（anchor 7、focus 2）与焦点不动，S1 归属不变，发 1 查 2。单元测试另枚举四类迟到数据的全部 24 种顺序 |
+| `chat.checkpoint` | 草稿修订与接续点：同号重放读旧结果、异参冲突、旧窗口 stale、旧修订只预览、材料换版先重定位再另存，全程零副作用 |
+| `chat.manual-pick` | 手选材料并预览路由后取消：零申请、零启动、零发送、零查询，草稿与 Session 不变 |
+
+关键不变量：迟到回执只作用于原尝试（绑定逐字段相等、修订更高、状态仍未知），不覆盖新草稿、新选区或其他聊天；未知结果绝不自动重发，主动核对先登记且每个标识至多查一次，撤权或到期零查询；确证未发才释放写权且已耗许可不可复用；已受理不再查受理、不标完成。
+
+## 故障注入负例
+
+`fixtures.json` 的 `faults` 列出五个稳定故障名，报告逐一在对应情景注入并断言被检出（`detected: true` 且列出失败断言）：`foreign-receipt`（串线回执被接受）、`receipt-clears-draft`（回执覆盖新草稿）、`auto-resend`（重连自动重发）、`stale-catalog`（旧序号目录重新点亮）、`revoked-query`（撤权后仍查询）。负例证明断言能抓出串线、覆盖草稿与自动重发，而不是空转。
+
+## 合成数据与边界
+
+`simulator.py` 的类型（Scene、Choice、Binding、Proof、Trace、Archive、World）是可替换的合成输入，不是生产公共类型。字段名对应主线 `2dc0a7a1abc7082fca297cbef78d294ba8e339fb` 候选契约：Checkpoint 的 anchor/focus/scrollTop/focusArea 见 #41 `design/api/domains/chat/contract.json`，Choice 对应 #42 SessionRoute/HarnessCapabilities 的选择序号与代次，Binding/Proof 对应 #43 Run 的冻结输入与 Receipt 证据。时钟、权限、连接均为布尔或整数替身。
+
+未验证：真实网络次数、授权隔离、窗口焦点、重开持久性、并发事务与厂商服务。脚本只检查给定事件次序与内存观测。发现候选契约差异时按协作流程 `git work relay report 63` 反馈，本目录不改 `contracts/`。
