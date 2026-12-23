@@ -34,7 +34,7 @@
     "SaveBot": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id?", "expectedRevision": "integer", "name": "string", "configRef": "id"}},
     "ChangeBotState": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id", "expectedRevision": "integer", "state": "string", "impactRef": "id?"}},
     "SaveTeam": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "teamId": "id?", "expectedRevision": "integer", "name": "string"}},
-    "SetParticipation": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "subjectKind": "string", "subjectId": "id", "containerKind": "string", "containerId": "id", "present": "boolean", "expectedRevision": "integer"}},
+    "SetParticipation": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "subjectKind": "string", "subjectId": "id", "containerKind": "string", "containerId": "id", "containerRevision": "integer", "present": "boolean", "expectedRevision": "integer"}},
     "ChangeBotMemory": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "botId": "id", "memoryId": "id?", "expectedRevision": "integer", "operation": "string", "draftRef": "id?"}},
     "SetDirector": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "userId": "id", "scopeRef": "id", "expectedRevision": "integer", "botId": "id?", "expiresAt": "timestamp?"}},
     "ProposeCoordination": {"kind": "action", "effect": "write", "permission": "write", "fields": {"requestId": "id", "draftRef": "id", "supersedesId": "id?", "expectedRevision": "integer"}},

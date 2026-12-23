@@ -1,7 +1,7 @@
 {
   "branch": "research/45-api-coordination",
   "issue": 45,
-  "status": "active",
+  "status": "ready",
   "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
   "owner": "p1-g-api-coordination",
   "goal": "为 #38 模块 03、13 设计人、可选 Bot、Director 和跨环境协调提议，明确角色、权限与恢复边界。",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
-  ]
+  ],
+  "evidence": "入口 design/api/domains/coordination/README.md。主线 d34c291，#38 9560bc3。python3 -I -B design/api/domains/coordination/check.py --sources 12 组通过，含 #38 的 13 项发起、11 项交还和 #9 十情景计数。回传断线后原调用结束、重开、规则重放和换触发号仍 2 Run、2 次派发、1 次交还尝试。git work api、backend、quality、test 59 Python + 2 Node 通过。api --peers 静态 8/8，C bc616a4、D 16bcf11、E 61e87e1、F 02189fe、H b154645、I 421e699、J d78fb35。",
+  "risks": "只做合成推演和指定版本静态对照。无根应用检查，未验证原生工具等待、隔离、权限撤销传播、持久化并发、跨进程去重、计费或真实执行。跨环境内容保留与未知尝试接管仍待本人决定。",
+  "next": "在工作树根按 README 复跑 --sources 和 git work api --peers。#44 按本次提交独立复验 44-45-project-membership 的 SetParticipation 六种组合及越界拒绝。再独立审查与本人验收，#25 延期，未推进 P2。",
+  "compatibility": "候选清单不改变桌面 IPC v1。缺版本、权限、归属或隔离证据时禁用相应动作，保留可读报告与原尝试，回退不重放或代为接管。"
 }
