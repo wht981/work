@@ -4,7 +4,8 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
-from example import Book, Failure, allowed_scope, advance, add_dependency, remove_project
+from example import (Book, Failure, allowed_scope, advance, add_dependency,
+                     preview_project, project_link, remove_project)
 
 API = json.loads(Path(__file__).with_name("contract.json").read_text())["exports"]
 # Same ten independent endpoint pairs as #38 OBJECTS.md, with synthetic aliases.
@@ -141,6 +142,8 @@ class Links(unittest.TestCase):
         self.rejected("invalid", {k: v for k, v in UNLINK.items() if k != "linked"})
         self.book.marks[("38", "Chat", "design")] = "future"
         self.rejected("unsupported", UNLINK)
+        with self.assertRaisesRegex(Failure, "unsupported"):
+            self.book.find(task="38")
         for state in ("expired", "revoked", "unknown", "legacy"):
             self.book.access = state
             self.rejected("denied", MOVE)
@@ -189,15 +192,40 @@ class Lifecycle(unittest.TestCase):
         advance(t, "cancel", "no longer needed")
         self.assertEqual(t["phase"], "cancelled")
 
-    def test_project_preview_and_shared_source(self):
-        projects = {"p": {"source", "38"}, "q": {"source"}}
-        preview = frozenset(projects["p"])
-        projects["p"].add("design")
+    def test_project_links_and_revocation(self):
+        project = {"revision": 1, "links": set()}
+        catalog = {("Source", "s"): (2, "available"), ("Chat", "c"): (4, "active"),
+                   ("Task", "t"): (5, "active")}
+        for kind in ("Bot", "User"):
+            with self.assertRaisesRegex(Failure, "invalid"):
+                project_link(project, 1, kind, "member", 1, catalog, True)
+        for kind, name, version in [("Source", "s", 2), ("Chat", "c", 4), ("Task", "t", 5)]:
+            project_link(project, project["revision"], kind, name, version, catalog, True)
+        self.assertEqual(project["revision"], 4)
+        catalog["Source", "s"] = (3, "revoked")
         with self.assertRaisesRegex(Failure, "conflict"):
-            remove_project(projects, "p", preview)
+            project_link(project, 4, "Source", "s", 2, catalog, False)
+        project_link(project, 4, "Source", "s", 3, catalog, False)
+        with self.assertRaisesRegex(Failure, "unavailable"):
+            project_link(project, 5, "Source", "s", 3, catalog, True)
+        self.assertEqual(project, {"revision": 5, "links": {("Chat", "c"), ("Task", "t")}})
+
+    def test_project_preview_and_shared_source(self):
+        source = ("Source", "shared")
+        projects = {k: {"revision": 1, "links": {source}} for k in ("p", "q")}
+        preview = preview_project(projects["p"], [])
+        projects["p"]["revision"] += 2  # same visible set after detach and reattach
+        with self.assertRaisesRegex(Failure, "conflict"):
+            remove_project(projects, "p", preview, [])
+        preview = preview_project(projects["p"], [])
+        with self.assertRaisesRegex(Failure, "conflict"):
+            remove_project(projects, "p", preview, ["unknown-run"])
+        blocked = preview_project(projects["p"], ["unknown-run"])
+        with self.assertRaisesRegex(Failure, "blocked"):
+            remove_project(projects, "p", blocked, ["unknown-run"])
         self.assertEqual(len(projects), 2)
-        remove_project(projects, "p", frozenset(projects["p"]))
-        self.assertEqual(projects, {"q": {"source"}})
+        remove_project(projects, "p", preview_project(projects["p"], []), [])
+        self.assertEqual(projects, {"q": {"revision": 1, "links": {source}}})
 
 
 if __name__ == "__main__":

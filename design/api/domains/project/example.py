@@ -42,10 +42,16 @@ class Book:
         self.effect("read")
         require(task or target, "invalid")
         require(mark in (None, "related", "assigned"), "invalid")
-        return sorted(key for key, value in self.marks.items()
-                      if ("Task", key[0]) in self.visible and key[1:] in self.visible
-                      and (not task or key[0] == task) and (not target or key[1:] == target)
-                      and value in ("related", "assigned") and (mark != "assigned" or value == mark))
+        hits = []
+        for key, value in self.marks.items():
+            if ("Task", key[0]) not in self.visible or key[1:] not in self.visible:
+                continue
+            if (task and key[0] != task) or (target and key[1:] != target):
+                continue
+            require(value in ("related", "assigned"), "unsupported")
+            if mark != "assigned" or value == mark:
+                hits.append(key)
+        return sorted(hits)
 
     def write(self, *, interrupt=False, **data):
         move = "fromKind" in data
@@ -159,6 +165,27 @@ def advance(task, intent, basis=None):
         raise Failure("invalid")
 
 
-def remove_project(projects, key, preview):
-    require(projects[key] == preview, "conflict")
+def project_link(project, expected, kind, target, revision, catalog, linked):
+    """Authorized local edit. User/Bot participation belongs to 03."""
+    require(kind in ("Task", "Chat", "Source"), "invalid")
+    key = (kind, target)
+    require(key in catalog, "denied")
+    actual, state = catalog[key]
+    require(project["revision"] == expected and actual == revision, "conflict")
+    if linked and kind == "Source":
+        require(state == "available", "unavailable")
+    if (key in project["links"]) != linked:
+        update = project["links"].add if linked else project["links"].remove
+        update(key)
+        project["revision"] += 1
+    return project["revision"]
+
+
+def preview_project(project, pending):
+    return project["revision"], frozenset(project["links"]), frozenset(pending)
+
+
+def remove_project(projects, key, preview, pending):
+    require(preview_project(projects[key], pending) == preview, "conflict")
+    require(not pending, "blocked")
     del projects[key]
