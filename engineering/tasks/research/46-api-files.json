@@ -1,7 +1,7 @@
 {
   "branch": "research/46-api-files",
   "issue": 46,
-  "status": "active",
+  "status": "ready",
   "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
   "owner": "p1-h-api-files",
   "goal": "为 #38 模块 06、15 设计材料来源、版本引用、工作位置和可选 Git 的候选业务接口。",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
-  ]
+  ],
+  "evidence": "设计提交 b1546454787faeb0a4057d51406d9add7ac5eeb7，入口 design/api/domains/files/README.md。主线规范 d34c291 初次同步离线，GitHub API 复核 main 同 SHA。python3 -B design/api/domains/files/check.py 16 组通过。#9 9ab0a44 与 #38 9560bc3 十个情景 ID、发查次数和结果逐项一致。创建失联一次创建一次核对，移除失联一次移除两次核对，回传失联一次交还零补送零新增分析。git work api、api --peers 8/8（含 D c62c0fb、E 61e87e1、F 02189fe 及 151ec53）、backend、quality、test 59 Python + 2 Node 通过。仅内存合成，无档案或外部服务。",
+  "risks": "八域对照仅核对已提交声明。未验证真实文件系统、链接竞态、工作树、锁、持久化、权限、原生通道和网络。分支、提交及远端仅设计，未模拟执行。无根应用检查、独立审查或本人验收。最小内容保留与未知尝试接管条件待决定。",
+  "next": "从 README 两条路径和移除断线样例复跑本域，再按送审 SHA 重跑 git work api --peers、relay inbox 和 gate。与 #42 对位置、#43 对统一派发和回传、#44 对解绑逐项复核。变更按 relay 登记复验。#38 仍为候选，#25 延期，不推进 P2。",
+  "compatibility": "桌面 v1 与正式契约不变。缺版本、管理方、能力或授权证据时停止依赖它的动作，保留可见历史和草稿，不回退主目录。恢复后只读核对原尝试，禁止补发或自动清理。"
 }
