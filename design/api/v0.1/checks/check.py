@@ -338,6 +338,61 @@ def git_examples():
     print(f"可选 Git 与工作位置检查通过，{len(rows)} 个合成场景")
 
 
+def message_runs():
+    """One profile, explicit inputs. Compare the table with an in-memory dispatch log."""
+    doc = (HERE / "MESSAGING.md").read_text(encoding="utf-8")
+    table = doc.partition("## 消息与派发的离线推演")[2]
+    rows = [tuple(c.strip() for c in line.strip("|").split("|"))
+            for line in table.splitlines() if line.startswith("| ")][2:]
+    registered, used, sent, unknown = {}, set(), [], set()
+    actual = []
+
+    def record(label, result):
+        actual.append((label, result, str(len(registered)), str(len(sent))))
+
+    def submit(label, key, frozen, permit, *, ready=True, outcome=""):
+        if key in registered:
+            original, result = registered[key]
+            return record(label, result if original == frozen else "冲突")
+        if not ready:
+            return record(label, "缺版本")
+        if frozen in unknown:
+            return record(label, "只核对")
+        if not permit or permit in used:
+            return record(label, "拒绝")
+        used.add(permit)
+        run = f"T{len(registered) + 1}"
+        registered[key] = frozen, run + outcome
+        if outcome != " 未发":
+            sent.append(run)
+        if outcome == " 未知":
+            unknown.add(frozen)
+        record(label, run + outcome)
+
+    update = ("M1", "Codex", "更新并展示")
+    review = ("M2", "OpenCode", "只读复核 C")
+    check = ("M3", "Codex", "检查")
+    record("只看已有进度", "本地读取")
+    submit("M1 用 K1 更新并展示", "K1", update, "a")
+    submit("同内容重复 K1", "K1", update, "a")
+    submit("K1 换目标", "K1", ("M1", "OpenCode", update[2]), "a")
+    submit("M2 用 K2 改稿", "K2", ("M2", "Codex", "改稿"), "b")
+    submit("改稿仅受理就要求复核", "early", review, None, ready=False)
+    submit("已取得稿件但没有复核许可", "denied", review, None)
+    submit("M2 用 K3 另批复核", "K3", review, "c")
+    submit("M3 用 K4 申请实例失败", "K4", check, "d", outcome=" 未发")
+    submit("换号复用已耗许可", "reuse", check, "d")
+    submit("M3 用 K5 重新批准后断线", "K5", check, "e", outcome=" 未知")
+    submit("换号重做未知动作", "repeat", check, "f")
+    submit("无消息的 Git 界面操作", "K6", (None, "Git", "创建工作树"), "g")
+    require(rows == actual, "消息来源、Run 归属或累计派发次数不符")
+    require([source[0] for source, _ in registered.values()] ==
+            ["M1", "M2", "M2", "M3", "M3", None], "消息与运行关联错误")
+    require(sent == ["T1", "T2", "T3", "T5", "T6"] and used == set("abcdeg"),
+            "重复发送或许可核销错误")
+    print(f"消息与派发检查通过，{len(rows)} 步，{len(registered)} 次尝试，{len(sent)} 次模拟派发")
+
+
 def overview():
     """Cross-check module ownership without treating the proposal as production types."""
     readme, objects, catalog = [
@@ -363,11 +418,16 @@ def overview():
     require(keys == expected, "模块编号缺失、重复或错序")
     owners = re.findall(r"^\| (\d+) \|", objects, re.M)
     require(set(owners) == set(keys), "对象归属与目录不符")
+    require("04 对话与消息" in catalog and "拆分请求" not in catalog
+            and not re.search(r"^\| 04 \| [^|]*Request", objects, re.M)
+            and "[请求]" not in readme and "requestId" in readme,
+            "独立 Request 残留或 API 去重标识缺失")
     work_example(objects)
     print("并行样例通过，十条两端关系及局部改标")
     workspace_examples()
     git_examples()
     session_examples()
+    message_runs()
     print(f"总览与目录一致，{len(keys)} 个模块，{len(owners)} 组对象关系")
 
 
