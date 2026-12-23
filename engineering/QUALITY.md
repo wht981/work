@@ -14,6 +14,10 @@ git work quality
 
 根目录存在 package.json 时，默认要求 package-lock.json 和 lint、typecheck、test、build 四个有效脚本。可信环境运行 `git work quality --app` 将执行 npm ci 和这四项。没有根工程时明确显示未运行。其他技术栈在引入工程的同一 PR 中提供等价检查和切换依据。新增测试框架不得静默跳过已有检查。P0 的局部工程按各自 HANDOFF.md 核对。
 
+## 公共 API 候选设计
+
+按[八域计划](API-DESIGN.md)运行 `git work api`。当前树、暂存快照、推送提交和合并候选各读自己的声明。领域交接补跑 `git work api --peers`，汇总定稿再加 `--complete`。待对照项不可记为已验证。另按工作单复核实际语义、未声明字段及副作用次数。
+
 ## 后端分工检查
 
 在任务树根运行 `git work backend`，会读工作区及未忽略的新文件。产品源码或清单变更在提交前检查暂存快照。推送和必需 CI 通过 guard range 检查最终提交，主线和候选各运行一次，允许返工修正历史中间版本。quality 也检查工作目录与合并候选。无产品工程时仍运行规则测试，不能把空目录通过当成产品验收。

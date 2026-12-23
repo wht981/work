@@ -44,6 +44,8 @@ def check_policy_files(files):
 def check():
     from backend import check as check_backend
     check_backend()
+    from api_domains import check as check_api
+    check_api()
     files = [Path(p.decode()) for p in git("ls-files", "-z").split(b"\0") if p]
     if Path("tools/git_guard/sync.py") in files:
         check_policy_files(files)

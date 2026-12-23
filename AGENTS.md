@@ -14,6 +14,8 @@
 
 改动或审查产品 UI、IPC、Rust、契约或依赖时，先读主线[后端开发计划](engineering/BACKEND-PLAN.md)及[架构](engineering/ARCHITECTURE.md)，在任务树运行 `git work backend`。行为仍须按版本复验。
 
+P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划](engineering/API-DESIGN.md)。在任务树运行 `git work api`，交接前用 `git work api --peers` 对照本机其他提交，汇总定稿另加 `--complete`。缺席领域标待对照。候选清单不授权产品接入。
+
 ## 汇总项目进展
 
 主会话每次汇总项目进展或各线交付时，即使本人只说“汇总一下”，也要按本轮规范目录中的[阶段推进条件](engineering/STAGES.md)核对证据。在回复中明确建议进入下一阶段、暂缓或证据不足，说明依据、可推进范围、实际阻塞和需要本人决定的事项。只有本人明确同意，才能按确认范围推进。

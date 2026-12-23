@@ -1,0 +1,86 @@
+/* One continuous sheet under two browser-style folder tabs. */
+#rail{
+  --paper:#fafbfa;--ease:cubic-bezier(.2,.77,.24,1);
+  background:#eef0ef;padding:0;border-color:#e5e7e6
+}
+#switcher{display:flex;align-items:flex-end;flex:none;margin:0 10px;gap:3px;height:39px;isolation:isolate}
+#switcher button{
+  --fill:#e1e5e3;position:relative;height:35px;flex:0 0 48px;gap:0;overflow:visible;
+  padding:0;color:#68726d;background:var(--fill);border-radius:12px 12px 0 0;
+  transition:flex-basis .29s var(--ease),height .22s var(--ease),background .18s,color .18s;
+  font-weight:500;font-size:13px;white-space:nowrap
+}
+#switcher button::before,#switcher button::after{
+  content:"";position:absolute;bottom:0;width:10px;height:10px;pointer-events:none;
+  background:radial-gradient(circle at top left,transparent 9.5px,var(--fill) 10px)
+}
+#switcher button::before{right:100%}
+#switcher button::after{left:100%;transform:scaleX(-1)}
+#switcher .ic{width:17px;height:17px}
+#switcher button[aria-selected=true]{
+  --fill:var(--paper);height:39px;z-index:1;color:#222825;font-weight:570
+}
+#switcher button span{
+  overflow:hidden;max-width:0;opacity:0;margin-left:0;transform:translateY(2px);
+  transition:max-width .24s var(--ease),margin .24s var(--ease),opacity .12s,transform .18s
+}
+#switcher button.hasText span{
+  opacity:1;max-width:calc(100% - 27px);margin-left:7px;transform:none;text-overflow:ellipsis;
+  transition:max-width .25s var(--ease),margin .24s var(--ease),opacity .18s .07s,transform .21s .05s
+}
+#switcher button[aria-selected=false]:is(:hover,:focus-visible){color:#1d4136;--fill:#d8e1dc}
+#switcher .needsTip b{right:4px;top:4px}
+#taskTab.lit[aria-selected=false] b{position:absolute;right:9px;top:7px;background:#d59835;width:6px;height:6px;border-radius:50%}
+#sheets,#sessionSheet,#tray{display:flex;flex-direction:column;flex:1;min-height:0}
+#sheets{background:var(--paper);position:relative;overflow:hidden}
+#tree{padding:10px 12px 14px}
+#sessionSheet nav{margin:0 12px;padding:12px 0 10px;border-bottom:1px solid var(--line)}
+#tree .caption:first-child{margin-top:0}
+#rail .help{flex:none;padding:11px 20px 14px;margin:0;background:var(--paper);border-radius:0}
+#rail .help:hover{background:#e9edeb}
+#tray nav{padding:12px 12px 0}
+#sheets nav .ic{width:16px}
+#sheets nav button{font-size:13px;font-weight:460}
+.trayTop,#handoff,#tray h3{display:flex;align-items:center;gap:8px;flex:none}
+.trayTop{margin:11px 20px 4px;padding:15px 1px 6px;border-top:1px solid #e8ebe9;font-weight:560;font-size:13px}
+.trayTop span{font-weight:400;font-size:12px;color:#727a76}
+#trayRows{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 10px 12px}
+#tray h3{font-size:12px;color:var(--muted);font-weight:460;margin:12px 10px 4px;border-top:1px solid var(--line);padding:12px 0 3px}
+#tray .entry{display:flex;align-items:center;border-radius:12px;position:relative;transition:background .16s}
+#tray .entry+.entry{margin-top:2px}
+#tray .entry:hover,#tray .entry:focus-within{background:#f5f6f5}
+#tray .openEntry{flex:1;padding:10px 8px;gap:8px;text-align:left;justify-content:flex-start;line-height:1.45;background:transparent;border-radius:12px}
+#tray .openEntry>.ic{width:16px;color:#79817c}
+#tray .lines{min-width:0;display:flex;flex-direction:column;gap:3px}
+#tray .lines>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tray .lines strong{font-size:13px;font-weight:460;color:#343c38}
+#tray .lines small{font-size:11.5px;color:#747e78}
+#tray .lead{background:#eaf3ef}
+#tray .entry.lead:hover{background:#e9f2ed}
+#tray .lead .openEntry{padding-block:12px}
+#tray .lead .lines strong{color:#174f42;font-weight:570;font-size:14px}
+#tray .lead small{white-space:normal;text-wrap:balance;color:#447266;font-size:12px}
+#tray .lead .lines{gap:5px}
+#tray .signal{flex:none;margin:2px;width:12px;height:12px}
+#tray .arriving .signal{animation-duration:.6s}
+#tray .queueAction{margin-right:4px;padding:5px;opacity:0;color:#68746d;transition:opacity .16s,background .16s;flex:none}
+#tray .queueAction .ic{width:15px;height:15px}
+#tray .entry:is(:hover,:focus-within,.lead) .queueAction{opacity:1}
+#trayRows{mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 10px),transparent)}
+#tray .queueAction:hover{background:#e1eae5;color:#195641}
+#tray .free{font-size:13px;text-align:center;color:var(--muted);padding:20px}
+#handoff{padding:10px 14px;gap:5px;border-top:1px solid #eef0ef;font-size:12px;color:#6d7670;justify-content:space-between;min-height:57px}
+#handoff span{overflow-wrap:anywhere;font-size:11.5px;text-wrap:pretty}
+#handoff span:before{content:"";display:inline-block;vertical-align:middle;width:6px;height:6px;border-radius:50%;margin:0 7px 2px 0;background:#428774}
+#handoff span.busy:before{animation:blink .9s infinite ease-in-out}
+#simulate{background:#eef3f0;color:#225e4f;padding:8px 11px;border-radius:9px;flex:none;font-size:12px}
+#simulate:hover{background:#e1ede6}
+#simulate:disabled{opacity:.65}
+#sheets .peek{
+  position:absolute;pointer-events:none;z-index:2;background:#232825;color:#fff;
+  padding:8px 12px;border-radius:10px;font-size:12px;max-width:calc(100% - 36px);left:18px;
+  overflow-wrap:anywhere;animation:reveal .16s var(--ease);box-shadow:0 4px 12px #17251f16
+}
+@keyframes blink{50%{opacity:.25}}
+@media(max-width:780px),(hover:none){#tray .queueAction{opacity:1}}
+@media(prefers-reduced-motion:reduce){#switcher *{transition:none!important}}

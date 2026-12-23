@@ -22,6 +22,7 @@ git work doctor
 
 | 分支 | 允许的交付范围 |
 | --- | --- |
+| `research/41-api-chat` 至 `research/48-api-events` | [八域对应表](API-DESIGN.md)，每个工单独占 `design/api/domains/` 下指定子目录 |
 | `p0/6-a-desktop`、`p0/7-b-records`、`p0/8-c-codex` | 分别只写 `engineering/p0/A/`、`B/`、`C/` |
 | `p0/9-d-experience`、`p0/10-e-references`、`p0/11-f-validation` | 分别只写 `engineering/p0/D/`、`E/`、`F/` |
 | `docs/12-p0-review` | 集成会话只写 `engineering/p0/REVIEW.md` |
