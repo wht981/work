@@ -1,0 +1,132 @@
+{
+  "protocol": 1,
+  "commands": {
+    "finish": {
+      "input": "FinishArgs",
+      "output": "()",
+      "errors": [
+        "sender",
+        "invalid",
+        "hide"
+      ]
+    },
+    "read": {
+      "input": "NoArgs",
+      "output": "Reading",
+      "errors": [
+        "sender",
+        "invalid",
+        "unavailable",
+        "locked"
+      ]
+    },
+    "save": {
+      "input": "SaveArgs",
+      "output": "i64",
+      "errors": [
+        "sender",
+        "invalid",
+        "conflict or invalid change",
+        "locked"
+      ]
+    },
+    "select_report": {
+      "input": "Selection",
+      "output": "Snapshot",
+      "errors": [
+        "sender",
+        "invalid",
+        "stale selection",
+        "locked"
+      ]
+    }
+  },
+  "types": {
+    "Anchor": {
+      "direction": "String",
+      "end": "u32",
+      "scroll": "u32",
+      "start": "u32"
+    },
+    "Change": {
+      "decision": "Option<Decision>",
+      "expected": "i64",
+      "scene": "Scene"
+    },
+    "Decision": {
+      "action": "String",
+      "event": "String",
+      "reason": "String",
+      "target": "String",
+      "version": "String"
+    },
+    "FinishArgs": {
+      "quit": "bool"
+    },
+    "NoArgs": {},
+    "Reading": {
+      "current_version": "String",
+      "decision": "Option<Decision>",
+      "paper": "String",
+      "protocol": "Protocol",
+      "report": "Report",
+      "review": "Review",
+      "revision": "i64",
+      "scene": "Scene"
+    },
+    "Report": {
+      "account": "String",
+      "attempt": "Option<String>",
+      "event": "String",
+      "evidence": "String",
+      "source": "String",
+      "target": "String",
+      "time": "String",
+      "title": "String",
+      "version": "String"
+    },
+    "Review": {
+      "all_returned": "bool",
+      "first": "ReviewItem",
+      "history": "Option<Report>",
+      "pending": "bool",
+      "queue_pending": "bool",
+      "second": "ReviewItem"
+    },
+    "ReviewItem": {
+      "can_defer": "bool",
+      "can_resume": "bool",
+      "can_return": "bool",
+      "current_version": "String",
+      "decision": "Option<Decision>",
+      "event": "String",
+      "pending": "bool",
+      "stale": "bool",
+      "target": "String",
+      "version": "String"
+    },
+    "SaveArgs": {
+      "change": "Change"
+    },
+    "Scene": {
+      "draft": "String",
+      "focus": "String",
+      "material": "String",
+      "note": "Anchor",
+      "paper": "Anchor",
+      "version": "String"
+    },
+    "Selection": {
+      "event": "String",
+      "expected": "i64"
+    },
+    "Snapshot": {
+      "current_version": "String",
+      "decision": "Option<Decision>",
+      "report": "Report",
+      "review": "Review",
+      "revision": "i64",
+      "scene": "Scene"
+    }
+  }
+}
