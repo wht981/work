@@ -188,8 +188,10 @@ def observations(t, run, receipts):
     # Read-only stand-ins. Receipt kinds here are fixture labels, not E's enum.
     facts = {r["kind"] for r in receipts if r["runId"] == run["id"]
              and r["targetVersion"] == run["targetVersion"] and r["eventId"]}
-    return ("taken" in facts, "terminal" in facts, bool(t.data["reports"]),
-            any(t.read(k)[0] == "accepted" for k in t.data["points"]))
+    relevant = [key for key, fact in t.data["reports"].items()
+                if fact["target"] == "input" and fact["version"] == run["targetVersion"]]
+    return ("taken" in facts, "terminal" in facts, bool(relevant),
+            any(t.read(k)[0] == "accepted" for k in relevant))
 
 
 class Examples(unittest.TestCase):
@@ -224,6 +226,8 @@ class Examples(unittest.TestCase):
         b = t.receive(report("late-B", "B", "automatic"))
         t.reopen()
         self.assertEqual(t.freeze(c), before)
+        self.assertEqual(observations(t, dict(id="unreconciled", targetVersion="B"), []),
+                         (False, False, True, False))
         self.assertEqual(t.read(c), ("accepted", set()))
         self.assertEqual(t.read(b), ("historical", set()))
         self.assertEqual(t.findings("input", "B", "automatic"), ["pass"])
@@ -379,16 +383,17 @@ class Examples(unittest.TestCase):
 
     def test_wait_disconnect_replay_no_followup(self):
         t = self.t
-        waiting = dict(tool="tool1", live=True, allowed=True)
+        waiting = dict(run="B1", tool="tool1", live=True, allowed=True)
         attempts = {}
         runs = ["B1", "B2"]
         calls = Counter()
 
         def deliver(fact, tool):
             ref = t.receive(fact)
+            slot = (waiting["run"], tool)
             if (tool == waiting["tool"] and waiting["live"] and waiting["allowed"]
-                    and ref not in attempts):
-                attempts[ref] = "unknown"
+                    and slot not in attempts and t.read(ref)[0] not in ("historical", "missing", "unknown")):
+                attempts[slot] = (ref, "unknown")
                 calls["originalTool"] += 1
             return ref
 
@@ -399,11 +404,16 @@ class Examples(unittest.TestCase):
         deliver(r, "tool1")
         waiting["live"] = True
         deliver(r, "tool1")  # replay the same rule after reconnection
-        self.assertEqual((attempts[key], calls, runs), ("unknown", {"originalTool": 1}, ["B1", "B2"]))
+        self.assertEqual(attempts, {("B1", "tool1"): (key, "unknown")})
+        self.assertEqual((calls, runs), ({"originalTool": 1}, ["B1", "B2"]))
         self.assertEqual(len(t.data["reports"]), 1)
         self.assertEqual(t.read(key)[0], "pending")
-        waiting["allowed"] = False
-        deliver(report("withdrawn"), "tool1")
+        deliver(report("different"), "tool1")
+        t.data["current"]["input"] = "D"
+        deliver(report("revised", version="D"), "tool1")
+        self.assertEqual(calls, {"originalTool": 1})
+        waiting.update(allowed=False, tool="tool2")
+        deliver(report("withdrawn", version="D"), "tool2")
         self.assertEqual(calls, {"originalTool": 1})
 
     def test_projection_gap_duplicate_and_revoke(self):
