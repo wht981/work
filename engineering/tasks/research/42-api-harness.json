@@ -1,0 +1,19 @@
+{
+  "branch": "research/42-api-harness",
+  "issue": 42,
+  "status": "ready",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-d-api-harness",
+  "goal": "细化 #38 模块 08 的执行环境身份与能力、Session 归属及新建、接续、分叉，明确 #16 与 #26 的边界。",
+  "acceptance": "离线演练同名环境、换账号和旧目录迟到拒绝错接，分清查看、订阅、恢复和写权。核对成功与失败的原处、事件、调用次数、并发恢复、兼容拒绝及 C/E/H 跨域引用。",
+  "scope": [
+    "design/api/domains/harness/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ],
+  "evidence": "设计与演练 c62c0fb09c2a5fff323bf1dd155de4bfc6824c3d，入口 design/api/domains/harness/README.md。规范离线快照 d34c291，另核 GitHub main 同版。python3 -I -B -m unittest discover -s design/api/domains/harness -v 14 项通过，含 10 个 chat 情景与 #9 和 #38 同号同结果同发查次数，双归属竞争、旧目录、换账号、分叉、回传失联与重放。git work test 59 Python + 2 Node、backend、quality、api 通过。api --peers 8/8，C 23ce5e5c57484124d854e2b10c60ca23a358902e、E b10d608e02fc6a6cbb05ec1bff3f55dc052ac57e、H 64d1dbc4fde47c7efa50f416d1e4a806c5d29c8e。42-41-chat-target-route 第 5 版复验通过。",
+  "risks": "仅候选设计、合成数据、单进程顺序交错；未测真实账号、原生订阅副作用、分叉及工具隔离、持久恢复、并发与计费。根应用不存在，未跑应用联调或远程 CI。最小保留内容及未知执行接管条件待本人决定。",
+  "next": "从 README 的接续、A → B → A 和错属分叉开始，按提交重跑本域及 peers，先与 C/E 核对一条消息和失联，再与 H 复核同路径换检出。待独立审查和本人验收。#16、#26 实证需另获授权，#25 延期，不推进 P2。",
+  "compatibility": "桌面 v1 四命令不变。旧端缺字段、身份冲突或权限不明只读，禁自动建线程、恢复或重发。另获授权后由集成方补 ADR 和兼容核心，核完支持端再退旧。"
+}
