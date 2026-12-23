@@ -1,0 +1,15 @@
+{
+  "branch": "research/45-api-coordination",
+  "issue": 45,
+  "status": "active",
+  "base": "d34c291c9f7fc1a3e22cd9d0001403e84526adb8",
+  "owner": "p1-g-api-coordination",
+  "goal": "为 #38 模块 03、13 设计人、可选 Bot、Director 和跨环境协调提议，明确角色、权限与恢复边界。",
+  "acceptance": "离线演练原 Chat 内隔离 Session 复核、直接读报告、原工具等待与回传失联、规则重放和显式长期分叉。核对循环、预算、原调用结束及撤权，断言不补送、不增分析 Run、原现场可返回。提交字段、操作、事件、兼容、正反例和跨域对照证据。",
+  "scope": [
+    "design/api/domains/coordination/"
+  ],
+  "depends": [
+    "d34c291c9f7fc1a3e22cd9d0001403e84526adb8"
+  ]
+}
