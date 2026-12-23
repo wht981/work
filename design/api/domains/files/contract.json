@@ -57,9 +57,23 @@
     "GitObserved": {"kind": "event", "fields": {"eventId": "id", "repositoryId": "id", "revision": "integer", "worktreeId": "id?", "runId": "id?", "at": "timestamp"}}
   },
   "imports": {
-    "harness": {"Harness": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}},
-    "execution": {"Run": {"kind": "object", "fields": {"id": "id"}}, "Receipt": {"kind": "object", "fields": {"id": "id"}}},
-    "project": {"Project": {"kind": "object", "fields": {"id": "id", "revision": "integer"}}}
+    "harness": {
+      "Harness": {"kind": "object", "fields": {"id": "id", "revision": "integer"}},
+      "HarnessCapabilities": {"kind": "object", "fields": {"id": "id", "harnessId": "id", "revision": "integer", "scopeId": "id", "complete": "boolean", "actions": "string[]", "expiresAt": "timestamp"}}
+    },
+    "execution": {
+      "Run": {"kind": "object", "fields": {"id": "id", "scopeId": "id", "targetVersion": "string"}},
+      "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id", "targetVersion": "string", "evidenceId": "id"}},
+      "ExecutionScope": {"kind": "object", "fields": {"id": "id", "revision": "integer", "targetId": "id", "targetVersion": "string", "contentRef": "id", "limitsRef": "id"}},
+      "ExecutionGrant": {"kind": "object", "fields": {"id": "id", "scopeId": "id", "scopeRevision": "integer", "permission": "string", "revoked": "boolean", "expiresAt": "timestamp", "spentBy": "id?"}},
+      "SubmitRun": {"kind": "action", "effect": "dispatch", "permission": "execute", "fields": {"requestId": "id", "expectedRevision": "integer", "scopeId": "id"}},
+      "ReconcileRun": {"kind": "action", "effect": "query", "permission": "external_read", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id"}},
+      "ReturnToolResult": {"kind": "action", "effect": "disclose", "permission": "disclose", "fields": {"requestId": "id", "expectedRevision": "integer", "runId": "id", "callId": "id", "reviewRunId": "id", "deliveryId": "id", "version": "string"}}
+    },
+    "project": {
+      "Project": {"kind": "object", "fields": {"id": "id", "revision": "integer"}},
+      "ProjectLink": {"kind": "object", "fields": {"projectId": "id", "targetKind": "string", "targetId": "id", "revision": "integer"}}
+    }
   },
   "requires": []
 }
