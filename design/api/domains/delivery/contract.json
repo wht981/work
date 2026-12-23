@@ -8,7 +8,7 @@
       "id": "id", "currentVersion": "string?", "revision": "integer"
     }},
     "ArtifactVersion": {"kind": "object", "fields": {
-      "id": "id", "artifactId": "id", "version": "string", "materialId": "id?", "materialVersion": "string?"
+      "id": "id", "artifactId": "id", "version": "string", "materialId": "id?", "materialVersionId": "id?"
     }},
     "Report": {"kind": "object", "fields": {
       "id": "id", "sourceId": "id", "accountId": "id", "externalId": "id", "eventId": "id",
@@ -75,11 +75,17 @@
   },
   "imports": {
     "execution": {
-      "Run": {"kind": "object", "fields": {"id": "id"}},
-      "Receipt": {"kind": "object", "fields": {"id": "id"}}
+      "Run": {"kind": "object", "fields": {"id": "id", "targetVersion": "string"}},
+      "Receipt": {"kind": "object", "fields": {"id": "id", "runId": "id", "targetVersion": "string", "kind": "string", "eventId": "id"}}
     },
-    "project": {"Task": {"kind": "object", "fields": {"id": "id"}}},
-    "files": {"Material": {"kind": "object", "fields": {"id": "id"}}}
+    "project": {"Task": {"kind": "object", "fields": {"id": "id", "revision": "integer", "criteria": "string"}}},
+    "coordination": {"User": {"kind": "object", "fields": {"id": "id"}}},
+    "files": {
+      "Source": {"kind": "object", "fields": {"id": "id", "accountId": "id", "state": "string"}},
+      "Reference": {"kind": "object", "fields": {"id": "id", "versionId": "id"}},
+      "Material": {"kind": "object", "fields": {"id": "id", "sourceId": "id"}},
+      "MaterialVersion": {"kind": "object", "fields": {"id": "id", "materialId": "id"}}
+    }
   },
   "requires": []
 }
