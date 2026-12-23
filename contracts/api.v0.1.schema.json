@@ -1,0 +1,2797 @@
+{
+  "capabilities": [
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "chat",
+      "name": "chat.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "chat",
+      "name": "chat.write",
+      "permission": "write"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "coordination",
+      "name": "coordination.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "coordination",
+      "name": "coordination.write",
+      "permission": "write"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "delivery",
+      "name": "delivery.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "delivery",
+      "name": "delivery.write",
+      "permission": "write"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "events",
+      "name": "events.read",
+      "permission": "read"
+    },
+    {
+      "description": "对许可请求和原生审批作决定。",
+      "domain": "execution",
+      "name": "execution.approve",
+      "permission": "approve"
+    },
+    {
+      "description": "按批准范围对外披露指定内容。",
+      "domain": "execution",
+      "name": "execution.disclose",
+      "permission": "disclose"
+    },
+    {
+      "description": "派发有外部效果的动作，每次单独核销许可。",
+      "domain": "execution",
+      "name": "execution.execute",
+      "permission": "execute"
+    },
+    {
+      "description": "对外只读核实，限已证明无执行副作用的路径。",
+      "domain": "execution",
+      "name": "execution.external_read",
+      "permission": "external_read"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "execution",
+      "name": "execution.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "execution",
+      "name": "execution.write",
+      "permission": "write"
+    },
+    {
+      "description": "按批准范围对外披露指定内容。",
+      "domain": "files",
+      "name": "files.disclose",
+      "permission": "disclose"
+    },
+    {
+      "description": "派发有外部效果的动作，每次单独核销许可。",
+      "domain": "files",
+      "name": "files.execute",
+      "permission": "execute"
+    },
+    {
+      "description": "对外只读核实，限已证明无执行副作用的路径。",
+      "domain": "files",
+      "name": "files.external_read",
+      "permission": "external_read"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "files",
+      "name": "files.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "files",
+      "name": "files.write",
+      "permission": "write"
+    },
+    {
+      "description": "对外只读核实，限已证明无执行副作用的路径。",
+      "domain": "harness",
+      "name": "harness.external_read",
+      "permission": "external_read"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "harness",
+      "name": "harness.read",
+      "permission": "read"
+    },
+    {
+      "description": "读取本地已登记事实，无外部副作用。",
+      "domain": "project",
+      "name": "project.read",
+      "permission": "read"
+    },
+    {
+      "description": "写入本地事实，本身不产生外部副作用。",
+      "domain": "project",
+      "name": "project.write",
+      "permission": "write"
+    }
+  ],
+  "domains": {
+    "chat": {
+      "actions": {
+        "ChangeChat": {
+          "description": "归档、恢复或删除对话，按预期修订校验。",
+          "effect": "write",
+          "fields": {
+            "change": "String",
+            "chatId": "String",
+            "expectedRevision": "i64",
+            "impactId": "Option<String>",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "CorrectMessageTarget": {
+          "description": "纠正消息关联的目标，只新增修订，不改旧消息。",
+          "effect": "write",
+          "fields": {
+            "chatId": "String",
+            "expectedRevision": "i64",
+            "messageId": "String",
+            "requestId": "String",
+            "targetId": "String"
+          },
+          "permission": "write"
+        },
+        "CreateChat": {
+          "description": "创建或分叉对话，写入原话不触发模型。",
+          "effect": "write",
+          "fields": {
+            "cutoffMessageId": "Option<String>",
+            "cutoffRevision": "Option<i64>",
+            "expectedRevision": "Option<i64>",
+            "referenceIds": "Vec<String>",
+            "requestId": "String",
+            "sourceChatId": "Option<String>",
+            "title": "String"
+          },
+          "permission": "write"
+        },
+        "ReadChat": {
+          "description": "列对话、分页读消息、查关联运行、历史路由与接续点。零外部查询。",
+          "effect": "read",
+          "fields": {
+            "botConfigVersion": "Option<i64>",
+            "botId": "Option<String>",
+            "chatId": "Option<String>",
+            "checkpointId": "Option<String>",
+            "cursorId": "Option<String>",
+            "limit": "Option<i64>",
+            "locationId": "Option<String>",
+            "messageId": "Option<String>",
+            "optionsId": "Option<String>",
+            "routeId": "Option<String>",
+            "view": "String"
+          },
+          "permission": "read"
+        },
+        "RelocateCheckpoint": {
+          "description": "材料换版后确认重新定位。",
+          "effect": "write",
+          "fields": {
+            "chatId": "String",
+            "checkpointId": "String",
+            "expectedRevision": "i64",
+            "materialId": "String",
+            "materialVersionId": "String",
+            "positionId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "SaveCheckpoint": {
+          "description": "保存草稿与位置为接续点。",
+          "effect": "write",
+          "fields": {
+            "anchor": "i64",
+            "chatId": "String",
+            "draftId": "String",
+            "expectedRevision": "i64",
+            "focus": "i64",
+            "focusArea": "String",
+            "materialId": "Option<String>",
+            "materialVersionId": "Option<String>",
+            "positionId": "Option<String>",
+            "referenceIds": "Vec<String>",
+            "requestId": "String",
+            "scrollTop": "f64",
+            "text": "String"
+          },
+          "permission": "write"
+        },
+        "SaveMessage": {
+          "description": "保存原话和目标选择，冻结正文修订与引用。",
+          "effect": "write",
+          "fields": {
+            "chatId": "String",
+            "draftRevision": "Option<i64>",
+            "expectedRevision": "i64",
+            "referenceIds": "Vec<String>",
+            "requestId": "String",
+            "targetId": "Option<String>",
+            "text": "String"
+          },
+          "permission": "write"
+        },
+        "SelectChatTarget": {
+          "description": "确认下一条的目标。仅选择不创建、恢复或中断线程。",
+          "effect": "write",
+          "fields": {
+            "chatId": "String",
+            "expectedRevision": "i64",
+            "locationId": "Option<String>",
+            "requestId": "String",
+            "targetId": "Option<String>"
+          },
+          "permission": "write"
+        }
+      },
+      "events": {
+        "ChatChanged": {
+          "description": "对话记录按修订变化。",
+          "fields": {
+            "change": "String",
+            "chatId": "String",
+            "eventId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "CheckpointSaved": {
+          "description": "接续点已保存。",
+          "fields": {
+            "chatId": "String",
+            "checkpointId": "String",
+            "draftId": "String",
+            "draftRevision": "i64",
+            "eventId": "String"
+          },
+          "states": {}
+        },
+        "MessageSaved": {
+          "description": "消息已保存。",
+          "fields": {
+            "chatId": "String",
+            "eventId": "String",
+            "messageId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Chat": {
+          "description": "对话有稳定身份和修订。归档只改变可见列表，分叉记录来源与截止点。",
+          "fields": {
+            "cutoffMessageId": "Option<String>",
+            "cutoffRevision": "Option<i64>",
+            "id": "String",
+            "locationId": "Option<String>",
+            "revision": "i64",
+            "sourceChatId": "Option<String>",
+            "state": "String",
+            "targetId": "Option<String>",
+            "targetRevision": "i64",
+            "title": "String",
+            "updatedAt": "String"
+          },
+          "states": {
+            "active": "正常",
+            "archived": "已归档"
+          }
+        },
+        "ChatTarget": {
+          "description": "下一条的目标：路由、可选选项、指定 Bot 及配置版本、默认工作位置。",
+          "fields": {
+            "botConfigVersion": "Option<i64>",
+            "botId": "Option<String>",
+            "chatId": "String",
+            "id": "String",
+            "locationId": "Option<String>",
+            "optionsId": "Option<String>",
+            "routeId": "String"
+          },
+          "states": {}
+        },
+        "Checkpoint": {
+          "description": "可保存的目标引用、材料版本、位置及草稿修订。换版后需重新定位。",
+          "fields": {
+            "anchor": "i64",
+            "chatId": "String",
+            "draftId": "String",
+            "draftRevision": "i64",
+            "focus": "i64",
+            "focusArea": "String",
+            "id": "String",
+            "materialId": "Option<String>",
+            "materialVersionId": "Option<String>",
+            "positionId": "Option<String>",
+            "savedAt": "String",
+            "scrollTop": "f64"
+          },
+          "states": {}
+        },
+        "Draft": {
+          "description": "未提交草稿，修订用于防止旧窗口覆盖新稿。",
+          "fields": {
+            "chatId": "String",
+            "id": "String",
+            "referenceIds": "Vec<String>",
+            "revision": "i64",
+            "text": "String"
+          },
+          "states": {}
+        },
+        "Message": {
+          "description": "一条消息有一个原始归属、顺序和来源。已发消息保留当时路由，可关联零到多次运行。",
+          "fields": {
+            "authorId": "Option<String>",
+            "chatId": "String",
+            "createdAt": "String",
+            "id": "String",
+            "referenceIds": "Vec<String>",
+            "revision": "i64",
+            "routeId": "Option<String>",
+            "sequence": "i64",
+            "source": "String",
+            "sourceRef": "Option<String>",
+            "sourceRunId": "Option<String>",
+            "targetId": "Option<String>",
+            "text": "Option<String>"
+          },
+          "states": {}
+        }
+      }
+    },
+    "coordination": {
+      "actions": {
+        "ChangeBotMemory": {
+          "description": "保存、纠正或删除指定记忆。",
+          "effect": "write",
+          "fields": {
+            "botId": "String",
+            "draftRef": "Option<String>",
+            "expectedRevision": "i64",
+            "memoryId": "Option<String>",
+            "operation": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "ChangeBotState": {
+          "description": "停用、重新启用或删除 Bot。停用不重派任务。",
+          "effect": "write",
+          "fields": {
+            "botId": "String",
+            "expectedRevision": "i64",
+            "impactRef": "Option<String>",
+            "requestId": "String",
+            "state": "String"
+          },
+          "permission": "write"
+        },
+        "ProposeCoordination": {
+          "description": "提出跨环境分工与依赖建议。",
+          "effect": "write",
+          "fields": {
+            "draftRef": "String",
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "supersedesId": "Option<String>"
+          },
+          "permission": "write"
+        },
+        "ReadCoordination": {
+          "description": "查身份、角色、团队成员、配置历史、建议与提醒约定。",
+          "effect": "read",
+          "fields": {
+            "pageRef": "Option<String>",
+            "scopeRef": "String",
+            "targetRef": "Option<String>",
+            "view": "String"
+          },
+          "permission": "read"
+        },
+        "SaveBot": {
+          "description": "创建 Bot 或修订配置。同名、同模型或同技能不合并身份。",
+          "effect": "write",
+          "fields": {
+            "botId": "Option<String>",
+            "configRef": "String",
+            "expectedRevision": "i64",
+            "name": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "SaveTeam": {
+          "description": "创建或改名团队。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "name": "String",
+            "requestId": "String",
+            "teamId": "Option<String>"
+          },
+          "permission": "write"
+        },
+        "SelectCoordination": {
+          "description": "选择或退回建议，转交动作仍走相应模块。",
+          "effect": "write",
+          "fields": {
+            "choice": "String",
+            "expectedRevision": "i64",
+            "proposalId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "SetDirector": {
+          "description": "指定、更换或解除协调角色。",
+          "effect": "write",
+          "fields": {
+            "botId": "Option<String>",
+            "expectedRevision": "i64",
+            "expiresAt": "Option<String>",
+            "requestId": "String",
+            "scopeRef": "String",
+            "userId": "String"
+          },
+          "permission": "write"
+        },
+        "SetInvitation": {
+          "description": "调整邀请时机。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "muted": "bool",
+            "notBefore": "String",
+            "proposalId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "SetParticipation": {
+          "description": "维护参与关系。",
+          "effect": "write",
+          "fields": {
+            "containerId": "String",
+            "containerKind": "String",
+            "containerRevision": "i64",
+            "expectedRevision": "i64",
+            "present": "bool",
+            "requestId": "String",
+            "subjectId": "String",
+            "subjectKind": "String"
+          },
+          "permission": "write"
+        }
+      },
+      "events": {
+        "CoordinationChanged": {
+          "description": "分工建议状态变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "proposalId": "String",
+            "revision": "i64",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "DirectorChanged": {
+          "description": "协调角色变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "revision": "i64",
+            "scopeRef": "String",
+            "userId": "String"
+          },
+          "states": {}
+        },
+        "InvitationChanged": {
+          "description": "提醒约定变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "proposalId": "String",
+            "revision": "i64",
+            "userId": "String"
+          },
+          "states": {}
+        },
+        "ParticipantChanged": {
+          "description": "参与者或成员关系变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "kind": "String",
+            "revision": "i64",
+            "targetRef": "String"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Bot": {
+          "description": "有长期身份的智能体。换模型保留原身份，停用阻止新派发。",
+          "fields": {
+            "configVersion": "i64",
+            "id": "String",
+            "name": "String",
+            "ownerId": "String",
+            "revision": "i64",
+            "state": "String"
+          },
+          "states": {
+            "deleted": "仅保留允许的历史出处",
+            "disabled": "禁止新派发与自动触发",
+            "enabled": "可按权限选择"
+          }
+        },
+        "BotConfig": {
+          "description": "可修订的职责说明、技能、工具需求与默认环境。配置本身不授予工具权限。",
+          "fields": {
+            "botId": "String",
+            "duty": "String",
+            "harnessId": "Option<String>",
+            "modelRef": "Option<String>",
+            "skillRefs": "Vec<String>",
+            "tools": "Vec<String>",
+            "version": "i64"
+          },
+          "states": {}
+        },
+        "BotMemory": {
+          "description": "按来源、可见范围、修订和保留规则读写的记忆，可纠正或删除。",
+          "fields": {
+            "botId": "String",
+            "contentRef": "Option<String>",
+            "expiresAt": "String",
+            "id": "String",
+            "revision": "i64",
+            "scopeRef": "String",
+            "sourceRef": "String"
+          },
+          "states": {}
+        },
+        "CoordinationProposal": {
+          "description": "跨环境分工建议。建议不派发，确认后由对应模块逐步核权。",
+          "fields": {
+            "asOf": "String",
+            "botId": "Option<String>",
+            "chatId": "Option<String>",
+            "configVersion": "Option<i64>",
+            "directorRevision": "Option<i64>",
+            "evidenceRefs": "Vec<String>",
+            "expiresAt": "String",
+            "id": "String",
+            "impact": "String",
+            "originKind": "String",
+            "originRef": "String",
+            "reason": "String",
+            "revision": "i64",
+            "scopeRef": "String",
+            "state": "String",
+            "stepIds": "Vec<String>",
+            "taskId": "Option<String>",
+            "uncertainty": "Option<String>",
+            "userId": "String"
+          },
+          "states": {
+            "open": "可阅读或澄清",
+            "selected": "已选方案，仍需逐步核权",
+            "stale": "需重新预览",
+            "withdrawn": "不再提出新步骤"
+          }
+        },
+        "CoordinationStep": {
+          "description": "分工中的一步：目标、输入、次序与交还范围，各自有期限。",
+          "fields": {
+            "after": "Vec<String>",
+            "expiresAt": "String",
+            "id": "String",
+            "inputRefs": "Vec<String>",
+            "limitRef": "String",
+            "proposalId": "String",
+            "purpose": "String",
+            "returnScopeRef": "String",
+            "targetRef": "String"
+          },
+          "states": {}
+        },
+        "Director": {
+          "description": "协调角色，一次指定关联一个服务对象、一个 Bot 和协调范围。换任不移交旧许可。",
+          "fields": {
+            "botId": "Option<String>",
+            "expiresAt": "Option<String>",
+            "revision": "i64",
+            "scopeRef": "String",
+            "userId": "String"
+          },
+          "states": {}
+        },
+        "DirectorInvitation": {
+          "description": "提醒约定。隐藏提示只改变邀请时机。",
+          "fields": {
+            "muted": "bool",
+            "notBefore": "String",
+            "proposalId": "String",
+            "revision": "i64",
+            "userId": "String"
+          },
+          "states": {}
+        },
+        "Participation": {
+          "description": "参与者与容器的成员关系。参与不继承任务责任和全部历史的访问权。",
+          "fields": {
+            "containerId": "String",
+            "containerKind": "String",
+            "present": "bool",
+            "revision": "i64",
+            "subjectId": "String",
+            "subjectKind": "String"
+          },
+          "states": {}
+        },
+        "Team": {
+          "description": "团队。团队成员、项目参与和执行账户分别核实。",
+          "fields": {
+            "id": "String",
+            "name": "String",
+            "ownerId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "User": {
+          "description": "人。名称只用于展示，身份稳定。",
+          "fields": {
+            "id": "String",
+            "name": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        }
+      }
+    },
+    "delivery": {
+      "actions": {
+        "LinkEvidence": {
+          "description": "关联或纠正依据，纠正保留历史。",
+          "effect": "write",
+          "fields": {
+            "criterion": "String",
+            "deliveryId": "String",
+            "expectedRevision": "i64",
+            "finding": "String",
+            "method": "String",
+            "reason": "Option<String>",
+            "reportId": "String",
+            "requestId": "String",
+            "supersedesId": "Option<String>",
+            "targetId": "String",
+            "version": "String"
+          },
+          "permission": "write"
+        },
+        "MarkReportUnavailable": {
+          "description": "标明报告来源缺失或已撤回。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "reportId": "String",
+            "requestId": "String",
+            "state": "String"
+          },
+          "permission": "write"
+        },
+        "ReadDeliveries": {
+          "description": "列交付、查版本差异、比较分歧。",
+          "effect": "read",
+          "fields": {
+            "after": "Option<String>",
+            "deliveryIds": "Option<Vec<String>>",
+            "includeHistory": "bool",
+            "limit": "i64",
+            "taskId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "RecordDecision": {
+          "description": "采纳、退回、暂缓、恢复或纠正决定。跨对象应用逐个核实版本和范围。",
+          "effect": "write",
+          "fields": {
+            "action": "String",
+            "criterion": "String",
+            "deliveryIds": "Vec<String>",
+            "evidenceIds": "Vec<String>",
+            "expectedRevisions": "Vec<i64>",
+            "pointIds": "Vec<String>",
+            "reason": "String",
+            "requestId": "String",
+            "supersedesIds": "Option<Vec<String>>",
+            "targetIds": "Vec<String>",
+            "versions": "Vec<String>"
+          },
+          "permission": "write"
+        },
+        "RegisterDelivery": {
+          "description": "登记手选交付，不要求本地运行。",
+          "effect": "write",
+          "fields": {
+            "artifactVersionIds": "Vec<String>",
+            "criteria": "String",
+            "expectedRevision": "Option<i64>",
+            "recipientId": "String",
+            "reportIds": "Vec<String>",
+            "requestId": "String",
+            "supersedesId": "Option<String>",
+            "taskIds": "Vec<String>"
+          },
+          "permission": "write"
+        },
+        "RegroupDecisionPoints": {
+          "description": "拆分或合并待判断范围。",
+          "effect": "write",
+          "fields": {
+            "expectedRevisions": "Vec<i64>",
+            "operation": "String",
+            "pointIds": "Vec<String>",
+            "requestId": "String"
+          },
+          "permission": "write"
+        }
+      },
+      "events": {
+        "DecisionPointChanged": {
+          "description": "待决定事项状态变化。",
+          "fields": {
+            "deliveryId": "String",
+            "eventId": "String",
+            "pointId": "String",
+            "recordedAt": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "DecisionRecorded": {
+          "description": "决定已记录。",
+          "fields": {
+            "decisionId": "String",
+            "deliveryId": "String",
+            "eventId": "String",
+            "pointId": "String",
+            "recordedAt": "String",
+            "revision": "i64",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "DeliveryChanged": {
+          "description": "交付记录按修订变化。",
+          "fields": {
+            "deliveryId": "String",
+            "eventId": "String",
+            "recordedAt": "String",
+            "revision": "i64",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "EvidenceChanged": {
+          "description": "依据关联变化。",
+          "fields": {
+            "deliveryId": "String",
+            "eventId": "String",
+            "evidenceId": "Option<String>",
+            "recordedAt": "String",
+            "reportId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Artifact": {
+          "description": "产物可有多个版本。",
+          "fields": {
+            "currentVersion": "Option<String>",
+            "id": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "ArtifactVersion": {
+          "description": "产物版本，可引用材料版本作为内容来源。",
+          "fields": {
+            "artifactId": "String",
+            "id": "String",
+            "materialId": "Option<String>",
+            "materialVersionId": "Option<String>",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "Decision": {
+          "description": "决定绑定判断人、适用对象与版本、标准、依据和修订。退回不派工，验收不授权发布。",
+          "fields": {
+            "action": "String",
+            "actorId": "String",
+            "criterion": "String",
+            "deliveryId": "String",
+            "evidenceIds": "Vec<String>",
+            "id": "String",
+            "pointId": "String",
+            "reason": "String",
+            "recordedAt": "String",
+            "revision": "i64",
+            "supersedesId": "Option<String>",
+            "targetId": "String",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "DecisionPoint": {
+          "description": "一项待决定事项可以涉及多份交付。",
+          "fields": {
+            "criterion": "String",
+            "decisionId": "Option<String>",
+            "deliveryId": "String",
+            "groupId": "String",
+            "id": "String",
+            "revision": "i64",
+            "state": "String",
+            "targetId": "String",
+            "version": "String"
+          },
+          "states": {
+            "accepted": "本人已按该版本和标准验收",
+            "adopted": "已采纳建议，未验收",
+            "deferred": "保留问题，暂停邀请",
+            "pending": "等待本人判断",
+            "returned": "已记录本地退回意见"
+          }
+        },
+        "Delivery": {
+          "description": "把特定版本、报告、交还条件和出处交给接收方。旧版本证据不能证明当前版本。",
+          "fields": {
+            "artifactVersionIds": "Vec<String>",
+            "criteria": "String",
+            "id": "String",
+            "receiptId": "Option<String>",
+            "recipientId": "String",
+            "recordedAt": "String",
+            "reportIds": "Vec<String>",
+            "revision": "i64",
+            "runId": "Option<String>",
+            "supersedesId": "Option<String>",
+            "taskIds": "Vec<String>",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "Evidence": {
+          "description": "依据记录哪条来源记录支持哪个对象、版本和判断。",
+          "fields": {
+            "criterion": "String",
+            "finding": "String",
+            "id": "String",
+            "method": "String",
+            "reportId": "String",
+            "revision": "i64",
+            "supersedesId": "Option<String>",
+            "targetId": "String",
+            "version": "String"
+          },
+          "states": {}
+        },
+        "Report": {
+          "description": "外部报告按来源、账户、外部对象和事件身份辨认，无需本地尝试。",
+          "fields": {
+            "accountId": "String",
+            "eventId": "String",
+            "externalId": "String",
+            "id": "String",
+            "observedAt": "String",
+            "recordedAt": "String",
+            "revision": "i64",
+            "sourceId": "String",
+            "state": "String",
+            "textRef": "Option<String>"
+          },
+          "states": {
+            "available": "可按权限查阅",
+            "missing": "来源缺失",
+            "withdrawn": "来源已撤回"
+          }
+        }
+      }
+    },
+    "events": {
+      "actions": {
+        "CancelView": {
+          "description": "取消订阅。",
+          "effect": "read",
+          "fields": {
+            "subscriptionId": "String"
+          },
+          "permission": "read"
+        },
+        "QueryView": {
+          "description": "按确定顺序分页读取视图。",
+          "effect": "read",
+          "fields": {
+            "pageCursorId": "Option<String>",
+            "queryId": "String"
+          },
+          "permission": "read"
+        },
+        "ReadViewChanges": {
+          "description": "按游标补读变化。游标失效重取快照。",
+          "effect": "read",
+          "fields": {
+            "changeCursorId": "String",
+            "subscriptionId": "String"
+          },
+          "permission": "read"
+        },
+        "RebuildView": {
+          "description": "请求重建视图。视图可重建，不能改写源记录。",
+          "effect": "read",
+          "fields": {
+            "queryId": "String"
+          },
+          "permission": "read"
+        },
+        "SubscribeView": {
+          "description": "建立有范围的变更订阅。",
+          "effect": "read",
+          "fields": {
+            "changeCursorId": "String",
+            "queryId": "String",
+            "requestId": "String"
+          },
+          "permission": "read"
+        }
+      },
+      "events": {
+        "ViewChanged": {
+          "description": "哪个可见对象的哪次修订发生变化。",
+          "fields": {
+            "id": "String",
+            "op": "String",
+            "revision": "i64",
+            "rowId": "String",
+            "sourceId": "String",
+            "sourceKind": "String",
+            "sourceRevision": "i64",
+            "valueId": "Option<String>"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Cursor": {
+          "description": "分页或变更游标，失效后重取快照。",
+          "fields": {
+            "expiresAt": "String",
+            "id": "String",
+            "kind": "String"
+          },
+          "states": {}
+        },
+        "ViewBatch": {
+          "description": "一批变更事件引用，断线按游标补读。",
+          "fields": {
+            "asOf": "String",
+            "changeIds": "Vec<String>",
+            "fromCursorId": "String",
+            "more": "bool",
+            "nextCursorId": "String",
+            "subscriptionId": "String"
+          },
+          "states": {}
+        },
+        "ViewPage": {
+          "description": "一页视图结果与后续游标。",
+          "fields": {
+            "asOf": "String",
+            "changeCursorId": "Option<String>",
+            "pageCursorId": "Option<String>",
+            "queryId": "String",
+            "rowIds": "Vec<String>"
+          },
+          "states": {}
+        },
+        "ViewQuery": {
+          "description": "跨域视图的查询定义。",
+          "fields": {
+            "anchorId": "String",
+            "day": "Option<String>",
+            "entry": "String",
+            "id": "String",
+            "limit": "i64",
+            "mode": "String",
+            "scopeId": "String",
+            "term": "Option<String>",
+            "zone": "Option<String>"
+          },
+          "states": {}
+        },
+        "ViewRow": {
+          "description": "视图行：来源、修订、摘要、出处、缺口和允许动作。按调用者权限裁剪。",
+          "fields": {
+            "allowed": "Vec<String>",
+            "gaps": "Vec<String>",
+            "id": "String",
+            "provenance": "Vec<String>",
+            "revision": "i64",
+            "sourceId": "String",
+            "sourceKind": "String",
+            "sourceRevision": "i64",
+            "summary": "String",
+            "updatedAt": "String",
+            "version": "Option<String>"
+          },
+          "states": {}
+        },
+        "ViewSubscription": {
+          "description": "有范围的变更订阅，不启动外部轮询。",
+          "fields": {
+            "expiresAt": "String",
+            "id": "String",
+            "queryId": "String",
+            "state": "String"
+          },
+          "states": {
+            "closed": "停止传递，旧订阅不可恢复",
+            "live": "允许接收当前范围的变化",
+            "paused": "传递中断，等候补读"
+          }
+        }
+      }
+    },
+    "execution": {
+      "actions": {
+        "AnswerRunApproval": {
+          "description": "答复指定原生审批，绑定具体连接和审批。",
+          "effect": "approve",
+          "fields": {
+            "approvalId": "String",
+            "decision": "String",
+            "expectedRevision": "i64",
+            "requestId": "String"
+          },
+          "permission": "approve"
+        },
+        "DecideExecutionGrant": {
+          "description": "本人批准、缩小范围或拒绝。仅核心核销许可。",
+          "effect": "approve",
+          "fields": {
+            "decision": "String",
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "scopeId": "String"
+          },
+          "permission": "approve"
+        },
+        "ReadExecutionScope": {
+          "description": "读取冻结的执行范围。",
+          "effect": "read",
+          "fields": {
+            "scopeId": "String"
+          },
+          "permission": "read"
+        },
+        "ReadRun": {
+          "description": "按提交标识、尝试或消息查已登记的尝试，仅本地读。",
+          "effect": "read",
+          "fields": {
+            "messageId": "Option<String>",
+            "requestId": "Option<String>",
+            "runId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "ReconcileRun": {
+          "description": "对未知尝试的一次主动只读核对，查询前持久登记操作标识。",
+          "effect": "query",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "runId": "String"
+          },
+          "permission": "external_read"
+        },
+        "ReconcileToolReturn": {
+          "description": "核对工具交回的原尝试。",
+          "effect": "query",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "returnId": "String"
+          },
+          "permission": "external_read"
+        },
+        "RequestExecutionApproval": {
+          "description": "请求批准一个冻结范围，不产生外部效果。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "scopeId": "String"
+          },
+          "permission": "write"
+        },
+        "ReturnToolResult": {
+          "description": "把获准交付版本交回等待中的工具调用。",
+          "effect": "disclose",
+          "fields": {
+            "callId": "String",
+            "deliveryId": "String",
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "reviewRunId": "String",
+            "runId": "String",
+            "version": "String"
+          },
+          "permission": "disclose"
+        },
+        "RevokeExecutionGrant": {
+          "description": "撤权阻止新行动，无法撤回已产生的外部动作。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "grantId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "StopRun": {
+          "description": "请求中断一次尝试，停止确认与效果核对分开记录。",
+          "effect": "dispatch",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "runId": "String"
+          },
+          "permission": "execute"
+        },
+        "SubmitRun": {
+          "description": "提交一次获准动作。同标识同内容只回已有记录，换内容拒绝。",
+          "effect": "dispatch",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "scopeId": "String"
+          },
+          "permission": "execute"
+        }
+      },
+      "events": {
+        "ExecutionGrantChanged": {
+          "description": "许可状态变化。",
+          "fields": {
+            "eventId": "String",
+            "grantId": "String",
+            "occurredAt": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "ReceiptRecorded": {
+          "description": "回执已按原尝试入账。",
+          "fields": {
+            "eventId": "String",
+            "occurredAt": "String",
+            "receiptId": "String",
+            "revision": "i64",
+            "runId": "String"
+          },
+          "states": {}
+        },
+        "RunApprovalChanged": {
+          "description": "原生审批状态变化。",
+          "fields": {
+            "approvalId": "String",
+            "eventId": "String",
+            "occurredAt": "String",
+            "revision": "i64",
+            "runId": "String",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "RunChanged": {
+          "description": "尝试状态按修订变化，旧未知响应不得回退较新记录。",
+          "fields": {
+            "eventId": "String",
+            "occurredAt": "String",
+            "receiptId": "Option<String>",
+            "revision": "i64",
+            "runId": "String",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "RunStopChanged": {
+          "description": "中断状态变化。",
+          "fields": {
+            "eventId": "String",
+            "occurredAt": "String",
+            "revision": "i64",
+            "runId": "String",
+            "state": "String",
+            "stopId": "String"
+          },
+          "states": {}
+        },
+        "ToolReturnChanged": {
+          "description": "工具交回状态变化。",
+          "fields": {
+            "eventId": "String",
+            "occurredAt": "String",
+            "returnId": "String",
+            "revision": "i64",
+            "runId": "String",
+            "state": "String"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "ExecutionGrant": {
+          "description": "单次许可，绑定范围修订，一次派发核销一份。撤权与过期分别记录。",
+          "fields": {
+            "authorityId": "String",
+            "expiresAt": "String",
+            "id": "String",
+            "permission": "String",
+            "revision": "i64",
+            "revoked": "bool",
+            "scopeId": "String",
+            "scopeRevision": "i64",
+            "spentBy": "Option<String>"
+          },
+          "states": {}
+        },
+        "ExecutionScope": {
+          "description": "提交时冻结的执行范围：参与者、来源、目标版本、内容、路由、能力修订与限制。",
+          "fields": {
+            "accountId": "String",
+            "action": "String",
+            "actorId": "String",
+            "capabilityRevision": "i64",
+            "contentRef": "String",
+            "expiresAt": "String",
+            "id": "String",
+            "limitsRef": "String",
+            "originId": "String",
+            "profileId": "String",
+            "revision": "i64",
+            "routeRef": "String",
+            "targetId": "String",
+            "targetVersion": "String"
+          },
+          "states": {}
+        },
+        "Receipt": {
+          "description": "回执指出哪一次尝试被接手，按来源和事件身份去重，不复活已耗许可。",
+          "fields": {
+            "eventId": "String",
+            "evidenceId": "String",
+            "id": "String",
+            "kind": "String",
+            "observedAt": "String",
+            "runId": "String",
+            "runRevision": "i64",
+            "sourceId": "String",
+            "targetVersion": "String"
+          },
+          "states": {}
+        },
+        "Run": {
+          "description": "一次执行尝试，绑定单次许可与冻结输入。重新批准的尝试可引用前次运行。",
+          "fields": {
+            "actorId": "String",
+            "botId": "Option<String>",
+            "chatId": "Option<String>",
+            "checkedAt": "Option<String>",
+            "deliveryIds": "Option<Vec<String>>",
+            "grantId": "String",
+            "harnessId": "Option<String>",
+            "id": "String",
+            "messageId": "Option<String>",
+            "nativeRunId": "Option<String>",
+            "originId": "String",
+            "parentRunId": "Option<String>",
+            "requestId": "String",
+            "retryOf": "Option<String>",
+            "revision": "i64",
+            "scopeId": "String",
+            "sessionId": "Option<String>",
+            "state": "String",
+            "targetVersion": "String"
+          },
+          "states": {
+            "accepted": "已核实受理，终态待核实",
+            "failed": "有对应版本的失败终态依据",
+            "interrupted": "有对应尝试的中断确认",
+            "not_sent": "已确认未发并持久记录",
+            "succeeded": "有对应版本的成功终态依据",
+            "unknown": "可能已发，尚无可核实的受理或终态依据"
+          }
+        },
+        "RunApproval": {
+          "description": "运行中的原生审批请求。答复只适用于原来的具体请求，不能跨代复用。",
+          "fields": {
+            "expiresAt": "String",
+            "id": "String",
+            "itemId": "String",
+            "nativeApprovalId": "String",
+            "revision": "i64",
+            "routeId": "String",
+            "runId": "String",
+            "scopeId": "String",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "RunStop": {
+          "description": "中断请求与停止确认分开记录，已发生的效果单独核对。",
+          "fields": {
+            "effectsRef": "Option<String>",
+            "id": "String",
+            "revision": "i64",
+            "routeId": "String",
+            "runId": "String",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "ToolReturn": {
+          "description": "受控工具调用交回的结果引用，指向获准交付版本。",
+          "fields": {
+            "callId": "String",
+            "deliveryId": "String",
+            "id": "String",
+            "reviewRunId": "String",
+            "revision": "i64",
+            "routeId": "String",
+            "runId": "String",
+            "state": "String",
+            "version": "String"
+          },
+          "states": {}
+        }
+      }
+    },
+    "files": {
+      "actions": {
+        "BrowseMaterials": {
+          "description": "查已知版本与可显示范围，缺失说明原因。",
+          "effect": "read",
+          "fields": {
+            "materialId": "Option<String>",
+            "sourceId": "String",
+            "versionIds": "Option<Vec<String>>"
+          },
+          "permission": "read"
+        },
+        "DiscloseReference": {
+          "description": "按批准范围对外披露指定片段。",
+          "effect": "disclose",
+          "fields": {
+            "destinationId": "String",
+            "expectedRevision": "i64",
+            "purposeId": "String",
+            "referenceId": "String",
+            "requestId": "String",
+            "runId": "Option<String>"
+          },
+          "permission": "disclose"
+        },
+        "InspectGit": {
+          "description": "在获准主机只读核实 Git 状态。",
+          "effect": "query",
+          "fields": {
+            "compareIds": "Option<Vec<String>>",
+            "locationId": "String",
+            "locationRevision": "i64",
+            "runId": "Option<String>",
+            "scopeId": "String"
+          },
+          "permission": "external_read"
+        },
+        "InspectLocation": {
+          "description": "对外只读核实主机、目录和文件版本。",
+          "effect": "query",
+          "fields": {
+            "candidateId": "String",
+            "harnessId": "Option<String>",
+            "projectId": "Option<String>",
+            "scopeId": "String",
+            "sourceId": "String",
+            "sourceRevision": "i64"
+          },
+          "permission": "external_read"
+        },
+        "PreviewGit": {
+          "description": "预览创建或清理影响，单独确认。",
+          "effect": "read",
+          "fields": {
+            "baseId": "Option<String>",
+            "branchId": "Option<String>",
+            "operation": "String",
+            "remoteId": "Option<String>",
+            "repositoryId": "String",
+            "scopeId": "String",
+            "targetId": "String"
+          },
+          "permission": "read"
+        },
+        "PreviewReference": {
+          "description": "预览引用范围与去向。预览不发送。",
+          "effect": "read",
+          "fields": {
+            "destinationId": "Option<String>",
+            "referenceId": "String"
+          },
+          "permission": "read"
+        },
+        "ReadGit": {
+          "description": "查已知仓库、工作树、管理方、分支、版本和差异。",
+          "effect": "read",
+          "fields": {
+            "repositoryId": "String",
+            "worktreeId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "ReadMaterial": {
+          "description": "按获准范围读取材料内容。",
+          "effect": "query",
+          "fields": {
+            "expectedRevision": "i64",
+            "locationId": "String",
+            "locationRevision": "i64",
+            "referenceId": "String"
+          },
+          "permission": "external_read"
+        },
+        "RegisterMaterial": {
+          "description": "登记手选材料。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "Option<i64>",
+            "requestId": "String",
+            "selectionId": "String",
+            "sourceId": "Option<String>"
+          },
+          "permission": "write"
+        },
+        "RemoveReference": {
+          "description": "移除引用。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "referenceId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "RevokeSource": {
+          "description": "撤回来源，停止已撤回来源的新读取。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "requestId": "String",
+            "sourceId": "String"
+          },
+          "permission": "write"
+        },
+        "SelectReference": {
+          "description": "选择引用范围。选中整份材料仍要单独确认外发。",
+          "effect": "write",
+          "fields": {
+            "end": "Option<i64>",
+            "expectedRevision": "i64",
+            "materialId": "String",
+            "requestId": "String",
+            "start": "Option<i64>",
+            "versionId": "String"
+          },
+          "permission": "write"
+        },
+        "SubmitGit": {
+          "description": "按冻结计划和独立许可提交一次 Git 操作。",
+          "effect": "dispatch",
+          "fields": {
+            "approvalId": "String",
+            "expectedRevision": "i64",
+            "planId": "String",
+            "requestId": "String"
+          },
+          "permission": "execute"
+        }
+      },
+      "events": {
+        "GitObserved": {
+          "description": "Git 事实变化，可关联产生它的尝试。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "repositoryId": "String",
+            "revision": "i64",
+            "runId": "Option<String>",
+            "worktreeId": "Option<String>"
+          },
+          "states": {}
+        },
+        "LocationChanged": {
+          "description": "工作位置状态变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "locationId": "String",
+            "revision": "i64",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "MaterialVersionObserved": {
+          "description": "观察到新的材料版本。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "materialId": "String",
+            "revision": "i64",
+            "versionId": "String"
+          },
+          "states": {}
+        },
+        "ReferenceChanged": {
+          "description": "引用状态变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "referenceId": "String",
+            "revision": "i64",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "SourceChanged": {
+          "description": "来源状态变化。",
+          "fields": {
+            "at": "String",
+            "eventId": "String",
+            "revision": "i64",
+            "sourceId": "String",
+            "state": "String"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Branch": {
+          "description": "分支指向可变，提交按仓库和对象标识引用。",
+          "fields": {
+            "id": "String",
+            "name": "String",
+            "repositoryId": "String",
+            "revision": "i64",
+            "tipId": "Option<String>"
+          },
+          "states": {}
+        },
+        "Commit": {
+          "description": "提交引用。",
+          "fields": {
+            "id": "String",
+            "objectId": "String",
+            "repositoryId": "String"
+          },
+          "states": {}
+        },
+        "GitPlan": {
+          "description": "一次 Git 操作的冻结计划，含风险与期限。",
+          "fields": {
+            "baseId": "Option<String>",
+            "branchId": "Option<String>",
+            "expiresAt": "String",
+            "id": "String",
+            "operation": "String",
+            "remoteId": "Option<String>",
+            "repositoryId": "String",
+            "repositoryRevision": "i64",
+            "revision": "i64",
+            "risks": "Vec<String>",
+            "scopeId": "String",
+            "targetId": "String",
+            "worktreeId": "Option<String>",
+            "worktreeRevision": "Option<i64>"
+          },
+          "states": {}
+        },
+        "Material": {
+          "description": "一份材料可有多个版本。",
+          "fields": {
+            "id": "String",
+            "objectId": "String",
+            "revision": "i64",
+            "sourceId": "String",
+            "versionId": "Option<String>"
+          },
+          "states": {}
+        },
+        "MaterialVersion": {
+          "description": "可核实的材料版本，可带可选的 Git 检出引用。",
+          "fields": {
+            "commitId": "Option<String>",
+            "contentId": "String",
+            "id": "String",
+            "locationId": "Option<String>",
+            "materialId": "String",
+            "observedAt": "String",
+            "relativeId": "Option<String>",
+            "repositoryId": "Option<String>"
+          },
+          "states": {}
+        },
+        "Reference": {
+          "description": "引用指定来源、对象、版本及可选片段。向他人披露片段另验权限。",
+          "fields": {
+            "end": "Option<i64>",
+            "id": "String",
+            "materialId": "String",
+            "revision": "i64",
+            "sourceId": "String",
+            "start": "Option<i64>",
+            "state": "String",
+            "versionId": "String"
+          },
+          "states": {
+            "removed": "已移除",
+            "selected": "已选择"
+          }
+        },
+        "Repository": {
+          "description": "本地仓库。",
+          "fields": {
+            "hostId": "String",
+            "id": "String",
+            "revision": "i64",
+            "rootId": "String"
+          },
+          "states": {}
+        },
+        "Source": {
+          "description": "来源按账户、项目、用途划范围。撤回后停止同步和新调用。",
+          "fields": {
+            "accountId": "String",
+            "checkedAt": "String",
+            "hostId": "Option<String>",
+            "id": "String",
+            "originId": "String",
+            "revision": "i64",
+            "rootId": "String",
+            "state": "String"
+          },
+          "states": {
+            "available": "已核实可达",
+            "revoked": "来源已撤回",
+            "unavailable": "暂时无法核实"
+          }
+        },
+        "WorkLocation": {
+          "description": "可验证的工作位置引用：主机、已辨认的目录与获准子范围，可附核实的检出身份。",
+          "fields": {
+            "checkedAt": "String",
+            "directoryId": "String",
+            "hostId": "String",
+            "id": "String",
+            "projectId": "Option<String>",
+            "projectRevision": "Option<i64>",
+            "repositoryId": "Option<String>",
+            "revision": "i64",
+            "rootId": "String",
+            "scopeId": "String",
+            "sourceId": "String",
+            "sourceRevision": "i64",
+            "worktreeId": "Option<String>",
+            "worktreeRevision": "Option<i64>"
+          },
+          "states": {}
+        },
+        "Worktree": {
+          "description": "每棵工作树属于一个本地仓库，分别记录管理方和可验证的检出身份。",
+          "fields": {
+            "branchId": "Option<String>",
+            "checkedAt": "String",
+            "contentId": "String",
+            "creationRunId": "Option<String>",
+            "directoryId": "String",
+            "harnessId": "Option<String>",
+            "headId": "Option<String>",
+            "id": "String",
+            "manager": "String",
+            "primary": "bool",
+            "registrationId": "String",
+            "repositoryId": "String",
+            "revision": "i64",
+            "risks": "Vec<String>"
+          },
+          "states": {}
+        }
+      }
+    },
+    "harness": {
+      "actions": {
+        "InspectNativeSession": {
+          "description": "核实 Session 唯一归属与当前状态。",
+          "effect": "query",
+          "fields": {
+            "requestId": "String",
+            "scopeId": "String",
+            "sessionId": "String"
+          },
+          "permission": "external_read"
+        },
+        "PreviewSessionRoute": {
+          "description": "预览新开、接续、分叉或显式交接的候选路由与披露差异。",
+          "effect": "read",
+          "fields": {
+            "chatId": "String",
+            "cutoffId": "Option<String>",
+            "harnessId": "String",
+            "materialIds": "Vec<String>",
+            "mode": "String",
+            "modelId": "Option<String>",
+            "scopeId": "String",
+            "selection": "i64",
+            "sessionId": "Option<String>",
+            "sourceSessionId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "ReadHarness": {
+          "description": "查看已核实的 Harness、原生上下文和适用范围。",
+          "effect": "read",
+          "fields": {
+            "chatId": "String",
+            "harnessId": "Option<String>",
+            "sessionId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "RefreshHarnessCapabilities": {
+          "description": "对外只读刷新能力，限已验证无执行副作用的路径。",
+          "effect": "query",
+          "fields": {
+            "harnessId": "String",
+            "requestId": "String",
+            "scopeId": "String",
+            "selection": "i64"
+          },
+          "permission": "external_read"
+        },
+        "SubscribeNativeSession": {
+          "description": "在期限内接收原生上下文变化，撤权或到期即停止。",
+          "effect": "query",
+          "fields": {
+            "requestId": "String",
+            "scopeId": "String",
+            "sessionId": "String",
+            "until": "String"
+          },
+          "permission": "external_read"
+        }
+      },
+      "events": {
+        "HarnessCapabilitiesChanged": {
+          "description": "能力依据变化，迟到响应不恢复已作废的选择。",
+          "fields": {
+            "eventId": "String",
+            "harnessId": "String",
+            "reason": "String",
+            "revision": "i64",
+            "scopeId": "String"
+          },
+          "states": {}
+        },
+        "SessionAvailabilityChanged": {
+          "description": "原生上下文可用性变化。",
+          "fields": {
+            "eventId": "String",
+            "revision": "i64",
+            "sessionId": "String",
+            "state": "String"
+          },
+          "states": {}
+        },
+        "SessionBound": {
+          "description": "原生上下文完成唯一归属绑定。",
+          "fields": {
+            "chatId": "String",
+            "eventId": "String",
+            "harnessId": "String",
+            "revision": "i64",
+            "runId": "String",
+            "sessionId": "String"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Harness": {
+          "description": "执行环境，按来源、账户和档案辨认。展示名与版本不构成能力证据。",
+          "fields": {
+            "accountId": "String",
+            "clientVersion": "String",
+            "displayName": "String",
+            "id": "String",
+            "profileId": "String",
+            "protocolVersion": "String",
+            "revision": "i64",
+            "sourceId": "String"
+          },
+          "states": {}
+        },
+        "HarnessCapabilities": {
+          "description": "能力记录只证明特定来源、账户档案、版本、范围和时间内可用的组合。到期即失效。",
+          "fields": {
+            "actions": "Vec<String>",
+            "complete": "bool",
+            "evidenceId": "String",
+            "expiresAt": "String",
+            "harnessId": "String",
+            "id": "String",
+            "modelIds": "Vec<String>",
+            "observedAt": "String",
+            "revision": "i64",
+            "scopeId": "String"
+          },
+          "states": {}
+        },
+        "Session": {
+          "description": "原生上下文。每个已绑定的 Session 只归一个 Chat，归属冲突时停止接续。",
+          "fields": {
+            "chatId": "String",
+            "cutoffId": "Option<String>",
+            "harnessId": "String",
+            "id": "String",
+            "revision": "i64",
+            "sourceSessionId": "Option<String>",
+            "state": "String"
+          },
+          "states": {
+            "bound": "已核实唯一归属",
+            "conflict": "归属证据冲突，隔离待核实",
+            "unavailable": "保留归属，当前不可接续"
+          }
+        },
+        "SessionRoute": {
+          "description": "候选路由：接续或新开意图、选择序号、能力引用与披露差异。仅预览不创建线程。",
+          "fields": {
+            "capabilitiesId": "String",
+            "chatId": "String",
+            "cutoffId": "Option<String>",
+            "differences": "Vec<String>",
+            "harnessId": "String",
+            "id": "String",
+            "materialIds": "Vec<String>",
+            "mode": "String",
+            "modelId": "Option<String>",
+            "scopeId": "String",
+            "selection": "i64",
+            "sessionId": "Option<String>",
+            "sourceSessionId": "Option<String>"
+          },
+          "states": {}
+        }
+      }
+    },
+    "project": {
+      "actions": {
+        "ChangeProject": {
+          "description": "改名、归档或恢复项目，按预期修订去重。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "intent": "String",
+            "name": "Option<String>",
+            "projectId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "ChangeTask": {
+          "description": "开始、暂停、恢复、提交验收、完成、取消、重开或归档，带依据引用。",
+          "effect": "write",
+          "fields": {
+            "basisId": "Option<String>",
+            "basisRevision": "Option<i64>",
+            "expectedRevision": "i64",
+            "intent": "String",
+            "reason": "Option<String>",
+            "requestId": "String",
+            "taskId": "String",
+            "version": "Option<String>"
+          },
+          "permission": "write"
+        },
+        "ConfirmRemoval": {
+          "description": "按目标修订和预览引用确认删除。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "objectId": "String",
+            "objectKind": "String",
+            "previewId": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "CreateGoal": {
+          "description": "建立目标。",
+          "effect": "write",
+          "fields": {
+            "outcome": "String",
+            "requestId": "String"
+          },
+          "permission": "write"
+        },
+        "CreateProject": {
+          "description": "空建或用已核实的来源建立项目。",
+          "effect": "write",
+          "fields": {
+            "name": "String",
+            "requestId": "String",
+            "sourceId": "Option<String>",
+            "sourceRevision": "Option<i64>"
+          },
+          "permission": "write"
+        },
+        "CreateTask": {
+          "description": "创建或拆分任务。",
+          "effect": "write",
+          "fields": {
+            "criteria": "String",
+            "goalIds": "Vec<String>",
+            "parentId": "Option<String>",
+            "parentRevision": "Option<i64>",
+            "requestId": "String",
+            "reviewRequired": "bool",
+            "title": "String"
+          },
+          "permission": "write"
+        },
+        "PreviewRemoval": {
+          "description": "查询删除影响，不触发磁盘清理。",
+          "effect": "read",
+          "fields": {
+            "objectId": "String",
+            "objectKind": "String"
+          },
+          "permission": "read"
+        },
+        "ReadProject": {
+          "description": "查项目、已关联对象与归档状态。",
+          "effect": "read",
+          "fields": {
+            "includeArchived": "bool",
+            "name": "Option<String>",
+            "projectId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "ReadTask": {
+          "description": "查任务树、阶段、依赖、暂停及等待原因。",
+          "effect": "read",
+          "fields": {
+            "goalId": "Option<String>",
+            "includeArchived": "bool",
+            "taskId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "ReadTaskLinks": {
+          "description": "分别从任务和端点查询相关项、负责项及变更来源。",
+          "effect": "read",
+          "fields": {
+            "history": "bool",
+            "mark": "Option<String>",
+            "targetId": "Option<String>",
+            "targetKind": "Option<String>",
+            "taskId": "Option<String>"
+          },
+          "permission": "read"
+        },
+        "SetProjectLink": {
+          "description": "连接或解除项目关联，目录解析与读写另验权限。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "linked": "bool",
+            "projectId": "String",
+            "requestId": "String",
+            "targetId": "String",
+            "targetKind": "String",
+            "targetRevision": "i64"
+          },
+          "permission": "write"
+        },
+        "SetTaskDependency": {
+          "description": "关联或解除前置依赖，拒绝循环依赖。",
+          "effect": "write",
+          "fields": {
+            "condition": "Option<String>",
+            "expectedRevision": "i64",
+            "linked": "bool",
+            "prerequisiteId": "String",
+            "prerequisiteRevision": "i64",
+            "requestId": "String",
+            "scope": "String",
+            "taskId": "String"
+          },
+          "permission": "write"
+        },
+        "SetTaskLink": {
+          "description": "在指定两端之间设为相关、负责、退回相关或解除。同值重试不产生第二条关系。",
+          "effect": "write",
+          "fields": {
+            "expectedRevision": "i64",
+            "linked": "bool",
+            "mark": "Option<String>",
+            "requestId": "String",
+            "targetId": "String",
+            "targetKind": "String",
+            "taskId": "String"
+          },
+          "permission": "write"
+        },
+        "TransferTaskLink": {
+          "description": "把负责标记从一端移到另一端，不转移权限、记忆或旧回执。",
+          "effect": "write",
+          "fields": {
+            "fromId": "String",
+            "fromKind": "String",
+            "fromRevision": "i64",
+            "requestId": "String",
+            "taskId": "String",
+            "toId": "String",
+            "toKind": "String",
+            "toRevision": "i64"
+          },
+          "permission": "write"
+        }
+      },
+      "events": {
+        "GoalCreated": {
+          "description": "目标已建立。",
+          "fields": {
+            "eventId": "String",
+            "goalId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "ProjectChanged": {
+          "description": "项目记录按修订变化，intent 说明本次意图。",
+          "fields": {
+            "eventId": "String",
+            "intent": "String",
+            "projectId": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "TaskChanged": {
+          "description": "任务记录按修订变化。",
+          "fields": {
+            "eventId": "String",
+            "intent": "String",
+            "revision": "i64",
+            "taskId": "String"
+          },
+          "states": {}
+        },
+        "TaskLinkChanged": {
+          "description": "任务关系标记变化，带实际发起者与时间。",
+          "fields": {
+            "actorId": "String",
+            "at": "String",
+            "changeId": "String",
+            "eventId": "String",
+            "linked": "bool",
+            "mark": "Option<String>",
+            "revision": "i64",
+            "targetId": "String",
+            "targetKind": "String",
+            "taskId": "String"
+          },
+          "states": {}
+        }
+      },
+      "objects": {
+        "Goal": {
+          "description": "希望发生的改变，可暂时没有计划。与任务多对多。",
+          "fields": {
+            "id": "String",
+            "outcome": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "Project": {
+          "description": "轻量工作空间，身份独立于名称、路径、仓库和分支。可归档、恢复，不设项目进度。",
+          "fields": {
+            "archived": "bool",
+            "id": "String",
+            "name": "String",
+            "revision": "i64"
+          },
+          "states": {}
+        },
+        "ProjectLink": {
+          "description": "项目与来源或对象的可选关联。解除关联不删除文件和其他对象。",
+          "fields": {
+            "projectId": "String",
+            "revision": "i64",
+            "targetId": "String",
+            "targetKind": "String"
+          },
+          "states": {}
+        },
+        "Task": {
+          "description": "持续责任、完成条件和等待原因。暂停、阻塞、归档分别处理，运行成功不代替验收。",
+          "fields": {
+            "archived": "bool",
+            "criteria": "String",
+            "decisionId": "Option<String>",
+            "deliveryId": "Option<String>",
+            "goalIds": "Vec<String>",
+            "id": "String",
+            "parentId": "Option<String>",
+            "paused": "bool",
+            "phase": "String",
+            "reason": "Option<String>",
+            "reviewRequired": "bool",
+            "revision": "i64",
+            "title": "String",
+            "version": "Option<String>"
+          },
+          "states": {
+            "active": "进行中",
+            "cancelled": "已取消",
+            "completed": "已完成",
+            "pending": "待开始",
+            "review": "待验收"
+          }
+        },
+        "TaskDependency": {
+          "description": "任务之间的前置依赖与适用范围，不能形成自我依赖。",
+          "fields": {
+            "condition": "String",
+            "prerequisiteId": "String",
+            "revision": "i64",
+            "scope": "String",
+            "taskId": "String"
+          },
+          "states": {}
+        },
+        "TaskLink": {
+          "description": "Chat、人或 Bot 与任务的关系标记。负责同时意味着相关，不授予权限。",
+          "fields": {
+            "mark": "String",
+            "revision": "i64",
+            "targetId": "String",
+            "targetKind": "String",
+            "taskId": "String"
+          },
+          "states": {
+            "assigned": "负责",
+            "related": "相关"
+          }
+        }
+      }
+    }
+  },
+  "errorMapping": {
+    "outcomeNames": [
+      "Denied",
+      "Conflict",
+      "Revoked",
+      "Expired",
+      "Stale",
+      "Busy",
+      "NotSent",
+      "Unknown",
+      "Accepted"
+    ],
+    "policy": "canonical 蛇形码是唯一线上错误码；core Outcome 名只作内部判定，永不作为 IPC 错误码；v1 字符串在 v1 线原样保留；候选域名仅登记映射来源。",
+    "resultOnlyOutcomes": [
+      "NotSent",
+      "Accepted"
+    ],
+    "rows": [
+      {
+        "candidates": [],
+        "code": "sender",
+        "note": "无 v1 或候选对应。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "chat",
+            "meaning": "冻结输入校验失败",
+            "name": "invalid"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "纠正缺前件",
+            "name": "CorrectionRequired"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "决定无支持依据",
+            "name": "NoSupport"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "分歧未说明",
+            "name": "ExplainDisagreement"
+          }
+        ],
+        "code": "invalid",
+        "note": "v1 串含空格且合并冲突与非法两种情形，v1 线原样保留；v0.1 拆分为 invalid 与 request_mismatch、revision_mismatch。delivery 用 PascalCase 候选名，仅作映射来源，线上不出现。",
+        "outcomes": [],
+        "v1": [
+          "conflict or invalid change"
+        ]
+      },
+      {
+        "candidates": [],
+        "code": "unsupported_version",
+        "note": "协商阶段拒绝，先于目录校验。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [],
+        "code": "capability_missing",
+        "note": "必需能力未知或缺失时拒绝或只读降级。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [],
+        "code": "read_only",
+        "note": "协商 verdict 为 read_only 后一切写入与执行。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [],
+        "code": "action_unknown",
+        "note": "动作名不在目录。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [],
+        "code": "target_missing",
+        "note": "缺必需目标引用。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "delivery",
+            "meaning": "同键异内容隔离，不覆盖、不猜最新",
+            "name": "SourceConflict"
+          },
+          {
+            "domain": "delivery",
+            "meaning": "版本不唯一或来源含糊，需澄清",
+            "name": "Clarify"
+          }
+        ],
+        "code": "target_mismatch",
+        "note": "delivery 的澄清类候选归入本码并在 allowed 中给出澄清动作，属显式兼容映射，源域未改。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "coordination",
+            "meaning": "无权或不可见统一拒绝",
+            "name": "denied"
+          },
+          {
+            "domain": "files",
+            "meaning": "越界访问",
+            "name": "denied"
+          }
+        ],
+        "code": "not_permitted",
+        "note": "",
+        "outcomes": [
+          "Denied"
+        ],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "project",
+            "meaning": "旧修订，即使同值",
+            "name": "conflict"
+          },
+          {
+            "domain": "chat",
+            "meaning": "expectedRevision 与当前状态不符",
+            "name": "stale"
+          },
+          {
+            "domain": "coordination",
+            "meaning": "旧窗口",
+            "name": "stale"
+          }
+        ],
+        "code": "revision_mismatch",
+        "note": "project 的 conflict 与 chat、coordination 的 stale 同指旧修订；与 request_mismatch 行合看可见两组候选语义互换，映射以含义为准，不按名字合并。",
+        "outcomes": [
+          "Stale"
+        ],
+        "v1": [
+          "stale selection"
+        ]
+      },
+      {
+        "candidates": [
+          {
+            "domain": "project",
+            "meaning": "同号换内容",
+            "name": "reused"
+          },
+          {
+            "domain": "chat",
+            "meaning": "同号变参",
+            "name": "conflict"
+          },
+          {
+            "domain": "coordination",
+            "meaning": "同号换参",
+            "name": "conflict"
+          }
+        ],
+        "code": "request_mismatch",
+        "note": "project 的 reused 与 chat、coordination 的 conflict 同指同号换参，与 revision_mismatch 行语义互换。",
+        "outcomes": [
+          "Conflict"
+        ],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "coordination",
+            "meaning": "许可失效",
+            "name": "expired"
+          }
+        ],
+        "code": "authorization_expired",
+        "note": "",
+        "outcomes": [
+          "Expired"
+        ],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "files",
+            "meaning": "来源已撤回",
+            "name": "revoked"
+          }
+        ],
+        "code": "authorization_withdrawn",
+        "note": "",
+        "outcomes": [
+          "Revoked"
+        ],
+        "v1": []
+      },
+      {
+        "candidates": [],
+        "code": "authorization_spent",
+        "note": "单次许可已核销，无候选名。",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "coordination",
+            "meaning": "资源占用",
+            "name": "busy"
+          }
+        ],
+        "code": "write_lock_held",
+        "note": "",
+        "outcomes": [
+          "Busy"
+        ],
+        "v1": [
+          "locked"
+        ]
+      },
+      {
+        "candidates": [
+          {
+            "domain": "harness",
+            "meaning": "保留归属，当前不可接续",
+            "name": "unavailable"
+          },
+          {
+            "domain": "harness",
+            "meaning": "归属证据冲突，隔离待核实",
+            "name": "conflict"
+          }
+        ],
+        "code": "session_unavailable",
+        "note": "",
+        "outcomes": [],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "chat",
+            "meaning": "可能已发，结果未知",
+            "name": "unknown"
+          },
+          {
+            "domain": "coordination",
+            "meaning": "传输中断结果未知",
+            "name": "unknown"
+          },
+          {
+            "domain": "files",
+            "meaning": "证据不足按未知",
+            "name": "unknown"
+          }
+        ],
+        "code": "outcome_uncertain",
+        "note": "结果未知禁止自动重发，只允许在有效读取条件下核对原尝试。",
+        "outcomes": [
+          "Unknown"
+        ],
+        "v1": []
+      },
+      {
+        "candidates": [
+          {
+            "domain": "chat",
+            "meaning": "持久化失败",
+            "name": "unavailable"
+          },
+          {
+            "domain": "files",
+            "meaning": "来源暂时无法核实",
+            "name": "unavailable"
+          },
+          {
+            "domain": "project",
+            "meaning": "来源暂时无法核实",
+            "name": "unavailable"
+          }
+        ],
+        "code": "temporarily_unavailable",
+        "note": "unavailable 在 chat 指写入持久化失败、在 files/project 指来源状态，两义保留在候选层；线上按场景选择本码或 session_unavailable。",
+        "outcomes": [],
+        "v1": [
+          "unavailable"
+        ]
+      }
+    ],
+    "v1Only": [
+      "hide"
+    ]
+  },
+  "errors": [
+    {
+      "allowed": [
+        "重读本地状态",
+        "修正来源后重试"
+      ],
+      "code": "sender",
+      "reason": "调用方身份或来源无法核实。"
+    },
+    {
+      "allowed": [
+        "按描述符修正报文",
+        "重读本地状态"
+      ],
+      "code": "invalid",
+      "reason": "报文结构、字段或类型不符合契约。"
+    },
+    {
+      "allowed": [
+        "降级到共同版本",
+        "停止写入"
+      ],
+      "code": "unsupported_version",
+      "reason": "没有共同支持的协议版本。"
+    },
+    {
+      "allowed": [
+        "只读降级",
+        "改选已支持的能力"
+      ],
+      "code": "capability_missing",
+      "reason": "必需能力未知或当前核心不提供。"
+    },
+    {
+      "allowed": [
+        "保留本地草稿",
+        "仅查询已登记事实"
+      ],
+      "code": "read_only",
+      "reason": "协商结果为只读，写入与执行被禁止。"
+    },
+    {
+      "allowed": [
+        "核对协议版本",
+        "禁用相关入口"
+      ],
+      "code": "action_unknown",
+      "reason": "动作名不在本版本目录中。"
+    },
+    {
+      "allowed": [
+        "先明确目标再提交",
+        "保留输入"
+      ],
+      "code": "target_missing",
+      "reason": "缺少必需的目标引用。"
+    },
+    {
+      "allowed": [
+        "重读当前目标",
+        "澄清后重选"
+      ],
+      "code": "target_mismatch",
+      "reason": "目标与预期不符或归属冲突。"
+    },
+    {
+      "allowed": [
+        "申请授权",
+        "仅保留可核实读取"
+      ],
+      "code": "not_permitted",
+      "reason": "当前授权不允许该动作。"
+    },
+    {
+      "allowed": [
+        "重读后基于新修订重试",
+        "保留本地输入"
+      ],
+      "code": "revision_mismatch",
+      "reason": "预期修订与当前修订不一致。"
+    },
+    {
+      "allowed": [
+        "沿用原标识与原内容",
+        "换新标识另获批准"
+      ],
+      "code": "request_mismatch",
+      "reason": "同一请求标识提交了不同内容。"
+    },
+    {
+      "allowed": [
+        "重新核实并另获批准",
+        "不恢复旧批准"
+      ],
+      "code": "authorization_expired",
+      "reason": "许可或能力依据已过有效期。"
+    },
+    {
+      "allowed": [
+        "停止相关读写",
+        "仅保留可合法显示的事实"
+      ],
+      "code": "authorization_withdrawn",
+      "reason": "许可或来源已被撤回。"
+    },
+    {
+      "allowed": [
+        "新批准另建尝试",
+        "查原尝试"
+      ],
+      "code": "authorization_spent",
+      "reason": "单次许可已被原尝试核销。"
+    },
+    {
+      "allowed": [
+        "等待或另选目标",
+        "不重发"
+      ],
+      "code": "write_lock_held",
+      "reason": "目标线程写权被占用。"
+    },
+    {
+      "allowed": [
+        "重查归属",
+        "另选新开或显式交接"
+      ],
+      "code": "session_unavailable",
+      "reason": "原生上下文不可接续或归属待核实。"
+    },
+    {
+      "allowed": [
+        "在有效读取条件下核对原尝试",
+        "禁止自动重发"
+      ],
+      "code": "outcome_uncertain",
+      "reason": "结果未知，不能推断成功或失败。"
+    },
+    {
+      "allowed": [
+        "稍后重读",
+        "保留现场"
+      ],
+      "code": "temporarily_unavailable",
+      "reason": "依赖当前不可核实。"
+    }
+  ],
+  "eventEnvelope": {
+    "canonical": {
+      "idField": "eventId",
+      "rule": "公共事件以事件标识去重、以修订和时间戳排序；缺时间戳的事件按修订排序，消费方不得编造时间。",
+      "timestampField": "occurredAt"
+    },
+    "deviations": [
+      {
+        "domain": "events",
+        "events": [
+          "ViewChanged"
+        ],
+        "issue": "身份字段为 id 而非 eventId，与其余七域不一致",
+        "status": "适配未决：镜像保留设计稿字段，不改 design"
+      },
+      {
+        "domain": "chat",
+        "events": [
+          "ChatChanged",
+          "MessageSaved",
+          "CheckpointSaved"
+        ],
+        "issue": "无时间戳字段",
+        "status": "适配未决：按 revision 排序，不得编造时间"
+      },
+      {
+        "domain": "coordination",
+        "events": [
+          "ParticipantChanged",
+          "DirectorChanged",
+          "CoordinationChanged",
+          "InvitationChanged"
+        ],
+        "issue": "时间戳字段为 at",
+        "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"
+      },
+      {
+        "domain": "files",
+        "events": [
+          "SourceChanged",
+          "MaterialVersionObserved",
+          "ReferenceChanged",
+          "LocationChanged",
+          "GitObserved"
+        ],
+        "issue": "时间戳字段为 at",
+        "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"
+      },
+      {
+        "domain": "project",
+        "events": [
+          "TaskLinkChanged"
+        ],
+        "issue": "时间戳字段为 at",
+        "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"
+      },
+      {
+        "domain": "delivery",
+        "events": [
+          "DeliveryChanged",
+          "EvidenceChanged",
+          "DecisionPointChanged",
+          "DecisionRecorded"
+        ],
+        "issue": "时间戳字段为 recordedAt",
+        "status": "适配未决：语义等同 occurredAt，序列化沿用源字段名"
+      }
+    ]
+  },
+  "gaps": [
+    {
+      "detail": "InspectLocation、ReadMaterial、InspectGit 是 external_read 却无 requestId，与核对操作先登记去重标识的规则有张力；未改 files/contract.json。",
+      "id": "files-request-id",
+      "status": "open",
+      "topic": "files 只读核对缺登记标识"
+    },
+    {
+      "detail": "分叉只保留成对的 sourceSessionId、cutoffId，缺 cutoffRevision，重放与核对精度受限。",
+      "id": "harness-cutoff-revision",
+      "status": "open",
+      "topic": "Session 分叉缺截止修订"
+    },
+    {
+      "detail": "delivery Decision.action（采纳/退回/验收）、execution DecideExecutionGrant.decision（允许/拒绝）、execution Receipt.kind（未发证明/受理/进展/成功/失败/中断）在 contract.json 中是自由 string；v0.1 保持 string 并在此固化候选闭合集，来源缺口待设计稿补齐。",
+      "id": "readme-only-enums",
+      "status": "open",
+      "topic": "枚举值只存在于 README"
+    },
+    {
+      "detail": "events 域 SubscribeView、CancelView、RebuildView 分类为 read/read 却创建、取消或重建视图；分类含义是不写业务事实、无外部副作用，状态变化限于视图派生。",
+      "id": "events-read-mutates",
+      "status": "documented",
+      "topic": "read/read 动作改变视图状态"
+    },
+    {
+      "detail": "phase 在 project 与 events 含义不同，state/active 在 chat、project、files 各自封闭；v0.1 按域命名空间保留源名，不跨域合并。",
+      "id": "cross-domain-name-collisions",
+      "status": "documented",
+      "topic": "phase/state/active 跨域撞名"
+    },
+    {
+      "detail": "Delivery.version 是交付版本、ArtifactVersion.version 是产物版本、Run.targetVersion 是动作目标版本；v0.1 沿用源字段名，由所在类型区分语义。",
+      "id": "version-three-meanings",
+      "status": "documented",
+      "topic": "version 三义"
+    },
+    {
+      "detail": "候选源同时出现 not_sent 与 not-sent 两种写法；v0.1 线上统一蛇形 not_sent，适配层负责归一。",
+      "id": "not-sent-spelling",
+      "status": "documented",
+      "topic": "not_sent 拼写归一"
+    }
+  ],
+  "version": "0.1"
+}
