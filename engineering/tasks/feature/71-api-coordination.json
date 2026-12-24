@@ -1,0 +1,21 @@
+{
+  "branch": "feature/71-api-coordination",
+  "issue": 71,
+  "status": "ready",
+  "base": "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3",
+  "owner": "kimi-71",
+  "goal": "Bot、Director 与跨环境协作核心接口",
+  "acceptance": "coordination 域 contract 全覆盖，参与/角色/提议/步骤/交还、原尝试关联、未知不接管、失败保旧与门禁/独立审查通过",
+  "scope": [
+    "core/src/coordination/"
+  ],
+  "depends": [
+    "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "基线 4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3，WORK_KIMI_ID=kimi:f43d56f7f9bcf3b7f825bc4f6b0ace7754bc8398cbe12a632fd865804eecf685。sh core/src/coordination/run_tests.sh exit 0：本模块 37 个测试（t01..t37，另含 time 单测共 38 个 coordination 测试）通过，records 库测试合计 64 通过，0 警告，lib.rs 字节恢复且 git diff 为空。npm run lint exit 0；python3 -I -B design/api/domains/coordination/check.py 12 测试通过；git work backend、api --peers、api --complete（8/8）、quality 均 exit 0；env -u WORK_KIMI_ID git work test exit 0（66 策略测试+2 quiet 测试通过）。隔离副本（git archive HEAD + 本模块并临时挂载 lib.rs）内 npm ci --offline exit 0，npm test exit 0（workspace 测试含 coordination 38 测试全过、契约检查与 820/340 无头 UI 断言全过）。",
+  "risks": "仅合成数据与纯模拟端口；未接真实账户/模型/子进程，未改 lib.rs、Cargo、contracts 或 migrations，故独立审查与产品接线未在本任务内完成（按工单禁止 push/PR）。跨域交还与核对真实行为依赖 #74 将 ExecutionCoordinationPort 接到 #70 execution_return_tool_result/execution_reconcile_tool_return/link_run_origin；CoordinationFactsPort 需接 #66/#67/#68/#69/#72 与宿主权限。契约未规定动作返回结构、Step 无 revision、ParticipantChanged.kind 为自由 string（固定 bot/team/participation/memory）、事件时间字段为 at（#63 已登记）。并行 requestId 台账（coordination_request 与 dispatch_request/chat_* 等）及 #67 ReadProject 尚未读取 Participation 成员投影已写入 README 交 #74。本人未决的 unknown 接管与最少留存维持不接管、不重发。独立审查待协调者安排。",
+  "next": "协调者先按 REVIEW.md 对本提交做独立只读审查；审查通过后由 #74 在 core/src/lib.rs 注册 pub mod coordination;，调用 init(&Connection) 并将 DDL 折入编号迁移（核 user_version、备份与恢复测试），用同一 Core Connection 实现 CoordinationFactsPort 与桥接 #70 的 ExecutionCoordinationPort，把 #67 项目成员视图接为 coordination_participation 只读投影，并统一跨域 requestId 去重命名空间后重跑本脚本与全量测试。",
+  "rollback": "代码回退只需撤销本提交并移除 core/src/coordination/ 与任务记录；#74 未来接入后的数据回退应先停止新增协调写入/交还发起，保留 coordination_request 去重键、提议修订、Run 关联与交还状态，旧核心可忽略 coordination_* 表继续桌面 v1，禁止重放或跨 Chat 共写。",
+  "compatibility": "公共类型与事件 100% 复用 handoff::api::coordination 和 handoff::api::ApiError（ADR 0009），未改 contracts/、桌面 IPC v1、core/src/lib.rs 或旧表。所有新表均为 coordination_ 前缀且 CREATE IF NOT EXISTS 幂等、不 bump user_version；桌面 v1 四命令和旧核心行为完全不变。提交前 git diff origin/main...HEAD --name-only 仅含 core/src/coordination/ 与本任务 JSON。"
+}
