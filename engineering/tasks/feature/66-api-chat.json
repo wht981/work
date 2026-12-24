@@ -1,0 +1,21 @@
+{
+  "branch": "feature/66-api-chat",
+  "issue": 66,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-66",
+  "goal": "对话、消息、草稿与多环境接续核心接口",
+  "acceptance": "候选 chat 域 contract 全覆盖，草稿修订/选区/迟到回执/A→B→A 与最小留存边界测试通过",
+  "scope": [
+    "core/src/chat/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/chat/run_tests.sh：65 个 records lib 测试全过（chat 模块 39 个：单元 26 + 十情景/A→B→A 13，覆盖 B1 旧原点拒绝零写入/当前稿成功/换材料撤权拒绝、B2 纠正/选择/换代/路由移除及 Accepted 重放幂等、B3 跨主体去重不泄露与权限先验、纠正后新发送新路由且旧尝试归属不变、回执来源/账户/档案矩阵拒绝、reconcile 路由归属/代次校验与 Q 先登记、写需读/删除处置/external_read、入站冲突隔离留痕与归档拒绝、目录拒绝保有效目录、旧修订回执拒绝）；interruption 2 passed；跑后 git diff --exit-code core/src/lib.rs 为空。python3 -I -B tools/api-fixtures/chat/scenarios.py --check exit 0（13 情景 ok）。npm run lint exit 0（contract:check + cargo fmt --all --check + node --check）。npm test 在 npm ci --offline 安装依赖后 exit 0（contract:cases 15/15、workspace cargo tests、ui/check.cjs 全 PASS）；本工作树初始无 node_modules 时 tsc exit 127 属环境限制，已按离线安装复验。git work backend、git work api --complete（8/8 领域）、git work quality 全 exit 0；env -u WORK_KIMI_ID git work test exit 0（66 tests + 2 headless checks；Quiet window violation: focus 仍退出 0）。rustfmt --edition 2021 已格式化 core/src/chat/*.rs。",
+  "risks": "审查返工已修 B1/B2/B3 与发现 4–9、M1/M3/M5：RelocateCheckpoint 原点须为当前草稿修订；发送重放比较首次冻结请求绑定与主体而非当前状态；去重账本/尝试含 principal(actor/account/profile)；纠正后新发送按新 target 路由；回执来源身份冻结并核对；reconcile 校验原路由归属/代次且 Q 先登记后至多查一次；写需读、delete 需 dispose、目录刷新/核对需 external_read；入站同 sourceRef 异内容拒绝并在 chat_inbound_conflicts 留痕、归档拒绝；README 更正公共类型表述与 read 派生行说明。缺口留 #74：动作组合结果 15 个本地类型、ChatAuth 的 dispose/external_read/account/profile 未入公共契约；referenceIds 落 chat_fork_refs 侧表、Checkpoint 无 text/refs 公共字段、delete 返回 delete_receipt、游标过期用 invalid、reconcile 在 accepted 不重复查。架构缺口留 #70/#74：chat_attempts/chat_receipts/chat_queries/chat_impacts 与执行域既有 grants/attempts/receipts 并行；GrantKey 仅 (harness_id, model_id, generation) 缺 scope/grantId/消息/尝试维度；spend_grant 生产实现与事务一致性本模块测不到（Mock 事务外改状态）；chat 模块 DDL 未并入 core/migrations；隔离留痕暂无契约事件类型；入站 source_run 与尝试无强关联。未测真实 Harness/派发对接、多进程并发。",
+  "next": "由原审查员 kimi-review-66-6a7c2e 按新完整 HEAD 复验 changes-requested 各项；获本人/协调者授权后再推送与开草稿 PR。#74 收口公共类型、ChatAuth 字段与迁移合并；#70 统一执行账本与端口键（GrantKey 加 scope/grantId/消息/尝试维度）。",
+  "rollback": "回滚即移除 core/src/chat/ 与任务记录；全部状态在 chat_ 前缀表，DROP 即清，不影响其他模块。",
+  "compatibility": "公共输入动作与实体类型复用 handoff::api::chat，模块本地仅保留组合结果视图与端口类型（#74 收口）；未改 contracts/、design/、core/migrations/、锁文件或 core/src/lib.rs；chat_ 前缀表新增 principal 列与 chat_inbound_conflicts 表（模块 DDL 未合入前无外部兼容影响）。"
+}
