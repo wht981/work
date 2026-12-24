@@ -1,0 +1,21 @@
+{
+  "branch": "feature/26-process-pool",
+  "issue": 26,
+  "status": "ready",
+  "base": "6a9104afde0e1074617f3a7b62595eb16462cc92",
+  "owner": "kimi-26",
+  "goal": "统一进程池：实例分配、兼容复用、实例代次、健康与故障通知、安全回收",
+  "acceptance": "模拟并发合并只启一次/启动失败清理/不兼容隔离/停一留一/安全回收/崩溃代次失效无补发及隔离子进程零残留测试通过",
+  "scope": [
+    "runtime/process-pool/"
+  ],
+  "depends": [
+    "6a9104afde0e1074617f3a7b62595eb16462cc92"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
+  "evidence": "sh app/cargo.sh test --manifest-path runtime/process-pool/Cargo.toml --offline 退出码 0：单测 18/18（并发合并只启一次、启动失败解除全部等待并清理半成品、启动即退判失败、不兼容隔离、未知配置不混用、释放互不影响、停一留一、负载未清零不回收、空闲超时回收、重新申请撤销计时、崩溃代次失效逐条通知不补发、容量上限与恢复、零申请零启动、无效租约拒绝、handoff 端口往返）；tests/subprocess.rs 5/5（真实 /bin/sh、sleep 隔离子进程并发只启一次、退出检测回收、退役回收、Drop 清理、外部进程不受影响），kill -0 核对零残留。git work backend/api --complete/quality/test 均通过（66 项 OK）",
+  "risks": "容量上限默认 4 与空闲回收 30s 为可配置占位（未定值待实测）；启动等待无超时上限，依赖工厂 spawn 快速返回；实例退出靠 maintain 周期探测，实时性由集成方决定调用频率；未接真实 Codex 二进制（归 #16/#17 装配验收）",
+  "next": "由 #17/#74 装配真实工厂与周期 maintain；容量与回收期限按本产品实测定值；如需包更名由集成会话统一处理根 workspace",
+  "rollback": "还原本分支提交即可，未改根清单、Cargo.lock、contracts 或其他模块",
+  "compatibility": "保留 PoolStub 与 handoff::Pool 端口实现，core 现有开发依赖与契约签名不变"
+}
