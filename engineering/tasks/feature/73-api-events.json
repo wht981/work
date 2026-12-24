@@ -1,0 +1,21 @@
+{
+  "branch": "feature/73-api-events",
+  "issue": 73,
+  "status": "ready",
+  "base": "2a64375b66edde758787ce1416b76d3c31bfc58c",
+  "owner": "kimi-73",
+  "goal": "查询、事件回放与权限变化同步核心接口",
+  "acceptance": "events contract 全覆盖，去重幂等/乱序单调/游标事务一致/撤权零外调/重建原子与订阅失效测试通过",
+  "scope": [
+    "core/src/events/"
+  ],
+  "depends": [
+    "2a64375b66edde758787ce1416b76d3c31bfc58c"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/events/run_tests.sh: 67 passed, 2 passed, 0 failed（events 41 项单测，含四元组去重/异内容隔离/乱序单调/私有摘要/批失败零部分提交/真分页撤权旧游标拒绝且快照调用 0/重授新快照/断线恢复/换代/重建原子切换与失败保旧/关联缺端与共用 changeId/API 错误映射）；npm run lint exit 0；git work backend / api --complete / quality exit 0；env -u WORK_KIMI_ID git work test exit 0（66 tests）；python3 -I -B tools/api-fixtures/events/cli.py --check 12 scenarios ok；design check.py 15 tests OK",
+  "risks": "today 时区换算由 SnapshotReadPort due_day 预计算，未在模块内引入时区库；未接真实跨域数据库/多进程并发；事件重放会重读快照以校验不可变内容，真实来源端口延迟未测",
+  "next": "协调者安排非作者独立审查；#74 接入 Core 同一连接并在接入事务内调用 events::init，按 README 契约缺口核对 today 时区、事件信封字段统一与 F9 read/read 分类；未 push/未开 PR",
+  "rollback": "停止接入新流，丢弃 events_* 派生表与游标/订阅缓存，保留各权威域源事实；重跑 #73 测试确认旧视图/旧提交路径不受影响",
+  "compatibility": "公共类型完全复用 handoff::api::events（ADR 0009），不新增/改动 contracts、core/migrations、Cargo 清单或锁文件；模块独立于其他子目录，未接产品入口，旧桌面 v1 行为不变"
+}
