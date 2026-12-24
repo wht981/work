@@ -1,0 +1,112 @@
+{
+  "assertions": [
+    {
+      "name": "old-generation-batch-rejected",
+      "ok": true
+    },
+    {
+      "name": "reader-cleared-after-rotation",
+      "ok": true
+    },
+    {
+      "name": "old-generation-grant-denied",
+      "ok": true
+    },
+    {
+      "name": "old-subscription-stays-closed",
+      "ok": true
+    },
+    {
+      "name": "new-generation-view-consistent",
+      "ok": true
+    },
+    {
+      "name": "old-epoch-receipt-ignored",
+      "ok": true
+    },
+    {
+      "name": "old-epoch-event-ignored",
+      "ok": true
+    },
+    {
+      "name": "new-epoch-receipt-applies",
+      "ok": true
+    },
+    {
+      "name": "second-rotation-denied-again",
+      "ok": true
+    },
+    {
+      "name": "second-rotation-sync-denied",
+      "ok": true
+    },
+    {
+      "name": "two-rotations-recorded",
+      "ok": true
+    }
+  ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
+  "finalState": {
+    "cursor": null,
+    "decisions": [],
+    "deliveries": {},
+    "epoch": 3,
+    "epochChanges": [
+      {
+        "at": 0,
+        "epoch": 2,
+        "kind": "connection"
+      },
+      {
+        "at": 0,
+        "epoch": 3,
+        "kind": "service"
+      }
+    ],
+    "links": {},
+    "points": {},
+    "position": -1,
+    "rows": {},
+    "runs": {
+      "run-1": {
+        "revision": 2,
+        "state": "accepted",
+        "targetVersion": "v1"
+      }
+    }
+  },
+  "quarantine": [],
+  "rejections": [
+    "check:denied",
+    "check:denied",
+    "resume:closed",
+    "record_receipt:old-epoch",
+    "publish:old-epoch",
+    "check:denied",
+    "check:denied"
+  ],
+  "result": "pass",
+  "scenario": "epoch-change-stale-handles",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 2,
+    "cancels": 2,
+    "dispatches": 1,
+    "pages": 4,
+    "subscribes": 2
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

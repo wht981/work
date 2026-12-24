@@ -1,0 +1,125 @@
+{
+  "assertions": [
+    {
+      "name": "snapshot-has-following-pages",
+      "ok": true
+    },
+    {
+      "name": "pending-batch-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "reader-cleared-after-revoke",
+      "ok": true
+    },
+    {
+      "name": "page-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "mid-paging-second-page-denied",
+      "ok": true
+    },
+    {
+      "name": "reconcile-after-revoke-denied",
+      "ok": true
+    },
+    {
+      "name": "zero-external-queries",
+      "ok": true
+    },
+    {
+      "name": "view-history-is-not-write-grant",
+      "ok": true
+    },
+    {
+      "name": "zero-evidence-writes",
+      "ok": true
+    },
+    {
+      "name": "revoke-drops-old-subscription",
+      "ok": true
+    },
+    {
+      "name": "old-cursor-rejected-after-regrant",
+      "ok": true
+    },
+    {
+      "name": "old-subscription-handle-unrecoverable",
+      "ok": true
+    },
+    {
+      "name": "regrant-requires-new-snapshot-and-subscription",
+      "ok": true
+    },
+    {
+      "name": "regrant-shows-latest-only",
+      "ok": true
+    }
+  ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
+  "finalState": {
+    "cursor": "t5",
+    "decisions": [],
+    "deliveries": {},
+    "epoch": 1,
+    "epochChanges": [],
+    "links": {},
+    "points": {},
+    "position": 4,
+    "rows": {
+      "Decision:trial": {
+        "revision": 1,
+        "summary": "本人已试用 C，自动测试未知",
+        "updated": 2,
+        "version": "C"
+      },
+      "Delivery:auto": {
+        "revision": 1,
+        "summary": "B 自动测试通过",
+        "updated": 3,
+        "version": "B"
+      },
+      "Run:review": {
+        "revision": 2,
+        "summary": "已受理，暂无结果",
+        "updated": 4,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "check:denied",
+    "check:denied",
+    "check:denied",
+    "check:denied",
+    "check:denied",
+    "resolve:reset",
+    "resume:closed"
+  ],
+  "result": "pass",
+  "scenario": "revocation-zero-reads",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 1,
+    "cancels": 1,
+    "pages": 7,
+    "subscribes": 3
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

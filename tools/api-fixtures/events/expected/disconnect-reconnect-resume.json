@@ -1,0 +1,80 @@
+{
+  "assertions": [
+    {
+      "name": "read-while-paused-fails",
+      "ok": true
+    },
+    {
+      "name": "resume-keeps-subscription",
+      "ok": true
+    },
+    {
+      "name": "replay-returns-same-batch",
+      "ok": true
+    },
+    {
+      "name": "catch-up-single-change",
+      "ok": true
+    },
+    {
+      "name": "final-rows-after-resume",
+      "ok": true
+    },
+    {
+      "name": "no-duplicate-applies",
+      "ok": true
+    }
+  ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
+  "finalState": {
+    "cursor": "t2",
+    "decisions": [],
+    "deliveries": {},
+    "epoch": 1,
+    "epochChanges": [],
+    "links": {},
+    "points": {},
+    "position": 2,
+    "rows": {
+      "Decision:trial": {
+        "revision": 1,
+        "summary": "本人已试用 C，自动测试未知",
+        "updated": 1,
+        "version": "C"
+      },
+      "Run:review": {
+        "revision": 1,
+        "summary": "复检未核清",
+        "updated": 2,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [],
+  "rejections": [
+    "read:paused"
+  ],
+  "result": "pass",
+  "scenario": "disconnect-reconnect-resume",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 5,
+    "pages": 1,
+    "subscribes": 1
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}

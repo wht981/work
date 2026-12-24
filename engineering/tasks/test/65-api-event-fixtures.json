@@ -1,0 +1,18 @@
+{
+  "branch": "test/65-api-event-fixtures",
+  "issue": 65,
+  "status": "ready",
+  "base": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+  "owner": "kimi-65",
+  "goal": "事件、证据与回执模拟器",
+  "acceptance": "重复乱序、撤权、缺端和跨目标证据均可独立复跑",
+  "scope": [
+    "tools/api-fixtures/events/"
+  ],
+  "depends": [
+    "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  ],
+  "evidence": "按协调者另派独立模糊测试 Worker（15万+9万步，零违例）对照设计发现的 F1-F7 定点修复：F1 link_notice 注册表只在 publish 实际应用时前进（去重/冲突隔离/陈旧事件不写注册表），注册表与行修订同步前进使 publish 防倒退守卫同时保护注册表（project:45），link_commit 任一端冲突整批回滚且保留冲突记录；F2 reconcile_run 归属不明在递增 external_queries 前拒绝零查询（execution:68）；F3 not_sent 终态运行收到 accepted/成功类回执按矛盾隔离（execution:81），N52/N55/N56 不回归；F4 归属不明回执隔离 unknown-run 且不消耗去重键，运行登记后重投正常补录、登记前重投不重复隔离；F5 回执去重内容补 observed 来源时间（delivery:53），同号异 observed 走 receipt-conflict；F6 link_notice/link_commit 缺字段或错类型受控拒绝 unsupported 不抛 KeyError；F7 record_decision 参数类型畸形受控拒绝 invalid 不抛 TypeError。旧提交 d97ce7b 经 /tmp/fuzz65-minimal-repro.py 确认 F1-F7 全复现，新代码全部符合预期。新增 FuzzFindingUnits 8 个专项单测共 35 项全 OK；--all 12 情景全 pass 且 expected 12 份零变化（修复不改变既有情景语义）；--check 一致；--all --repeat 2 两次字节一致；git work backend、api --complete 8/8、quality 通过、git work test 不带 WORK_KIMI_ID 全绿。",
+  "risks": "单进程内存合成演练的既有边界不变。F4 归属不明隔离后的人工补录流程仍出范围（重投补录已实现，解除隔离待核未实现）；link_commit 冲突回滚保留 quarantine 记录，同事件重投经条目去重不膨胀。词映射取舍（ExplainDisagreement）维持第3轮记录。#63 尚无提交，信封统一建议留在交付报告。",
+  "next": "推送 test/65-api-event-fixtures 到 origin 更新 PR #78（owner 已授权推送，草稿状态不动、不合并不转 ready）；协调者交原审查员按新 SHA 复验并统一更新 PR 正文 Review-*。relay inbox 无未结项。"
+}

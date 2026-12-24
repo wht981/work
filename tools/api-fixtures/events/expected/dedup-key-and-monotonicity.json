@@ -1,0 +1,96 @@
+{
+  "assertions": [
+    {
+      "name": "same-key-conflict-quarantined",
+      "ok": true
+    },
+    {
+      "name": "quarantine-records-composite-key",
+      "ok": true
+    },
+    {
+      "name": "other-account-not-contaminated",
+      "ok": true
+    },
+    {
+      "name": "older-unknown-never-regresses",
+      "ok": true
+    },
+    {
+      "name": "reader-sees-both-accounts",
+      "ok": true
+    },
+    {
+      "name": "reader-row-stays-accepted",
+      "ok": true
+    }
+  ],
+  "countSemantics": {
+    "attemptCounts": "pages, reads, subscribes and resumes count local entry attempts, including ones rejected by authorization before any external effect",
+    "externalEffects": "external_queries, dispatches, evidence_writes and decision_writes count real external side effects only; a revoked grant keeps them at zero"
+  },
+  "finalState": {
+    "cursor": "t3",
+    "decisions": [],
+    "deliveries": {},
+    "epoch": 1,
+    "epochChanges": [],
+    "links": {},
+    "points": {},
+    "position": 3,
+    "rows": {
+      "Delivery:auto": {
+        "revision": 1,
+        "summary": "B 自动测试通过",
+        "updated": 1,
+        "version": "B"
+      },
+      "Delivery:beta": {
+        "revision": 1,
+        "summary": "B 自动测试通过",
+        "updated": 2,
+        "version": "B"
+      },
+      "Run:review": {
+        "revision": 2,
+        "summary": "已受理，暂无结果",
+        "updated": 2,
+        "version": "C"
+      }
+    },
+    "runs": {}
+  },
+  "quarantine": [
+    {
+      "origin": [
+        "archive-local",
+        "delivery",
+        "alpha",
+        "evt-7"
+      ],
+      "reason": "same-event-different-content"
+    }
+  ],
+  "rejections": [
+    "publish:conflict"
+  ],
+  "result": "pass",
+  "scenario": "dedup-key-and-monotonicity",
+  "schema": "work.api-fixtures.events/1",
+  "seed": 20261224,
+  "sideEffects": {
+    "batch_reads": 4,
+    "pages": 1,
+    "subscribes": 1
+  },
+  "sources": {
+    "designBaseline": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+    "domains": [
+      "events",
+      "delivery",
+      "execution",
+      "project"
+    ],
+    "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  }
+}
