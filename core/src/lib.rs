@@ -1,11 +1,13 @@
 //! The embedded core owns all persistence. A desktop without execution ports
 //! can only read and edit the local handoff.
 mod execution;
+mod judgment;
 mod reports;
 mod storage;
 use anyhow::Result;
 pub use execution::Outcome;
 use handoff::{Decision, Reading, Report, Scene, Snapshot};
+pub use judgment::{Judgment, Supporter};
 pub use reports::Imported;
 use std::path::Path;
 
@@ -54,7 +56,7 @@ impl<P, W> Core<P, W> {
         Ok(Reading {
             snapshot: self.read()?,
             protocol: handoff::PROTOCOL,
-            paper: handoff::sample().paper,
+            paper: reports::paper(&self.db)?,
         })
     }
     pub fn select(&mut self, expected: i64, event: &str) -> Result<Snapshot> {
@@ -71,8 +73,32 @@ impl<P, W> Core<P, W> {
     pub fn import(&mut self, report: &Report) -> Result<Imported> {
         reports::import(&self.db, report)
     }
+    /// Tombstone one delivered report. The material, draft and the other
+    /// report stay readable; the removed one reads as missing.
+    pub fn remove_report(&mut self, source: &str, account: &str, event: &str) -> Result<bool> {
+        reports::remove(&mut self.db, source, account, event)
+    }
+    /// Tombstone every report delivered by one source account.
+    pub fn remove_source(&mut self, source: &str, account: &str) -> Result<usize> {
+        reports::remove_source(&mut self.db, source, account)
+    }
+    /// A trusted source replaces the open material with a new version.
+    pub fn replace_material(&mut self, identity: &str, version: &str, content: &str) -> Result<()> {
+        reports::replace_material(&mut self.db, identity, version, content)
+    }
+    /// The candidate judgment over the current review group.
+    pub fn judgment(&self) -> Result<Judgment> {
+        judgment::judge(&self.db)
+    }
+    /// The Director proposes a simple explicit relation; the core verifies
+    /// it against stored facts and records whether it held.
+    pub fn propose(&mut self, relation: &str, note: &str) -> Result<bool> {
+        judgment::propose(&mut self.db, relation, note)
+    }
 }
 #[cfg(test)]
 mod boundary;
+#[cfg(test)]
+mod judgment_tests;
 #[cfg(test)]
 mod records_tests;
