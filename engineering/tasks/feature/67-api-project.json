@@ -1,0 +1,21 @@
+{
+  "branch": "feature/67-api-project",
+  "issue": 67,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-67",
+  "goal": "项目、任务与多对多关联核心接口",
+  "acceptance": "project contract 全覆盖，Chat/Task/Source 多对多关联、修订幂等与取消/重开状态机测试通过",
+  "scope": [
+    "core/src/project/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/project/run_tests.sh：records 66 项测试全过（其中 project 模块 36 项，覆盖 contract.json 全部 14 个动作正反路径、取消/重开守卫、reused/conflict 语义、DeliveryEvidencePort 降级与错配拒绝、事务回滚逐字节探针）；跑后 git diff --exit-code core/src/lib.rs 为空。npm run lint exit 0；npm test exit 0（含 contract、cargo workspace、UI 检查）。git work backend/api --complete/quality/test 均通过。python3 -B design/api/domains/project/check.py 14 例只读通过（设计样例，未改动）。",
+  "risks": "Chat/Source 目标事实、TaskLink 端点权限、交付验收事实分别依赖 #66/#68/#70/#71/#72 的端口接线，本模块用合成替身验证；未接真实权限来源、未跨进程并发、未接 UI。PreviewRemoval 契约分类 read/read 但登记预览行（视图派生，同类 events-read-mutates）。ProjectView 不含成员视图（归 #71 投影）。",
+  "next": "#74 集成：在 Core 同一连接接入事务内调 project::init；用 #72 delivery 接口实现 DeliveryEvidencePort、用 #66/#68 事实实现 TargetCatalogPort、用 #70/#71 权限实现 EndpointAccessPort；在 lib.rs 注册 pub mod project；按 errorMapping 把 Failure::canonical 接到 IPC 错误码，basis/paused/blocked 按等待态展示。",
+  "rollback": "git rm -r core/src/project/ 并还原任务记录；无数据库变更、无兼容窗口。",
+  "compatibility": "只新增 core/src/project/ 与任务记录，不改 lib.rs、Cargo 清单、迁移、contracts、design；桌面 IPC v1 与既有行为零变化；模块未注册进编译，合入后由 #74 接线。回退：删除 core/src/project/ 目录与任务记录即可，无存储迁移、无对外行为。"
+}
