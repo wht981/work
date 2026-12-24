@@ -44,8 +44,12 @@
 - `ViewAccessPort`（权限端口，#70/#71 接线）：完整鉴权
   （`identity_verified && allowed && now < expires_at`）在一切 query/订阅/
   去重台账读取与快照/外部读取之前完成；撤权、过期（等于期限即失效）或范围
-  不足统一 `denied`，不因 query/订阅是否存在而异，也不读取账本。撤权/过期
-  调用同时关闭该主体未结订阅（不输出存在性信息）；快照端口调用增量为 0。
+  不足统一 `denied`，不因 query/订阅是否存在而异，也不读取账本。身份
+  `identity_verified=false` 时直接拒绝且**零副作用**（不关闭订阅、不读写任何
+  账本）；仅当身份可验证但撤权/过期时才按主体关闭未结订阅（不输出存在性
+  信息）。`SubscribeView`/`ReadViewChanges`/`pause_view`/`resume_view` 对
+  不存在或他人的 query/订阅句柄与 query 级范围拒绝返回同一 `denied`；
+  `RebuildView` 未登记 query 也返回 `denied`。快照端口调用增量为 0。
   `row_permitted` 对无权限对象过滤，不泄露存在性或历史。
 - `SnapshotReadPort`（窄只读快照端口）：`read_rows` 重读普通事件来源行，
   `read_link_pair` 按 `(taskId, targetKind, targetId)` 重读关联对，
@@ -60,12 +64,17 @@
   不可变内容同时包含归一化事件（载荷、来源时间戳等）与来源重读快照。同
   四元组同内容重放 `Replayed` 且不推进修订/日志；异内容隔离为
   `same-event-different-content`，同修订异内容隔离为
-  `same-revision-different-content`。去重/隔离台账**只存不可逆指纹**与来源
-  元数据，不复制事件载荷、摘要或旧正文；隔离条目按完整内容指纹去重，不覆盖
-  已接受投影。不同账户/来源/档案的同 eventId 各自独立。
+  `same-revision-different-content`。去重/隔离台账**只存 128-bit 十六进制
+  去重指纹**（双通道 FNV-1a 风格自写非密码学哈希，不加依赖）与来源元数据，
+  不复制事件载荷、摘要或旧正文；隔离条目按指纹去重，不覆盖已接受投影。
+  该指纹只用于冲突检测/去重，不是隐私加密，低熵输入仍可能被枚举；若需要
+  抗枚举需由上层另行加盐/加密。#74 为本项最终安全边界核对方。不同账户/
+  来源/档案的同 eventId 各自独立。
 - **保留窗口**：`prune_before(seq)` 设置下界并真正删除窗口外的日志、去重/
-  隔离指纹、批次缓存与订阅进度；游标位置小于下界即 `reset`，旧依据不可从表
-  恢复。
+  隔离指纹、批次缓存与订阅进度，并推进 `events_log` 的 sqlite_sequence；
+  新游标基线取 `max(MAX(seq), retention_floor)`，因此清理后新建
+  QueryView/SubscribeView/ReadViewChanges 立即可用且不会跳过下一条日志。
+  游标位置小于下界即 `reset`，旧依据不可从表恢复。
 - **乱序与单调**：旧修订（含删除后迟到记录）`Stale`，不覆盖较新状态也不
   复活已删除行；`summary_visible=false` 的私有字段更新不移动公开行、排序、
   时间或可见修订。缺失时间戳保留 `None`（`RowFact.updated_at` 为
@@ -94,9 +103,11 @@
   游标恢复，重放已处理批次幂等。
 - **重建**：每个查询在 `RebuildView` 后拥有独立快照表
   `events_query_snapshots`；重建只替换本查询快照并递增 `query_epoch`，
-  旧游标/旧订阅失效，其他查询、其他读者与全局事件投影不受影响。后续事件
-  变化同步到所有已重建查询快照；快照不可用或不完整时保留原可用投影、游标
-  与订阅。
+  旧游标/旧订阅失效，其他查询、其他读者与全局事件投影不受影响。重建对
+  全局 `events_current` 只做单调合并（仅在更高修订或无既有值时更新），旧
+  快照不会降低全局当前值，迟到低修订事件仍被 `Stale` 拒绝；后续事件变化
+  同步到所有已重建查询快照。快照不可用或不完整时保留原可用投影、游标与
+  订阅。
 - **模式过滤**：`search` 仅在公开摘要匹配；`today` 要求 `due_day` 与查询
   日期相等（`modes` 含 `today` 不能绕过日期）；`links`/`unresolved`/
   `progress`/`members` 按来源类型或端口标签匹配。
@@ -138,5 +149,14 @@ sh core/src/events/run_tests.sh
   字段，需同步修改 `envelope_mapping` 与测试。
 - **F9 read/read 分类**：候选把有状态的订阅/取消/重建标为 read/read，
   需要的契约补充见上文；#74 应确认线上分类与请求幂等要求。
+- **anchorId/scopeId 过滤责任**：当前 RowFact 没有 anchor/scope 字段，
+  `ViewQuery.anchorId`/`scopeId` 只冻结在查询条件与游标绑定中；真实行级
+  锚点/范围裁剪由 `SnapshotReadPort.read_rows`/`read_projection` 与
+  `ViewAccessPort.row_permitted` 负责。#74 接线时需核对端口按 anchor/scope
+  裁剪，否则重建同步到查询快照的行可能跨范围。
+- **撤权关闭后的旧缓存清理**：撤权/过期会关闭订阅并让旧游标失效，响应路径
+  按当前权限过滤；但旧 `events_batches` 与游标快照中的内部原始行不会在关闭
+  瞬间同步擦除（订阅已 closed 不可达）。#74 需确定物理清理/加密擦除策略
+  与保留期。
 - **未测边界**：多进程并发、真实跨域数据库接线、真实时间时钟与时区库、
   跨事务背压、真实外部来源/UI；本模块测试使用合成端口与内存 SQLite。

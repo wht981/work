@@ -22,6 +22,7 @@ struct MockAccess {
     revision: i64,
     expires_at: i64,
     hidden: HashSet<String>,
+    deny_query: Option<String>,
 }
 
 impl Default for MockAccess {
@@ -32,14 +33,18 @@ impl Default for MockAccess {
             revision: 10,
             expires_at: 100_000,
             hidden: HashSet::new(),
+            deny_query: None,
         }
     }
 }
 
 impl ViewAccessPort for MockAccess {
-    fn grant(&self, _reader: &Reader, _now: i64, _query: Option<&ViewQuery>) -> AccessGrant {
+    fn grant(&self, _reader: &Reader, _now: i64, query: Option<&ViewQuery>) -> AccessGrant {
+        let query_denied = query
+            .zip(self.deny_query.as_deref())
+            .is_some_and(|(query, denied)| query.id == denied);
         AccessGrant {
-            allowed: self.allowed,
+            allowed: self.allowed && !query_denied,
             identity_verified: self.identity_verified,
             revision: self.revision,
             expires_at: self.expires_at,
@@ -1932,8 +1937,8 @@ fn rebuild_failure_keeps_old_view_and_old_handles_working() {
     )]);
     assert_failure(rig.rebuild("q1"), "reset");
     assert_eq!(rig.query(&q, None).unwrap().rows.len(), 1);
-    // 重建未登记查询非法。
-    assert_failure(rig.rebuild("missing"), "invalid");
+    // 重建未登记查询统一 denied（不区分「无此 query」与「无权」）。
+    assert_failure(rig.rebuild("missing"), "denied");
 }
 
 #[test]
@@ -2740,8 +2745,7 @@ fn n4_event_source_domain_mismatch_rejected_and_m7_m8_owner_checks() {
         "denied",
     );
     assert_eq!(rig.table_count("events_subscriptions"), 0);
-    // 其他主体重建不存在的 query 也先走完整鉴权（allowed=true）而报 invalid，
-    // 与自己的 query 不存在一致，不泄露归属细节。
+    // 其他主体重建不存在的 query 与已有 query 同样 denied，不泄露归属/存在性。
     assert_failure(
         rig.domain().rebuild_view(
             &other,
@@ -2749,6 +2753,231 @@ fn n4_event_source_domain_mismatch_rejected_and_m7_m8_owner_checks() {
                 query_id: "missing".into(),
             },
         ),
-        "invalid",
+        "denied",
+    );
+}
+
+// ---- 第二轮复验返工 N1-N3 与非阻塞回归 ------------------------------------
+
+#[test]
+fn n1_unverified_identity_denied_with_zero_side_effects() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub = rig.subscribe("q1", &cursor, "open").unwrap();
+    assert_eq!(
+        rig.subscription_state(&sub.id).unwrap().as_deref(),
+        Some("live")
+    );
+    let subs_before = rig.table_count("events_subscriptions");
+    let req_before = rig.table_count("events_requests");
+
+    // 身份不可验证：所有动作直接 denied，且不得关闭/改写任何订阅或请求台账。
+    rig.access.identity_verified = false;
+    assert_failure(rig.subscribe("q1", &cursor, "forged-1"), "denied");
+    rig.access.allowed = false;
+    assert_failure(rig.read(&sub.id, &cursor), "denied");
+    assert_failure(
+        rig.domain().pause_view(&rig.reader.clone(), &sub.id),
+        "denied",
+    );
+    assert_failure(
+        rig.domain().resume_view(&rig.reader.clone(), &sub.id),
+        "denied",
+    );
+    assert_failure(rig.subscribe("q-missing", &cursor, "forged-2"), "denied");
+    assert_eq!(
+        rig.subscription_state(&sub.id).unwrap().as_deref(),
+        Some("live"),
+        "身份未验证不得关闭订阅"
+    );
+    assert_eq!(rig.table_count("events_subscriptions"), subs_before);
+    assert_eq!(rig.table_count("events_requests"), req_before);
+
+    // 身份恢复后原订阅仍可正常使用。
+    rig.access.identity_verified = true;
+    rig.access.allowed = true;
+    assert!(rig.read(&sub.id, &cursor).unwrap().changes.is_empty());
+    assert_eq!(
+        rig.subscription_state(&sub.id).unwrap().as_deref(),
+        Some("live")
+    );
+    // 对照：身份可验证但撤权时关闭订阅并 denied（既有行为保持）。
+    rig.access.allowed = false;
+    assert_failure(rig.read(&sub.id, &cursor), "denied");
+    assert_eq!(
+        rig.subscription_state(&sub.id).unwrap().as_deref(),
+        Some("closed")
+    );
+}
+
+#[test]
+fn n2_prune_clears_logs_but_new_snapshot_cursors_and_subscriptions_work() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q1 = query("q1", "progress", 10);
+    let old_cursor = rig.query(&q1, None).unwrap().page.change_cursor_id.unwrap();
+    let old_sub = rig.subscribe("q1", &old_cursor, "old").unwrap();
+    // 清理所有旧日志与去重依据：floor = head + 1 = 2。
+    let head = rig.log_count();
+    assert_eq!(head, 1);
+    rig.prune_before(head + 1).unwrap();
+    assert_eq!(rig.table_count("events_log"), 0);
+    // 旧游标按保留窗口 reset，旧订阅旧游标读取也 reset。
+    assert_failure(rig.subscribe("q1", &old_cursor, "old-again"), "reset");
+    assert_failure(rig.read(&old_sub.id, &old_cursor), "reset");
+
+    // 清理后新建查询快照/订阅/补读可用，游标位置不低于保留下界。
+    let new_q = query("q2", "progress", 10);
+    let fresh = rig.query(&new_q, None).unwrap();
+    let fresh_cursor = fresh.page.change_cursor_id.clone().unwrap();
+    let fresh_sub = rig.subscribe("q2", &fresh_cursor, "fresh").unwrap();
+    let empty = rig.read(&fresh_sub.id, &fresh_cursor).unwrap();
+    assert!(empty.changes.is_empty());
+    // 新事件 seq 必须大于清理后游标位置；新订阅正常补读到变化。
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "next",
+        vec![task_row(2, "2026-12-25T00:00:02Z", "B")],
+    );
+    let out = rig.ingest(vec![task_event("local", "next", 2)]).unwrap();
+    assert!(matches!(out[0], IngestOutcome::Applied { .. }));
+    let batch = rig.read(&fresh_sub.id, &fresh_cursor).unwrap();
+    assert_eq!(batch.changes.len(), 1);
+    assert_eq!(batch.rows[0].summary, "B");
+    // 清理后的旧查询（未重建）新快照也可订阅。
+    let fresh2 = rig.query(&q1, None).unwrap();
+    let cursor2 = fresh2.page.change_cursor_id.unwrap();
+    assert!(rig.subscribe("q1", &cursor2, "fresh-q1").is_ok());
+}
+
+#[test]
+fn n3_rebuild_old_snapshot_never_lowers_global_current_or_allows_rollback() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 5),
+        task_row(5, "2026-12-25T00:00:05Z", "rev5"),
+    );
+    let q1 = query("q1", "progress", 10);
+    let q2 = query("q2", "progress", 10);
+    let cursor1 = rig.query(&q1, None).unwrap().page.change_cursor_id.unwrap();
+    let sub1 = rig.subscribe("q1", &cursor1, "s1").unwrap();
+    let _ = rig.query(&q2, None).unwrap();
+
+    // q1 重建返回旧快照 rev1：只影响 q1 查询快照，不得把全局 current 降为 rev1。
+    rig.snap.projection = RowsRead::Rows(vec![task_row(1, "2026-12-25T00:00:01Z", "rev1-old")]);
+    let rebuilt = rig.rebuild("q1").unwrap();
+    assert_eq!(rebuilt.rows[0].revision, 1);
+    assert_eq!(rebuilt.rows[0].summary, "rev1-old");
+    assert_eq!(
+        rig.subscription_state(&sub1.id).unwrap().as_deref(),
+        Some("closed")
+    );
+    assert_eq!(
+        rig.query(&q2, None).unwrap().rows[0].revision,
+        5,
+        "全局投影保持 rev5"
+    );
+    let current_rev: i64 = {
+        let fact: String = rig
+            .db
+            .query_row(
+                "SELECT fact FROM events_current WHERE row_id='Task:t1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&fact).unwrap();
+        value["revision"].as_i64().unwrap()
+    };
+    assert_eq!(current_rev, 5, "重建旧快照不得覆盖全局 current");
+
+    // 迟到的 rev3 事件必须 Stale，不得回退全局或 q2/q1 投影。
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "late3",
+        vec![task_row(3, "2026-12-25T00:00:03Z", "rev3-late")],
+    );
+    let out = rig.ingest(vec![task_event("local", "late3", 3)]).unwrap();
+    assert_eq!(out, vec![IngestOutcome::Stale]);
+    assert_eq!(rig.query(&q2, None).unwrap().rows[0].revision, 5);
+    assert_eq!(rig.query(&q2, None).unwrap().rows[0].summary, "rev5");
+    assert_eq!(rig.query(&q1, None).unwrap().rows[0].revision, 1);
+
+    // 新修订 rev6 正常接受，并同步到 q1 重建查询快照与 q2。
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "new6",
+        vec![task_row(6, "2026-12-25T00:00:06Z", "rev6")],
+    );
+    let out = rig.ingest(vec![task_event("local", "new6", 6)]).unwrap();
+    assert!(matches!(out[0], IngestOutcome::Applied { .. }));
+    let q2_row = &rig.query(&q2, None).unwrap().rows[0];
+    assert_eq!((q2_row.revision, q2_row.summary.as_str()), (6, "rev6"));
+    let q1_row = &rig.query(&q1, None).unwrap().rows[0];
+    assert_eq!((q1_row.revision, q1_row.summary.as_str()), (6, "rev6"));
+}
+
+#[test]
+fn n3_query_level_denial_same_code_as_missing_ledger_handle() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub_a = rig.subscribe("q1", &cursor, "a").unwrap();
+    let sub_b = rig.subscribe("q1", &cursor, "b").unwrap();
+    let sub_c = rig.subscribe("q1", &cursor, "c").unwrap();
+    // grant(None) 允许，但 query 级范围不足拒绝；存在与不存在的 handle 同码 denied。
+    rig.access.deny_query = Some("q1".into());
+    assert_failure(rig.subscribe("q1", &cursor, "probe-exist"), "denied");
+    assert_failure(
+        rig.subscribe("q-missing", &cursor, "probe-missing"),
+        "denied",
+    );
+    assert_failure(rig.read(&sub_a.id, &cursor), "denied");
+    let read_missing = ReadViewChanges {
+        subscription_id: "sub-unknown".into(),
+        change_cursor_id: "cur-unknown".into(),
+    };
+    assert_failure(
+        rig.domain()
+            .read_view_changes(&rig.reader.clone(), &read_missing),
+        "denied",
+    );
+    assert_failure(
+        rig.domain().pause_view(&rig.reader.clone(), &sub_b.id),
+        "denied",
+    );
+    assert_failure(
+        rig.domain().pause_view(&rig.reader.clone(), "sub-unknown"),
+        "denied",
+    );
+    assert_failure(
+        rig.domain().resume_view(&rig.reader.clone(), &sub_c.id),
+        "denied",
+    );
+    assert_failure(
+        rig.domain().resume_view(&rig.reader.clone(), "sub-unknown"),
+        "denied",
     );
 }

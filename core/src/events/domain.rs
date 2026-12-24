@@ -922,10 +922,13 @@ fn load_projection(conn: &Connection, archive: &str, row_id: &str) -> DResult<Op
 }
 
 fn current_log_head(conn: &Connection) -> DResult<i64> {
-    conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events_log", [], |r| {
-        r.get(0)
-    })
-    .map_err(db_err)
+    let max: i64 = conn
+        .query_row("SELECT COALESCE(MAX(seq), 0) FROM events_log", [], |r| {
+            r.get(0)
+        })
+        .map_err(db_err)?;
+    let floor = store::get_meta(conn, "retention_floor", 0).map_err(db_err)?;
+    Ok(max.max(floor))
 }
 
 fn private_only_equal(old: &RowFact, new: &RowFact) -> bool {
@@ -1167,6 +1170,29 @@ impl<'c> EventsDomain<'c> {
             .map_err(db_err)?;
             tx.execute("DELETE FROM events_log WHERE seq < ?1", [floor])
                 .map_err(db_err)?;
+            // 清理后新游标基线取 max(MAX(seq), floor)；递增 sqlite_sequence
+            // 保证下一条日志 seq > floor，不会被新快照游标跳过。
+            tx.execute(
+                "UPDATE sqlite_sequence SET seq = ?1 WHERE name='events_log' AND seq < ?1",
+                [floor],
+            )
+            .map_err(db_err)?;
+            let has_seq: bool = tx
+                .query_row(
+                    "SELECT 1 FROM sqlite_sequence WHERE name='events_log'",
+                    [],
+                    |_| Ok(true),
+                )
+                .optional()
+                .map_err(db_err)?
+                .unwrap_or(false);
+            if !has_seq {
+                tx.execute(
+                    "INSERT INTO sqlite_sequence(name, seq) VALUES('events_log', ?1)",
+                    [floor],
+                )
+                .map_err(db_err)?;
+            }
             tx.execute(
                 "DELETE FROM events_batches WHERE next_cursor_id IN (
                     SELECT id FROM events_cursors WHERE position < ?1)",
@@ -1201,6 +1227,20 @@ impl<'c> EventsDomain<'c> {
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
+    }
+
+    /// 身份可验证但撤权/过期时关闭该主体订阅并统一 denied；身份不可验证
+    /// 一律拒绝且零副作用（不读写任何账本/订阅）。
+    fn precheck_reader(&self, reader: &Reader) -> DResult<AccessGrant> {
+        let grant = self.access.grant(reader, self.now, None);
+        if !grant.identity_verified {
+            return Err(Failure::Denied);
+        }
+        if !grant.allowed || self.now >= grant.expires_at {
+            self.close_reader_subscriptions(reader).ok();
+            return Err(Failure::Denied);
+        }
+        Ok(grant)
     }
 
     pub fn quarantine_entries(&self) -> DResult<Vec<QuarantineEntry>> {
@@ -2298,17 +2338,14 @@ impl<'c> EventsDomain<'c> {
                 "SubscribeView 需要非空 queryId/changeCursorId/requestId",
             ));
         }
-        // 完整鉴权（身份+允许+未过期）先于任何查询/订阅/去重台账读取，
-        // 避免用不同错误区分「查询存在」与「查询不存在」。
-        if self.check_access(reader, None).is_err() {
-            self.close_reader_subscriptions(reader).ok();
-            return Err(Failure::Denied);
-        }
+        // 完整鉴权（身份+允许+未过期）先于任何查询/订阅/去重台账读取；
+        // 身份未验证零副作用，身份已验证但撤权/过期才关闭订阅。
+        self.precheck_reader(reader)?;
         let generation = self.generation()?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let qrow = load_query(&tx, &reader.archive, &action.query_id)
             .map_err(db_err)?
-            .ok_or_else(|| invalid("查询未登记，需先 QueryView 取快照"))?;
+            .ok_or(Failure::Denied)?;
         Self::ensure_query_owner(&qrow, reader)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
@@ -2533,14 +2570,11 @@ impl<'c> EventsDomain<'c> {
                 "ReadViewChanges 需要非空 subscriptionId/changeCursorId",
             ));
         }
-        if self.check_access(reader, None).is_err() {
-            self.close_reader_subscriptions(reader).ok();
-            return Err(Failure::Denied);
-        }
+        self.precheck_reader(reader)?;
         let generation = self.generation()?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let Some(sub) = load_sub(&tx, &action.subscription_id).map_err(db_err)? else {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
             || sub.principal != reader.principal
@@ -2548,7 +2582,7 @@ impl<'c> EventsDomain<'c> {
             || sub.scope != reader.scope
             || sub.purpose != reader.purpose
         {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         }
         let qrow = load_query(&tx, &sub.archive, &sub.query_id)
             .map_err(db_err)?
@@ -2880,14 +2914,11 @@ impl<'c> EventsDomain<'c> {
         if !store::non_empty(subscription_id) {
             return Err(invalid("订阅标识不能为空"));
         }
-        if self.check_access(reader, None).is_err() {
-            self.close_reader_subscriptions(reader).ok();
-            return Err(Failure::Denied);
-        }
+        self.precheck_reader(reader)?;
         let generation = self.generation()?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let Some(sub) = load_sub(&tx, subscription_id).map_err(db_err)? else {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
             || sub.principal != reader.principal
@@ -2895,7 +2926,7 @@ impl<'c> EventsDomain<'c> {
             || sub.scope != reader.scope
             || sub.purpose != reader.purpose
         {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         }
         if sub.state == "closed" {
             return Err(Failure::Closed);
@@ -2937,14 +2968,11 @@ impl<'c> EventsDomain<'c> {
         if !store::non_empty(subscription_id) {
             return Err(invalid("订阅标识不能为空"));
         }
-        if self.check_access(reader, None).is_err() {
-            self.close_reader_subscriptions(reader).ok();
-            return Err(Failure::Denied);
-        }
+        self.precheck_reader(reader)?;
         let generation = self.generation()?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let Some(sub) = load_sub(&tx, subscription_id).map_err(db_err)? else {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
             || sub.principal != reader.principal
@@ -2952,7 +2980,7 @@ impl<'c> EventsDomain<'c> {
             || sub.scope != reader.scope
             || sub.purpose != reader.purpose
         {
-            return Err(Failure::Closed);
+            return Err(Failure::Denied);
         }
         if sub.state == "closed" {
             return Err(Failure::Closed);
@@ -3003,7 +3031,7 @@ impl<'c> EventsDomain<'c> {
         }
         let qrow = load_query(self.db, &reader.archive, &action.query_id)
             .map_err(db_err)?
-            .ok_or_else(|| invalid("查询未登记"))?;
+            .ok_or(Failure::Denied)?;
         Self::ensure_query_owner(&qrow, reader)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
@@ -3042,7 +3070,7 @@ impl<'c> EventsDomain<'c> {
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let current_epoch = load_query(&tx, &reader.archive, &action.query_id)
             .map_err(db_err)?
-            .ok_or_else(|| invalid("查询未登记"))?
+            .ok_or(Failure::Denied)?
             .epoch;
         let new_epoch = current_epoch + 1;
         // 仅替换本查询拥有的快照，绝不清空档案共享 events_projection。
@@ -3054,12 +3082,19 @@ impl<'c> EventsDomain<'c> {
         for fact in &facts {
             let json = serde_json::to_string(fact)
                 .map_err(|e| Failure::Unavailable(format!("行序列化失败：{e}")))?;
-            tx.execute(
-                "INSERT INTO events_current(archive, row_id, fact) VALUES(?1,?2,?3)
-                 ON CONFLICT(archive, row_id) DO UPDATE SET fact=excluded.fact",
-                rusqlite::params![reader.archive, fact.row_id, json],
-            )
-            .map_err(db_err)?;
+            let existing_current = load_current(&tx, &reader.archive, &fact.row_id)?;
+            let update_current = match &existing_current {
+                None => true,
+                Some(old) => fact.revision > old.revision,
+            };
+            if update_current {
+                tx.execute(
+                    "INSERT INTO events_current(archive, row_id, fact) VALUES(?1,?2,?3)
+                     ON CONFLICT(archive, row_id) DO UPDATE SET fact=excluded.fact",
+                    rusqlite::params![reader.archive, fact.row_id, json],
+                )
+                .map_err(db_err)?;
+            }
             if !fact.deleted {
                 tx.execute(
                     "INSERT INTO events_query_snapshots(archive, query_id, row_id, fact)
