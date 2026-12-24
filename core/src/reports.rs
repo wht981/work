@@ -6,6 +6,7 @@ pub enum Imported {
     New,
     Duplicate,
     Conflict,
+    Removed,
 }
 pub(crate) fn import(db: &Connection, report: &Report) -> Result<Imported> {
     ensure!(
@@ -24,6 +25,13 @@ pub(crate) fn import(db: &Connection, report: &Report) -> Result<Imported> {
     );
     let json = serde_json::to_string(report)?;
     let key = params![report.source, report.account, report.event];
+    // A removed source stays missing; a replay must not resurrect it.
+    if db
+        .prepare("SELECT 1 FROM tombstones WHERE source=? AND account=? AND event=?")?
+        .exists(key)?
+    {
+        return Ok(Imported::Removed);
+    }
     let old: Option<String> = db
         .query_row(
             "SELECT payload FROM reports WHERE source=? AND account=? AND event=?",
@@ -51,19 +59,27 @@ pub(crate) fn import(db: &Connection, report: &Report) -> Result<Imported> {
     )?;
     Ok(Imported::New)
 }
-pub(crate) fn validate(scene: &Scene) -> Result<()> {
-    let fixture = sample();
-    ensure!(
-        scene.material == fixture.scene.material && scene.version == fixture.scene.version,
-        "material"
-    );
+fn material(db: &Connection, identity: &str) -> Result<(String, i64, String)> {
+    Ok(db.query_row(
+        "SELECT version,revision,content FROM materials WHERE identity=?",
+        [identity],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?)
+}
+/// The current text of the open material, for rendering after a re-version.
+pub(crate) fn paper(db: &Connection) -> Result<String> {
+    let json: String = db.query_row("SELECT scene FROM reading WHERE id=1", [], |r| r.get(0))?;
+    let scene: Scene = serde_json::from_str(&json)?;
+    Ok(material(db, &scene.material)?.2)
+}
+fn shape(scene: &Scene, paper: &str) -> Result<()> {
     ensure!(
         matches!(scene.focus.as_str(), "paper" | "draft")
             && scene.draft.encode_utf16().count() <= 8192
             && !scene.draft.contains('\r'),
         "invalid"
     );
-    for (a, text) in [(&scene.paper, &fixture.paper), (&scene.note, &scene.draft)] {
+    for (a, text) in [(&scene.paper, paper), (&scene.note, scene.draft.as_str())] {
         let units: Vec<_> = text.encode_utf16().collect();
         ensure!(
             a.start <= a.end
@@ -81,30 +97,78 @@ pub(crate) fn validate(scene: &Scene) -> Result<()> {
     }
     Ok(())
 }
+/// Fixture-pinned validation for the pre-003 layouts, where the material was
+/// not yet a stored record. Only the migration integrity check uses this.
+pub(crate) fn validate(scene: &Scene) -> Result<()> {
+    let fixture = sample();
+    ensure!(
+        scene.material == fixture.scene.material && scene.version == fixture.scene.version,
+        "material"
+    );
+    shape(scene, &fixture.paper)
+}
 pub(crate) fn read(db: &Connection) -> Result<Snapshot> {
     let (revision, json): (i64, String) =
         db.query_row("SELECT revision,scene FROM reading WHERE id=1", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;
-    let scene = serde_json::from_str(&json)?;
-    validate(&scene)?;
+    let scene: Scene = serde_json::from_str(&json)?;
+    let (material_version, _, material_content) = material(db, &scene.material)?;
+    ensure!(scene.version == material_version, "material");
+    shape(&scene, &material_content)?;
     // Version drift makes a delivery historical. It must not invalidate the
     // independent reading scene, nor turn old evidence into a new report.
-    let (payload, target, version, event, current_version): (String, String, String, String, String) = db.query_row(
+    let row: Option<(String, String, String, String, String)> = db.query_row(
         "SELECT payload, target, version, reports.event, current_version FROM reports JOIN tasks ON target=tasks.id
          JOIN selection ON reports.event=selection.event
          WHERE source='manual' AND account='sample' AND selection.id=1",
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-    )?;
-    let report: Report = serde_json::from_str(&payload)?;
-    ensure!(
-        sample().reports[..2].contains(&report)
-            && report.target == target
-            && report.version == version
-            && report.event == event,
-        "unverified"
-    );
+    ).optional()?;
+    // A removed report reads as missing: provenance stays, the empty current
+    // version marks the record unavailable, decisions are disabled and the
+    // scene with the draft stays readable.
+    let (report, current_version) = match row {
+        Some((payload, target, version, event, current_version)) => {
+            let report: Report = serde_json::from_str(&payload)?;
+            ensure!(
+                sample().reports[..2].contains(&report)
+                    && report.target == target
+                    && report.version == version
+                    && report.event == event,
+                "unverified"
+            );
+            (report, current_version)
+        }
+        None => {
+            let event: String =
+                db.query_row("SELECT event FROM selection WHERE id=1", [], |r| r.get(0))?;
+            let payload: String = match db
+                .query_row(
+                    "SELECT payload FROM tombstones WHERE source='manual' AND account='sample' AND event=?",
+                    [&event],
+                    |r| r.get(0),
+                )
+                .optional()?
+            {
+                Some(payload) => payload,
+                None => {
+                    let catalog = sample();
+                    let known = catalog.reports[..2]
+                        .iter()
+                        .find(|r| r.event == event)
+                        .ok_or_else(|| anyhow::anyhow!("unavailable"))?;
+                    serde_json::to_string(known)?
+                }
+            };
+            let report: Report = serde_json::from_str(&payload)?;
+            ensure!(
+                sample().reports[..2].contains(&report) && report.event == event,
+                "unverified"
+            );
+            (report, String::new())
+        }
+    };
 
     let catalog = sample();
     let first = item(db, &catalog.reports[0])?;
@@ -159,12 +223,16 @@ pub(crate) fn read(db: &Connection) -> Result<Snapshot> {
 }
 
 fn item(db: &Connection, report: &Report) -> Result<ReviewItem> {
+    let removed = db
+        .prepare("SELECT 1 FROM tombstones WHERE source=? AND account=? AND event=?")?
+        .exists(params![report.source, report.account, report.event])?;
     let current_version: String = db.query_row(
         "SELECT current_version FROM tasks WHERE id=?",
         [&report.target],
         |r| r.get(0),
     )?;
-    let stale = report.version != current_version;
+    let current_version = if removed { String::new() } else { current_version };
+    let stale = removed || report.version != current_version;
     let decision = if stale {
         None
     } else {
@@ -211,10 +279,11 @@ pub(crate) fn select(db: &mut Connection, expected: i64, event: &str) -> Result<
         )? == 1,
         "conflict"
     );
-    ensure!(
-        import(&tx, report)? != Imported::Conflict,
-        "conflicting report"
-    );
+    match import(&tx, report)? {
+        Imported::Conflict => anyhow::bail!("conflicting report"),
+        Imported::Removed => anyhow::bail!("unavailable"),
+        Imported::New | Imported::Duplicate => {}
+    }
     tx.execute("UPDATE selection SET event=? WHERE id=1", [event])?;
     let next = read(&tx)?;
     ensure!(
@@ -231,8 +300,12 @@ pub(crate) fn save(
     scene: &Scene,
     decision: Option<&Decision>,
 ) -> Result<i64> {
-    validate(scene)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Material identity, current version and the window basis are checked in
+    // the same transaction: a stale window cannot overwrite a newer version.
+    let (version, _, content) = material(&tx, &scene.material)?;
+    ensure!(scene.version == version, "material");
+    shape(scene, &content)?;
     ensure!(
         expected >= 0
             && expected < 9_007_199_254_740_990
@@ -277,4 +350,114 @@ pub(crate) fn save(
     }
     tx.commit()?;
     Ok(expected + 1)
+}
+
+/// Tombstone one delivered report. The scene, draft and material stay
+/// readable; the removed report's decisions become history only.
+pub(crate) fn remove(db: &mut Connection, source: &str, account: &str, event: &str) -> Result<bool> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row: Option<(String, String, String)> = tx
+        .query_row(
+            "SELECT target,version,payload FROM reports WHERE source=? AND account=? AND event=?",
+            params![source, account, event],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((target, version, payload)) = row else {
+        return Ok(false);
+    };
+    tx.execute("UPDATE reading SET revision=revision+1 WHERE id=1", [])?;
+    let revision: i64 = tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
+    tx.execute(
+        "INSERT INTO tombstones VALUES(?,?,?,?,?,?,?)",
+        params![source, account, event, target, version, payload, revision],
+    )?;
+    tx.execute(
+        "DELETE FROM reports WHERE source=? AND account=? AND event=?",
+        params![source, account, event],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+/// Tombstone every report delivered by one source account in one transaction.
+pub(crate) fn remove_source(db: &mut Connection, source: &str, account: &str) -> Result<usize> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let rows: Vec<(String, String, String, String)> = tx
+        .prepare("SELECT event,target,version,payload FROM reports WHERE source=? AND account=?")?
+        .query_map(params![source, account], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    tx.execute("UPDATE reading SET revision=revision+1 WHERE id=1", [])?;
+    let revision: i64 = tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
+    for (event, target, version, payload) in &rows {
+        tx.execute(
+            "INSERT INTO tombstones VALUES(?,?,?,?,?,?,?)",
+            params![source, account, event, target, version, payload, revision],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM reports WHERE source=? AND account=?",
+        params![source, account],
+    )?;
+    tx.commit()?;
+    Ok(rows.len())
+}
+
+/// A trusted source replaces the material with a new version. Version,
+/// material revision and the persisted window basis advance together, so a
+/// stale window keeps failing instead of silently overwriting the new text.
+pub(crate) fn replace_material(
+    db: &mut Connection,
+    identity: &str,
+    version: &str,
+    content: &str,
+) -> Result<()> {
+    ensure!(
+        !identity.trim().is_empty() && !version.trim().is_empty() && !content.is_empty(),
+        "material"
+    );
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (current, material_revision): (String, i64) = tx.query_row(
+        "SELECT version,revision FROM materials WHERE identity=?",
+        [identity],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    ensure!(current != version, "unchanged");
+    let (revision, json): (i64, String) =
+        tx.query_row("SELECT revision,scene FROM reading WHERE id=1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    let mut scene: Scene = serde_json::from_str(&json)?;
+    ensure!(scene.material == identity, "material");
+    scene.version = version.to_string();
+    // Old paper offsets cannot be mapped onto the new text. The draft and its
+    // own note anchor carry over unchanged.
+    scene.paper = Anchor {
+        start: 0,
+        end: 0,
+        direction: "none".into(),
+        scroll: 0,
+    };
+    shape(&scene, content)?;
+    ensure!(
+        tx.execute(
+            "UPDATE materials SET version=?,revision=?,content=? WHERE identity=? AND version=? AND revision=?",
+            params![version, material_revision + 1, content, identity, current, material_revision],
+        )? == 1,
+        "conflict"
+    );
+    ensure!(
+        tx.execute(
+            "UPDATE reading SET revision=revision+1,scene=? WHERE id=1 AND revision=?",
+            params![serde_json::to_string(&scene)?, revision],
+        )? == 1,
+        "conflict"
+    );
+    tx.commit()?;
+    Ok(())
 }

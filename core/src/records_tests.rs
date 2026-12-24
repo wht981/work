@@ -241,3 +241,225 @@ fn separate_returns_are_terminal_and_reopen_together() -> anyhow::Result<()> {
     std::fs::remove_file(path)?;
     Ok(())
 }
+
+#[test]
+fn deleted_selected_report_reopens_with_draft_and_disabled_decisions() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "work-removed-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let original = sample().reports[0].clone();
+    let mut scene;
+    let defer;
+    {
+        let mut core = crate::Core::open(&path)?;
+        let first = core.read()?;
+        scene = first.scene.clone();
+        scene.draft.push_str("写到一半");
+        defer = Decision {
+            target: first.report.target,
+            event: first.report.event,
+            version: "C".into(),
+            action: "defer".into(),
+            reason: "稍后".into(),
+        };
+        core.save(0, &scene, Some(&defer))?;
+    }
+    {
+        let mut core = crate::Core::open(&path)?;
+        assert!(core.remove_report("manual", "sample", "design-c")?);
+        assert!(!core.remove_report("manual", "sample", "design-c")?);
+    }
+    // The reopen that used to die with "Query returned no rows".
+    let mut core = crate::Core::open(&path)?;
+    let snapshot = core.read()?;
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.scene, scene);
+    assert_eq!(core.reading()?.paper, sample().paper);
+    // Provenance stays; the empty current version marks the report missing.
+    assert_eq!(snapshot.report, original);
+    assert_eq!(snapshot.current_version, "");
+    assert_eq!(snapshot.decision, None);
+    let missing = &snapshot.review.first;
+    assert!(missing.stale && missing.current_version.is_empty());
+    assert!(!missing.pending && !missing.can_defer && !missing.can_resume && !missing.can_return);
+    assert_eq!(missing.decision, None);
+    let other = &snapshot.review.second;
+    assert!(!other.stale && other.pending && other.can_return);
+    assert!(!snapshot.review.queue_pending && !snapshot.review.all_returned);
+    assert_eq!(crate::judgment::judge(&core.db)?, crate::Judgment::Pending);
+    // The old decision is disabled; the old window is rejected as a whole.
+    assert!(core.save(2, &snapshot.scene, Some(&defer)).is_err());
+    assert!(core.save(1, &snapshot.scene, None).is_err());
+    // Notes stay writable on a fresh basis (view and notes only).
+    let mut notes = snapshot.scene.clone();
+    notes.draft.push_str("继续");
+    assert_eq!(core.save(2, &notes, None)?, 3);
+    // The retired decision survives as history.
+    assert_eq!(
+        core.db
+            .query_row("SELECT count(*) FROM decisions", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    // The removed report cannot be re-selected or resurrected by a replay.
+    assert!(core.select(3, "design-c").is_err());
+    assert_eq!(core.import(&original)?, crate::Imported::Removed);
+    let next = core.select(3, "ime-c")?;
+    assert_eq!(next.current_version, "C");
+    assert!(next.review.first.stale && next.review.first.current_version.is_empty());
+    drop(core);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn removed_source_tombstones_every_report_and_reopen_keeps_missing() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "work-unsource-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut core = crate::Core::open(&path)?;
+    let scene = core.read()?.scene;
+    let next = core.select(0, "ime-c")?;
+    let d = Decision {
+        target: next.report.target,
+        event: next.report.event,
+        version: "C".into(),
+        action: "defer".into(),
+        reason: "暂缓".into(),
+    };
+    core.save(1, &scene, Some(&d))?;
+    assert_eq!(core.remove_source("manual", "sample")?, 2);
+    let snapshot = core.read()?;
+    assert_eq!(snapshot.report.event, "ime-c");
+    assert_eq!(snapshot.current_version, "");
+    assert_eq!(snapshot.scene.draft, scene.draft);
+    assert!(snapshot.review.first.stale && snapshot.review.second.stale);
+    assert!(!snapshot.review.pending && snapshot.decision.is_none());
+    drop(core);
+    // The missing state is persisted, not recomputed optimistically.
+    let mut core = crate::Core::open(&path)?;
+    let reopened = core.read()?;
+    assert_eq!(reopened, snapshot);
+    assert_eq!(core.import(&sample().reports[0])?, crate::Imported::Removed);
+    assert_eq!(core.import(&sample().reports[1])?, crate::Imported::Removed);
+    drop(core);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn material_reversion_rejects_stale_window_and_preserves_draft() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "work-reversion-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut core = crate::Core::open(&path)?;
+    let first = core.read()?;
+    assert_eq!(first.scene.version, "1");
+    let mut scene = first.scene.clone();
+    scene.draft.push_str("草稿保留");
+    scene.paper = Anchor {
+        start: 4,
+        end: 12,
+        direction: "backward".into(),
+        scroll: 320,
+    };
+    core.save(0, &scene, None)?;
+    // The old window keeps its version-1 scene and revision-1 basis.
+    let new_text = "换版后的论文正文。第二段。";
+    core.replace_material("paper:scale", "2", new_text)?;
+    let after = core.read()?;
+    assert_eq!(after.revision, 2);
+    assert_eq!(after.scene.version, "2");
+    assert_eq!(after.scene.draft, scene.draft);
+    assert_eq!(after.scene.paper, Anchor { start: 0, end: 0, direction: "none".into(), scroll: 0 });
+    assert_eq!(core.reading()?.paper, new_text);
+    assert_eq!(
+        core.db.query_row("SELECT revision FROM materials WHERE identity='paper:scale'", [], |r| r.get::<_, i64>(0))?,
+        2
+    );
+    // The original defect: a stale window overwrote the new version and the
+    // draft. Now identity, version and window basis are checked together.
+    let mut stale_scene = scene.clone();
+    stale_scene.draft = "旧窗口覆盖".into();
+    assert!(core.save(1, &stale_scene, None).is_err());
+    // Claiming the new version with the old window basis is rejected too.
+    let mut forged = after.scene.clone();
+    forged.draft = "伪造写入".into();
+    assert!(core.save(1, &forged, None).is_err());
+    assert_eq!(core.read()?, after);
+    // Paper anchors are validated against the new text.
+    let mut bad = after.scene.clone();
+    bad.paper = Anchor { start: 0, end: 1000, direction: "none".into(), scroll: 0 };
+    assert!(core.save(2, &bad, None).is_err());
+    // A fresh window keeps writing notes against the new version.
+    let mut notes = after.scene.clone();
+    notes.draft.push_str("续写");
+    assert_eq!(core.save(2, &notes, None)?, 3);
+    drop(core);
+    let mut core = crate::Core::open(&path)?;
+    let reopened = core.read()?;
+    assert_eq!(reopened.scene.version, "2");
+    assert_eq!(reopened.scene.draft, notes.draft);
+    assert_eq!(core.reading()?.paper, new_text);
+    // The stale window stays rejected after the reopen.
+    assert!(core.save(2, &stale_scene, None).is_err());
+    assert!(core.save(3, &stale_scene, None).is_err());
+    assert_eq!(core.read()?, reopened);
+    drop(core);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn out_of_order_cross_target_and_unverifiable_evidence() -> anyhow::Result<()> {
+    let db = memory()?;
+    // Late B arrives before any C decision: same outcome as the ordered flow.
+    let b = &sample().reports[2];
+    assert_eq!(import(&db, b)?, Imported::New);
+    assert_eq!(import(&db, b)?, Imported::Duplicate);
+    // The same event identity cannot be retargeted to another task.
+    let mut wrong = b.clone();
+    wrong.target = "WK-43".into();
+    assert_eq!(import(&db, &wrong)?, Imported::Conflict);
+    // An unverifiable result is stored as its own record; it neither endorses
+    // the current version nor changes decisions.
+    let mut unverifiable = b.clone();
+    unverifiable.event = "scan-b".into();
+    unverifiable.evidence = "环境缺失，无法核实 B 的自动测试结果".into();
+    assert_eq!(import(&db, &unverifiable)?, Imported::New);
+    let snapshot = read(&db)?;
+    assert_eq!(snapshot.current_version, "C");
+    assert_eq!(snapshot.decision, None);
+    assert!(snapshot.review.first.pending && snapshot.review.second.pending);
+    // Only the catalog-matching record that actually exists is shown.
+    assert_eq!(snapshot.review.history, Some(b.clone()));
+    Ok(())
+}
+
+#[test]
+fn replays_keep_state_monotonic() -> anyhow::Result<()> {
+    let mut db = memory()?;
+    assert_eq!(save(&mut db, 0, &sample().scene, None)?, 1);
+    let next = select(&mut db, 1, "ime-c")?;
+    assert_eq!(next.revision, 2);
+    // Replays with an old basis are rejected without changing state.
+    assert!(save(&mut db, 1, &sample().scene, None).is_err());
+    assert!(select(&mut db, 1, "ime-c").is_err());
+    let after = read(&db)?;
+    assert_eq!(after, next);
+    // The same content re-imported is a duplicate, never a new fact.
+    assert_eq!(import(&db, &sample().reports[1])?, Imported::Duplicate);
+    assert_eq!(read(&db)?, after);
+    Ok(())
+}
