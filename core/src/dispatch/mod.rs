@@ -873,6 +873,8 @@ fn apply_observation(
             && existing.target_version == obs.target_version
             && existing.kind == obs.kind
             && existing.evidence_id == obs.evidence_id
+            && existing.observed_at == obs.observed_at
+            && existing.native_run_id == obs.native_run_id
         {
             return isolate("同一来源事件同内容，忽略重复。");
         }
@@ -918,6 +920,7 @@ fn apply_observation(
         kind: obs.kind.clone(),
         evidence_id: obs.evidence_id.clone(),
         observed_at: obs.observed_at.clone(),
+        native_run_id: obs.native_run_id.clone(),
         run_revision: new_revision,
     };
     store::receipt_insert(tx, &receipt_row).map_err(db_err)?;
@@ -1064,6 +1067,53 @@ impl<P, W> crate::Core<P, W> {
         let tx = begin(&mut self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         store::target_set(&tx, target_id, version).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Trusted seam for #71/#74: freeze the direct parent/retry reference of
+    /// an already registered run. No public action accepts parentRunId or
+    /// retryOf; forged origins from page text never enter the facts.
+    pub fn execution_link_run_origin(
+        &mut self,
+        child_run_id: &str,
+        parent_run_id: &str,
+        retry_of: Option<&str>,
+    ) -> Result<(), ApiError> {
+        if child_run_id.trim().is_empty() || parent_run_id.trim().is_empty() {
+            return Err(invalid("子尝试与直接来源尝试标识必须非空。"));
+        }
+        if child_run_id == parent_run_id {
+            return Err(target_mismatch("尝试不能作为自己的直接来源。"));
+        }
+        let tx = begin(&mut self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        let child = store::run(&tx, child_run_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        let parent = store::run(&tx, parent_run_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        if child.source_id != parent.source_id
+            || child.account_id != parent.account_id
+            || child.profile_id != parent.profile_id
+        {
+            return Err(target_mismatch("来源尝试必须属于同一来源、账户与档案。"));
+        }
+        if let Some(retry) = retry_of {
+            if retry == child_run_id {
+                return Err(target_mismatch("重试出处不能指向自身。"));
+            }
+            if store::run(&tx, retry).map_err(db_err)?.is_none() {
+                return Err(target_mismatch("重试出处不存在。"));
+            }
+        }
+        if let Some(existing) = child.parent_run_id.as_deref() {
+            if existing != parent_run_id {
+                return Err(target_mismatch("子尝试已绑定另一个直接来源。"));
+            }
+        }
+        store::run_link_origin(&tx, child_run_id, parent_run_id, retry_of).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
@@ -1283,6 +1333,9 @@ impl<P, W> crate::Core<P, W> {
                 if visible_run(caller, &run) {
                     rows.push(run);
                 }
+            }
+            if rows.is_empty() {
+                missing.push("messageId".to_string());
             }
         }
         Ok(ReadRunView {
@@ -1766,36 +1819,10 @@ impl<P, W> crate::Core<P, W> {
         let Some(lease) = port.acquire(&acquire) else {
             return self.finish_not_sent(&run.id, now, "acquire-failed");
         };
-        // Re-check authority, target and generation after the lease request.
-        let proceed = {
-            let tx = begin(&mut self.db)?;
-            store::ensure(&tx).map_err(db_err)?;
-            let Some(current_run) = store::run(&tx, &run.id).map_err(db_err)? else {
-                tx.commit().map_err(db_err)?;
-                return Err(unavailable("尝试记录丢失。"));
-            };
-            let Some(current_scope) = store::scope(&tx, &scope.id).map_err(db_err)? else {
-                tx.commit().map_err(db_err)?;
-                return Err(unavailable("范围记录丢失。"));
-            };
-            let Some(current_grant) = store::grant(&tx, &grant.id).map_err(db_err)? else {
-                tx.commit().map_err(db_err)?;
-                return Err(unavailable("许可记录丢失。"));
-            };
-            let target = store::target_version(&tx, &scope.target_id).map_err(db_err)?;
-            let generation = store::generation(&tx, &scope.route_ref)
-                .map_err(db_err)?
-                .unwrap_or(scope.generation);
-            let proceed = current_run.state == RUN_UNKNOWN
-                && !current_grant.revoked
-                && !passed(now_ms, current_grant.expires_at_ms)
-                && !passed(now_ms, current_scope.expires_at_ms)
-                && target.as_deref() == Some(scope.target_version.as_str())
-                && generation == scope.generation;
-            tx.commit().map_err(db_err)?;
-            proceed
-        };
-        if !proceed {
+        // Re-check authority, target, generation and writer after the lease
+        // request (acquire cannot have started anything, so loss here is a
+        // trusted zero-send proof).
+        if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
             port.release(&lease);
             return self.finish_not_sent(&run.id, now, "authority-lost-before-send");
         }
@@ -1818,6 +1845,20 @@ impl<P, W> crate::Core<P, W> {
                 };
                 return self.finish_not_sent(&run.id, now, &reason);
             }
+        }
+        // Re-check again after start before the single send. `Started` may
+        // already have produced an effect and is not zero-send evidence, so
+        // authority lost here keeps the run unknown and the writer held; it
+        // is never retried automatically and never sent.
+        if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
+            port.release(&lease);
+            let current = store::run(&self.db, &run.id)
+                .map_err(db_err)?
+                .ok_or_else(|| unavailable("尝试记录丢失。"))?;
+            return Ok(SubmitView {
+                run: run_to_public(&current),
+                replayed: false,
+            });
         }
         let ack = port.send(
             &lease,
@@ -1852,6 +1893,51 @@ impl<P, W> crate::Core<P, W> {
             run: run_to_public(&current),
             replayed: false,
         })
+    }
+
+    /// Fresh-transaction send authority re-check used after acquire and again
+    /// after start, right before the single send. Loss of grant, scope,
+    /// target, connection generation or the logical writer fails closed.
+    fn execution_send_authority_holds(
+        &mut self,
+        run_id: &str,
+        scope_id: &str,
+        grant_id: &str,
+        now_ms: i64,
+    ) -> Result<bool, ApiError> {
+        let tx = begin(&mut self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        let Some(current_run) = store::run(&tx, run_id).map_err(db_err)? else {
+            tx.commit().map_err(db_err)?;
+            return Err(unavailable("尝试记录丢失。"));
+        };
+        let Some(current_scope) = store::scope(&tx, scope_id).map_err(db_err)? else {
+            tx.commit().map_err(db_err)?;
+            return Err(unavailable("范围记录丢失。"));
+        };
+        let Some(current_grant) = store::grant(&tx, grant_id).map_err(db_err)? else {
+            tx.commit().map_err(db_err)?;
+            return Err(unavailable("许可记录丢失。"));
+        };
+        let target = store::target_version(&tx, &current_scope.target_id).map_err(db_err)?;
+        let generation = store::generation(&tx, &current_scope.route_ref)
+            .map_err(db_err)?
+            .unwrap_or(current_scope.generation);
+        let holds = current_run.state == RUN_UNKNOWN
+            && current_run.writer_held
+            && current_run.generation == current_scope.generation
+            && current_run.grant_id == current_grant.id
+            && current_grant.scope_id == current_scope.id
+            && current_grant.scope_revision == current_scope.revision
+            && current_grant.permission == "execute"
+            && current_grant.spent_by.as_deref() == Some(current_run.id.as_str())
+            && !current_grant.revoked
+            && !passed(now_ms, current_grant.expires_at_ms)
+            && !passed(now_ms, current_scope.expires_at_ms)
+            && target.as_deref() == Some(current_scope.target_version.as_str())
+            && generation == current_scope.generation;
+        tx.commit().map_err(db_err)?;
+        Ok(holds)
     }
 
     fn finish_not_sent(
@@ -1891,6 +1977,7 @@ impl<P, W> crate::Core<P, W> {
             kind: KIND_NOT_SENT.to_string(),
             evidence_id: evidence.to_string(),
             observed_at: now.to_string(),
+            native_run_id: None,
             run_revision: new_revision,
         };
         store::receipt_insert(&tx, &receipt).map_err(db_err)?;
@@ -2175,6 +2262,7 @@ impl<P, W> crate::Core<P, W> {
         approval_id: &str,
         decision: &str,
     ) -> Result<RunApproval, ApiError> {
+        let _now_ms = parse_now(now)?;
         if decision != DECISION_ALLOW && decision != DECISION_DENY {
             return Err(invalid("decision 只能是 allow 或 deny。"));
         }
@@ -2243,6 +2331,15 @@ impl<P, W> crate::Core<P, W> {
             .ok_or_else(hidden)?;
         if grant.revoked {
             return Err(withdrawn("许可已撤回，不答复审批。"));
+        }
+        if passed(now_ms, grant.expires_at_ms) {
+            return Err(expired("执行许可已过有效期，不答复审批。"));
+        }
+        let scope = store::scope(&tx, &run.scope_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        if passed(now_ms, scope.expires_at_ms) {
+            return Err(expired("执行范围已过有效期，不答复审批。"));
         }
         let params = fingerprint(&serde_json::json!({
             "approvalId": req.approval_id,
@@ -2405,7 +2502,9 @@ impl<P, W> crate::Core<P, W> {
         let run = store::run(&tx, &req.run_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if !visible_run(caller, &run) || (!caller.manager && caller.actor_id != run.actor_id) {
+        // execute action: only the original actor may stop; a manager may
+        // read/write/revoke within the profile but never execute for others.
+        if !visible_run(caller, &run) || caller.actor_id != run.actor_id {
             return Err(hidden());
         }
         let params = fingerprint(&serde_json::json!({
@@ -2761,12 +2860,25 @@ impl<P, W> crate::Core<P, W> {
         let waiting = store::run(&tx, &req.run_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if !visible_run(caller, &waiting) {
+        // disclose action: only the original actor may disclose; a manager
+        // cannot act for another principal.
+        if !visible_run(caller, &waiting) || caller.actor_id != waiting.actor_id {
             return Err(hidden());
         }
-        // Precise disclose permit bound to the reviewed result and version.
-        match store::disclose_grant(&tx, &req.review_run_id, &req.version).map_err(db_err)? {
-            None => return Err(not_permitted("缺少绑定该复核结果与版本的披露许可。")),
+        // Precise disclose permit bound to the reviewed result, version and
+        // the waiting run's trusted subject (source/account/profile/actor).
+        match store::disclose_grant(
+            &tx,
+            &waiting.source_id,
+            &waiting.account_id,
+            &waiting.profile_id,
+            &waiting.actor_id,
+            &req.review_run_id,
+            &req.version,
+        )
+        .map_err(db_err)?
+        {
+            None => return Err(not_permitted("缺少绑定该复核结果、版本与主体的披露许可。")),
             Some(grant) if grant.revoked => {
                 return Err(withdrawn("披露许可已撤回，不交还结果。"));
             }
@@ -2881,21 +2993,34 @@ impl<P, W> crate::Core<P, W> {
         let tx = begin(&mut self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if let ReturnAck::Received(proof) = ack {
-            let expected = ReturnProof {
-                source_id: row.source_id.clone(),
-                account_id: row.account_id.clone(),
-                profile_id: row.profile_id.clone(),
-                route_id: row.route_id.clone(),
-                generation: row.generation,
-                run_id: row.run_id.clone(),
-                call_id: row.call_id.clone(),
-                review_run_id: row.review_run_id.clone(),
-                delivery_id: row.delivery_id.clone(),
-                version: row.version.clone(),
-            };
-            if proof == expected {
-                store::tool_return_update(&tx, &row.id, "received", 2).map_err(db_err)?;
-                emit_return_changed(&tx, now, &row.id, &row.run_id, "received", 2)?;
+            // Re-read inside the transaction: if another path already moved
+            // the return to received, never emit a duplicate state event.
+            if let Some(current) = store::tool_return(&tx, &row.id).map_err(db_err)? {
+                let expected = ReturnProof {
+                    source_id: current.source_id.clone(),
+                    account_id: current.account_id.clone(),
+                    profile_id: current.profile_id.clone(),
+                    route_id: current.route_id.clone(),
+                    generation: current.generation,
+                    run_id: current.run_id.clone(),
+                    call_id: current.call_id.clone(),
+                    review_run_id: current.review_run_id.clone(),
+                    delivery_id: current.delivery_id.clone(),
+                    version: current.version.clone(),
+                };
+                if proof == expected && current.state == "unknown" {
+                    let next_revision = current.revision + 1;
+                    store::tool_return_update(&tx, &current.id, "received", next_revision)
+                        .map_err(db_err)?;
+                    emit_return_changed(
+                        &tx,
+                        now,
+                        &current.id,
+                        &current.run_id,
+                        "received",
+                        next_revision,
+                    )?;
+                }
             }
         }
         tx.commit().map_err(db_err)?;

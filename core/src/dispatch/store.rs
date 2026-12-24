@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS dispatch_receipt(
   kind TEXT NOT NULL,
   evidence_id TEXT NOT NULL,
   observed_at TEXT NOT NULL,
+  native_run_id TEXT,
   run_revision INTEGER NOT NULL,
   UNIQUE(source_id, account_id, profile_id, native_object, event_id)
 );
@@ -357,19 +358,31 @@ pub fn grants_for_scope(db: &Connection, scope_id: &str) -> Result<Vec<GrantRow>
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// The latest disclosure grant bound to one reviewed result and version.
-/// ReturnToolResult uses this to verify a precise disclose purpose/version.
+/// The latest disclosure grant bound to one reviewed result and version,
+/// restricted to the same trusted subject (source/account/profile/actor) as
+/// the waiting run. A grant issued by another profile or principal never
+/// authorizes disclosure into this run's channel.
 pub fn disclose_grant(
     db: &Connection,
+    source_id: &str,
+    account_id: &str,
+    profile_id: &str,
+    actor_id: &str,
     review_run_id: &str,
     version: &str,
 ) -> Result<Option<GrantRow>> {
     Ok(db
         .query_row(
-            &format!(
-                "SELECT g.id,g.revision,g.scope_id,g.scope_revision,g.authority_id,g.permission,g.expires_at,g.expires_at_ms,g.revoked,g.spent_by FROM dispatch_grant g JOIN dispatch_scope s ON s.id=g.scope_id AND s.revision=g.scope_revision WHERE g.permission='disclose' AND s.target_id=? AND s.target_version=? ORDER BY g.rowid DESC LIMIT 1"
-            ),
-            params![review_run_id, version],
+            "SELECT g.id,g.revision,g.scope_id,g.scope_revision,g.authority_id,g.permission,g.expires_at,g.expires_at_ms,g.revoked,g.spent_by FROM dispatch_grant g JOIN dispatch_scope s ON s.id=g.scope_id AND s.revision=g.scope_revision WHERE g.permission='disclose' AND s.target_id=? AND s.target_version=? AND s.source_id=? AND s.account_id=? AND s.profile_id=? AND s.actor_id=? AND g.authority_id=? ORDER BY g.rowid DESC LIMIT 1",
+            params![
+                review_run_id,
+                version,
+                source_id,
+                account_id,
+                profile_id,
+                actor_id,
+                actor_id
+            ],
             grant_row,
         )
         .optional()?)
@@ -555,6 +568,21 @@ pub fn run_release_writer(db: &Connection, id: &str) -> Result<()> {
 }
 
 /// A run holds the logical writer while `writer_held=1`.
+/// Trusted seam for #71/#74: freeze the direct origin/retry reference of an
+/// already registered run. No public action accepts parentRunId/retryOf.
+pub fn run_link_origin(
+    db: &Connection,
+    child_run_id: &str,
+    parent_run_id: &str,
+    retry_of: Option<&str>,
+) -> Result<()> {
+    db.execute(
+        "UPDATE dispatch_run SET parent_run_id=?, retry_of=COALESCE(?, retry_of) WHERE id=?",
+        params![parent_run_id, retry_of, child_run_id],
+    )?;
+    Ok(())
+}
+
 pub fn writer_by_route(
     db: &Connection,
     source: &str,
@@ -639,10 +667,11 @@ pub struct ReceiptRow {
     pub kind: String,
     pub evidence_id: String,
     pub observed_at: String,
+    pub native_run_id: Option<String>,
     pub run_revision: i64,
 }
 
-const RECEIPT_COLS: &str = "id,run_id,source_id,account_id,profile_id,native_object,event_id,target_version,kind,evidence_id,observed_at,run_revision";
+const RECEIPT_COLS: &str = "id,run_id,source_id,account_id,profile_id,native_object,event_id,target_version,kind,evidence_id,observed_at,native_run_id,run_revision";
 
 fn receipt_row(row: &rusqlite::Row) -> rusqlite::Result<ReceiptRow> {
     Ok(ReceiptRow {
@@ -657,7 +686,8 @@ fn receipt_row(row: &rusqlite::Row) -> rusqlite::Result<ReceiptRow> {
         kind: row.get(8)?,
         evidence_id: row.get(9)?,
         observed_at: row.get(10)?,
-        run_revision: row.get(11)?,
+        native_run_id: row.get(11)?,
+        run_revision: row.get(12)?,
     })
 }
 
@@ -682,7 +712,7 @@ pub fn receipt_by_key(
 
 pub fn receipt_insert(db: &Connection, row: &ReceiptRow) -> Result<()> {
     db.execute(
-        "INSERT INTO dispatch_receipt VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO dispatch_receipt VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             row.id,
             row.run_id,
@@ -695,6 +725,7 @@ pub fn receipt_insert(db: &Connection, row: &ReceiptRow) -> Result<()> {
             row.kind,
             row.evidence_id,
             row.observed_at,
+            row.native_run_id,
             row.run_revision,
         ],
     )?;

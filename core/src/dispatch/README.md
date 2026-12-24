@@ -32,9 +32,9 @@ sh core/src/dispatch/run_tests.sh
 脚本备份 `core/src/lib.rs`（`mktemp` + `trap` 恢复，开头非干净则拒绝，
 避免重复挂载），临时追加 `pub mod dispatch;` 后执行
 `sh app/cargo.sh test --locked --offline -p records`，打印真实测试函数数并
-以测试退出码退出。24 个本模块测试、50 个 `records` 库测试及既有
+以测试退出码退出。31 个本模块测试、57 个 `records` 库测试及既有
 `interruption` 测试全部通过。测试只用合成数据与纯模拟端口，不读取真实
-账户、模型或子进程。
+账户、模型或子进程；F5/M4 用文件数据库第二连接在回调中注入竞态与可见性探针。
 
 ## 类型复用与契约缺口（交 #74）
 
@@ -52,14 +52,24 @@ sh core/src/dispatch/run_tests.sh
   为 `execute`；`ReturnToolResult` 要求存在绑定复核 Run 与版本的有效
   `disclose` 许可（见下）。
 - `ReturnToolResult` 的契约输入没有 scopeId/grantId。本模块以“存在一条
-  `permission=disclose`、未撤回、未过期、其范围 `targetId=reviewRunId` 且
-  `targetVersion=version` 的许可”作为精确披露依据；缺失即拒绝且零外调。
-  #74 需把真实披露许可来源（#47/#66）接到该冻结范围语义。
+  `permission=disclose`、未撤回、未过期、其范围 `targetId=reviewRunId`、
+  `targetVersion=version`，且范围与批准主体（source/account/profile/actor
+  与 `authorityId`）均与等待 Run 主体一致”的许可作为精确披露依据；跨档案、
+  跨账户、跨来源、跨主体或许可主体不符一律拒绝且零外调（F3）。#74 需把真实
+  披露许可来源（#47/#66）接到该冻结范围语义。
 - `ExecutionScope` 契约没有来源/代次字段。内部表 `dispatch_scope` 额外保存
   `source_id` 与冻结 `generation`，`Run`/`ReceiptObservation` 按此核验。
 - `Run.messageId/chatId/sessionId/harnessId/botId/parentRunId/retryOf/deliveryIds`
   在冻结范围与纯合成路径中暂无来源字段，当前留空；#74 接线时由 #66/#69/#71
   的可信上下文补入，并可用 `execution_set_target_version` 接真实目标版本。
+  `parentRunId`/`retryOf` 不由任何公开动作接受，由可信缝
+  `execution_link_run_origin(child, parent, retryOf)` 在来源已登记后冻结并
+  校验同来源/账户/档案、自指与重复绑定；测试不直接改 SQL。
+- `RequestExecutionApproval` 没有“缩小范围”字段；预览不可变，缩小范围由调用
+  方生成新 scopeId 再申请/批准，旧批准不沿用；该入口留 #74 与 #66 接线。
+- 主体与 manager 语义（F1）：manager 仅可读与撤回（read/write/revoke），不得
+  代他人执行或披露；`StopRun` 与 `ReturnToolResult` 均要求 `caller.actorId`
+  等于原 Run/等待 Run 的 `actorId`，跨主体拒绝且零外调零写入。
 
 ## 窄端口（不新增派发路径）
 
@@ -86,10 +96,14 @@ sh core/src/dispatch/run_tests.sh
   未耗、目的 execute）/限额/写者检查 → 条件核销许可 `spent_by=runId` →
   限额扣减 → 登记 `Run=unknown` 与 `RunChanged` → 登记 `requestId` 账本。
   提交成功后才调用端口；事务失败零外调。
-- 拿到可信零发送证据（`acquire` 失败、`start`/`send` 的 `ZeroSend`、申请后
-  重查发现撤权/过期/换版/换代）才条件更新为 `not_sent`，写入带证据的
-  `not_sent` 回执并释放写权；已耗许可保留，重开同请求仍 `not_sent`，
-  换新 requestId 复用旧许可返回 `authorization_spent`。
+- 拿到可信零发送证据（`acquire` 失败、`start`/`send` 的 `ZeroSend`、
+  `acquire` 后、`start` 前的同事务重查发现撤权/过期/换版/换代/写权丢失）才
+  条件更新为 `not_sent`，写入带证据的 `not_sent` 回执并释放写权；已耗许可
+  保留，重开同请求仍 `not_sent`，换新 requestId 复用旧许可返回
+  `authorization_spent`。
+- `start` 返回 `Started` 后、`send` 前再次同事务重查许可/范围/目标版本/
+  连接代次/写权（F5）。`Started` 可能已产生效果，不能作为零发送证明；若此
+  时失权，绝不外发，保持 `unknown` 并保留写权，不自动重发。
 - 其余结果不明一律保持 `unknown`，绝不自动恢复/重发/换执行方重试。
 - 核对 Q：先持久登记 `pending`（提交后崩溃可能查 0 次），再至多查一次；
   同号重放只读本地；同号异参/跨主体冲突；权限（本地 read、可见性、独立
@@ -100,16 +114,18 @@ sh core/src/dispatch/run_tests.sh
 ## 回执与来源
 
 - `dispatch_receipt` 以 `(source, account, profile, native_object, event_id)`
-  去重。入账前核验：Run 存在；source/account/profile/route/generation/
-  targetVersion 与冻结值一致；eventId/evidenceId/nativeObjectId 非空；
-  observedAt 为合法时间戳；kind 合法；若携带 `runRevision` 必须等于当前
-  Run 修订（旧/未来修订拒绝）。
-- 同事件同内容忽略；同事件不同内容或归属冲突隔离；错配一律 `recorded=false`
-  且零写入（记录/事件/修订不变）。
+  去重，并保存 `native_run_id`。入账前核验：Run 存在；source/account/
+  profile/route/generation/targetVersion 与冻结值一致；eventId/evidenceId/
+  nativeObjectId 非空；observedAt 为合法时间戳；kind 合法；若携带
+  `runRevision` 必须等于当前 Run 修订（旧/未来修订拒绝）。
+- 同事件同内容忽略（内容比较含 runId、targetVersion、kind、evidenceId、
+  observedAt、nativeRunId，F4）；同事件不同内容或归属冲突隔离；错配一律
+  `recorded=false` 且零写入（记录/事件/修订不变），拒绝原因区分重复与冲突。
 - 状态机：`unknown → not_sent|accepted|succeeded|failed|interrupted`；
   `accepted → progress（状态不变，修订+1）|succeeded|failed|interrupted`；
   `not_sent` 与终态不可覆盖；已受理不重复受理/回退；`not_sent` 后受理隔离。
-- 读视图 `ReadRun` 只读本地，按 requestId/runId/messageId 三选一，不发外调。
+- 读视图 `ReadRun` 只读本地，按 requestId/runId/messageId 三选一，无行时统一
+  在 `missing` 给出选择器原因（含 messageId），不发外调。
 
 ## 审批、停止与工具交还
 
@@ -122,11 +138,14 @@ sh core/src/dispatch/run_tests.sh
 - `StopRun` 只对已受理且连接代次当前的目标定向停止；先登记 `requested` 再
   至多一次端口；确认/拒绝/失联分别记 `confirmed`/`rejected`/`unknown`；
   不改变 Run 状态与写权，重复/新号不再发送。
-- `ReturnToolResult` 要求原等待 Run 仍 `accepted`、原工具调用
-  （`execution_record_waiting_call`）归属一致、连接代次当前、复核 Run 已
-  `succeeded` 且为其子运行、版本与披露许可匹配；按 callId 占用唯一交还位，
-  先记 `unknown` 再至多一次发送；只有完整匹配的 `ReturnProof` 才改
-  `received` 并推进修订；`unknown` 不补送、换报告/版本/新号均拒绝。
+- `ReturnToolResult` 要求调用者即原等待 Run 的 actor（manager 不得代披露）、
+  原等待 Run 仍 `accepted`、原工具调用（`execution_record_waiting_call`）归属
+  一致、连接代次当前、复核 Run 已 `succeeded` 且为其子运行、版本与同主体
+  披露许可匹配；按 callId 占用唯一交还位，先记 `unknown` 再至多一次发送；
+  收到 `Received` 时在事务内重读，仅当仍为 `unknown` 才以 `current.revision+1`
+  更新为 `received` 并发事件（F6，避免并发更新重复记账）；只有完整匹配的
+  `ReturnProof` 才改 `received` 并推进修订；`unknown` 不补送、换报告/版本/
+  新号均拒绝。
   `ReconcileToolReturn` 仅按 returnId 走专用只读路径，完全匹配的证明才改
   `received`，不改 Run/写权、不恢复交还资格、不补送。
 
@@ -157,9 +176,12 @@ sh core/src/dispatch/run_tests.sh
 
 ## 未测边界
 
-- 真实厂商协议/进程池/账户/并发多进程/磁盘掉电未验证；仅合成端口与单连接。
-- 申请实例期间被异步撤权的确切交错由同步测试的“发送前重查”分支覆盖逻辑，
-  未做真实并发竞态注入。
+- 真实厂商协议/进程池/账户/并发多进程/磁盘掉电未验证；仅合成端口。
+- 申请/启动期间异步撤销/过期/换代/换版由文件数据库第二连接在端口回调中
+  注入验证（F5），核对 Q 先落 pending 也由第二连接在 lookup 回调验证（M4）；
+  未覆盖多进程并发写与真实网络，SQLite 串行事务边界仍由单连接/文件锁假设。
+- 回执 `dispatch_receipt` 新增内部列 `native_run_id` 用于 F4 内容比较；
+  #74 并入编号迁移时需带上该列。
 - 未接产品入口、未生成桌面 IPC/能力协商；#74 需补接线与旧端兼容回归。
 - 契约缺口（action/decision/kind 枚举、ReturnToolResult 无 scopeId、
   ExecutionScope 无 source/generation、真实目标版本来源）留待 #74 与设计

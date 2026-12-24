@@ -64,6 +64,21 @@ fn scope_with_target(
     s
 }
 
+fn scope_for(
+    who: &DispatchCaller,
+    id: &str,
+    action: &str,
+    route: &str,
+    target_id: &str,
+    target_version: &str,
+) -> ExecutionScope {
+    let mut s = scope_with_target(id, action, route, target_id, target_version);
+    s.actor_id = who.actor_id.clone();
+    s.account_id = who.account_id.clone();
+    s.profile_id = who.profile_id.clone();
+    s
+}
+
 fn freeze(core: &mut Core, who: &DispatchCaller, scope: &ExecutionScope) -> ExecutionScope {
     core.execution_freeze_scope(who, scope, 1).unwrap()
 }
@@ -104,7 +119,22 @@ fn granted_scope(
     action: &str,
     route: &str,
 ) -> ExecutionGrant {
-    freeze(core, who, &scope_def(id, action, route));
+    freeze(core, who, &scope_for(who, id, action, route, TARGET, "C"));
+    request_approval(core, who, id);
+    decide_allow(core, who, id)
+}
+
+fn granted_scope_expires(
+    core: &mut Core,
+    who: &DispatchCaller,
+    id: &str,
+    action: &str,
+    route: &str,
+    expires_at: &str,
+) -> ExecutionGrant {
+    let mut s = scope_for(who, id, action, route, TARGET, "C");
+    s.expires_at = expires_at.to_string();
+    freeze(core, who, &s);
     request_approval(core, who, id);
     decide_allow(core, who, id)
 }
@@ -313,12 +343,8 @@ fn accepted_setup(core: &mut Core, who: &DispatchCaller, scope_id: &str, route: 
 }
 
 fn set_parent(core: &mut Core, child: &str, parent: &str) {
-    core.db
-        .execute(
-            "UPDATE dispatch_run SET parent_run_id=? WHERE id=?",
-            rusqlite::params![parent, child],
-        )
-        .unwrap();
+    // Trusted seam for #71/#74; public actions never accept parentRunId.
+    core.execution_link_run_origin(child, parent, None).unwrap();
 }
 
 #[test]
@@ -893,6 +919,7 @@ fn submit_happy_path_replay_and_read_run() {
         )
         .unwrap();
     assert!(by_msg.runs.is_empty());
+    assert_eq!(by_msg.missing, vec!["messageId".to_string()]);
     assert_eq!(
         core.execution_read_run(
             &c,
@@ -1443,6 +1470,14 @@ fn receipt_validation_dedup_and_transitions() {
             .unwrap()
             .recorded
     );
+    let duplicate = core
+        .execution_observe_receipt(NOW, &obs_for(&run, progress_event, KIND_PROGRESS))
+        .unwrap();
+    assert!(duplicate
+        .reason
+        .as_deref()
+        .unwrap_or_default()
+        .contains("忽略重复"));
     let mut conflicting = obs_for(&run, progress_event, KIND_PROGRESS);
     conflicting.evidence_id = "other-evidence".into();
     assert!(
@@ -1451,6 +1486,27 @@ fn receipt_validation_dedup_and_transitions() {
             .unwrap()
             .recorded
     );
+    // Same event/evidence/kind but a different observedAt is a content
+    // conflict (isolated), not an ignored duplicate.
+    let mut other_time = obs_for(&run, progress_event, KIND_PROGRESS);
+    other_time.observed_at = "2026-12-25T00:00:01Z".into();
+    let conflict_time = core.execution_observe_receipt(NOW, &other_time).unwrap();
+    assert!(!conflict_time.recorded);
+    assert!(conflict_time
+        .reason
+        .as_deref()
+        .unwrap_or_default()
+        .contains("冲突隔离"));
+    // Different nativeRunId is also a content conflict.
+    let mut other_native = obs_for(&run, progress_event, KIND_PROGRESS);
+    other_native.native_run_id = Some("native-run-other".into());
+    let conflict_native = core.execution_observe_receipt(NOW, &other_native).unwrap();
+    assert!(!conflict_native.recorded);
+    assert!(conflict_native
+        .reason
+        .as_deref()
+        .unwrap_or_default()
+        .contains("冲突隔离"));
     assert_eq!(core.execution_receipts(&run.id).unwrap().len(), 2);
 
     // Old revision receipt cannot move the newer state.
@@ -2405,7 +2461,7 @@ fn stop_run_targeted_once_and_rejections() {
     assert_eq!(p5.stop_calls, 0);
 }
 
-fn tool_return_context(core: &mut Core, who: &DispatchCaller) -> (Run, Run) {
+fn tool_return_runs(core: &mut Core, who: &DispatchCaller) -> (Run, Run) {
     let t1 = accepted_setup(core, who, "s1", "route-1");
     core.execution_record_waiting_call("call-1", &t1.id, "route-1", 1)
         .unwrap();
@@ -2415,13 +2471,29 @@ fn tool_return_context(core: &mut Core, who: &DispatchCaller) -> (Run, Run) {
         .unwrap();
     set_parent(core, &t2.id, &t1.id);
     core.execution_set_target_version(&t2.id, "C").unwrap();
+    (t1, t2)
+}
+
+fn grant_disclose(
+    core: &mut Core,
+    who: &DispatchCaller,
+    scope_id: &str,
+    route: &str,
+    review_run_id: &str,
+    version: &str,
+) -> ExecutionGrant {
     freeze(
         core,
         who,
-        &scope_with_target("sd", "disclose", "route-1", &t2.id, "C"),
+        &scope_for(who, scope_id, "disclose", route, review_run_id, version),
     );
-    request_approval(core, who, "sd");
-    decide_allow(core, who, "sd");
+    request_approval(core, who, scope_id);
+    decide_allow(core, who, scope_id)
+}
+
+fn tool_return_context(core: &mut Core, who: &DispatchCaller) -> (Run, Run) {
+    let (t1, t2) = tool_return_runs(core, who);
+    grant_disclose(core, who, "sd", "route-1", &t2.id, "C");
     (t1, t2)
 }
 
@@ -3069,4 +3141,739 @@ fn persistence_reopen_keeps_dedup_receipts_and_events() {
             .any(|e| matches!(e, ExecutionEvent::ReceiptRecorded(_))));
     }
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn stop_run_rejects_manager_cross_subject_manager_still_reads_and_revokes() {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let run = accepted_setup(&mut core, &c, "s1", "route-1");
+    let mgr_exec = DispatchCaller::new(
+        "srcA",
+        "boss",
+        "acct",
+        "prof",
+        &["read", "write", "execute", "approve", "disclose"],
+    )
+    .as_manager();
+    let mut port = MockExec::ready();
+    let err = core
+        .execution_stop_run(
+            &mgr_exec,
+            NOW,
+            &StopRun {
+                request_id: "stop-boss".into(),
+                expected_revision: run.revision,
+                run_id: run.id.clone(),
+            },
+            &mut port,
+        )
+        .unwrap_err();
+    assert_eq!(err.code, code::NOT_PERMITTED);
+    assert_eq!(port.stop_calls, 0);
+    assert!(store::stop_for_run(&core.db, &run.id).unwrap().is_none());
+    assert!(store::request(&core.db, "stop-boss").unwrap().is_none());
+
+    // The owner can still stop the run.
+    let mut owner_port = MockExec::ready();
+    let stopped = core
+        .execution_stop_run(
+            &c,
+            NOW,
+            &StopRun {
+                request_id: "stop-owner".into(),
+                expected_revision: run.revision,
+                run_id: run.id.clone(),
+            },
+            &mut owner_port,
+        )
+        .unwrap();
+    assert_eq!(stopped.stop.state, "confirmed");
+    assert_eq!(owner_port.stop_calls, 1);
+
+    // Manager keeps read and revoke scope within the same profile.
+    let seen = core
+        .execution_read_run(
+            &manager(),
+            &ReadRun {
+                request_id: None,
+                run_id: Some(run.id.clone()),
+                message_id: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(seen.runs.len(), 1);
+    let grant = store::grant(&core.db, &run.grant_id).unwrap().unwrap();
+    let revoked = core
+        .execution_revoke_grant(
+            &manager(),
+            NOW,
+            &RevokeExecutionGrant {
+                request_id: "revoke-by-manager".into(),
+                expected_revision: grant.revision,
+                grant_id: grant.id,
+            },
+        )
+        .unwrap();
+    assert!(revoked.grant.revoked);
+    assert_eq!(revoked.grant.spent_by.as_deref(), Some(run.id.as_str()));
+}
+
+#[test]
+fn answer_approval_rejects_expired_execution_grant_or_scope() {
+    // Approval still valid to 02:00, but execution grant/scope expire at 01:00.
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let run = accepted_setup(&mut core, &c, "s1", "route-1");
+    let approval = core
+        .execution_record_run_approval(
+            NOW,
+            &RunApprovalObservation {
+                run_id: run.id.clone(),
+                route_id: "route-1".into(),
+                generation: 1,
+                item_id: "item-1".into(),
+                native_approval_id: "native-7".into(),
+                scope_id: "s1".into(),
+                expires_at: "2026-12-25T02:00:00Z".into(),
+            },
+        )
+        .unwrap();
+    let mut port = MockExec::ready();
+    assert_eq!(
+        core.execution_answer_approval(
+            &c,
+            "2026-12-25T01:30:00Z",
+            &AnswerRunApproval {
+                request_id: "ans-grant-exp".into(),
+                expected_revision: 1,
+                approval_id: approval.id.clone(),
+                decision: DECISION_ALLOW.into(),
+            },
+            &mut port,
+        )
+        .unwrap_err()
+        .code,
+        code::AUTHORIZATION_EXPIRED
+    );
+    assert_eq!(port.answer_calls, 0);
+    assert!(store::request(&core.db, "ans-grant-exp").unwrap().is_none());
+    let stored = store::approval(&core.db, &approval.id).unwrap().unwrap();
+    assert_eq!(stored.state, APPROVAL_PENDING);
+    assert_eq!(stored.revision, 1);
+    // Boundary: at the exact deadline the grant is already expired.
+    assert_eq!(
+        core.execution_answer_approval(
+            &c,
+            EXP,
+            &AnswerRunApproval {
+                request_id: "ans-grant-boundary".into(),
+                expected_revision: 1,
+                approval_id: approval.id.clone(),
+                decision: DECISION_ALLOW.into(),
+            },
+            &mut port,
+        )
+        .unwrap_err()
+        .code,
+        code::AUTHORIZATION_EXPIRED
+    );
+    assert_eq!(port.answer_calls, 0);
+
+    // Scope/grant expire at 02:00, but the approval itself expires at 01:00.
+    let mut core2 = Core::memory().unwrap();
+    granted_scope_expires(
+        &mut core2,
+        &c,
+        "s1",
+        "edit",
+        "route-1",
+        "2026-12-25T02:00:00Z",
+    );
+    let mut port2 = MockExec::ready();
+    port2.send_accept = true;
+    let run2 = core2
+        .execution_submit_run(&c, NOW, &submit_req("s1", "sub-1"), &mut port2)
+        .unwrap()
+        .run;
+    assert_eq!(run2.state, RUN_ACCEPTED);
+    let approval2 = core2
+        .execution_record_run_approval(
+            NOW,
+            &RunApprovalObservation {
+                run_id: run2.id.clone(),
+                route_id: "route-1".into(),
+                generation: 1,
+                item_id: "item-1".into(),
+                native_approval_id: "native-8".into(),
+                scope_id: "s1".into(),
+                expires_at: EXP.into(),
+            },
+        )
+        .unwrap();
+    let mut port3 = MockExec::ready();
+    assert_eq!(
+        core2
+            .execution_answer_approval(
+                &c,
+                "2026-12-25T01:30:00Z",
+                &AnswerRunApproval {
+                    request_id: "ans-approval-exp".into(),
+                    expected_revision: 1,
+                    approval_id: approval2.id.clone(),
+                    decision: DECISION_ALLOW.into(),
+                },
+                &mut port3,
+            )
+            .unwrap_err()
+            .code,
+        code::AUTHORIZATION_EXPIRED
+    );
+    assert_eq!(port3.answer_calls, 0);
+    assert!(store::request(&core2.db, "ans-approval-exp")
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store::approval(&core2.db, &approval2.id)
+            .unwrap()
+            .unwrap()
+            .state,
+        APPROVAL_PENDING
+    );
+    // Positive control: within both deadlines the answer still works once.
+    let ok = core2
+        .execution_answer_approval(
+            &c,
+            NOW,
+            &AnswerRunApproval {
+                request_id: "ans-ok".into(),
+                expected_revision: 1,
+                approval_id: approval2.id,
+                decision: DECISION_ALLOW.into(),
+            },
+            &mut port3,
+        )
+        .unwrap();
+    assert_eq!(ok.approval.state, APPROVAL_RESOLVED);
+    assert_eq!(port3.answer_calls, 1);
+}
+
+#[test]
+fn return_tool_rejects_foreign_disclose_grants_and_manager() {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let (t1, t2) = tool_return_runs(&mut core, &c);
+
+    // Grants issued by another profile, account, source or actor on the same
+    // target/version must never authorize this waiting run's disclosure.
+    let wrong_profile = DispatchCaller::new(
+        "srcA",
+        "user",
+        "acct",
+        "profB",
+        &["read", "write", "approve"],
+    );
+    grant_disclose(&mut core, &wrong_profile, "sd-prof", "route-1", &t2.id, "C");
+    let wrong_account = DispatchCaller::new(
+        "srcA",
+        "user",
+        "acctB",
+        "prof",
+        &["read", "write", "approve"],
+    );
+    grant_disclose(&mut core, &wrong_account, "sd-acct", "route-1", &t2.id, "C");
+    let wrong_source = DispatchCaller::new(
+        "srcB",
+        "user",
+        "acct",
+        "prof",
+        &["read", "write", "approve"],
+    );
+    grant_disclose(&mut core, &wrong_source, "sd-src", "route-1", &t2.id, "C");
+    let wrong_actor = DispatchCaller::new(
+        "srcA",
+        "intruder",
+        "acct",
+        "prof",
+        &["read", "write", "approve"],
+    );
+    grant_disclose(&mut core, &wrong_actor, "sd-actor", "route-1", &t2.id, "C");
+
+    let mut port = MockExec::ready();
+    port.return_ack = Some(ReturnAck::Received(return_proof(&t1, &t2)));
+    let err = core
+        .execution_return_tool_result(&c, NOW, &return_req(&t1, &t2, "ret-1"), &mut port)
+        .unwrap_err();
+    assert_eq!(err.code, code::NOT_PERMITTED);
+    assert_eq!(port.return_calls, 0);
+    assert!(store::tool_return_by_call(&core.db, "call-1")
+        .unwrap()
+        .is_none());
+    assert!(store::request(&core.db, "ret-1").unwrap().is_none());
+
+    // Manager may read/revoke within the profile but cannot disclose for the
+    // actor even with a matching disclose grant.
+    let mgr_disclose = DispatchCaller::new(
+        "srcA",
+        "boss",
+        "acct",
+        "prof",
+        &["read", "write", "disclose"],
+    )
+    .as_manager();
+    grant_disclose(&mut core, &c, "sd", "route-1", &t2.id, "C");
+    let mut mgr_port = MockExec::ready();
+    mgr_port.return_ack = Some(ReturnAck::Received(return_proof(&t1, &t2)));
+    assert_eq!(
+        core.execution_return_tool_result(
+            &mgr_disclose,
+            NOW,
+            &return_req(&t1, &t2, "ret-mgr"),
+            &mut mgr_port,
+        )
+        .unwrap_err()
+        .code,
+        code::NOT_PERMITTED
+    );
+    assert_eq!(mgr_port.return_calls, 0);
+
+    // Matching subject/profile/source/account/actor grant succeeds once.
+    let mut ok_port = MockExec::ready();
+    ok_port.return_ack = Some(ReturnAck::Received(return_proof(&t1, &t2)));
+    let ok = core
+        .execution_return_tool_result(&c, NOW, &return_req(&t1, &t2, "ret-2"), &mut ok_port)
+        .unwrap();
+    assert_eq!(ok.tool_return.state, "received");
+    assert_eq!(ok_port.return_calls, 1);
+}
+
+#[derive(Clone, Copy)]
+enum StartRace {
+    RevokeGrant,
+    ExpireGrantAndScope,
+    AdvanceGeneration,
+    ChangeTarget,
+}
+
+struct RaceExec {
+    path: std::path::PathBuf,
+    race: StartRace,
+    on_start: bool,
+    acquire_calls: usize,
+    start_calls: usize,
+    send_calls: usize,
+    release_calls: usize,
+    grant_id: Option<String>,
+    scope_id: Option<String>,
+}
+
+impl RaceExec {
+    fn new(path: &std::path::Path, race: StartRace, on_start: bool) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            race,
+            on_start,
+            acquire_calls: 0,
+            start_calls: 0,
+            send_calls: 0,
+            release_calls: 0,
+            grant_id: None,
+            scope_id: None,
+        }
+    }
+
+    fn mutate(&self) {
+        let conn = rusqlite::Connection::open(&self.path).unwrap();
+        match self.race {
+            StartRace::RevokeGrant => {
+                conn.execute(
+                    "UPDATE dispatch_grant SET revoked=1 WHERE id=?",
+                    [self.grant_id.as_deref().unwrap_or("")],
+                )
+                .unwrap();
+            }
+            StartRace::ExpireGrantAndScope => {
+                conn.execute(
+                    "UPDATE dispatch_grant SET expires_at_ms=0 WHERE id=?",
+                    [self.grant_id.as_deref().unwrap_or("")],
+                )
+                .unwrap();
+                conn.execute(
+                    "UPDATE dispatch_scope SET expires_at_ms=0 WHERE id=?",
+                    [self.scope_id.as_deref().unwrap_or("")],
+                )
+                .unwrap();
+            }
+            StartRace::AdvanceGeneration => {
+                conn.execute(
+                    "UPDATE dispatch_generation SET generation=generation+1 WHERE route_ref='route-1'",
+                    [],
+                )
+                .unwrap();
+            }
+            StartRace::ChangeTarget => {
+                conn.execute(
+                    "INSERT INTO dispatch_target VALUES('WK-42','D') ON CONFLICT(target_id) DO UPDATE SET current_version='D'",
+                    [],
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
+impl ExecutionPort for RaceExec {
+    fn acquire(&mut self, request: &AcquireRequest) -> Option<Lease> {
+        self.acquire_calls += 1;
+        self.grant_id = Some(request.grant_id.clone());
+        self.scope_id = Some(request.scope_id.clone());
+        if !self.on_start {
+            self.mutate();
+        }
+        Some(Lease {
+            id: format!("lease-{}", request.run_id),
+            source_id: request.source_id.clone(),
+            account_id: request.account_id.clone(),
+            profile_id: request.profile_id.clone(),
+            route_id: request.route_ref.clone(),
+            generation: request.generation,
+        })
+    }
+
+    fn start(&mut self, _lease: &Lease, _request: &StartRequest) -> StartAck {
+        self.start_calls += 1;
+        if self.on_start {
+            self.mutate();
+        }
+        StartAck::Started
+    }
+
+    fn send(&mut self, _lease: &Lease, _request: &SendRequest) -> SendAck {
+        self.send_calls += 1;
+        SendAck::Unknown
+    }
+
+    fn release(&mut self, _lease: &Lease) {
+        self.release_calls += 1;
+    }
+
+    fn answer_approval(&mut self, _request: &ApprovalAnswerRequest) -> AnswerAck {
+        AnswerAck::Unknown
+    }
+
+    fn stop(&mut self, _request: &StopRequest) -> StopAck {
+        StopAck::Unknown
+    }
+
+    fn return_result(&mut self, _request: &ToolReturnRequest) -> ReturnAck {
+        ReturnAck::Unknown
+    }
+}
+
+fn temp_dispatch_db(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "work-dispatch-{}-{}-{}.sqlite",
+        name,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
+}
+
+#[test]
+fn start_race_loses_authority_keeps_unknown_and_never_sends() {
+    for race in [
+        StartRace::RevokeGrant,
+        StartRace::ExpireGrantAndScope,
+        StartRace::AdvanceGeneration,
+        StartRace::ChangeTarget,
+    ] {
+        let path = temp_dispatch_db("start-race");
+        {
+            let mut core = Core::open(&path).unwrap();
+            let c = caller();
+            granted_scope(&mut core, &c, "s1", "edit", "route-1");
+            let mut port = RaceExec::new(&path, race, true);
+            let view = core
+                .execution_submit_run(&c, NOW, &submit_req("s1", "sub-1"), &mut port)
+                .unwrap();
+            // Started may have produced an effect: stay unknown, hold writer,
+            // never send and never reset to not_sent.
+            assert_eq!(view.run.state, RUN_UNKNOWN);
+            assert_eq!(view.run.revision, 1);
+            assert_eq!(port.acquire_calls, 1);
+            assert_eq!(port.start_calls, 1);
+            assert_eq!(port.send_calls, 0);
+            assert_eq!(port.release_calls, 1);
+            let stored = store::run(&core.db, &view.run.id).unwrap().unwrap();
+            assert!(stored.writer_held);
+            let grant = store::grant_for_scope(&core.db, "s1", 1).unwrap().unwrap();
+            assert_eq!(grant.spent_by.as_deref(), Some(view.run.id.as_str()));
+            assert!(core.execution_receipts(&view.run.id).unwrap().is_empty());
+            // Replay never resends or re-acquires. After an explicit revoke
+            // the old result is withheld; other losses replay the unknown.
+            let mut replay = MockExec::ready();
+            let again = core.execution_submit_run(&c, NOW, &submit_req("s1", "sub-1"), &mut replay);
+            if matches!(race, StartRace::RevokeGrant) {
+                assert_eq!(again.unwrap_err().code, code::AUTHORIZATION_WITHDRAWN);
+            } else {
+                let again = again.unwrap();
+                assert!(again.replayed);
+                assert_eq!(again.run.state, RUN_UNKNOWN);
+            }
+            assert_eq!(replay.external_calls(), 0);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    // Before start, acquire-phase authority loss has zero-send proof -> not_sent.
+    let path = temp_dispatch_db("acquire-race");
+    {
+        let mut core = Core::open(&path).unwrap();
+        let c = caller();
+        granted_scope(&mut core, &c, "s1", "edit", "route-1");
+        let mut port = RaceExec::new(&path, StartRace::RevokeGrant, false);
+        let view = core
+            .execution_submit_run(&c, NOW, &submit_req("s1", "sub-1"), &mut port)
+            .unwrap();
+        assert_eq!(view.run.state, RUN_NOT_SENT);
+        assert_eq!(port.acquire_calls, 1);
+        assert_eq!(port.start_calls, 0);
+        assert_eq!(port.send_calls, 0);
+        let stored = store::run(&core.db, &view.run.id).unwrap().unwrap();
+        assert!(!stored.writer_held);
+        let receipt = &core.execution_receipts(&view.run.id).unwrap()[0];
+        assert_eq!(receipt.kind, KIND_NOT_SENT);
+        assert_eq!(receipt.evidence_id, "authority-lost-before-send");
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+struct ProbeRec {
+    path: std::path::PathBuf,
+    request_id: String,
+    saw_outcome: Option<String>,
+    saw_run_state: Option<String>,
+    lookup_result: Option<ReceiptObservation>,
+}
+
+impl ReconcilePort for ProbeRec {
+    fn supports_reconcile(&self, _request: &ReconcileRequest) -> bool {
+        true
+    }
+
+    fn lookup(&mut self, _request: &ReconcileRequest) -> Option<ReceiptObservation> {
+        let conn = rusqlite::Connection::open(&self.path).unwrap();
+        self.saw_outcome = conn
+            .query_row(
+                "SELECT outcome FROM dispatch_request WHERE request_id=?",
+                [&self.request_id],
+                |row| row.get::<_, String>(0),
+            )
+            .ok();
+        self.saw_run_state = conn
+            .query_row("SELECT state FROM dispatch_run LIMIT 1", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .ok();
+        self.lookup_result.clone()
+    }
+
+    fn supports_return(&self, _request: &ReturnReconcileRequest) -> bool {
+        false
+    }
+
+    fn lookup_return(&mut self, _request: &ReturnReconcileRequest) -> Option<ReturnProof> {
+        None
+    }
+}
+
+#[test]
+fn reconcile_registers_pending_before_lookup_visible_to_second_connection() {
+    let path = temp_dispatch_db("m4-pending");
+    {
+        let mut core = Core::open(&path).unwrap();
+        let c = caller();
+        granted_scope(&mut core, &c, "s1", "edit", "route-1");
+        let run = submit_lost(&mut core, &c, "s1", "sub-1");
+        core.execution_register_read_grant("rg1", "srcA", "acct", "prof", EXP)
+            .unwrap();
+        let mut probe = ProbeRec {
+            path: path.clone(),
+            request_id: "M4-Q".into(),
+            saw_outcome: None,
+            saw_run_state: None,
+            lookup_result: Some(obs_for(&run, "accept-1", KIND_ACCEPTED)),
+        };
+        let view = core
+            .execution_reconcile_run(&c, NOW, &reconcile_req("M4-Q", 1, &run.id), &mut probe)
+            .unwrap();
+        assert_eq!(probe.saw_outcome.as_deref(), Some("pending"));
+        assert_eq!(probe.saw_run_state.as_deref(), Some(RUN_UNKNOWN));
+        assert_eq!(view.run.state, RUN_ACCEPTED);
+        let recorded = store::request(&core.db, "M4-Q").unwrap().unwrap();
+        assert_ne!(recorded.outcome, "pending");
+        assert!(recorded.outcome.contains("ok"));
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+struct ReturnRaceExec {
+    path: std::path::PathBuf,
+    return_calls: usize,
+    send_calls: usize,
+}
+
+impl ExecutionPort for ReturnRaceExec {
+    fn acquire(&mut self, _request: &AcquireRequest) -> Option<Lease> {
+        None
+    }
+
+    fn start(&mut self, _lease: &Lease, _request: &StartRequest) -> StartAck {
+        StartAck::ZeroSend("unused".into())
+    }
+
+    fn send(&mut self, _lease: &Lease, _request: &SendRequest) -> SendAck {
+        self.send_calls += 1;
+        SendAck::Unknown
+    }
+
+    fn release(&mut self, _lease: &Lease) {}
+
+    fn answer_approval(&mut self, _request: &ApprovalAnswerRequest) -> AnswerAck {
+        AnswerAck::Unknown
+    }
+
+    fn stop(&mut self, _request: &StopRequest) -> StopAck {
+        StopAck::Unknown
+    }
+
+    fn return_result(&mut self, request: &ToolReturnRequest) -> ReturnAck {
+        self.return_calls += 1;
+        // Simulate another trusted transaction already recording received
+        // before this ack is applied.
+        let conn = rusqlite::Connection::open(&self.path).unwrap();
+        conn.execute(
+            "UPDATE dispatch_tool_return SET state='received', revision=2 WHERE id=?",
+            [&request.return_id],
+        )
+        .unwrap();
+        ReturnAck::Received(ReturnProof {
+            source_id: request.source_id.clone(),
+            account_id: request.account_id.clone(),
+            profile_id: request.profile_id.clone(),
+            route_id: request.route_id.clone(),
+            generation: request.generation,
+            run_id: request.run_id.clone(),
+            call_id: request.call_id.clone(),
+            review_run_id: request.review_run_id.clone(),
+            delivery_id: request.delivery_id.clone(),
+            version: request.version.clone(),
+        })
+    }
+}
+
+#[test]
+fn tool_return_received_ack_does_not_duplicate_after_concurrent_update() {
+    let path = temp_dispatch_db("return-race");
+    {
+        let mut core = Core::open(&path).unwrap();
+        let c = caller();
+        let (t1, t2) = tool_return_context(&mut core, &c);
+        let mut port = ReturnRaceExec {
+            path: path.clone(),
+            return_calls: 0,
+            send_calls: 0,
+        };
+        let view = core
+            .execution_return_tool_result(&c, NOW, &return_req(&t1, &t2, "ret-1"), &mut port)
+            .unwrap();
+        assert_eq!(port.return_calls, 1);
+        assert_eq!(port.send_calls, 0);
+        // Already received at revision 2: core must not bump to 3 or emit a
+        // duplicate received event.
+        assert_eq!(view.tool_return.state, "received");
+        assert_eq!(view.tool_return.revision, 2);
+        let received_events = core
+            .execution_events()
+            .unwrap()
+            .into_iter()
+            .filter(|e| matches!(e, ExecutionEvent::ToolReturnChanged(t) if t.state == "received"))
+            .count();
+        assert_eq!(received_events, 0);
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn external_approval_resolution_validates_clock_and_link_origin_seam() {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let (_run, approval) = setup_accepted_with_approval(&mut core, &c);
+    assert_eq!(
+        core.execution_resolve_approval_externally("not-a-time", &approval.id, DECISION_ALLOW)
+            .unwrap_err()
+            .code,
+        code::INVALID
+    );
+    let stored = store::approval(&core.db, &approval.id).unwrap().unwrap();
+    assert_eq!(stored.state, APPROVAL_PENDING);
+    assert_eq!(stored.revision, 1);
+    let resolved = core
+        .execution_resolve_approval_externally(NOW, &approval.id, DECISION_ALLOW)
+        .unwrap();
+    assert_eq!(resolved.state, APPROVAL_RESOLVED);
+    assert_eq!(resolved.revision, 2);
+
+    // Trusted origin seam: validates existence, subject and self-reference.
+    let mut core2 = Core::memory().unwrap();
+    let (t1, t2) = tool_return_runs(&mut core2, &c);
+    assert_eq!(
+        core2
+            .execution_link_run_origin(&t2.id, &t2.id, None)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert_eq!(
+        core2
+            .execution_link_run_origin(&t2.id, "missing", None)
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+    let other = DispatchCaller::new(
+        "srcA",
+        "other",
+        "acct",
+        "prof",
+        &[
+            "read",
+            "write",
+            "approve",
+            "execute",
+            "disclose",
+            "external_read",
+        ],
+    );
+    granted_scope(&mut core2, &other, "so", "publish", "route-9");
+    let mut p = MockExec::ready();
+    let foreign = core2
+        .execution_submit_run(&other, NOW, &submit_req("so", "sub-o"), &mut p)
+        .unwrap()
+        .run;
+    assert_eq!(
+        core2
+            .execution_link_run_origin(&t2.id, &foreign.id, None)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    core2
+        .execution_link_run_origin(&t2.id, &t1.id, Some(&t1.id))
+        .unwrap();
+    let stored_t2 = store::run(&core2.db, &t2.id).unwrap().unwrap();
+    assert_eq!(stored_t2.parent_run_id.as_deref(), Some(t1.id.as_str()));
+    assert_eq!(stored_t2.retry_of.as_deref(), Some(t1.id.as_str()));
 }

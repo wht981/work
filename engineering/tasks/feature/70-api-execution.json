@@ -13,10 +13,10 @@
     "84c547370a5839b96a01b484eb779b3f05a2c0c7"
   ],
   "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
-  "evidence": "core/src/dispatch/ 实现 execution 域 11 动作、7 对象、6 事件，复用 handoff::api::execution 与 ApiError，窄端口 ExecutionPort/ReconcilePort 全部纯模拟。sh core/src/dispatch/run_tests.sh: 24 个 dispatch 测试、50 个 records 库测试与 2 个 interruption 测试全过；npm run lint exit 0；git work backend/api --complete/quality 均 exit 0；env -u WORK_KIMI_ID git work test exit 0（66 python + node quiet 2）；design/api/domains/execution unittest 21 项 OK。npm test 因无 node_modules tsc 127，contract:cases 15 项通过。",
-  "risks": "未接真实账户/模型/子进程；未接产品入口与 #74 编号迁移；#13 execution.rs 旧 grants/attempts 账本、#66 chat_attempts（如合入）与 #69 harness_writer 需在 #74 统一到 dispatch_one_writer 与 dispatch_read_grant/生成代次；ReturnToolResult 披露许可与目标版本来源为内部冻结缝；申请实例期间异步撤权由发送前重查分支覆盖但未做真实并发注入。",
-  "next": "先在 #74 将 dispatch_* 表并入 core/migrations（建议 004.sql），把 #13/桌面入口委托到本模块并统一单写/读权/代次事实；再按 contract 缺口补齐 decision/kind 枚举与披露/目标版本接线，跑旧端兼容与八域模拟器。复核入口：sh core/src/dispatch/run_tests.sh 与 core/src/dispatch/README.md。",
-  "rollback": "删除 core/src/dispatch/ 与任务分支提交即可；未改迁移与公共契约，无数据迁移回退。",
-  "migration_test": "本模块 DDL 通过 store::ensure 幂等建表，未 bump user_version；reopen 持久化测试通过（persistence_reopen_keeps_dedup_receipts_and_events）。",
-  "compatibility": "不改 contracts/、core/migrations/、core/src/lib.rs 与桌面 IPC v1；公共类型全部来自 handoff::api，未新增第二套类型；旧 #13 测试保持通过。"
+  "evidence": "审查返工修复 F1-F6/M4：StopRun/ReturnToolResult 强制 actor 同主体且 manager 不得代执行/代披露；AnswerRunApproval 校验关联 grant 与 scope 期限；披露许可按 waiting Run 的 source/account/profile/actor 与 authority 绑定；SubmitRun 在 acquire 后与 start 后均同事务重查许可/范围/目标/代次/写权，start 后失权保持 unknown 保留写权且绝不 send；回执内容比较纳入 observedAt/nativeRunId 并新增内部列；ReturnToolResult Received 事务内重读仅 unknown 时以当前修订推进；核对 Q 先 pending 提交后查询由第二连接探针验证；外部审批解决解析 now、ReadRun messageId 缺失原因、parent/retry 可信缝 execution_link_run_origin。sh core/src/dispatch/run_tests.sh: 31 个 dispatch 测试、57 个 records 库测试、2 个 interruption 测试全过；design execution unittest 21 项 OK；npm run lint exit 0；git work backend/api --complete/quality exit 0。",
+  "risks": "未接真实账户/模型/子进程与产品入口；#74 需统一 #13 grants/attempts、#66 chat_attempts（如合入）、#69 harness_writer/read_grant/generation 到 dispatch_one_writer 与 dispatch_read_grant/生成代次；dispatch_receipt 新增 native_run_id 内部列需并入编号迁移；ReturnToolResult 披露许可与目标版本来源、parent/retry 仍为可信冻结缝；start 后失权按 unknown 保留写权，若需人工接管仍待 #74/本人规则；真实多进程/网络并发未验证。",
+  "next": "在 #74 将 dispatch_* 表（含 dispatch_receipt.native_run_id）并入 core/migrations（建议 004.sql），把 #13/桌面入口委托到本模块并统一单写/读权/代次事实；补 decision/kind 枚举、ReturnToolResult 披露许可来源、RequestExecutionApproval 缩小范围新 scopeId 入口与 parent/retry 来源接线；跑旧端兼容与八域模拟器。复核入口：sh core/src/dispatch/run_tests.sh 与 core/src/dispatch/README.md。",
+  "rollback": "删除 core/src/dispatch/ 与本分支提交即可；未改迁移与公共契约，无数据迁移回退；若已运行过本模块 DDL 的合成库丢弃重建即可（未接产品）。",
+  "migration_test": "store::ensure 幂等建表，未 bump user_version；reopen 持久化测试与文件库第二连接竞态探针通过；dispatch_receipt 内部列变更在全新库验证。",
+  "compatibility": "不改 contracts/、core/migrations/、core/src/lib.rs 与桌面 IPC v1；公共类型全部来自 handoff::api；旧 #13 测试保持通过。"
 }
