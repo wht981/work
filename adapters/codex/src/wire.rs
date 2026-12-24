@@ -95,7 +95,8 @@ impl Approvals {
         }
         self.retire(exit.instance);
         // Fence the entire exited generation, including delayed reconnects.
-        self.epochs.insert(exit.instance, (exit.generation, u64::MAX));
+        self.epochs
+            .insert(exit.instance, (exit.generation, u64::MAX));
     }
 }
 impl Wire {

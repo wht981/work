@@ -13,9 +13,9 @@
     "6a9104afde0e1074617f3a7b62595eb16462cc92"
   ],
   "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
-  "evidence": "第 2 轮（审查返工）：修复 B1 json 递归无深度上限（解析与序列化均加 MAX_DEPTH=128 受控 ParseError，审查复现的 \"[\"*8000 栈溢出改为受控拒绝，独立子进程探针退出码 0，Session poll 入口 5000 层返回 Rejected(Malformed) 且后续只读请求正常）；修复 B2 审批串线（approval_ids 改按完整 Route 查找并委托 Approvals 台账，删除漂移的 approvalId 单键映射，同 approvalId 不同 item 并发审批交错答复零串线，重放/重复答复拒绝零帧）。顺手项：reconnect 先 fence 在途（无断线事件也转 unknown+FencedId 零自动帧）；Gate::issue 改 revision 高水位（旧快照无法复活已撤回许可，删除矛盾注释）；前导零词法拒绝与重复键取首个写为受控规则；补 req-N 跨重连严格单调与尾随内容拒绝锁定测试。sh app/cargo.sh test --locked --offline -p mock-codex 29 通过；handoff 32、records 14+1、mock-pool 2 回归全过；git work backend/api --complete(8/8)/quality 通过；env -u WORK_KIMI_ID git work test 66 项 OK。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
-  "risks": "真实二进制与真实账户仍未测；信任边界为同进程可信核心持有 &mut Session/&mut Gate 的签发权（已在 lib.rs 文档写明，无密码学签名）；json.rs 为手写最小实现仅覆盖协议所需结构；work-desktop 在新工作树因 gitignore 的 app/dist 缺失无法编译（基线同样如此，与本改动无关）。",
-  "next": "交原审查员 kimi-review-16-7d2e9a 按新 HEAD 复验 B1/B2；复验通过后等 #26 进程池交付真实 Transport 句柄联调（#17 验收组合）。",
-  "rollback": "git revert 本分支两个提交即可，adapters/codex 之外零改动，无数据迁移。",
-  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与两个原测试（仅新增 is_resolved 只读访问器）；json::write 签名改为 Result 属本 crate 内部可见 API，core/handoff/mock-pool 回归未改且通过；contracts/core/runtime/根清单与锁文件零改动。"
+  "evidence": "第 3 轮（rustfmt 修复）：sh app/cargo.sh fmt -p mock-codex 仅格式化本包 5 个文件（gate/json/proto/session/wire），git diff -w 确认纯折行零语义变化。npm run lint 退出码 0（含 contract:check \"IPC compatible with v1, 6a9104af up to date\"、cargo fmt --all --check、node --check）；sh app/cargo.sh test --locked --offline -p mock-codex 29 项全过；git work backend 通过；git work api --complete 8/8 领域通过；git work quality 通过；env -u WORK_KIMI_ID git work test Ran 66 tests OK。此前轮次证据保留：B1 json 深度上限独立子进程探针退出码 0、B2 同 approvalId 并发审批零串线、reconnect fence、Gate 高水位。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
+  "risks": "真实二进制与真实账户仍未测；信任边界为同进程可信核心持有 &mut Session/&mut Gate 的签发权（无密码学签名，已写入 lib.rs 文档）；json.rs 为手写最小实现仅覆盖协议所需结构；work-desktop 在新工作树因 gitignore 的 app/dist 缺失无法编译（基线同样如此，与本改动无关）。",
+  "next": "本地 rustfmt 修复提交后等待推送授权与 CI 复跑；真实二进制与真实账户验证需本人另行授权；等 #26 进程池交付真实 Transport 句柄联调（#17 验收组合）。",
+  "rollback": "git revert 本分支提交即可，adapters/codex 之外零改动，无数据迁移。",
+  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与测试；json::write 签名为 Result 属本 crate 内部 API；contracts/core/runtime/根清单与锁文件零改动；桌面 IPC v1 兼容检查通过。"
 }

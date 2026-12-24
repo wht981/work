@@ -58,11 +58,21 @@ pub enum Notice {
     /// Handshake completed; capabilities recorded.
     Ready(Capabilities),
     /// Business response routed to its request.
-    Response { id: String, result: crate::json::Value },
+    Response {
+        id: String,
+        result: crate::json::Value,
+    },
     /// A status query returned a receipt for the original attempt.
-    Receipt { attempt: String, receipt: String },
+    Receipt {
+        attempt: String,
+        receipt: String,
+    },
     /// A business request failed on the server.
-    Failed { id: String, code: i64, message: String },
+    Failed {
+        id: String,
+        code: i64,
+        message: String,
+    },
     /// Server asked for an approval; only the attribution route is surfaced,
     /// never thread content.
     ApprovalRequested(Route),
@@ -334,7 +344,11 @@ impl<T: Transport> Session<T> {
             .position(|(r, _)| r == route)
             .expect("pending approval has a server id");
         let (_, server_id) = self.approval_ids.remove(at);
-        self.send(proto::answer_approval(&server_id, &route.approval, decision))
+        self.send(proto::answer_approval(
+            &server_id,
+            &route.approval,
+            decision,
+        ))
     }
 
     /// Fence every in-flight request and reconnect on a new connection
@@ -494,7 +508,6 @@ impl<T: Transport> Session<T> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,7 +524,10 @@ mod tests {
 
     fn permit(gate: &mut Gate, scope: Scope) -> Permit {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let id = format!("g-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let id = format!(
+            "g-{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
         let permit = Permit {
             id,
             account: "acc".into(),
@@ -739,7 +755,10 @@ mod tests {
                 attempt: "req-1".into(),
             },
         );
-        assert_eq!(s.read_history(&reconcile, None), Err(SessionError::WrongScope));
+        assert_eq!(
+            s.read_history(&reconcile, None),
+            Err(SessionError::WrongScope)
+        );
 
         assert_eq!(frames(&s), 1);
     }
@@ -772,7 +791,10 @@ mod tests {
         assert_eq!(s.reconcile(&execute), Err(SessionError::WrongScope));
         // A read permit cannot start a turn.
         let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
-        assert_eq!(s.start_turn(&reader, &payload()), Err(SessionError::WrongScope));
+        assert_eq!(
+            s.start_turn(&reader, &payload()),
+            Err(SessionError::WrongScope)
+        );
         assert_eq!(s.transport().written.len(), 2);
     }
 
@@ -780,7 +802,8 @@ mod tests {
     fn approval_routing_answer_replay_and_cross_thread_isolation() {
         let mut s = session();
         ready(&mut s);
-        s.transport_mut().feed(&approval_frame("srv-1", "ap-1", "th-1"));
+        s.transport_mut()
+            .feed(&approval_frame("srv-1", "ap-1", "th-1"));
         let notices = s.poll();
         assert_eq!(notices.len(), 1);
         let route = route_of(&notices[0]).clone();
@@ -821,11 +844,9 @@ mod tests {
             Err(SessionError::ApprovalResolved)
         );
         // The peer replaying the same approval is rejected, not re-inserted.
-        s.transport_mut().feed(&approval_frame("srv-2", "ap-1", "th-1"));
-        assert_eq!(
-            s.poll(),
-            vec![Notice::Rejected(RejectReason::Replay)]
-        );
+        s.transport_mut()
+            .feed(&approval_frame("srv-2", "ap-1", "th-1"));
+        assert_eq!(s.poll(), vec![Notice::Rejected(RejectReason::Replay)]);
         assert_eq!(s.transport().written.len(), 2);
     }
 
@@ -833,7 +854,8 @@ mod tests {
     fn peer_resolved_approval_fences_late_answers() {
         let mut s = session();
         ready(&mut s);
-        s.transport_mut().feed(&approval_frame("srv-1", "ap-2", "th-1"));
+        s.transport_mut()
+            .feed(&approval_frame("srv-1", "ap-2", "th-1"));
         let notices = s.poll();
         let route = route_of(&notices[0]).clone();
         // The peer resolves it before we answer.
@@ -854,7 +876,8 @@ mod tests {
             Err(SessionError::ApprovalResolved)
         );
         // A replay of the resolved approval is rejected, not re-inserted.
-        s.transport_mut().feed(&approval_frame("srv-3", "ap-2", "th-1"));
+        s.transport_mut()
+            .feed(&approval_frame("srv-3", "ap-2", "th-1"));
         assert_eq!(s.poll(), vec![Notice::Rejected(RejectReason::Replay)]);
         // Only the handshake frame ever left the process.
         assert_eq!(s.transport().written.len(), 1);
@@ -872,7 +895,8 @@ mod tests {
             },
         );
         let attempt = s.start_turn(&execute, &payload()).expect("start");
-        s.transport_mut().feed(&approval_frame("srv-1", "ap-1", "th-1"));
+        s.transport_mut()
+            .feed(&approval_frame("srv-1", "ap-1", "th-1"));
         let notices = s.poll();
         let route = route_of(&notices[0]).clone();
         let answer = answer_permit(&mut s.gate_mut(), "ap-1");
@@ -952,7 +976,10 @@ mod tests {
         assert_eq!(s.transport().written_methods().len(), 3);
         let params = written_params(&s, 2);
         assert_eq!(params.keys(), vec!["requestId"]);
-        assert_eq!(params.get("requestId").unwrap().as_str(), Some(attempt.as_str()));
+        assert_eq!(
+            params.get("requestId").unwrap().as_str(),
+            Some(attempt.as_str())
+        );
 
         // A reply without a receipt keeps the attempt unknown.
         s.transport_mut().feed(&Message::Result {
@@ -1009,7 +1036,10 @@ mod tests {
         assert_eq!(s.poll(), vec![Notice::Exited]);
         assert!(s.unknown_attempts().contains(&attempt));
         // The exited generation can never send again.
-        assert_eq!(s.start_turn(&execute, &payload()), Err(SessionError::Exited));
+        assert_eq!(
+            s.start_turn(&execute, &payload()),
+            Err(SessionError::Exited)
+        );
         let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
         assert_eq!(s.read_history(&reader, None), Err(SessionError::Exited));
         assert_eq!(s.handshake(), Err(SessionError::Exited));
@@ -1088,16 +1118,16 @@ mod tests {
             s.start_turn(&execute, &payload()),
             Err(SessionError::IsolationUnavailable)
         );
-        assert_eq!(
-            s.interrupt(&stop),
-            Err(SessionError::IsolationUnavailable)
-        );
+        assert_eq!(s.interrupt(&stop), Err(SessionError::IsolationUnavailable));
         assert_eq!(s.transport().written.len(), before);
 
         // Read-only queries keep working.
         let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
         s.read_history(&reader, None).expect("read-only survives");
-        assert_eq!(s.transport().written_methods().last().unwrap(), proto::THREAD_READ);
+        assert_eq!(
+            s.transport().written_methods().last().unwrap(),
+            proto::THREAD_READ
+        );
     }
 
     #[test]
@@ -1127,8 +1157,14 @@ mod tests {
         assert_eq!(first_params.get("turnId").unwrap().as_str(), Some("turn-1"));
         let second_params = written_params(&s, 2);
         assert_eq!(second_params.keys(), vec!["threadId", "turnId"]);
-        assert_eq!(second_params.get("threadId").unwrap().as_str(), Some("th-2"));
-        assert_eq!(second_params.get("turnId").unwrap().as_str(), Some("turn-9"));
+        assert_eq!(
+            second_params.get("threadId").unwrap().as_str(),
+            Some("th-2")
+        );
+        assert_eq!(
+            second_params.get("turnId").unwrap().as_str(),
+            Some("turn-9")
+        );
 
         // A permit scoped to another account interrupts nothing.
         let mut foreign = permit(
@@ -1261,8 +1297,10 @@ mod tests {
         assert_eq!(item2.item, "item-2");
         let answer = answer_permit(&mut s.gate_mut(), "ap-1");
         // Interleaved order: answer item-2 first, then item-1.
-        s.answer_approval(&answer, &item2, "deny").expect("answer item-2");
-        s.answer_approval(&answer, &item1, "allow").expect("answer item-1");
+        s.answer_approval(&answer, &item2, "deny")
+            .expect("answer item-2");
+        s.answer_approval(&answer, &item1, "allow")
+            .expect("answer item-1");
         let written = s.transport().written_messages();
         assert_eq!(written.len(), 3);
         // Each answer went to exactly its own server request.
@@ -1275,7 +1313,10 @@ mod tests {
             panic!("answer frame");
         };
         assert_eq!(id, "srv-1");
-        assert_eq!(result.get("decision").and_then(Value::as_str), Some("allow"));
+        assert_eq!(
+            result.get("decision").and_then(Value::as_str),
+            Some("allow")
+        );
         // Each route answers exactly once; a second answer emits nothing.
         assert_eq!(
             s.answer_approval(&answer, &item2, "allow"),
@@ -1395,5 +1436,4 @@ mod tests {
         let r2 = s.read_history(&reader, None).expect("second read");
         assert!(num(&r2) > num(&h2));
     }
-
 }

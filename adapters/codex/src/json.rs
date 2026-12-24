@@ -82,7 +82,12 @@ impl From<i64> for Value {
 }
 impl From<Vec<(&str, Value)>> for Value {
     fn from(entries: Vec<(&str, Value)>) -> Self {
-        Value::Obj(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+        Value::Obj(
+            entries
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
     }
 }
 
@@ -210,7 +215,9 @@ impl<'a> Parser<'a> {
         }
     }
     fn keyword(&mut self, word: &str, value: Value) -> Result<Value, ParseError> {
-        if self.bytes.len() >= self.pos + word.len() && &self.bytes[self.pos..self.pos + word.len()] == word.as_bytes() {
+        if self.bytes.len() >= self.pos + word.len()
+            && &self.bytes[self.pos..self.pos + word.len()] == word.as_bytes()
+        {
             self.pos += word.len();
             Ok(value)
         } else {
@@ -235,7 +242,8 @@ impl<'a> Parser<'a> {
         if matches!(self.bytes.get(self.pos), Some(b'.' | b'e' | b'E')) {
             return Err(self.err("non-integer number"));
         }
-        let text = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| self.err("utf8"))?;
+        let text =
+            std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| self.err("utf8"))?;
         text.parse::<i64>()
             .map(Value::Int)
             .map_err(|_| self.err("integer out of range"))
@@ -269,7 +277,10 @@ impl<'a> Parser<'a> {
         }
     }
     fn escape(&mut self) -> Result<char, ParseError> {
-        let b = *self.bytes.get(self.pos).ok_or_else(|| self.err("bad escape"))?;
+        let b = *self
+            .bytes
+            .get(self.pos)
+            .ok_or_else(|| self.err("bad escape"))?;
         self.pos += 1;
         Ok(match b {
             b'"' => '"',
@@ -305,8 +316,13 @@ impl<'a> Parser<'a> {
     fn hex4(&mut self) -> Result<u32, ParseError> {
         let mut v: u32 = 0;
         for _ in 0..4 {
-            let b = *self.bytes.get(self.pos).ok_or_else(|| self.err("bad escape"))?;
-            let digit = (b as char).to_digit(16).ok_or_else(|| self.err("bad escape"))?;
+            let b = *self
+                .bytes
+                .get(self.pos)
+                .ok_or_else(|| self.err("bad escape"))?;
+            let digit = (b as char)
+                .to_digit(16)
+                .ok_or_else(|| self.err("bad escape"))?;
             v = v * 16 + digit;
             self.pos += 1;
         }
@@ -382,7 +398,10 @@ fn round_trip_and_escapes() {
     let text = write(&value).expect("shallow value serializes");
     let back = parse(&text).expect("round trip");
     assert_eq!(back, value);
-    assert_eq!(back.get("params").unwrap().get("n").unwrap().as_int(), Some(-42));
+    assert_eq!(
+        back.get("params").unwrap().get("n").unwrap().as_int(),
+        Some(-42)
+    );
 }
 
 #[test]
@@ -404,7 +423,6 @@ fn rejects_malformed_and_non_integer() {
     assert_eq!(pair.as_str(), Some("\u{1f600}"));
     assert!(parse("9223372036854775808").is_err());
 }
-
 
 #[test]
 fn depth_cap_allows_reasonable_nesting_and_rejects_hostile_frames() {

@@ -29,18 +29,32 @@ pub fn is_execution(method: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    Request { id: String, method: String, params: Value },
-    Notification { method: String, params: Value },
-    Result { id: String, result: Value },
-    Failure { id: String, code: i64, message: String },
+    Request {
+        id: String,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Result {
+        id: String,
+        result: Value,
+    },
+    Failure {
+        id: String,
+        code: i64,
+        message: String,
+    },
 }
 
 impl Message {
     pub fn id(&self) -> Option<&str> {
         match self {
-            Message::Request { id, .. } | Message::Result { id, .. } | Message::Failure { id, .. } => {
-                Some(id)
-            }
+            Message::Request { id, .. }
+            | Message::Result { id, .. }
+            | Message::Failure { id, .. } => Some(id),
             Message::Notification { .. } => None,
         }
     }
@@ -214,7 +228,10 @@ impl Capabilities {
                 .and_then(Value::as_str)
                 .unwrap_or("unknown")
                 .to_string(),
-            protocol: result.get("protocolVersion").and_then(Value::as_int).unwrap_or(0),
+            protocol: result
+                .get("protocolVersion")
+                .and_then(Value::as_int)
+                .unwrap_or(0),
             read: flag("read"),
             execute: flag("execute"),
             approvals: flag("approvals"),
@@ -294,10 +311,7 @@ pub fn start_turn(id: &str, thread: &str, turn: &str, payload: &ExecutionPayload
 pub fn interrupt(thread: &str, turn: &str) -> Message {
     Message::Notification {
         method: TURN_INTERRUPT.into(),
-        params: Value::from(vec![
-            ("threadId", thread.into()),
-            ("turnId", turn.into()),
-        ]),
+        params: Value::from(vec![("threadId", thread.into()), ("turnId", turn.into())]),
     }
 }
 
@@ -386,7 +400,13 @@ fn approval_route_requires_full_attribution() {
     ]);
     let route = approval_route(&full, &lease, 4).expect("full");
     assert_eq!(
-        (route.thread.as_str(), route.turn.as_str(), route.item.as_str(), route.approval.as_str(), route.connection),
+        (
+            route.thread.as_str(),
+            route.turn.as_str(),
+            route.item.as_str(),
+            route.approval.as_str(),
+            route.connection
+        ),
         ("t", "turn", "item", "ap-1", 4)
     );
     let missing = Value::from(vec![

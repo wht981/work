@@ -163,18 +163,30 @@ fn gate_denies_before_any_frame() {
         Err(GateError::RevisionMismatch)
     );
     gate.advance(20);
-    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Expired));
+    assert_eq!(
+        gate.check(&permit, "acc", "p", "t"),
+        Err(GateError::Expired)
+    );
     gate.advance(10);
     gate.revoke("g1");
-    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
+    assert_eq!(
+        gate.check(&permit, "acc", "p", "t"),
+        Err(GateError::Revoked)
+    );
     // Re-issuing the revoked snapshot (or an even older one) is ignored:
     // revision is a high-water mark and cannot reactivate the grant.
     gate.issue(&permit);
-    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
+    assert_eq!(
+        gate.check(&permit, "acc", "p", "t"),
+        Err(GateError::Revoked)
+    );
     let mut older = permit.clone();
     older.revision = 0;
     gate.issue(&older);
-    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
+    assert_eq!(
+        gate.check(&permit, "acc", "p", "t"),
+        Err(GateError::Revoked)
+    );
     // Only a strictly higher revision is a legitimate new grant; the stale
     // snapshot then fails as a revision mismatch.
     let mut renewed = permit.clone();
