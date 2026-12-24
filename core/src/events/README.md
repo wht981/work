@@ -41,15 +41,24 @@
   `ViewBatch`、`ViewChanged` 及五个输入动作均直接使用
   `handoff::api::events`。`ViewPageResult`/`ChangeBatchResult` 只是在契约
   结果旁附带随批完整行。
-- `ViewAccessPort`（权限端口，#70/#71 接线）：完整鉴权
-  （`identity_verified && allowed && now < expires_at`）在一切 query/订阅/
-  去重台账读取与快照/外部读取之前完成；撤权、过期（等于期限即失效）或范围
-  不足统一 `denied`，不因 query/订阅是否存在而异，也不读取账本。身份
-  `identity_verified=false` 时直接拒绝且**零副作用**（不关闭订阅、不读写任何
-  账本）；仅当身份可验证但撤权/过期时才按主体关闭未结订阅（不输出存在性
-  信息）。`SubscribeView`/`ReadViewChanges`/`pause_view`/`resume_view` 对
-  不存在或他人的 query/订阅句柄与 query 级范围拒绝返回同一 `denied`；
-  `RebuildView` 未登记 query 也返回 `denied`。快照端口调用增量为 0。
+- `ViewAccessPort`（权限端口，#70/#71 接线）按统一裁定分三层：
+  1. **身份核实前**：`identity_verified=false` 一律 `Denied` 且**零副作用**
+     （不读/写任何 query/订阅/请求/去重账本，不关闭/修改订阅）。整体
+     `grant(None)` 允许（且未过期）后才进入 query/订阅操作。
+  2. **撤权/过期（整体拒绝）**：身份已核实但 `allowed=false` 或
+     `now>=expires_at`（等于期限即失效）时，`QueryView`、`RebuildView`、
+     `SubscribeView`、`ReadViewChanges`、`pause_view`、`resume_view` 全部
+     走 `precheck_reader`：按主体匹配上下文关闭其未结 live 订阅
+     （一次性迁移 `closed`）并返回 `Denied`，快照端口调用增量为 0；其他
+     主体订阅不受影响。
+  3. **查询级范围拒绝**：`grant(None)` 允许但 `grant(Some(query))` 拒绝时，
+     六个动作统一经 `precheck_query` 关闭该查询的订阅（按 archive/queryId
+     一次性状态迁移为 `closed`，不删批次/游标缓存）并返回 `Denied`；
+     live/closed/缺失句柄在查询级拒绝下均返回同一 `Denied`，重复重放不再
+     写账本；`SubscribeView` 不新建订阅/请求；`QueryView`/`RebuildView`
+     不写查询或游标、不调用快照。合法权限下，已 closed 句柄的
+     `pause_view`/`resume_view`/`ReadViewChanges` 返回 `Closed`，缺失句柄
+     返回 `Denied`（正常生命周期，不属于 query 级 oracle）。
   `row_permitted` 对无权限对象过滤，不泄露存在性或历史。
 - `SnapshotReadPort`（窄只读快照端口）：`read_rows` 重读普通事件来源行，
   `read_link_pair` 按 `(taskId, targetKind, targetId)` 重读关联对，

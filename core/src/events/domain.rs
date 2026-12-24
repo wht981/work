@@ -1229,6 +1229,20 @@ impl<'c> EventsDomain<'c> {
         Ok(())
     }
 
+    fn close_query_subscriptions(&self, archive: &str, query_id: &str) -> DResult<()> {
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        // 范围缩小：关闭该查询订阅是一次性状态迁移（已 closed 不重复写），
+        // 后续重放统一 Denied；不删除批次/游标缓存。
+        tx.execute(
+            "UPDATE events_subscriptions SET state='closed'
+             WHERE archive=?1 AND query_id=?2 AND state != 'closed'",
+            rusqlite::params![archive, query_id],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
     /// 身份可验证但撤权/过期时关闭该主体订阅并统一 denied；身份不可验证
     /// 一律拒绝且零副作用（不读写任何账本/订阅）。
     fn precheck_reader(&self, reader: &Reader) -> DResult<AccessGrant> {
@@ -1238,6 +1252,21 @@ impl<'c> EventsDomain<'c> {
         }
         if !grant.allowed || self.now >= grant.expires_at {
             self.close_reader_subscriptions(reader).ok();
+            return Err(Failure::Denied);
+        }
+        Ok(grant)
+    }
+
+    /// 整体权限允许后的查询级范围检查：拒绝时按裁定关闭该查询订阅（一次性
+    /// 状态迁移）并返回 Denied；身份不可验证仍零副作用拒绝。
+    fn precheck_query(&self, reader: &Reader, query: &ViewQuery) -> DResult<AccessGrant> {
+        let grant = self.access.grant(reader, self.now, Some(query));
+        if !grant.identity_verified {
+            return Err(Failure::Denied);
+        }
+        if !grant.allowed || self.now >= grant.expires_at {
+            self.close_query_subscriptions(&reader.archive, &query.id)
+                .ok();
             return Err(Failure::Denied);
         }
         Ok(grant)
@@ -1333,22 +1362,6 @@ impl<'c> EventsDomain<'c> {
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(generation)
-    }
-
-    fn check_access(&self, reader: &Reader, query: Option<&ViewQuery>) -> DResult<AccessGrant> {
-        let grant = self.access.grant(reader, self.now, query);
-        if !grant.identity_verified || !grant.allowed || self.now >= grant.expires_at {
-            return Err(Failure::Denied);
-        }
-        Ok(grant)
-    }
-
-    fn grant_for_query(&self, reader: &Reader, query: &ViewQuery) -> DResult<AccessGrant> {
-        let grant = self.access.grant(reader, self.now, Some(query));
-        if !grant.identity_verified || !grant.allowed || self.now >= grant.expires_at {
-            return Err(Failure::Denied);
-        }
-        Ok(grant)
     }
 
     fn view_visible(
@@ -2171,19 +2184,23 @@ impl<'c> EventsDomain<'c> {
         action: &QueryView,
         query: &ViewQuery,
     ) -> DResult<ViewPageResult> {
-        let _grant0 = self.check_access(reader, None)?;
+        self.precheck_reader(reader)?;
         if !store::non_empty(&action.query_id) || action.query_id != query.id {
             return Err(invalid("QueryView.queryId 与 ViewQuery.id 不一致"));
         }
         validate_query(query)?;
-        let grant = self.grant_for_query(reader, query)?;
         let spec = spec_json(query)?;
         let generation = self.generation()?;
+        // 先核对既有 query 归属再查询级鉴权，避免用他人 queryId 触发关流。
+        let existing_row =
+            load_query(self.db, &reader.archive, &action.query_id).map_err(db_err)?;
+        if let Some(row) = &existing_row {
+            Self::ensure_query_owner(row, reader)?;
+        }
+        let grant = self.precheck_query(reader, query)?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
-        let existing = load_query(&tx, &reader.archive, &action.query_id).map_err(db_err)?;
-        let (query_epoch, rebuilt) = match existing {
+        let (query_epoch, rebuilt) = match existing_row {
             Some(row) => {
-                Self::ensure_query_owner(&row, reader)?;
                 if row.spec != spec {
                     return Err(Failure::Conflict(
                         "同一 queryId 提交了不同查询条件".to_string(),
@@ -2342,14 +2359,14 @@ impl<'c> EventsDomain<'c> {
         // 身份未验证零副作用，身份已验证但撤权/过期才关闭订阅。
         self.precheck_reader(reader)?;
         let generation = self.generation()?;
-        let tx = self.db.unchecked_transaction().map_err(db_err)?;
-        let qrow = load_query(&tx, &reader.archive, &action.query_id)
+        let qrow = load_query(self.db, &reader.archive, &action.query_id)
             .map_err(db_err)?
             .ok_or(Failure::Denied)?;
         Self::ensure_query_owner(&qrow, reader)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
-        let grant = self.grant_for_query(reader, &query)?;
+        let grant = self.precheck_query(reader, &query)?;
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let frozen = json!({
             "reader": reader,
             "queryId": action.query_id,
@@ -2572,8 +2589,7 @@ impl<'c> EventsDomain<'c> {
         }
         self.precheck_reader(reader)?;
         let generation = self.generation()?;
-        let tx = self.db.unchecked_transaction().map_err(db_err)?;
-        let Some(sub) = load_sub(&tx, &action.subscription_id).map_err(db_err)? else {
+        let Some(sub) = load_sub(self.db, &action.subscription_id).map_err(db_err)? else {
             return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
@@ -2584,17 +2600,15 @@ impl<'c> EventsDomain<'c> {
         {
             return Err(Failure::Denied);
         }
-        let qrow = load_query(&tx, &sub.archive, &sub.query_id)
+        let qrow = load_query(self.db, &sub.archive, &sub.query_id)
             .map_err(db_err)?
-            .ok_or(Failure::Closed)?;
+            .ok_or(Failure::Denied)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
-        let grant = self.access.grant(reader, self.now, Some(&query));
-        if !grant.identity_verified || !grant.allowed || self.now >= grant.expires_at {
-            Self::close_sub_tx(&tx, &sub.id)?;
-            tx.commit().map_err(db_err)?;
-            return Err(Failure::Denied);
-        }
+        // 查询级拒绝先于状态检查：live/closed/缺失句柄统一 Denied；有效
+        // 权限下 closed→Closed、缺失→Denied 的生命周期行为保留。
+        let grant = self.precheck_query(reader, &query)?;
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
         if sub.state == "closed" {
             return Err(Failure::Closed);
         }
@@ -2916,8 +2930,7 @@ impl<'c> EventsDomain<'c> {
         }
         self.precheck_reader(reader)?;
         let generation = self.generation()?;
-        let tx = self.db.unchecked_transaction().map_err(db_err)?;
-        let Some(sub) = load_sub(&tx, subscription_id).map_err(db_err)? else {
+        let Some(sub) = load_sub(self.db, subscription_id).map_err(db_err)? else {
             return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
@@ -2928,19 +2941,17 @@ impl<'c> EventsDomain<'c> {
         {
             return Err(Failure::Denied);
         }
-        if sub.state == "closed" {
-            return Err(Failure::Closed);
-        }
-        let qrow = load_query(&tx, &sub.archive, &sub.query_id)
+        let qrow = load_query(self.db, &sub.archive, &sub.query_id)
             .map_err(db_err)?
-            .ok_or(Failure::Closed)?;
+            .ok_or(Failure::Denied)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
-        let grant = self.access.grant(reader, self.now, Some(&query));
-        if !grant.identity_verified || !grant.allowed || self.now >= grant.expires_at {
-            Self::close_sub_tx(&tx, &sub.id)?;
-            tx.commit().map_err(db_err)?;
-            return Err(Failure::Denied);
+        // 查询级拒绝（关闭查询订阅并 Denied）先于状态检查，closed 句柄也
+        // 返回 Denied；有效权限下 closed 才返回 Closed。
+        let grant = self.precheck_query(reader, &query)?;
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        if sub.state == "closed" {
+            return Err(Failure::Closed);
         }
         if !Self::sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
             || self.now >= sub.expires_epoch
@@ -2970,8 +2981,7 @@ impl<'c> EventsDomain<'c> {
         }
         self.precheck_reader(reader)?;
         let generation = self.generation()?;
-        let tx = self.db.unchecked_transaction().map_err(db_err)?;
-        let Some(sub) = load_sub(&tx, subscription_id).map_err(db_err)? else {
+        let Some(sub) = load_sub(self.db, subscription_id).map_err(db_err)? else {
             return Err(Failure::Denied);
         };
         if sub.archive != reader.archive
@@ -2982,19 +2992,17 @@ impl<'c> EventsDomain<'c> {
         {
             return Err(Failure::Denied);
         }
-        if sub.state == "closed" {
-            return Err(Failure::Closed);
-        }
-        let qrow = load_query(&tx, &sub.archive, &sub.query_id)
+        let qrow = load_query(self.db, &sub.archive, &sub.query_id)
             .map_err(db_err)?
-            .ok_or(Failure::Closed)?;
+            .ok_or(Failure::Denied)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
-        let grant = self.access.grant(reader, self.now, Some(&query));
-        if !grant.identity_verified || !grant.allowed || self.now >= grant.expires_at {
-            Self::close_sub_tx(&tx, &sub.id)?;
-            tx.commit().map_err(db_err)?;
-            return Err(Failure::Denied);
+        // 查询级拒绝（关闭查询订阅并 Denied）先于状态检查，closed 句柄也
+        // 返回 Denied；有效权限下 closed 才返回 Closed。
+        let grant = self.precheck_query(reader, &query)?;
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        if sub.state == "closed" {
+            return Err(Failure::Closed);
         }
         if !Self::sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
             || self.now >= sub.expires_epoch
@@ -3025,7 +3033,7 @@ impl<'c> EventsDomain<'c> {
         reader: &Reader,
         action: &RebuildView,
     ) -> DResult<ViewPageResult> {
-        let _grant0 = self.check_access(reader, None)?;
+        self.precheck_reader(reader)?;
         if !store::non_empty(&action.query_id) {
             return Err(invalid("RebuildView 需要非空 queryId"));
         }
@@ -3035,7 +3043,7 @@ impl<'c> EventsDomain<'c> {
         Self::ensure_query_owner(&qrow, reader)?;
         let query: ViewQuery = serde_json::from_str(&qrow.spec)
             .map_err(|e| Failure::Unavailable(format!("查询条件损坏：{e}")))?;
-        let grant = self.grant_for_query(reader, &query)?;
+        let grant = self.precheck_query(reader, &query)?;
         let generation = self.generation()?;
         let req = ProjectionReadRequest {
             reader: reader.clone(),
