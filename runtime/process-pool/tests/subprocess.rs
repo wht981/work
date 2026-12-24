@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mock_pool::{
-    Health, LeaseKey, ManualClock, PoolEvent, Policy, ProcessPool, RecycleCause, SystemFactory,
+    Health, LeaseKey, ManualClock, Policy, PoolEvent, ProcessPool, RecycleCause, SystemFactory,
 };
 
 fn sh_key(tag: &str, script: &str) -> LeaseKey {
@@ -40,7 +40,10 @@ type RealPool = ProcessPool<SystemFactory, ManualClock>;
 
 fn real_pool() -> (RealPool, ManualClock) {
     let clock = ManualClock::new();
-    (ProcessPool::new(SystemFactory, clock.clone(), Policy::default()), clock)
+    (
+        ProcessPool::new(SystemFactory, clock.clone(), Policy::default()),
+        clock,
+    )
 }
 
 #[test]
@@ -80,10 +83,7 @@ fn real_concurrent_acquires_spawn_once_and_recycle_clean() {
     }
     clock.advance(31_000);
     pool.maintain();
-    assert!(matches!(
-        pool.take_event(),
-        Some(PoolEvent::Started { .. })
-    ));
+    assert!(matches!(pool.take_event(), Some(PoolEvent::Started { .. })));
     assert!(matches!(
         pool.take_event(),
         Some(PoolEvent::Recycled {

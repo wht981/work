@@ -62,10 +62,19 @@ pub enum RecycleCause {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PoolEvent {
-    Started { instance: u64, generation: u64 },
-    StartFailed { key: LeaseKey, reason: String },
+    Started {
+        instance: u64,
+        generation: u64,
+    },
+    StartFailed {
+        key: LeaseKey,
+        reason: String,
+    },
     /// 崩溃逐条通知：每个受影响租约一条。
-    LeaseFaulted { lease: Lease, reason: FaultReason },
+    LeaseFaulted {
+        lease: Lease,
+        reason: FaultReason,
+    },
     Recycled {
         instance: u64,
         generation: u64,
@@ -766,10 +775,7 @@ mod tests {
                 } else {
                     None
                 };
-                return Err(LaunchError {
-                    reason,
-                    partial,
-                });
+                return Err(LaunchError { reason, partial });
             }
             let proc = Arc::new(Mutex::new(MockProc::default()));
             if self.exit_next.swap(false, Ordering::SeqCst) {
@@ -786,7 +792,10 @@ mod tests {
 
     fn pool(factory: MockFactory) -> (ProcessPool<MockFactory, ManualClock>, ManualClock) {
         let clock = ManualClock::new();
-        (ProcessPool::new(factory, clock.clone(), Policy::default()), clock)
+        (
+            ProcessPool::new(factory, clock.clone(), Policy::default()),
+            clock,
+        )
     }
 
     fn spin_until(deadline_ms: u64, mut f: impl FnMut() -> bool) -> bool {
@@ -1051,7 +1060,10 @@ mod tests {
         let events = drain_events(&pool);
         assert!(events.iter().any(|e| matches!(
             e,
-            PoolEvent::Recycled { cause: RecycleCause::Idle, .. }
+            PoolEvent::Recycled {
+                cause: RecycleCause::Idle,
+                ..
+            }
         )));
     }
 
@@ -1154,15 +1166,21 @@ mod tests {
                 idle_timeout_ms: 30_000,
             },
         );
-        let a = pool.acquire(&LeaseKey::isolated("acct", "a", "/bin/false")).unwrap();
-        let b = pool.acquire(&LeaseKey::isolated("acct", "b", "/bin/false")).unwrap();
+        let a = pool
+            .acquire(&LeaseKey::isolated("acct", "a", "/bin/false"))
+            .unwrap();
+        let b = pool
+            .acquire(&LeaseKey::isolated("acct", "b", "/bin/false"))
+            .unwrap();
         let blocked = pool.acquire(&LeaseKey::isolated("acct", "c", "/bin/false"));
         assert_eq!(blocked.unwrap_err(), PoolError::Capacity { limit: 2 });
         // 回收一个后恢复可分配。
         pool.release(&a).unwrap();
         clock.advance(30_000);
         pool.maintain();
-        let c = pool.acquire(&LeaseKey::isolated("acct", "c", "/bin/false")).unwrap();
+        let c = pool
+            .acquire(&LeaseKey::isolated("acct", "c", "/bin/false"))
+            .unwrap();
         assert_eq!(pool.stats().instances, 2);
         pool.release(&b).unwrap();
         pool.release(&c).unwrap();
