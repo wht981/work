@@ -10,14 +10,15 @@
 
 | 动作 | 方法 | 说明 |
 | --- | --- | --- |
-| QueryView | `query_view(reader, action, query)` | 首次登记 `ViewQuery`（同 `queryId` 不可变条件，换条件 `conflict`），返回 `ViewPage` + 完整 `ViewRow`；非末页只给 `pageCursorId`，末页给 `changeCursorId`。按 `updatedAt` 降序、稳定行键升序。 |
-| SubscribeView | `subscribe_view(reader, action)` | `requestId` 幂等：同主体同请求号同冻结输入返回原有效订阅，同号异参 `conflict`，已关闭 `closed`。只接受 change 游标（页游标 `reset`）。 |
-| ReadViewChanges | `read_view_changes(reader, action)` | 从订阅进度游标补读一个完整可见事务（不拆同事务多行），`more` 指示该截点还有可见变化；空批不推进游标。同一游标重放返回已形成的相同批次。 |
+| QueryView | `query_view(reader, action, query)` | 首次登记 `ViewQuery`（同 `queryId` 不可变条件，换条件 `conflict`），返回 `ViewPage` + 完整 `ViewRow`；非末页只给 `pageCursorId`，末页给 `changeCursorId`。按 `updatedAt` 降序、稳定行键升序。分页快照存原始行并在每次续页按**当前** `view_visible`/`row_permitted` 逐行过滤。 |
+| SubscribeView | `subscribe_view(reader, action)` | `requestId` 幂等：同主体同请求号同冻结输入返回原有效订阅，同号异参 `conflict`，已关闭 `closed`。只接受 QueryView 签发的 change 游标（页游标或另一订阅的进度游标 `reset`）。 |
+| ReadViewChanges | `read_view_changes(reader, action)` | 从订阅进度游标补读一个完整可见事务（不拆同事务多行），`more` 指示该截点还有可见变化；空批不推进游标。同一游标重放返回已形成的相同批次；重放缓存前按**当前**权限逐项过滤，隐藏对象不再返回旧行/正文。 |
 | CancelView | `cancel_view(reader, action)` | 释放本人订阅与待发批次；重复、未知或他人句柄同样无内容；失去内容权时仍允许清理自己的句柄；身份无法验证时 `denied`。 |
-| RebuildView | `rebuild_view(reader, action)` | 先鉴权再取完整快照，影子构建完成后同一 SQLite 事务原子替换投影、递增该查询代次并关闭旧订阅；失败保旧视图与旧句柄。 |
+| RebuildView | `rebuild_view(reader, action)` | 先完整鉴权再取快照，影子构建完成后同一 SQLite 事务只替换**本查询拥有的快照**、递增该查询代次并关闭该查询旧订阅；不覆盖其他查询/读者的共享档案投影。失败保旧视图与旧句柄。 |
 
-内部还提供 `ingest_events`（可信核心事件回放入口）与
-`pause_view`/`resume_view`（连接中断暂停/按最后持久化游标恢复）。
+内部还提供 `ingest_events`（可信核心事件回放入口）、
+`pause_view`/`resume_view`（连接中断暂停/按最后持久化游标恢复）与
+`prune_before`（保留窗口清理）。
 
 ## F9 分类陷阱与 read/read 适配
 
@@ -29,7 +30,7 @@
 
 - `SubscribeView` 使用 `(principal, requestId)` 幂等键，重放不重复建订阅；
 - 投影、日志、游标、订阅与去重台账全部在同一 SQLite 事务提交；
-- `RebuildView` 在影子快照完整后才原子切换，并关闭该查询的旧订阅；
+- `RebuildView` 在影子快照完整后才原子切换本查询快照并关闭该查询旧订阅；
 - 这些状态仅限视图派生，不改写任何权威业务域表。
 
 该张力供 #74 契约核对，不静默把有状态动作当无副作用纯读。
@@ -40,9 +41,12 @@
   `ViewBatch`、`ViewChanged` 及五个输入动作均直接使用
   `handoff::api::events`。`ViewPageResult`/`ChangeBatchResult` 只是在契约
   结果旁附带随批完整行。
-- `ViewAccessPort`（权限端口，#70/#71 接线）：`grant` 在一切快照/外部读取
-  前调用；撤权、过期（等于期限即失效）或范围不足返回 `denied` 且快照端口
-  调用增量为 0；`row_permitted` 对无权限对象过滤，不泄露存在性或历史。
+- `ViewAccessPort`（权限端口，#70/#71 接线）：完整鉴权
+  （`identity_verified && allowed && now < expires_at`）在一切 query/订阅/
+  去重台账读取与快照/外部读取之前完成；撤权、过期（等于期限即失效）或范围
+  不足统一 `denied`，不因 query/订阅是否存在而异，也不读取账本。撤权/过期
+  调用同时关闭该主体未结订阅（不输出存在性信息）；快照端口调用增量为 0。
+  `row_permitted` 对无权限对象过滤，不泄露存在性或历史。
 - `SnapshotReadPort`（窄只读快照端口）：`read_rows` 重读普通事件来源行，
   `read_link_pair` 按 `(taskId, targetKind, targetId)` 重读关联对，
   `read_projection` 为 `RebuildView` 提供完整快照。实现方由 #74 接到各
@@ -56,15 +60,22 @@
   不可变内容同时包含归一化事件（载荷、来源时间戳等）与来源重读快照。同
   四元组同内容重放 `Replayed` 且不推进修订/日志；异内容隔离为
   `same-event-different-content`，同修订异内容隔离为
-  `same-revision-different-content`，隔离条目按完整内容去重，不覆盖已接受
-  投影。不同账户/来源/档案的同 eventId 各自独立。
+  `same-revision-different-content`。去重/隔离台账**只存不可逆指纹**与来源
+  元数据，不复制事件载荷、摘要或旧正文；隔离条目按完整内容指纹去重，不覆盖
+  已接受投影。不同账户/来源/档案的同 eventId 各自独立。
+- **保留窗口**：`prune_before(seq)` 设置下界并真正删除窗口外的日志、去重/
+  隔离指纹、批次缓存与订阅进度；游标位置小于下界即 `reset`，旧依据不可从表
+  恢复。
 - **乱序与单调**：旧修订（含删除后迟到记录）`Stale`，不覆盖较新状态也不
   复活已删除行；`summary_visible=false` 的私有字段更新不移动公开行、排序、
-  时间或可见修订。缺失时间戳保留 `None`，不伪造当前时间或填 0 排序。
+  时间或可见修订。缺失时间戳保留 `None`（`RowFact.updated_at` 为
+  `Option`），不伪造当前时间或填 0 排序；关联快照 `updatedAt` 为空按不完整
+  `reset`。
 - **信封适配**：模块内 `envelope_mapping` 显式记录来源字段：`ViewChanged`
   身份为 `id`，chat/harness/project（三类）无时间戳，其余为
-  `occurredAt`/`at`/`recordedAt`；未知事件、缺身份/修订或坏类型返回
-  `unsupported`。可选 `set_local_archive` 提供单档案 `foreign-archive` 边界。
+  `occurredAt`/`at`/`recordedAt`；未知事件、缺身份/修订、坏类型、或
+  `source` 与事件类型所属域不一致返回 `unsupported`。可选
+  `set_local_archive` 提供单档案 `foreign-archive` 边界。
 - **事务原子性**：`ingest_events` 先完成全部快照重读与规划再开写事务；任一
   条校验失败/快照缺失/不可用时不写投影、日志、游标与去重记录。关联批次
   遇到隔离冲突时整批回滚，仅保留隔离记录待核。
@@ -75,21 +86,30 @@
 - **撤权、分页与订阅**：撤权/过期后旧页游标次页、旧 change 游标、重建与
   旧订阅全部拒绝且快照端口调用为 0；订阅转 `closed`。重授（授权修订递增）
   后旧页游标/旧游标 `reset`，旧订阅与旧 requestId 保持 `closed`，必须新快照
-  与新订阅；授权隐藏对象不通过 remove/upsert 泄露存在性。
+  与新订阅；首屏后续页与已缓存批次重放均按当前 `row_permitted` 过滤，隐藏
+  对象不再泄露；授权隐藏对象不通过 remove/upsert 泄露存在性。
 - **换代与断线**：`rotate_epoch("connection"|"service")` 递增代次，旧订阅
   `closed`、旧游标 `reset`、旧代事件 `IgnoredOldEpoch` 且不进入去重/投影；
   连接中断走 `pause_view`（读取 `paused`）与 `resume_view`，从最后已持久化
   游标恢复，重放已处理批次幂等。
-- **重建**：`RebuildView` 递增查询代次 `query_epoch`，旧游标/旧订阅失效，
-  其他查询不受影响；快照不可用或不完整时保留原可用投影、游标与订阅。
+- **重建**：每个查询在 `RebuildView` 后拥有独立快照表
+  `events_query_snapshots`；重建只替换本查询快照并递增 `query_epoch`，
+  旧游标/旧订阅失效，其他查询、其他读者与全局事件投影不受影响。后续事件
+  变化同步到所有已重建查询快照；快照不可用或不完整时保留原可用投影、游标
+  与订阅。
+- **模式过滤**：`search` 仅在公开摘要匹配；`today` 要求 `due_day` 与查询
+  日期相等（`modes` 含 `today` 不能绕过日期）；`links`/`unresolved`/
+  `progress`/`members` 按来源类型或端口标签匹配。
 
 ## 存储与接线（#74 核对）
 
-`init(&Connection)` 幂等建 14 张 `events_*` 表：元数据、代次日志、查询绑定、
-当前/可见投影、去重、隔离、事务、日志、游标、订阅、订阅进度、请求幂等与
-批次缓存。全部复用 Core 的同一 SQLite 连接/文件，不开第二个数据库或连接，
-不碰 `core/migrations/`。写入方法不嵌套事务；由档案唯一核心串行调用。
-模块初始化 DDL 供 #74 在接入事务内核对调用。
+`init(&Connection)` 幂等建 15 张 `events_*` 表：元数据、代次日志、查询绑定、
+查询快照、当前/可见投影、去重、隔离、事务、日志、游标、订阅、订阅进度、
+请求幂等与批次缓存。去重/隔离列为 `fingerprint`/`record_seq`（无正文），
+游标带 `owner_subscription` 防止跨订阅开新流。全部复用 Core 的同一 SQLite
+连接/文件，不开第二个数据库或连接，不碰 `core/migrations/`。写入方法不
+嵌套事务；由档案唯一核心串行调用。模块初始化 DDL 供 #74 在接入事务内核对
+调用。
 
 ## 运行测试
 
@@ -104,6 +124,12 @@ sh core/src/events/run_tests.sh
 
 ## 契约缺口与未测边界（给 #74）
 
+- **#63 候选映射登记**：`Failure::Paused`（`read_view_changes` 在断线时
+  可达）属生命周期类别，但 #63 `events` nonErrorCandidates 仅登记了
+  `reset`/`closed`，需 #74 登记 `paused`；events README 的 `clarify` 未实现
+  单独变体（多义/歧义条件按 `invalid`/`target_mismatch` 上游处理）；模块内部
+  `ForeignArchive` 映射到 canonical `invalid`、`TargetMissing` 映射到
+  `target_missing`，均未在 #63 events 候选表登记，需 #74 对照错误矩阵。
 - **today 时区换算**：`ViewQuery.day`/`zone` 已做公历日期与 IANA 形状校验；
   本地日初至次日日初的真实时区换算由 `SnapshotReadPort` 提供预计算的
   `RowFact.due_day`（不引入时区数据库依赖），#74 接线时需核对真实时区边界。

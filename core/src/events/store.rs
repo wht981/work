@@ -26,7 +26,15 @@ CREATE TABLE IF NOT EXISTS events_queries(
     purpose TEXT NOT NULL,
     spec TEXT NOT NULL,
     epoch INTEGER NOT NULL,
+    rebuilt INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(archive, query_id)
+);
+CREATE TABLE IF NOT EXISTS events_query_snapshots(
+    archive TEXT NOT NULL,
+    query_id TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    fact TEXT NOT NULL,
+    PRIMARY KEY(archive, query_id, row_id)
 );
 CREATE TABLE IF NOT EXISTS events_current(
     archive TEXT NOT NULL,
@@ -45,7 +53,8 @@ CREATE TABLE IF NOT EXISTS events_seen(
     source TEXT NOT NULL,
     account TEXT NOT NULL,
     event_id TEXT NOT NULL,
-    content TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(archive, source, account, event_id)
 );
 CREATE TABLE IF NOT EXISTS events_quarantine(
@@ -55,8 +64,9 @@ CREATE TABLE IF NOT EXISTS events_quarantine(
     account TEXT NOT NULL,
     event_id TEXT NOT NULL,
     reason TEXT NOT NULL,
-    content TEXT NOT NULL,
-    UNIQUE(archive, source, account, event_id, reason, content)
+    fingerprint TEXT NOT NULL,
+    record_seq INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(archive, source, account, event_id, reason, fingerprint)
 );
 CREATE TABLE IF NOT EXISTS events_txns(
     txn_seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,7 +105,8 @@ CREATE TABLE IF NOT EXISTS events_cursors(
     snapshot_json TEXT,
     as_of TEXT NOT NULL,
     expires_epoch INTEGER NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    owner_subscription TEXT
 );
 CREATE TABLE IF NOT EXISTS events_subscriptions(
     id TEXT PRIMARY KEY,

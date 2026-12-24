@@ -336,7 +336,7 @@ fn init_idempotent_creates_all_events_tables() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(count, 14);
+    assert_eq!(count, 15);
 }
 
 #[test]
@@ -2169,4 +2169,586 @@ fn read_with_expired_cursor_while_subscription_still_live_resets() {
         .unwrap()
         .changes
         .is_empty());
+}
+
+// ---- 审查返工 B1-B4 与非阻塞项回归 ----------------------------------------
+
+#[test]
+fn b1_page_continuation_filters_rows_hidden_after_snapshot() {
+    let mut rig = Rig::new();
+    let rows = vec![
+        RowFact::new(
+            "Task:r1",
+            "Task",
+            "r1",
+            1,
+            "2026-12-25T00:00:03Z",
+            "R1 正文",
+        ),
+        RowFact::new(
+            "Task:r2",
+            "Task",
+            "r2",
+            1,
+            "2026-12-25T00:00:02Z",
+            "R2 正文",
+        ),
+        RowFact::new(
+            "Task:r3",
+            "Task",
+            "r3",
+            1,
+            "2026-12-25T00:00:01Z",
+            "R3 正文",
+        ),
+    ];
+    rig.snap.set_rows(ARCHIVE, "project", "local", "seed", rows);
+    rig.ingest(vec![task_event("local", "seed", 1)]).unwrap();
+    let q = query("q1", "progress", 1);
+    let first = rig.query(&q, None).unwrap();
+    assert_eq!(first.rows.len(), 1);
+    assert_eq!(first.rows[0].id, "Task:r1");
+    let page_cursor = first.page.page_cursor_id.clone().unwrap();
+    // 首屏之后隐藏下一页对象：续页不得返回被隐藏行或其正文。
+    rig.access.hidden.insert("Task:r2".into());
+    let second = rig.query(&q, Some(&page_cursor)).unwrap();
+    assert!(second.rows.iter().all(|r| r.id != "Task:r2"));
+    assert!(!format!("{:?}", second).contains("R2 正文"));
+    assert!(second.page.page_cursor_id.is_some(), "后续仍有未取页");
+    // 同一页剩余可见行仍可读（下一页返回 r3）。
+    let third = rig
+        .query(&q, second.page.page_cursor_id.as_deref())
+        .unwrap();
+    assert_eq!(third.rows.len(), 1);
+    assert_eq!(third.rows[0].id, "Task:r3");
+    assert!(third.page.change_cursor_id.is_some());
+    // 新查询才看到隐藏后的新视图（不含 r2）。
+    let fresh = rig.query(&q, None).unwrap();
+    assert_eq!(fresh.rows.len(), 1);
+    assert_eq!(fresh.rows[0].id, "Task:r1");
+    // 授权修订变化仍走 reset 路径，而不是静默过滤。
+    rig.access.revision += 1;
+    assert_failure(rig.query(&q, Some(&page_cursor)), "reset");
+}
+
+#[test]
+fn b1_cached_batch_replay_filters_rows_hidden_after_batch_formed() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:01Z", "A 旧值"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub = rig.subscribe("q1", &cursor, "open").unwrap();
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "upd",
+        vec![
+            RowFact::new(
+                "Task:a",
+                "Task",
+                "a",
+                2,
+                "2026-12-25T00:00:02Z",
+                "A 秘密新值",
+            ),
+            RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "B 可见值"),
+        ],
+    );
+    rig.ingest(vec![task_event("local", "upd", 2)]).unwrap();
+    let first = rig.read(&sub.id, &cursor).unwrap();
+    assert_eq!(first.changes.len(), 2);
+    assert_eq!(first.rows.len(), 2);
+    // 先形成批次，再隐藏其中对象；重放旧游标不得返回隐藏行/正文。
+    rig.access.hidden.insert("Task:a".into());
+    let replay = rig.read(&sub.id, &cursor).unwrap();
+    assert_eq!(replay.changes.len(), 1);
+    assert_eq!(replay.changes[0].row_id, "Task:b");
+    assert_eq!(replay.rows.len(), 1);
+    assert_eq!(replay.rows[0].id, "Task:b");
+    assert!(!format!("{:?}", replay).contains("A 秘密新值"));
+    assert_eq!(replay.batch.change_ids.len(), 1);
+}
+
+#[test]
+fn b2_revoked_or_expired_caller_gets_uniform_denied_without_ledger_oracle() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub = rig.subscribe("q1", &cursor, "open").unwrap();
+    let missing_q = query("q-missing", "progress", 10);
+    let action_missing = QueryView {
+        query_id: "q-missing".into(),
+        page_cursor_id: None,
+    };
+    let missing_sub_action = ReadViewChanges {
+        subscription_id: "sub-missing".into(),
+        change_cursor_id: "cur-missing".into(),
+    };
+
+    for (mode, revoke) in [("allowed", true), ("expired", false)] {
+        if revoke {
+            rig.access.allowed = false;
+        } else {
+            rig.now = rig.access.expires_at;
+        }
+        // QueryView 存在 vs 不存在 query 返回同一 denied（不能探出存在性）。
+        assert_failure(
+            rig.domain()
+                .query_view(&rig.reader.clone(), &action_missing, &missing_q),
+            "denied",
+        );
+        let existing_action = QueryView {
+            query_id: "q1".into(),
+            page_cursor_id: None,
+        };
+        assert_failure(
+            rig.domain()
+                .query_view(&rig.reader.clone(), &existing_action, &q),
+            "denied",
+        );
+        // SubscribeView 存在 query（带有效游标）vs 不存在 query 同样 denied。
+        assert_failure(rig.subscribe("q1", &cursor, "probe-existing"), "denied");
+        assert_failure(
+            rig.subscribe("q-missing", &cursor, "probe-missing"),
+            "denied",
+        );
+        // ReadViewChanges 存在订阅/游标 vs 不存在同样 denied。
+        assert_failure(rig.read(&sub.id, &cursor), "denied");
+        let _ = &missing_sub_action;
+        let read_missing = ReadViewChanges {
+            subscription_id: "sub-missing".into(),
+            change_cursor_id: "cur-missing".into(),
+        };
+        assert_failure(
+            rig.domain()
+                .read_view_changes(&rig.reader.clone(), &read_missing),
+            "denied",
+        );
+        // pause/resume 存在 vs 不存在同样 denied。
+        assert_failure(
+            rig.domain().pause_view(&rig.reader.clone(), &sub.id),
+            "denied",
+        );
+        assert_failure(
+            rig.domain().pause_view(&rig.reader.clone(), "sub-missing"),
+            "denied",
+        );
+        assert_failure(
+            rig.domain().resume_view(&rig.reader.clone(), &sub.id),
+            "denied",
+        );
+        assert_failure(
+            rig.domain().resume_view(&rig.reader.clone(), "sub-missing"),
+            "denied",
+        );
+        let _ = mode;
+        if revoke {
+            rig.access.allowed = true;
+            rig.access.revision += 1;
+        } else {
+            rig.now = 0;
+        }
+    }
+}
+
+#[test]
+fn b3_rebuild_is_query_scoped_and_does_not_touch_other_queries_or_readers() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "旧共享行"),
+    );
+    let q1 = query("q1", "progress", 10);
+    let q2 = query("q2", "progress", 10);
+    let page1 = rig.query(&q1, None).unwrap();
+    let cursor1 = page1.page.change_cursor_id.clone().unwrap();
+    let sub1 = rig.subscribe("q1", &cursor1, "s1").unwrap();
+    let page2 = rig.query(&q2, None).unwrap();
+    let cursor2 = page2.page.change_cursor_id.clone().unwrap();
+    let sub2 = rig.subscribe("q2", &cursor2, "s2").unwrap();
+    // 另一读者另一查询也拥有独立投影视图。
+    let other_reader = Reader::new(ARCHIVE, "other", "local", "design", "review");
+    let q3 = query("q3", "progress", 10);
+    let action3 = QueryView {
+        query_id: "q3".into(),
+        page_cursor_id: None,
+    };
+    let page3 = rig
+        .domain()
+        .query_view(&other_reader, &action3, &q3)
+        .unwrap();
+    let cursor3 = page3.page.change_cursor_id.clone().unwrap();
+    let sub3 = rig
+        .domain()
+        .subscribe_view(
+            &other_reader,
+            &SubscribeView {
+                query_id: "q3".into(),
+                change_cursor_id: cursor3.clone(),
+                request_id: "s3".into(),
+            },
+        )
+        .unwrap();
+
+    rig.snap.projection = RowsRead::Rows(vec![RowFact::new(
+        "Task:new",
+        "Task",
+        "new",
+        2,
+        "2026-12-25T00:00:05Z",
+        "仅 q1 重建行",
+    )]);
+    let rebuilt = rig.rebuild("q1").unwrap();
+    assert_eq!(rebuilt.page.row_ids, vec!["Task:new"]);
+    // q1 旧订阅关闭/旧游标 reset；q1 新快照见重建行。
+    assert_eq!(
+        rig.subscription_state(&sub1.id).unwrap().as_deref(),
+        Some("closed")
+    );
+    assert_failure(rig.read(&sub1.id, &cursor1), "closed");
+    assert_failure(rig.query(&q1, Some(&cursor1)), "reset");
+    assert_eq!(rig.query(&q1, None).unwrap().rows[0].id, "Task:new");
+    // q2 的行、游标与订阅完全不受影响；全局共享投影未被覆盖。
+    let q2_after = rig.query(&q2, None).unwrap();
+    assert_eq!(q2_after.rows.len(), 1);
+    assert_eq!(q2_after.rows[0].id, "Task:t1");
+    assert_eq!(q2_after.rows[0].summary, "旧共享行");
+    assert_eq!(
+        rig.subscription_state(&sub2.id).unwrap().as_deref(),
+        Some("live")
+    );
+    assert!(rig.read(&sub2.id, &cursor2).unwrap().changes.is_empty());
+    let q2_again = rig.query(&q2, None).unwrap();
+    assert_eq!(q2_again.rows.len(), 1);
+    assert_eq!(q2_again.rows[0].id, "Task:t1");
+    // 另一读者/另一查询同样不受影响。
+    let q3_after = rig
+        .domain()
+        .query_view(&other_reader, &action3, &q3)
+        .unwrap();
+    assert_eq!(q3_after.rows.len(), 1);
+    assert_eq!(q3_after.rows[0].id, "Task:t1");
+    assert_eq!(
+        rig.subscription_state(&sub3.id).unwrap().as_deref(),
+        Some("live")
+    );
+    assert!(rig
+        .domain()
+        .read_view_changes(
+            &other_reader,
+            &ReadViewChanges {
+                subscription_id: sub3.id.clone(),
+                change_cursor_id: cursor3,
+            },
+        )
+        .unwrap()
+        .changes
+        .is_empty());
+    // 重复 rebuild 继续只影响 q1，新代次递增并关闭上一代 q1 订阅。
+    let fresh1 = rig.query(&q1, None).unwrap();
+    let fresh_cursor1 = fresh1.page.change_cursor_id.clone().unwrap();
+    let fresh_sub1 = rig.subscribe("q1", &fresh_cursor1, "s1-fresh").unwrap();
+    rig.snap.projection = RowsRead::Rows(vec![RowFact::new(
+        "Task:new2",
+        "Task",
+        "new2",
+        3,
+        "2026-12-25T00:00:06Z",
+        "二次重建",
+    )]);
+    let rebuilt2 = rig.rebuild("q1").unwrap();
+    assert_eq!(rebuilt2.page.row_ids, vec!["Task:new2"]);
+    assert_eq!(
+        rig.subscription_state(&fresh_sub1.id).unwrap().as_deref(),
+        Some("closed")
+    );
+    assert_failure(rig.query(&q1, Some(&fresh_cursor1)), "reset");
+    assert_eq!(rig.query(&q2, None).unwrap().rows[0].id, "Task:t1");
+}
+
+#[test]
+fn b4_seen_and_quarantine_store_only_fingerprint_and_prune_clears_old_basis() {
+    let mut rig = Rig::new();
+    let event = IncomingEvent::new(
+        ARCHIVE,
+        "project",
+        "local",
+        "TaskChanged",
+        json!({"eventId": "e1", "revision": 1, "taskId": "t-secret", "note": "机密载荷XYZ"}),
+    );
+    ingest_one(
+        &mut rig,
+        &event,
+        task_row(1, "2026-12-25T00:00:01Z", "机密摘要ABC"),
+    );
+    let mut conflict = event.clone();
+    conflict.payload["note"] = json!("机密载荷XYZ 改");
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "e1",
+        vec![task_row(1, "2026-12-25T00:00:01Z", "机密摘要ABC")],
+    );
+    assert_eq!(
+        rig.ingest(vec![conflict]).unwrap(),
+        vec![IngestOutcome::Quarantined {
+            reason: "same-event-different-content".into()
+        }]
+    );
+    // 台账列只含不可逆指纹，不含事件载荷、摘要或旧正文。
+    let seen_fp: Vec<String> = {
+        let mut stmt = rig
+            .db
+            .prepare("SELECT fingerprint FROM events_seen")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let quar_fp: Vec<String> = {
+        let mut stmt = rig
+            .db
+            .prepare("SELECT fingerprint FROM events_quarantine")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    assert_eq!(seen_fp.len(), 1);
+    assert_eq!(quar_fp.len(), 1);
+    for fp in seen_fp.iter().chain(quar_fp.iter()) {
+        assert_eq!(fp.len(), 32);
+        assert!(fp.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(!fp.contains("机密摘要ABC"));
+        assert!(!fp.contains("机密载荷XYZ"));
+    }
+    let q = rig.quarantine_entries().unwrap();
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].reason, "same-event-different-content");
+    assert!(!q[0].fingerprint.contains("机密"));
+    // 冲突仍可检出（再次同号改内容仍隔离，但隔离条目不重复膨胀）。
+    let mut conflict2 = event.clone();
+    conflict2.payload["note"] = json!("机密载荷XYZ 二次改");
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "e1",
+        vec![task_row(1, "2026-12-25T00:00:01Z", "机密摘要ABC")],
+    );
+    let _ = rig.ingest(vec![conflict2]).unwrap();
+    assert_eq!(rig.quarantine_entries().unwrap().len(), 2);
+    // 保留窗口清理后旧去重/隔离依据与旧日志不可从表恢复。
+    let head = rig.log_count();
+    rig.prune_before(head + 1).unwrap();
+    assert_eq!(rig.table_count("events_seen"), 0);
+    assert_eq!(rig.table_count("events_quarantine"), 0);
+    assert_eq!(rig.table_count("events_log"), 0);
+    let dump: String = rig
+        .db
+        .query_row(
+            "SELECT COALESCE(group_concat(fingerprint), '') FROM events_seen",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(dump.is_empty());
+}
+
+#[test]
+fn n1_cross_subscription_cursor_cannot_open_new_subscription() {
+    let mut rig = Rig::new();
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub1 = rig.subscribe("q1", &cursor, "s1").unwrap();
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "next",
+        vec![task_row(2, "2026-12-25T00:00:02Z", "B")],
+    );
+    rig.ingest(vec![task_event("local", "next", 2)]).unwrap();
+    let batch = rig.read(&sub1.id, &cursor).unwrap();
+    let next_cursor = batch.batch.next_cursor_id.clone();
+    // 原订阅内可继续读取与重放。
+    assert_eq!(rig.read(&sub1.id, &cursor).unwrap(), batch);
+    assert!(rig.read(&sub1.id, &next_cursor).unwrap().changes.is_empty());
+    // 订阅产生的进度游标不可拿去另开新订阅。
+    assert_failure(rig.subscribe("q1", &next_cursor, "s2"), "reset");
+}
+
+#[test]
+fn n2_link_timestamp_missing_stays_none_and_empty_link_time_rejected() {
+    let mut rig = Rig::new();
+    let link = LinkFact {
+        task_id: "T".into(),
+        target_kind: "Chat".into(),
+        target_id: "a".into(),
+        mark: "assigned".into(),
+        revision: 1,
+        updated_at: "2026-12-25T00:00:01Z".into(),
+        provenance: vec![],
+    };
+    rig.snap
+        .set_link("T", "Chat", "a", PairRead::Present(link.clone()));
+    let seed = IncomingEvent::new(
+        ARCHIVE,
+        "project",
+        "local",
+        "TaskLinkChanged",
+        json!({"eventId": "a1", "revision": 1, "taskId": "T", "targetKind": "Chat", "targetId": "a", "changeId": "seed", "at": "2026-12-25T00:00:01Z"}),
+    );
+    rig.ingest(vec![seed]).unwrap();
+    // 快照 present 但 updatedAt 空：不完整 reset。
+    let mut bad = link.clone();
+    bad.revision = 2;
+    bad.updated_at = String::new();
+    rig.snap.set_link("T", "Chat", "a", PairRead::Present(bad));
+    let upd = IncomingEvent::new(
+        ARCHIVE,
+        "project",
+        "local",
+        "TaskLinkChanged",
+        json!({"eventId": "a2", "revision": 2, "taskId": "T", "targetKind": "Chat", "targetId": "a", "changeId": "c", "at": "2026-12-25T00:00:02Z"}),
+    );
+    assert_failure(rig.ingest(vec![upd]), "reset");
+    // 明确解除但事件没有 at：墓碑行 updated_at 保留 None，不伪造空/0。
+    rig.snap
+        .set_link("T", "Chat", "a", PairRead::ConfirmedAbsent { revision: 3 });
+    let absent = IncomingEvent::new(
+        ARCHIVE,
+        "project",
+        "local",
+        "TaskLinkChanged",
+        json!({"eventId": "a3", "revision": 3, "taskId": "T", "targetKind": "Chat", "targetId": "a", "changeId": "unlink", "linked": false}),
+    );
+    rig.ingest(vec![absent]).unwrap();
+    let fact: String = rig
+        .db
+        .query_row(
+            "SELECT fact FROM events_current WHERE row_id LIKE 'TaskLink|T|Chat|a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&fact).unwrap();
+    assert!(value["updated_at"].is_null());
+    assert!(value["deleted"].as_bool().unwrap());
+    let q = query("links", "links", 10);
+    assert!(rig.query(&q, None).unwrap().rows.is_empty());
+}
+
+#[test]
+fn n3_today_requires_day_match_even_with_today_mode_tag() {
+    let mut rig = Rig::new();
+    let mut wrong = RowFact::new(
+        "Task:wrong",
+        "Task",
+        "wrong",
+        1,
+        "2026-12-25T00:00:01Z",
+        "错日",
+    )
+    .with_modes(&["today"]);
+    wrong.due_day = Some("2026-12-24".into());
+    let mut right = RowFact::new(
+        "Task:right",
+        "Task",
+        "right",
+        1,
+        "2026-12-25T00:00:02Z",
+        "当日",
+    );
+    right.due_day = Some("2026-12-25".into());
+    rig.snap
+        .set_rows(ARCHIVE, "project", "local", "rows", vec![wrong, right]);
+    rig.ingest(vec![task_event("local", "rows", 1)]).unwrap();
+    let mut q = query("q1", "today", 10);
+    q.day = Some("2026-12-25".into());
+    q.zone = Some("UTC".into());
+    let rows = rig.query(&q, None).unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, "Task:right");
+}
+
+#[test]
+fn n4_event_source_domain_mismatch_rejected_and_m7_m8_owner_checks() {
+    let mut rig = Rig::new();
+    // source 与事件类型所属域不一致 → unsupported。
+    let mismatched = IncomingEvent::new(
+        ARCHIVE,
+        "delivery",
+        "local",
+        "TaskChanged",
+        json!({"eventId": "e1", "revision": 1, "taskId": "t1"}),
+    );
+    assert_failure(rig.ingest(vec![mismatched]), "unsupported");
+
+    // M7/M8：其他主体不得用已有 queryId 订阅或重建（ensure_query_owner 守卫）。
+    ingest_one(
+        &mut rig,
+        &task_event("local", "seed", 1),
+        task_row(1, "2026-12-25T00:00:01Z", "A"),
+    );
+    let q = query("q1", "progress", 10);
+    let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let other = Reader::new(ARCHIVE, "other", "local", "design", "review");
+    let before_calls = rig.snap.projection_calls.get();
+    assert_failure(
+        rig.domain().rebuild_view(
+            &other,
+            &RebuildView {
+                query_id: "q1".into(),
+            },
+        ),
+        "denied",
+    );
+    assert_eq!(
+        rig.snap.projection_calls.get(),
+        before_calls,
+        "拒绝不得读取快照"
+    );
+    assert_failure(
+        rig.domain().subscribe_view(
+            &other,
+            &SubscribeView {
+                query_id: "q1".into(),
+                change_cursor_id: cursor,
+                request_id: "other-owner".into(),
+            },
+        ),
+        "denied",
+    );
+    assert_eq!(rig.table_count("events_subscriptions"), 0);
+    // 其他主体重建不存在的 query 也先走完整鉴权（allowed=true）而报 invalid，
+    // 与自己的 query 不存在一致，不泄露归属细节。
+    assert_failure(
+        rig.domain().rebuild_view(
+            &other,
+            &RebuildView {
+                query_id: "missing".into(),
+            },
+        ),
+        "invalid",
+    );
 }

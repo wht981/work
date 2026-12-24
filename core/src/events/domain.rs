@@ -233,7 +233,7 @@ pub struct RowFact {
     pub source_id: String,
     pub revision: i64,
     pub source_revision: i64,
-    pub updated_at: String,
+    pub updated_at: Option<String>,
     pub summary: String,
     pub provenance: Vec<String>,
     pub gaps: Vec<String>,
@@ -280,7 +280,7 @@ impl RowFact {
             source_id: source_id.clone(),
             revision,
             source_revision: revision,
-            updated_at: updated_at.into(),
+            updated_at: Some(updated_at.into()),
             summary: summary.into(),
             provenance: vec![format!("{source_kind}:{source_id}")],
             gaps: vec![],
@@ -462,7 +462,8 @@ pub struct QuarantineEntry {
     pub account: String,
     pub event_id: String,
     pub reason: String,
-    pub content: String,
+    /// 不可逆内容指纹；不保存事件载荷、摘要或旧正文。
+    pub fingerprint: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -532,9 +533,15 @@ pub(crate) fn normalize_event(event: &IncomingEvent) -> DResult<NormalizedEnvelo
     {
         return Err(Failure::Unsupported("档案、来源或账户为空".to_string()));
     }
-    let Some((_domain, id_field, timestamp_field)) = envelope_mapping(&event.kind) else {
+    let Some((domain, id_field, timestamp_field)) = envelope_mapping(&event.kind) else {
         return Err(Failure::Unsupported(format!("未知事件类型 {}", event.kind)));
     };
+    if event.source != domain {
+        return Err(Failure::Unsupported(format!(
+            "事件来源 {} 与事件类型 {} 所属域 {} 不一致",
+            event.source, event.kind, domain
+        )));
+    }
     let Some(id_value) = event.payload.get(id_field).and_then(Value::as_str) else {
         return Err(Failure::Unsupported(format!("事件缺少身份字段 {id_field}")));
     };
@@ -653,6 +660,7 @@ struct QueryRow {
     purpose: String,
     spec: String,
     epoch: i64,
+    rebuilt: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -675,6 +683,7 @@ struct CursorRow {
     snapshot_json: Option<String>,
     as_of: String,
     expires_epoch: i64,
+    owner_subscription: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -733,7 +742,7 @@ fn load_query(
     query_id: &str,
 ) -> rusqlite::Result<Option<QueryRow>> {
     conn.query_row(
-        "SELECT archive, principal, account, scope, purpose, spec, epoch
+        "SELECT archive, principal, account, scope, purpose, spec, epoch, rebuilt
          FROM events_queries WHERE archive=?1 AND query_id=?2",
         rusqlite::params![archive, query_id],
         |r| {
@@ -745,6 +754,7 @@ fn load_query(
                 purpose: r.get(4)?,
                 spec: r.get(5)?,
                 epoch: r.get(6)?,
+                rebuilt: r.get::<_, i64>(7)? != 0,
             })
         },
     )
@@ -783,7 +793,7 @@ fn load_cursor(conn: &Connection, id: &str) -> rusqlite::Result<Option<CursorRow
     conn.query_row(
         "SELECT id, kind, archive, principal, account, scope, purpose, entry, query_id, spec,
                 auth_revision, generation, query_epoch, position, offset, snapshot_json, as_of,
-                expires_epoch
+                expires_epoch, owner_subscription
          FROM events_cursors WHERE id=?1",
         [id],
         |r| {
@@ -806,10 +816,75 @@ fn load_cursor(conn: &Connection, id: &str) -> rusqlite::Result<Option<CursorRow
                 snapshot_json: r.get(15)?,
                 as_of: r.get(16)?,
                 expires_epoch: r.get(17)?,
+                owner_subscription: r.get(18)?,
             })
         },
     )
     .optional()
+}
+
+fn load_log_row(conn: &Connection, seq: i64) -> DResult<Option<LogRow>> {
+    let raw = conn
+        .query_row(
+            "SELECT seq, txn_seq, row_id, old_fact, new_fact, revision,
+                    source_kind, source_id, source_revision
+             FROM events_log WHERE seq=?1",
+            [seq],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, i64>(8)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(db_err)?;
+    let Some((
+        seq,
+        txn_seq,
+        row_id,
+        old_raw,
+        new_raw,
+        revision,
+        source_kind,
+        source_id,
+        source_revision,
+    )) = raw
+    else {
+        return Ok(None);
+    };
+    let old_fact = match old_raw {
+        Some(t) => Some(
+            serde_json::from_str(&t)
+                .map_err(|e| Failure::Unavailable(format!("日志旧投影损坏：{e}")))?,
+        ),
+        None => None,
+    };
+    let new_fact = match new_raw {
+        Some(t) => Some(
+            serde_json::from_str(&t)
+                .map_err(|e| Failure::Unavailable(format!("日志新投影损坏：{e}")))?,
+        ),
+        None => None,
+    };
+    Ok(Some(LogRow {
+        seq,
+        txn_seq,
+        row_id,
+        old_fact,
+        new_fact,
+        revision,
+        source_kind,
+        source_id,
+        source_revision,
+    }))
 }
 
 fn load_current(conn: &Connection, archive: &str, row_id: &str) -> DResult<Option<RowFact>> {
@@ -868,6 +943,21 @@ fn private_only_equal(old: &RowFact, new: &RowFact) -> bool {
         && old.due_day == new.due_day
 }
 
+/// 去重/隔离台账只保存不可逆指纹，不落事件载荷、摘要或旧正文。
+pub(crate) fn content_fingerprint(text: &str) -> String {
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0x9e37_79b9_7f4a_7c15;
+    for (index, byte) in text.bytes().enumerate() {
+        h1 ^= byte as u64;
+        h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 = h2.rotate_left(7) ^ ((byte as u64) | ((index as u64) << 8));
+        h2 = h2.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    }
+    h1 ^= text.len() as u64;
+    h2 ^= (text.len() as u64).rotate_left(29);
+    format!("{h1:016x}{h2:016x}")
+}
+
 fn row_matches_mode(row: &RowFact, query: &ViewQuery) -> bool {
     if !row.modes.is_empty() && !row.modes.iter().any(|m| m == &query.mode) {
         return false;
@@ -879,8 +969,9 @@ fn row_matches_mode(row: &RowFact, query: &ViewQuery) -> bool {
             .map(|term| row.summary_visible && row.summary.contains(term))
             .unwrap_or(false),
         "today" => {
-            row.modes.iter().any(|m| m == "today")
-                || (row.due_day.is_some() && row.due_day.as_deref() == query.day.as_deref())
+            // 按查询日期与端口预计算的本地日界匹配；modes 含 today 不能
+            // 绕过日期条件。
+            row.due_day.is_some() && row.due_day.as_deref() == query.day.as_deref()
         }
         "links" => row.modes.iter().any(|m| m == "links") || row.source_kind == "TaskLink",
         "unresolved" => row.modes.iter().any(|m| m == "unresolved") || row.source_kind == "Run",
@@ -896,7 +987,7 @@ fn public_row(row: &RowFact) -> ViewRow {
         source_kind: row.source_kind.clone(),
         source_id: row.source_id.clone(),
         revision: row.revision,
-        updated_at: row.updated_at.clone(),
+        updated_at: row.updated_at.clone().unwrap_or_default(),
         summary: if row.summary_visible {
             row.summary.clone()
         } else {
@@ -930,6 +1021,9 @@ fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
             fact.mark
         )));
     }
+    if !store::non_empty(&fact.updated_at) {
+        return Err(reset("关联快照不完整：缺少更新时间"));
+    }
     let key = link_key(&req.task_id, &req.target_kind, &req.target_id);
     Ok(RowFact {
         row_id: key.clone(),
@@ -937,7 +1031,7 @@ fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
         source_id: key.clone(),
         revision: fact.revision,
         source_revision: fact.revision,
-        updated_at: fact.updated_at.clone(),
+        updated_at: Some(fact.updated_at.clone()),
         summary: fact.mark.clone(),
         provenance: if fact.provenance.is_empty() {
             vec![key]
@@ -955,7 +1049,7 @@ fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
     })
 }
 
-fn link_absent_row(req: &LinkReadRequest, revision: i64, updated_at: String) -> RowFact {
+fn link_absent_row(req: &LinkReadRequest, revision: i64, updated_at: Option<String>) -> RowFact {
     let key = link_key(&req.task_id, &req.target_kind, &req.target_id);
     RowFact {
         row_id: key.clone(),
@@ -1056,10 +1150,55 @@ impl<'c> EventsDomain<'c> {
         store::get_meta(self.db, "retention_floor", 0).map_err(db_err)
     }
 
+    /// 设置保留窗口下界并实际清理窗口外依据：日志、去重/隔离指纹、批次
+    /// 缓存与订阅进度。游标位置 < 下界即失效（reset）。
     pub fn prune_before(&mut self, seq: i64) -> DResult<()> {
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let current = store::get_meta(&tx, "retention_floor", 0).map_err(db_err)?;
-        store::set_meta(&tx, "retention_floor", current.max(seq)).map_err(db_err)?;
+        let floor = current.max(seq);
+        store::set_meta(&tx, "retention_floor", floor).map_err(db_err)?;
+        if floor > 0 {
+            tx.execute("DELETE FROM events_seen WHERE seq < ?1", [floor])
+                .map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM events_quarantine WHERE record_seq < ?1",
+                [floor],
+            )
+            .map_err(db_err)?;
+            tx.execute("DELETE FROM events_log WHERE seq < ?1", [floor])
+                .map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM events_batches WHERE next_cursor_id IN (
+                    SELECT id FROM events_cursors WHERE position < ?1)",
+                [floor],
+            )
+            .map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM events_subscription_progress WHERE cursor_id IN (
+                    SELECT id FROM events_cursors WHERE position < ?1)",
+                [floor],
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    fn close_reader_subscriptions(&self, reader: &Reader) -> DResult<()> {
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        tx.execute(
+            "UPDATE events_subscriptions SET state='closed'
+             WHERE archive=?1 AND principal=?2 AND account=?3 AND scope=?4 AND purpose=?5
+               AND state != 'closed'",
+            rusqlite::params![
+                reader.archive,
+                reader.principal,
+                reader.account,
+                reader.scope,
+                reader.purpose
+            ],
+        )
+        .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
@@ -1068,7 +1207,7 @@ impl<'c> EventsDomain<'c> {
         let mut stmt = self
             .db
             .prepare(
-                "SELECT archive, source, account, event_id, reason, content
+                "SELECT archive, source, account, event_id, reason, fingerprint
                  FROM events_quarantine ORDER BY seq ASC",
             )
             .map_err(db_err)?;
@@ -1080,7 +1219,7 @@ impl<'c> EventsDomain<'c> {
                     account: r.get(2)?,
                     event_id: r.get(3)?,
                     reason: r.get(4)?,
-                    content: r.get(5)?,
+                    fingerprint: r.get(5)?,
                 })
             })
             .map_err(db_err)?;
@@ -1192,34 +1331,56 @@ impl<'c> EventsDomain<'c> {
         row_matches_mode(row, query)
     }
 
-    fn collect_visible_rows(
+    fn collect_visible_facts(
         &self,
         conn: &Connection,
         reader: &Reader,
         archive: &str,
         query: &ViewQuery,
-    ) -> DResult<Vec<ViewRow>> {
-        let mut stmt = conn
-            .prepare("SELECT fact FROM events_projection WHERE archive=?1")
-            .map_err(db_err)?;
-        let raw = stmt
-            .query_map([archive], |r| r.get::<_, String>(0))
-            .map_err(db_err)?;
-        let mut rows = Vec::new();
-        for item in raw {
-            let text = item.map_err(db_err)?;
+        rebuilt: bool,
+    ) -> DResult<Vec<RowFact>> {
+        let texts: Vec<String> = if rebuilt {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT fact FROM events_query_snapshots
+                     WHERE archive=?1 AND query_id=?2",
+                )
+                .map_err(db_err)?;
+            let iter = stmt
+                .query_map(rusqlite::params![archive, query.id], |r| r.get(0))
+                .map_err(db_err)?;
+            let mut out = Vec::new();
+            for item in iter {
+                out.push(item.map_err(db_err)?);
+            }
+            out
+        } else {
+            let mut stmt = conn
+                .prepare("SELECT fact FROM events_projection WHERE archive=?1")
+                .map_err(db_err)?;
+            let iter = stmt.query_map([archive], |r| r.get(0)).map_err(db_err)?;
+            let mut out = Vec::new();
+            for item in iter {
+                out.push(item.map_err(db_err)?);
+            }
+            out
+        };
+        let mut facts: Vec<RowFact> = Vec::new();
+        for text in texts {
             let fact: RowFact = serde_json::from_str(&text)
                 .map_err(|e| Failure::Unavailable(format!("投影行损坏：{e}")))?;
             if self.view_visible(reader, archive, query, &fact) {
-                rows.push(public_row(&fact));
+                facts.push(fact);
             }
         }
-        rows.sort_by(|a, b| {
+        facts.sort_by(|a, b| {
             b.updated_at
-                .cmp(&a.updated_at)
-                .then_with(|| a.id.cmp(&b.id))
+                .as_deref()
+                .unwrap_or("")
+                .cmp(a.updated_at.as_deref().unwrap_or(""))
+                .then_with(|| a.row_id.cmp(&b.row_id))
         });
-        Ok(rows)
+        Ok(facts)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1235,8 +1396,9 @@ impl<'c> EventsDomain<'c> {
         query_epoch: i64,
         position: i64,
         offset: i64,
-        snapshot: Option<&Vec<ViewRow>>,
+        snapshot: Option<&Vec<RowFact>>,
         as_of: &str,
+        owner_subscription: Option<&str>,
     ) -> DResult<CursorRow> {
         let seq = store::next_meta(conn, "cursor_seq").map_err(db_err)?;
         let id = format!("cur-{seq}");
@@ -1256,8 +1418,8 @@ impl<'c> EventsDomain<'c> {
             "INSERT INTO events_cursors(
                 id, kind, archive, principal, account, scope, purpose, entry, query_id, spec,
                 auth_revision, generation, query_epoch, position, offset, snapshot_json, as_of,
-                expires_epoch, expires_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+                expires_epoch, expires_at, owner_subscription)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
             rusqlite::params![
                 id,
                 kind,
@@ -1278,6 +1440,7 @@ impl<'c> EventsDomain<'c> {
                 as_of,
                 expires_epoch,
                 expires_at,
+                owner_subscription,
             ],
         )
         .map_err(db_err)?;
@@ -1300,6 +1463,7 @@ impl<'c> EventsDomain<'c> {
             snapshot_json,
             as_of: as_of.to_string(),
             expires_epoch,
+            owner_subscription: owner_subscription.map(str::to_string),
         })
     }
 
@@ -1359,13 +1523,14 @@ impl<'c> EventsDomain<'c> {
         grant: &AccessGrant,
         generation: i64,
         query_epoch: i64,
-        rows: Vec<ViewRow>,
+        rows: Vec<RowFact>,
         as_of: String,
         position: i64,
     ) -> DResult<ViewPageResult> {
         let limit = query.limit as usize;
         if rows.len() > limit {
-            let page_rows: Vec<ViewRow> = rows.iter().take(limit).cloned().collect();
+            let page_facts: Vec<RowFact> = rows.iter().take(limit).cloned().collect();
+            let page_rows: Vec<ViewRow> = page_facts.iter().map(public_row).collect();
             let page_cur = self.create_cursor(
                 conn,
                 reader,
@@ -1379,6 +1544,7 @@ impl<'c> EventsDomain<'c> {
                 limit as i64,
                 Some(&rows),
                 &as_of,
+                None,
             )?;
             Ok(ViewPageResult {
                 page: ViewPage {
@@ -1404,16 +1570,18 @@ impl<'c> EventsDomain<'c> {
                 0,
                 None,
                 &as_of,
+                None,
             )?;
+            let page_rows: Vec<ViewRow> = rows.iter().map(public_row).collect();
             Ok(ViewPageResult {
                 page: ViewPage {
                     query_id: query.id.clone(),
                     as_of,
-                    row_ids: rows.iter().map(|r| r.id.clone()).collect(),
+                    row_ids: page_rows.iter().map(|r| r.id.clone()).collect(),
                     page_cursor_id: None,
                     change_cursor_id: Some(change_cur.id),
                 },
-                rows,
+                rows: page_rows,
             })
         }
     }
@@ -1470,20 +1638,24 @@ impl<'c> EventsDomain<'c> {
         dedup: &mut HashSet<(SeenKey, String, String)>,
         seen_key: &SeenKey,
         reason: &str,
-        content: &str,
+        fingerprint: &str,
         archive: &str,
         source: &str,
         account: &str,
         event_id: &str,
     ) {
-        if dedup.insert((seen_key.clone(), reason.to_string(), content.to_string())) {
+        if dedup.insert((
+            seen_key.clone(),
+            reason.to_string(),
+            fingerprint.to_string(),
+        )) {
             quarantines.push(QuarantineEntry {
                 archive: archive.to_string(),
                 source: source.to_string(),
                 account: account.to_string(),
                 event_id: event_id.to_string(),
                 reason: reason.to_string(),
-                content: content.to_string(),
+                fingerprint: fingerprint.to_string(),
             });
         }
     }
@@ -1562,11 +1734,7 @@ impl<'c> EventsDomain<'c> {
                             return Err(reset("关联快照过期"));
                         }
                         let rev = revision.max(n.revision);
-                        vec![link_absent_row(
-                            &req,
-                            rev,
-                            n.timestamp.clone().unwrap_or_default(),
-                        )]
+                        vec![link_absent_row(&req, rev, n.timestamp.clone())]
                     }
                     PairRead::Missing => return Err(reset("关联快照缺端")),
                     PairRead::Incomplete(detail) => {
@@ -1600,7 +1768,12 @@ impl<'c> EventsDomain<'c> {
                                 || !store::non_empty(&fact.source_id)
                                 || fact.revision < 0
                                 || fact.source_revision < 0
-                                || !store::non_empty(&fact.updated_at)
+                                || (!fact.deleted
+                                    && !fact
+                                        .updated_at
+                                        .as_deref()
+                                        .map(store::non_empty)
+                                        .unwrap_or(false))
                             {
                                 return Err(reset("快照不完整"));
                             }
@@ -1614,12 +1787,13 @@ impl<'c> EventsDomain<'c> {
 
             let snapshot_content = serde_json::to_string(&facts)
                 .map_err(|e| Failure::Unavailable(format!("快照内容序列化失败：{e}")))?;
-            let immutable_content = format!("{}\n{}", n.content, snapshot_content);
+            let immutable_fingerprint =
+                content_fingerprint(&format!("{}\n{}", n.content, snapshot_content));
 
             if !seen_cache.contains_key(&seen_key) {
                 let existing: Option<String> = db
                     .query_row(
-                        "SELECT content FROM events_seen
+                        "SELECT fingerprint FROM events_seen
                          WHERE archive=?1 AND source=?2 AND account=?3 AND event_id=?4",
                         rusqlite::params![n.archive, n.source, n.account, n.event_id],
                         |r| r.get(0),
@@ -1634,7 +1808,7 @@ impl<'c> EventsDomain<'c> {
                 .flatten()
                 .or_else(|| seen_plan.get(&seen_key).cloned())
             {
-                if existing == immutable_content {
+                if existing == immutable_fingerprint {
                     outcomes.push(IngestOutcome::Replayed);
                 } else {
                     let reason = "same-event-different-content";
@@ -1643,7 +1817,7 @@ impl<'c> EventsDomain<'c> {
                         &mut quarantine_dedup,
                         &seen_key,
                         reason,
-                        &immutable_content,
+                        &immutable_fingerprint,
                         &n.archive,
                         &n.source,
                         &n.account,
@@ -1690,7 +1864,7 @@ impl<'c> EventsDomain<'c> {
                                 &mut quarantine_dedup,
                                 &seen_key,
                                 reason,
-                                &immutable_content,
+                                &immutable_fingerprint,
                                 &n.archive,
                                 &n.source,
                                 &n.account,
@@ -1758,7 +1932,7 @@ impl<'c> EventsDomain<'c> {
                 IngestOutcome::Unchanged
             };
             if accepted_fact || unchanged || stale {
-                seen_plan.insert(seen_key.clone(), immutable_content);
+                seen_plan.insert(seen_key.clone(), immutable_fingerprint);
             }
             outcomes.push(outcome);
         }
@@ -1768,12 +1942,19 @@ impl<'c> EventsDomain<'c> {
         if has_link_event && normalized.len() > 1 && !quarantines.is_empty() {
             let tx = self.db.unchecked_transaction().map_err(db_err)?;
             for q in &quarantines {
+                let record_seq = current_log_head(&tx)?;
                 tx.execute(
                     "INSERT OR IGNORE INTO events_quarantine(
-                        archive, source, account, event_id, reason, content)
-                     VALUES(?1,?2,?3,?4,?5,?6)",
+                        archive, source, account, event_id, reason, fingerprint, record_seq)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7)",
                     rusqlite::params![
-                        q.archive, q.source, q.account, q.event_id, q.reason, q.content
+                        q.archive,
+                        q.source,
+                        q.account,
+                        q.event_id,
+                        q.reason,
+                        q.fingerprint,
+                        record_seq
                     ],
                 )
                 .map_err(db_err)?;
@@ -1845,10 +2026,45 @@ impl<'c> EventsDomain<'c> {
                             rusqlite::params![entry.archive, entry.row_id, json],
                         )
                         .map_err(db_err)?;
+                        // 已重建查询拥有自己的查询快照；新事件变化同步到
+                        // 所有重建快照，避免跨查询共享投影被改写。
+                        let rebuilt: Vec<String> = {
+                            let mut stmt = tx
+                                .prepare(
+                                    "SELECT query_id FROM events_queries
+                                     WHERE archive=?1 AND rebuilt=1",
+                                )
+                                .map_err(db_err)?;
+                            let iter = stmt
+                                .query_map([&entry.archive], |r| r.get::<_, String>(0))
+                                .map_err(db_err)?;
+                            let mut out = Vec::new();
+                            for item in iter {
+                                out.push(item.map_err(db_err)?);
+                            }
+                            out
+                        };
+                        for query_id in rebuilt {
+                            tx.execute(
+                                "INSERT INTO events_query_snapshots(
+                                    archive, query_id, row_id, fact)
+                                 VALUES(?1,?2,?3,?4)
+                                 ON CONFLICT(archive, query_id, row_id)
+                                 DO UPDATE SET fact=excluded.fact",
+                                rusqlite::params![entry.archive, query_id, entry.row_id, json],
+                            )
+                            .map_err(db_err)?;
+                        }
                     }
                     None => {
                         tx.execute(
                             "DELETE FROM events_projection WHERE archive=?1 AND row_id=?2",
+                            rusqlite::params![entry.archive, entry.row_id],
+                        )
+                        .map_err(db_err)?;
+                        tx.execute(
+                            "DELETE FROM events_query_snapshots
+                             WHERE archive=?1 AND row_id=?2",
                             rusqlite::params![entry.archive, entry.row_id],
                         )
                         .map_err(db_err)?;
@@ -1866,22 +2082,32 @@ impl<'c> EventsDomain<'c> {
             )
             .map_err(db_err)?;
         }
-        for (key, content) in &seen_plan {
+        let record_seq = current_log_head(&tx)?;
+        for (key, fingerprint) in &seen_plan {
             tx.execute(
-                "INSERT INTO events_seen(archive, source, account, event_id, content)
-                 VALUES(?1,?2,?3,?4,?5)
+                "INSERT INTO events_seen(
+                    archive, source, account, event_id, fingerprint, seq)
+                 VALUES(?1,?2,?3,?4,?5,?6)
                  ON CONFLICT(archive, source, account, event_id)
-                 DO UPDATE SET content=excluded.content",
-                rusqlite::params![key.0, key.1, key.2, key.3, content],
+                 DO UPDATE SET fingerprint=excluded.fingerprint, seq=excluded.seq",
+                rusqlite::params![key.0, key.1, key.2, key.3, fingerprint, record_seq],
             )
             .map_err(db_err)?;
         }
         for q in &quarantines {
             tx.execute(
                 "INSERT OR IGNORE INTO events_quarantine(
-                    archive, source, account, event_id, reason, content)
-                 VALUES(?1,?2,?3,?4,?5,?6)",
-                rusqlite::params![q.archive, q.source, q.account, q.event_id, q.reason, q.content],
+                    archive, source, account, event_id, reason, fingerprint, record_seq)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                rusqlite::params![
+                    q.archive,
+                    q.source,
+                    q.account,
+                    q.event_id,
+                    q.reason,
+                    q.fingerprint,
+                    record_seq
+                ],
             )
             .map_err(db_err)?;
         }
@@ -1915,7 +2141,7 @@ impl<'c> EventsDomain<'c> {
         let generation = self.generation()?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let existing = load_query(&tx, &reader.archive, &action.query_id).map_err(db_err)?;
-        let query_epoch = match existing {
+        let (query_epoch, rebuilt) = match existing {
             Some(row) => {
                 Self::ensure_query_owner(&row, reader)?;
                 if row.spec != spec {
@@ -1923,7 +2149,7 @@ impl<'c> EventsDomain<'c> {
                         "同一 queryId 提交了不同查询条件".to_string(),
                     ));
                 }
-                row.epoch
+                (row.epoch, row.rebuilt)
             }
             None => {
                 if action.page_cursor_id.is_some() {
@@ -1944,13 +2170,14 @@ impl<'c> EventsDomain<'c> {
                     ],
                 )
                 .map_err(db_err)?;
-                1
+                (1, false)
             }
         };
 
         let result = match &action.page_cursor_id {
             None => {
-                let rows = self.collect_visible_rows(&tx, reader, &reader.archive, query)?;
+                let rows =
+                    self.collect_visible_facts(&tx, reader, &reader.archive, query, rebuilt)?;
                 let head = current_log_head(&tx)?;
                 let as_of = store::rfc3339(self.now);
                 self.make_first_page(
@@ -1982,16 +2209,22 @@ impl<'c> EventsDomain<'c> {
                     .snapshot_json
                     .as_deref()
                     .ok_or_else(|| reset("分页快照缺失"))?;
-                let all_rows: Vec<ViewRow> = serde_json::from_str(snapshot_text)
+                let all_facts: Vec<RowFact> = serde_json::from_str(snapshot_text)
                     .map_err(|e| Failure::Unavailable(format!("分页快照损坏：{e}")))?;
                 let start = cursor.offset.max(0) as usize;
-                if start >= all_rows.len() {
+                if start >= all_facts.len() {
                     return Err(reset("分页位置越界"));
                 }
                 let limit = query.limit as usize;
-                let end = (start + limit).min(all_rows.len());
-                let page_rows: Vec<ViewRow> = all_rows[start..end].to_vec();
-                if end < all_rows.len() {
+                let end = (start + limit).min(all_facts.len());
+                // 续页也按当前 view_visible/row_permitted 逐行过滤：首屏之后
+                // 被隐藏的对象不得从旧页游标继续泄露。
+                let page_rows: Vec<ViewRow> = all_facts[start..end]
+                    .iter()
+                    .filter(|fact| self.view_visible(reader, &reader.archive, query, fact))
+                    .map(public_row)
+                    .collect();
+                if end < all_facts.len() {
                     let next = self.create_cursor(
                         &tx,
                         reader,
@@ -2003,8 +2236,9 @@ impl<'c> EventsDomain<'c> {
                         query_epoch,
                         cursor.position,
                         end as i64,
-                        Some(&all_rows),
+                        Some(&all_facts),
                         &cursor.as_of,
+                        None,
                     )?;
                     ViewPageResult {
                         page: ViewPage {
@@ -2030,6 +2264,7 @@ impl<'c> EventsDomain<'c> {
                         0,
                         None,
                         &cursor.as_of,
+                        None,
                     )?;
                     ViewPageResult {
                         page: ViewPage {
@@ -2063,8 +2298,10 @@ impl<'c> EventsDomain<'c> {
                 "SubscribeView 需要非空 queryId/changeCursorId/requestId",
             ));
         }
-        let grant0 = self.access.grant(reader, self.now, None);
-        if !grant0.identity_verified {
+        // 完整鉴权（身份+允许+未过期）先于任何查询/订阅/去重台账读取，
+        // 避免用不同错误区分「查询存在」与「查询不存在」。
+        if self.check_access(reader, None).is_err() {
+            self.close_reader_subscriptions(reader).ok();
             return Err(Failure::Denied);
         }
         let generation = self.generation()?;
@@ -2132,6 +2369,9 @@ impl<'c> EventsDomain<'c> {
             generation,
             qrow.epoch,
         )?;
+        if cursor.owner_subscription.is_some() {
+            return Err(reset("游标属于另一订阅进度，不可用于新开订阅"));
+        }
         let seq = store::next_meta(&tx, "sub_seq").map_err(db_err)?;
         let sub_id = format!("sub-{seq}");
         let expires_epoch = self
@@ -2252,6 +2492,36 @@ impl<'c> EventsDomain<'c> {
         }
     }
 
+    fn has_visible_change_after(
+        &self,
+        conn: &Connection,
+        reader: &Reader,
+        query: &ViewQuery,
+        position: i64,
+    ) -> DResult<bool> {
+        let mut stmt = conn
+            .prepare("SELECT seq FROM events_log WHERE archive=?1 AND seq > ?2 ORDER BY seq ASC")
+            .map_err(db_err)?;
+        let seqs = stmt
+            .query_map(rusqlite::params![reader.archive, position], |r| {
+                r.get::<_, i64>(0)
+            })
+            .map_err(db_err)?;
+        let mut seq_list = Vec::new();
+        for item in seqs {
+            seq_list.push(item.map_err(db_err)?);
+        }
+        drop(stmt);
+        for seq in seq_list {
+            if let Some(log) = load_log_row(conn, seq)? {
+                if self.change_for_log(reader, query, &log).is_some() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn read_view_changes(
         &mut self,
         reader: &Reader,
@@ -2263,8 +2533,8 @@ impl<'c> EventsDomain<'c> {
                 "ReadViewChanges 需要非空 subscriptionId/changeCursorId",
             ));
         }
-        let identity = self.access.grant(reader, self.now, None);
-        if !identity.identity_verified {
+        if self.check_access(reader, None).is_err() {
+            self.close_reader_subscriptions(reader).ok();
             return Err(Failure::Denied);
         }
         let generation = self.generation()?;
@@ -2346,16 +2616,54 @@ impl<'c> EventsDomain<'c> {
             .optional()
             .map_err(db_err)?;
         if let Some((next_id, batch_json)) = cached {
-            self.resolve_cursor(
+            let next_cursor = self.resolve_cursor(
                 &tx, reader, &next_id, "change", &query, &sub.spec, &grant, generation, qrow.epoch,
             )?;
             let stored: StoredBatch = serde_json::from_str(&batch_json)
                 .map_err(|e| Failure::Unavailable(format!("批次缓存损坏：{e}")))?;
+            // 重放已形成批次前按当前 row_permitted/view_visible 逐项过滤：
+            // 之后被隐藏的行不再从旧游标/缓存泄露正文或存在性。
+            let mut changes: Vec<ViewChanged> = Vec::new();
+            let mut rows: Vec<ViewRow> = Vec::new();
+            for change in &stored.changes {
+                let Some(seq) = change
+                    .id
+                    .strip_prefix("chg-")
+                    .and_then(|text| text.parse::<i64>().ok())
+                else {
+                    continue;
+                };
+                if let Some(log) = load_log_row(&tx, seq)? {
+                    if let Some((current_change, maybe_row)) =
+                        self.change_for_log(reader, &query, &log)
+                    {
+                        changes.push(current_change);
+                        if let Some(row) = maybe_row {
+                            rows.push(row);
+                        }
+                    }
+                }
+            }
+            let filtered = changes.len() != stored.changes.len();
+            let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
+            let more = if filtered {
+                self.has_visible_change_after(&tx, reader, &query, next_cursor.position)?
+            } else {
+                stored.batch.more
+            };
+            let batch = ViewBatch {
+                subscription_id: stored.batch.subscription_id,
+                from_cursor_id: stored.batch.from_cursor_id,
+                next_cursor_id: stored.batch.next_cursor_id,
+                as_of: stored.batch.as_of,
+                change_ids,
+                more,
+            };
             tx.commit().map_err(db_err)?;
             return Ok(ChangeBatchResult {
-                batch: stored.batch,
-                changes: stored.changes,
-                rows: stored.rows,
+                batch,
+                changes,
+                rows,
             });
         }
 
@@ -2486,6 +2794,7 @@ impl<'c> EventsDomain<'c> {
             0,
             None,
             &as_of,
+            Some(&sub.id),
         )?;
         let change_ids: Vec<String> = selected.changes.iter().map(|c| c.id.clone()).collect();
         let batch = ViewBatch {
@@ -2571,8 +2880,8 @@ impl<'c> EventsDomain<'c> {
         if !store::non_empty(subscription_id) {
             return Err(invalid("订阅标识不能为空"));
         }
-        let identity = self.access.grant(reader, self.now, None);
-        if !identity.identity_verified {
+        if self.check_access(reader, None).is_err() {
+            self.close_reader_subscriptions(reader).ok();
             return Err(Failure::Denied);
         }
         let generation = self.generation()?;
@@ -2628,8 +2937,8 @@ impl<'c> EventsDomain<'c> {
         if !store::non_empty(subscription_id) {
             return Err(invalid("订阅标识不能为空"));
         }
-        let identity = self.access.grant(reader, self.now, None);
-        if !identity.identity_verified {
+        if self.check_access(reader, None).is_err() {
+            self.close_reader_subscriptions(reader).ok();
             return Err(Failure::Denied);
         }
         let generation = self.generation()?;
@@ -2680,8 +2989,9 @@ impl<'c> EventsDomain<'c> {
     // ---- RebuildView --------------------------------------------------
 
     /// 重建视图：先鉴权（拒绝时快照端口调用为 0），再从获准来源取完整
-    /// 快照，影子构建完成后在同一 SQLite 事务原子替换可见投影并递增该
-    /// 查询代次、关闭旧订阅。失败时原可用视图与旧句柄保持可用。
+    /// 快照，影子构建完成后在同一 SQLite 事务只替换本查询拥有的查询快照
+    /// 并递增该查询代次、关闭该查询旧订阅；不覆盖其他查询共享的档案投影。
+    /// 失败时原可用视图与旧句柄保持可用。
     pub fn rebuild_view(
         &mut self,
         reader: &Reader,
@@ -2717,7 +3027,12 @@ impl<'c> EventsDomain<'c> {
                 || !store::non_empty(&fact.source_id)
                 || fact.revision < 0
                 || fact.source_revision < 0
-                || !store::non_empty(&fact.updated_at)
+                || (!fact.deleted
+                    && !fact
+                        .updated_at
+                        .as_deref()
+                        .map(store::non_empty)
+                        .unwrap_or(false))
                 || !seen_ids.insert(fact.row_id.clone())
             {
                 return Err(reset("重建快照不完整或含重复行"));
@@ -2730,9 +3045,10 @@ impl<'c> EventsDomain<'c> {
             .ok_or_else(|| invalid("查询未登记"))?
             .epoch;
         let new_epoch = current_epoch + 1;
+        // 仅替换本查询拥有的快照，绝不清空档案共享 events_projection。
         tx.execute(
-            "DELETE FROM events_projection WHERE archive=?1",
-            [&reader.archive],
+            "DELETE FROM events_query_snapshots WHERE archive=?1 AND query_id=?2",
+            rusqlite::params![reader.archive, action.query_id],
         )
         .map_err(db_err)?;
         for fact in &facts {
@@ -2746,14 +3062,15 @@ impl<'c> EventsDomain<'c> {
             .map_err(db_err)?;
             if !fact.deleted {
                 tx.execute(
-                    "INSERT INTO events_projection(archive, row_id, fact) VALUES(?1,?2,?3)",
-                    rusqlite::params![reader.archive, fact.row_id, json],
+                    "INSERT INTO events_query_snapshots(archive, query_id, row_id, fact)
+                     VALUES(?1,?2,?3,?4)",
+                    rusqlite::params![reader.archive, action.query_id, fact.row_id, json],
                 )
                 .map_err(db_err)?;
             }
         }
         tx.execute(
-            "UPDATE events_queries SET epoch=?3 WHERE archive=?1 AND query_id=?2",
+            "UPDATE events_queries SET epoch=?3, rebuilt=1 WHERE archive=?1 AND query_id=?2",
             rusqlite::params![reader.archive, action.query_id, new_epoch],
         )
         .map_err(db_err)?;
@@ -2775,7 +3092,7 @@ impl<'c> EventsDomain<'c> {
             rusqlite::params![reader.archive, action.query_id],
         )
         .map_err(db_err)?;
-        let rows = self.collect_visible_rows(&tx, reader, &reader.archive, &query)?;
+        let rows = self.collect_visible_facts(&tx, reader, &reader.archive, &query, true)?;
         let head = current_log_head(&tx)?;
         let as_of = store::rfc3339(self.now);
         let result = self.make_first_page(
