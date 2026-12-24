@@ -34,6 +34,64 @@ fn snapshot(
     }
 }
 
+#[derive(Clone)]
+struct AccessState {
+    denied_actions: Vec<String>,
+    verdict: Option<AccessVerdict>,
+    account_override: Option<String>,
+    calls: usize,
+}
+#[derive(Clone)]
+struct TestAccess(Rc<RefCell<AccessState>>);
+impl TestAccess {
+    fn allow_all() -> Self {
+        Self(Rc::new(RefCell::new(AccessState {
+            denied_actions: Vec::new(),
+            verdict: None,
+            account_override: None,
+            calls: 0,
+        })))
+    }
+    fn deny_action(&self, action: &str) {
+        let mut state = self.0.borrow_mut();
+        if !state.denied_actions.iter().any(|a| a == action) {
+            state.denied_actions.push(action.to_string());
+        }
+    }
+    fn set_verdict(&self, verdict: AccessVerdict) {
+        self.0.borrow_mut().verdict = Some(verdict);
+    }
+    fn clear_verdict(&self) {
+        self.0.borrow_mut().verdict = None;
+    }
+    fn set_account(&self, account: &str) {
+        self.0.borrow_mut().account_override = Some(account.to_string());
+    }
+    fn calls(&self) -> usize {
+        self.0.borrow().calls
+    }
+}
+impl AccessPort for TestAccess {
+    fn authorize(&self, request: &AccessRequest) -> AccessVerdict {
+        let mut state = self.0.borrow_mut();
+        state.calls += 1;
+        if let Some(verdict) = &state.verdict {
+            return verdict.clone();
+        }
+        if state.denied_actions.iter().any(|a| a == &request.action) {
+            return AccessVerdict::Denied;
+        }
+        let account = state
+            .account_override
+            .clone()
+            .unwrap_or_else(|| format!("acct-{}", request.actor));
+        AccessVerdict::Granted {
+            account_id: account,
+            revision: 1,
+        }
+    }
+}
+
 struct Selections(HashMap<String, SelectionSnapshot>);
 impl Selections {
     fn new(items: Vec<SelectionSnapshot>) -> Self {
@@ -45,7 +103,7 @@ impl Selections {
     }
 }
 impl SelectionPort for Selections {
-    fn resolve(&self, selection_id: &str) -> Option<SelectionSnapshot> {
+    fn resolve(&self, _actor: &str, selection_id: &str) -> Option<SelectionSnapshot> {
         self.0.get(selection_id).cloned()
     }
 }
@@ -105,7 +163,7 @@ impl ScopeAccessPort for TestScope {
 
 struct ProjectMock(HashMap<String, ProjectVerdict>);
 impl ProjectFactPort for ProjectMock {
-    fn check_source(&self, project_id: &str, _source_id: &str) -> ProjectVerdict {
+    fn check_source(&self, _actor: &str, project_id: &str, _source_id: &str) -> ProjectVerdict {
         self.0
             .get(project_id)
             .cloned()
@@ -197,7 +255,8 @@ fn dir_fact(directory_id: &str, resolved_path: &str) -> DirFact {
 }
 
 fn register_one(db: &Connection, req_id: &str, selection: SelectionSnapshot) -> RegisterOutcome {
-    let domain = MaterialsDomain::new(db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(db, "local", &access);
     let selections = Selections::new(vec![selection]);
     let snap = selections.0.values().next().unwrap().clone();
     domain
@@ -221,7 +280,8 @@ fn inspect_plain(
     source_revision: i64,
     key: &str,
 ) -> WorkLocation {
-    let domain = MaterialsDomain::new(db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(db, "local", &access);
     source_mock.set_inspect(InspectReply::Resolved(dir_fact("dir-1", "/work/root/sub")));
     let req = InspectLocation {
         source_id: source_id.to_string(),
@@ -241,7 +301,8 @@ fn inspect_plain(
 }
 
 fn select_whole_text(db: &Connection, material_id: &str, version_id: &str) -> ReferenceView {
-    let domain = MaterialsDomain::new(db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(db, "local", &access);
     let material = fetch_material_for_test(db, material_id);
     domain
         .select_reference(&SelectReference {
@@ -351,11 +412,12 @@ impl RunMock {
     }
 }
 impl GitRunPort for RunMock {
-    fn authorize(&self, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
+    fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
         self.0.borrow().verdict.clone()
     }
     fn submit(
         &self,
+        _actor: &str,
         _plan: &GitPlan,
         _approval_id: &str,
         _request_id: &str,
@@ -364,7 +426,7 @@ impl GitRunPort for RunMock {
         state.submits += 1;
         state.submit.clone()
     }
-    fn reconcile(&self, _run_id: &str) -> PortResult<RunReply> {
+    fn reconcile(&self, _actor: &str, _run_id: &str) -> PortResult<RunReply> {
         let mut state = self.0.borrow_mut();
         state.reconciles += 1;
         state.reconcile.clone()
@@ -480,7 +542,8 @@ fn setup_git(db: &Connection) -> (TestScope, SourceMock, String, WorkLocation) {
     fact.worktree_id = Some("wt-1".to_string());
     fact.worktree_fact = Some(worktree_fact());
     source_mock.set_inspect(InspectReply::Resolved(fact));
-    let domain = MaterialsDomain::new(db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(db, "local", &access);
     let location = match domain
         .inspect_location(
             "loc-key-1",
@@ -509,7 +572,8 @@ fn setup_git(db: &Connection) -> (TestScope, SourceMock, String, WorkLocation) {
 #[test]
 fn register_browse_and_idempotent_requests() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let s1 = snapshot("sel-1", "obj-1", "C", Some("甲😀乙"));
     let selections = Selections::new(vec![s1.clone()]);
     let req = RegisterMaterial {
@@ -605,7 +669,8 @@ fn register_browse_and_idempotent_requests() {
 #[test]
 fn register_source_reuse_expected_revision_and_binary() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let s1 = snapshot("sel-1", "obj-1", "C", Some("正文"));
     let s2 = snapshot("sel-2", "obj-2", "D", Some("另一份"));
     let selections = Selections::new(vec![s1, s2]);
@@ -744,7 +809,8 @@ fn register_source_reuse_expected_revision_and_binary() {
 #[test]
 fn select_reference_utf16_reverse_ranges_and_remove() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -934,7 +1000,8 @@ fn select_reference_utf16_reverse_ranges_and_remove() {
 #[test]
 fn write_request_idempotency_and_conflicts() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1001,7 +1068,8 @@ fn write_request_idempotency_and_conflicts() {
 #[test]
 fn version_observations_update_isolate_late_and_keep_reference() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1127,7 +1195,8 @@ fn fetch_version_row_for_test(db: &Connection, id: &str) -> VersionRow {
 #[test]
 fn browse_diff_and_missing_after_content_cleared() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1194,7 +1263,8 @@ fn browse_diff_and_missing_after_content_cleared() {
 #[test]
 fn inspect_location_scope_denial_clarify_project_and_no_implicit_grant() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(&db, "reg-1", snapshot("sel-1", "obj-1", "C", Some("正文")));
     let source_mock = SourceMock::new();
     source_mock.set_inspect(InspectReply::Resolved(dir_fact("dir-1", "/work/root/sub")));
@@ -1363,7 +1433,8 @@ fn inspect_location_scope_denial_clarify_project_and_no_implicit_grant() {
 #[test]
 fn inspect_location_containment_link_escape_and_f3_dedup() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(&db, "reg-1", snapshot("sel-1", "obj-1", "C", Some("正文")));
     let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
     let source_mock = SourceMock::new();
@@ -1421,9 +1492,9 @@ fn inspect_location_containment_link_escape_and_f3_dedup() {
     // 已登记但未完成（模拟崩溃）的记录重放为 Unknown，且不再外调。
     let frozen = serde_json::to_value(&req).unwrap().to_string();
     db.execute(
-        "INSERT INTO files_lookups(actor,request_key,action,frozen,result,external)
-         VALUES('local','k-crash','InspectLocation',?,NULL,1)",
-        [&frozen],
+        "INSERT INTO files_lookups(request_key,actor,account_id,action,frozen,result,external,source_id)
+         VALUES('k-crash','local','acct-local','InspectLocation',?,NULL,1,?)",
+        rusqlite::params![&frozen, &reg.source.id],
     )
     .unwrap();
     let before_crash = source_mock.inspect_calls();
@@ -1432,6 +1503,31 @@ fn inspect_location_containment_link_escape_and_f3_dedup() {
         Err(Failure::Unknown)
     ));
     assert_eq!(source_mock.inspect_calls(), before_crash);
+    // external=0 表示登记但尚未外调，允许重新外调并完成（不误判 Unknown）。
+    db.execute(
+        "INSERT INTO files_lookups(request_key,actor,account_id,action,frozen,result,external,source_id)
+         VALUES('k-unsent','local','acct-local','InspectLocation',?,NULL,0,?)",
+        rusqlite::params![&frozen, &reg.source.id],
+    )
+    .unwrap();
+    let before_unsent = source_mock.inspect_calls();
+    source_mock.set_inspect(InspectReply::Resolved(dir_fact(
+        "dir-1",
+        "/work/root/unsent",
+    )));
+    assert!(matches!(
+        domain.inspect_location("k-unsent", &req, &scope, Some(&source_mock), None),
+        Ok(LocationOutcome::Verified(_))
+    ));
+    assert_eq!(source_mock.inspect_calls(), before_unsent + 1);
+    let unsent_external: i64 = db
+        .query_row(
+            "SELECT external FROM files_lookups WHERE request_key='k-unsent'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(unsent_external, 1);
     // 成功核实后的同参重放也零外调。
     source_mock.set_inspect(InspectReply::Resolved(dir_fact("dir-1", "/work/root/sub")));
     let first = domain
@@ -1484,7 +1580,8 @@ fn count_locations(db: &Connection) -> i64 {
 #[test]
 fn read_material_scope_revision_replay_and_fragment() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1607,7 +1704,8 @@ fn req_with_scope(req: &ReadMaterial) -> ReadMaterial {
 #[test]
 fn read_material_version_drift_and_revoke_between_read_and_return() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1642,7 +1740,8 @@ fn read_material_version_drift_and_revoke_between_read_and_return() {
     let callback_db = db.clone();
     let material_id = reg.material.id.clone();
     source_read.set_on_read(Rc::new(move || {
-        let domain = MaterialsDomain::new(&callback_db);
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&callback_db, "local", &access);
         domain
             .observe_material_version(
                 &material_id,
@@ -1715,7 +1814,8 @@ fn read_material_version_drift_and_revoke_between_read_and_return() {
     let cb_db = db.clone();
     let source_id = reg2.source.id.clone();
     source2.set_on_read(Rc::new(move || {
-        let domain = MaterialsDomain::new(&cb_db);
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&cb_db, "local", &access);
         domain
             .revoke_source(&RevokeSource {
                 request_id: "revoke-during".into(),
@@ -1784,7 +1884,8 @@ fn read_material_version_drift_and_revoke_between_read_and_return() {
 #[test]
 fn revoke_source_clears_cache_and_lists_retained_copies() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -1907,7 +2008,8 @@ fn revoke_source_clears_cache_and_lists_retained_copies() {
 #[test]
 fn disclose_approval_idempotency_unknown_and_errors() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -2032,7 +2134,8 @@ fn disclose_approval_idempotency_unknown_and_errors() {
 #[test]
 fn git_optional_degradation_inspect_read_and_branch_move() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let (scope, _source_mock, source_id, location) = setup_git(&db);
     assert_eq!(location.repository_id.as_deref(), Some("repo-1"));
     assert_eq!(location.worktree_id.as_deref(), Some("wt-1"));
@@ -2182,7 +2285,8 @@ fn git_optional_degradation_inspect_read_and_branch_move() {
 #[test]
 fn inspect_git_run_reconcile_and_optional_plain_location() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let (scope, _source_mock, _source_id, location) = setup_git(&db);
     let run = RunMock::new();
     let req = InspectGit {
@@ -2347,7 +2451,8 @@ fn preview(domain: &MaterialsDomain, req: PreviewGit) -> GitPlan {
 #[test]
 fn preview_git_risks_and_frozen_plan() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let (scope, _source_mock, _source_id, location) = setup_git(&db);
     let git_mock = GitMock::new();
     let git_req = InspectGit {
@@ -2618,7 +2723,8 @@ fn preview_git_risks_and_frozen_plan() {
 #[test]
 fn submit_git_approval_expiry_block_replay_and_unknown() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let (scope, _source_mock, _source_id, location) = setup_git(&db);
     let git_mock = GitMock::new();
     git_mock.set_observation(git_observation("sha-d", "sha-d", "tree-d"));
@@ -2704,7 +2810,7 @@ fn submit_git_approval_expiry_block_replay_and_unknown() {
                 request_id: "sub-expired".into(),
                 plan_id: expired_plan.id.clone(),
                 expected_revision: 1,
-                approval_id: "app-1".into(),
+                approval_id: "app-exp".into(),
             },
             &run
         ),
@@ -2756,7 +2862,7 @@ fn submit_git_approval_expiry_block_replay_and_unknown() {
         request_id: "sub-unknown".into(),
         plan_id: plan2.id.clone(),
         expected_revision: 1,
-        approval_id: "app-1".into(),
+        approval_id: "app-2".into(),
     };
     run.set_submit(Ok(RunReply::Unknown {
         run_id: Some("run-u".into()),
@@ -2776,14 +2882,34 @@ fn submit_git_approval_expiry_block_replay_and_unknown() {
         request_id: "sub-unknown-2".into(),
         plan_id: plan2.id.clone(),
         expected_revision: 1,
+        approval_id: "app-2".into(),
+    };
+    assert!(matches!(
+        domain.submit_git(&retry, &run),
+        Err(Failure::Conflict(_))
+    ));
+    assert_eq!(run.submits(), 2);
+    // B4：已派发计划/批准换新 requestId 也不得二次派发。
+    let retry_dispatched = SubmitGit {
+        request_id: "sub-retry-dispatched".into(),
+        plan_id: plan.id.clone(),
+        expected_revision: 1,
+        approval_id: "app-3".into(),
+    };
+    assert!(matches!(
+        domain.submit_git(&retry_dispatched, &run),
+        Err(Failure::Conflict(_))
+    ));
+    let reuse_approval = SubmitGit {
+        request_id: "sub-reuse-approval".into(),
+        plan_id: make_plan().id,
+        expected_revision: 1,
         approval_id: "app-1".into(),
     };
-    match domain.submit_git(&retry, &run).unwrap() {
-        SubmitOutcome::Blocked { reasons } => {
-            assert!(reasons.contains(&"open_attempt".to_string()))
-        }
-        other => panic!("unexpected {other:?}"),
-    }
+    assert!(matches!(
+        domain.submit_git(&reuse_approval, &run),
+        Err(Failure::Conflict(_))
+    ));
     assert_eq!(run.submits(), 2);
     // 执行域明确拒绝视为未发出，释放请求号且零重试。
     let plan3 = make_plan();
@@ -2791,7 +2917,7 @@ fn submit_git_approval_expiry_block_replay_and_unknown() {
         request_id: "sub-rej".into(),
         plan_id: plan3.id.clone(),
         expected_revision: 1,
-        approval_id: "app-1".into(),
+        approval_id: "app-3".into(),
     };
     run.set_submit(Ok(RunReply::Rejected("缺口".into())));
     assert!(matches!(
@@ -2804,7 +2930,8 @@ fn submit_git_approval_expiry_block_replay_and_unknown() {
 #[test]
 fn atomic_rejections_leave_zero_partial_writes() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -2911,7 +3038,8 @@ fn atomic_rejections_leave_zero_partial_writes() {
 #[test]
 fn events_are_minimal_and_ordered() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(
         &db,
         "reg-1",
@@ -2984,7 +3112,8 @@ fn f3_lookup_and_facts_persist_across_reopen() {
             "reg-1",
             snapshot("sel-1", "obj-1", "C", Some("甲😀乙")),
         );
-        let domain = MaterialsDomain::new(&db);
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&db, "local", &access);
         let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
         let mock = SourceMock::new();
         let location = inspect_plain(&db, &scope, &mock, &out.source.id, 1, "persist-key");
@@ -2993,7 +3122,8 @@ fn f3_lookup_and_facts_persist_across_reopen() {
     };
     let db = Connection::open(&path).unwrap();
     init(&db).unwrap();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
     // 重开后同标识同参直接返回已登记位置，不再调用外部端口。
     let fresh_mock = SourceMock::new();
@@ -3027,7 +3157,8 @@ fn f3_lookup_and_facts_persist_across_reopen() {
 #[test]
 fn observe_source_state_transitions_and_revocation_boundary() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let reg = register_one(&db, "reg-1", snapshot("sel-1", "obj-1", "C", Some("正文")));
     let unavailable = domain
         .observe_source_state(&reg.source.id, 1, STATE_UNAVAILABLE)
@@ -3089,7 +3220,8 @@ fn observe_source_state_transitions_and_revocation_boundary() {
 #[test]
 fn submit_create_and_blocked_preview_flow() {
     let db = open_db();
-    let domain = MaterialsDomain::new(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
     let (scope, _source_mock, _source_id, location) = setup_git(&db);
     let git_mock = GitMock::new();
     git_mock.set_observation(git_observation("sha-d", "sha-d", "tree-d"));
@@ -3173,4 +3305,941 @@ fn submit_create_and_blocked_preview_flow() {
         other => panic!("unexpected {other:?}"),
     }
     assert_eq!(run.submits(), 1);
+}
+
+#[test]
+fn b1_external_read_replay_rechecks_permissions_state_and_scope() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(
+        &db,
+        "reg-b1",
+        snapshot("sel-b1", "obj-b1", "C", Some("甲😀乙")),
+    );
+    let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
+    let source_mock = SourceMock::new();
+    let location = inspect_plain(&db, &scope, &source_mock, &reg.source.id, 1, "loc-b1");
+    assert_eq!(source_mock.inspect_calls(), 1);
+    let ref_view = domain
+        .select_reference(&SelectReference {
+            request_id: "sel-b1-ref".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap();
+    let read_req = ReadMaterial {
+        location_id: location.id.clone(),
+        location_revision: 1,
+        reference_id: ref_view.reference.id.clone(),
+        expected_revision: 1,
+    };
+    let source_read = SourceMock::new();
+    source_read.set_read(ReadReply {
+        text: "😀".into(),
+        content_id: "C".into(),
+    });
+    match domain
+        .read_material("read-b1", &read_req, &scope, Some(&source_read))
+        .unwrap()
+    {
+        ReadOutcome::Content(content) => assert_eq!(content.text, "😀"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(source_read.read_calls(), 1);
+
+    // B1：范围拒绝后同键重放不得返回旧正文，零新外调；权限恢复后按
+    // 已登记结果回放（零外调），行为显式记录。
+    scope.set(ScopeVerdict::Denied);
+    assert!(matches!(
+        domain.read_material("read-b1", &read_req, &scope, Some(&source_read)),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source_read.read_calls(), 1);
+    scope.set(ScopeVerdict::Granted { revision: 1 });
+    match domain
+        .read_material("read-b1", &read_req, &scope, Some(&source_read))
+        .unwrap()
+    {
+        ReadOutcome::Content(content) => assert_eq!(content.text, "😀"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(source_read.read_calls(), 1);
+
+    // B3：权限端口失效后同键重放拒绝且不返回旧内容。
+    access.set_verdict(AccessVerdict::Denied);
+    assert!(matches!(
+        domain.read_material("read-b1", &read_req, &scope, Some(&source_read)),
+        Err(Failure::Denied)
+    ));
+    access.clear_verdict();
+
+    // B1：引用移除后同键重放拒绝旧 Content；移除重放本身在撤权后也拒绝。
+    let rm = RemoveReference {
+        request_id: "rm-b1".into(),
+        reference_id: ref_view.reference.id.clone(),
+        expected_revision: 1,
+    };
+    domain.remove_reference(&rm).unwrap();
+    assert!(matches!(
+        domain.read_material("read-b1", &read_req, &scope, Some(&source_read)),
+        Err(Failure::Stale(_))
+    ));
+    assert_eq!(source_read.read_calls(), 1);
+
+    // B2/B6：撤回后同键 ReadMaterial/InspectLocation/RemoveReference 重放拒绝，
+    // 台账旧结果被清除且不再返回位置/正文。
+    let revoked = domain
+        .revoke_source(&RevokeSource {
+            request_id: "rv-b1".into(),
+            source_id: reg.source.id.clone(),
+            expected_revision: 1,
+        })
+        .unwrap();
+    assert!(!revoked.pending_cleanup.iter().any(|_| true));
+    assert!(revoked.cache_cleared >= 2);
+    match domain
+        .read_material("read-b1", &read_req, &scope, Some(&source_read))
+        .unwrap()
+    {
+        ReadOutcome::Revoked(_) => {}
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(source_read.read_calls(), 1);
+    assert!(matches!(
+        domain.remove_reference(&rm),
+        Err(Failure::Revoked)
+    ));
+    assert!(matches!(
+        domain.inspect_location(
+            "loc-b1",
+            &InspectLocation {
+                source_id: reg.source.id.clone(),
+                source_revision: 1,
+                candidate_id: "dir-1".into(),
+                scope_id: "scope-1".into(),
+                project_id: None,
+                harness_id: None,
+            },
+            &scope,
+            Some(&source_mock),
+            None
+        ),
+        Err(Failure::Revoked)
+    ));
+    assert_eq!(source_mock.inspect_calls(), 1);
+    let lingering: i64 = db
+        .query_row(
+            "SELECT count(*) FROM files_lookups
+             WHERE source_id=?1 AND result IS NOT NULL",
+            [&reg.source.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(lingering, 0);
+    let any_old_payload: i64 = db
+        .query_row(
+            "SELECT count(*) FROM files_lookups
+             WHERE result LIKE '%甲😀乙%' OR result LIKE '%/work/root%'
+                OR result LIKE '%😀%' OR result LIKE '%location-%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(any_old_payload, 0);
+
+    // M3：读取途中范围失效丢弃在途内容，并缓存拒绝；后续零外调。
+    let reg4 = register_one(
+        &db,
+        "reg-b1-m3",
+        snapshot("sel-b1-m3", "obj-b1-m3", "C4", Some("甲😀乙")),
+    );
+    let loc4 = inspect_plain(&db, &scope, &source_mock, &reg4.source.id, 1, "loc-b1-m3");
+    let ref4 = domain
+        .select_reference(&SelectReference {
+            request_id: "sel-b1-m3".into(),
+            material_id: reg4.material.id.clone(),
+            version_id: reg4.version.id.clone(),
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap();
+    let read4 = ReadMaterial {
+        location_id: loc4.id.clone(),
+        location_revision: 1,
+        reference_id: ref4.reference.id.clone(),
+        expected_revision: 1,
+    };
+    let source4 = SourceMock::new();
+    source4.set_read(ReadReply {
+        text: "😀".into(),
+        content_id: "C4".into(),
+    });
+    let scope4 = scope.clone();
+    source4.set_on_read(Rc::new(move || scope4.set(ScopeVerdict::Denied)));
+    assert!(matches!(
+        domain.read_material("read-b1-m3", &read4, &scope, Some(&source4)),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source4.read_calls(), 1);
+    assert!(matches!(
+        domain.read_material("read-b1-m3", &read4, &scope, Some(&source4)),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source4.read_calls(), 1);
+    scope.set(ScopeVerdict::Granted { revision: 1 });
+    assert!(matches!(
+        domain.read_material("read-b1-m3", &read4, &scope, Some(&source4)),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source4.read_calls(), 1);
+
+    // M7：RegisterMaterial 同号重放在撤权后拒绝，不返回旧登记。
+    let reg5 = register_one(
+        &db,
+        "reg-b1-m7",
+        snapshot("sel-b1-m7", "obj-b1-m7", "C5", Some("正文")),
+    );
+    domain
+        .revoke_source(&RevokeSource {
+            request_id: "rv-b1-m7".into(),
+            source_id: reg5.source.id.clone(),
+            expected_revision: 1,
+        })
+        .unwrap();
+    let selections = Selections::new(vec![snapshot("sel-b1-m7", "obj-b1-m7", "C5", Some("正文"))]);
+    assert!(matches!(
+        domain.register_material(
+            &RegisterMaterial {
+                request_id: "reg-b1-m7".into(),
+                selection_id: "sel-b1-m7".into(),
+                source_id: None,
+                expected_revision: None,
+            },
+            &selections
+        ),
+        Err(Failure::Revoked)
+    ));
+}
+
+#[test]
+fn b1_inspect_git_replay_rechecks_state_and_revoke_clears_lookups() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let (scope, _source_mock, source_id, location) = setup_git(&db);
+    let git_mock = GitMock::new();
+    git_mock.set_observation(git_observation("sha-d", "sha-d", "tree-d"));
+    let req = InspectGit {
+        location_id: location.id.clone(),
+        location_revision: 1,
+        scope_id: "scope-1".into(),
+        compare_ids: None,
+        run_id: None,
+    };
+    let first = domain
+        .inspect_git("git-b1", &req, &scope, Some(&git_mock), None)
+        .unwrap();
+    assert!(matches!(first, InspectOutcome::Observed(_)));
+    assert_eq!(git_mock.calls(), 1);
+    // 同一观察无变化：不升仓库修订、不发事件；同键重放零外调。
+    let events_before = count_events(&db);
+    let same = domain
+        .inspect_git("git-b1b", &req, &scope, Some(&git_mock), None)
+        .unwrap();
+    match (&first, &same) {
+        (InspectOutcome::Observed(a), InspectOutcome::Observed(b)) => {
+            assert_eq!(a.repository.revision, b.repository.revision);
+            assert_eq!(a.worktree.revision, b.worktree.revision);
+        }
+        _ => panic!("unexpected"),
+    }
+    assert_eq!(git_mock.calls(), 2);
+    assert_eq!(count_events(&db), events_before);
+    let replay = domain
+        .inspect_git("git-b1", &req, &scope, Some(&git_mock), None)
+        .unwrap();
+    assert_eq!(replay, first);
+    assert_eq!(git_mock.calls(), 2);
+    // 事件最小信封：不包含 null runId 键。
+    let events = domain.events().unwrap();
+    let git_event = events
+        .iter()
+        .rev()
+        .find(|e| e.kind == "GitObserved")
+        .unwrap();
+    let payload = git_event.payload.as_object().unwrap();
+    assert!(!payload.contains_key("runId"));
+    assert!(payload.contains_key("worktreeId"));
+
+    // 撤权后同键 InspectGit 拒绝且零外调；ReadGit/PreviewGit 也停止。
+    domain
+        .revoke_source(&RevokeSource {
+            request_id: "rv-b1-git".into(),
+            source_id: source_id.clone(),
+            expected_revision: 1,
+        })
+        .unwrap();
+    assert!(matches!(
+        domain.inspect_git("git-b1", &req, &scope, Some(&git_mock), None),
+        Err(Failure::Revoked)
+    ));
+    assert_eq!(git_mock.calls(), 2);
+    assert!(matches!(
+        domain.read_git(&ReadGit {
+            repository_id: "repo-1".into(),
+            worktree_id: Some("wt-1".into()),
+        }),
+        Err(Failure::Revoked)
+    ));
+    assert!(matches!(
+        domain.preview_git(&PreviewGit {
+            operation: "remove".into(),
+            repository_id: "repo-1".into(),
+            target_id: "wt-1".into(),
+            scope_id: "scope-1".into(),
+            base_id: None,
+            branch_id: None,
+            remote_id: None,
+        }),
+        Err(Failure::Revoked)
+    ));
+    let lookups: Vec<Option<String>> = {
+        let mut stmt = db
+            .prepare("SELECT result FROM files_lookups WHERE source_id=?1")
+            .unwrap();
+        let rows = stmt
+            .query_map([&source_id], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        rows
+    };
+    assert!(lookups.iter().all(|row| row.is_none()));
+    let leaked: i64 = db
+        .query_row(
+            "SELECT count(*) FROM files_lookups
+             WHERE result LIKE '%staged.txt%' OR result LIKE '%design%'
+                OR result LIKE '%wt-1%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+}
+
+#[test]
+fn b3_cross_subject_and_account_isolation() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(
+        &db,
+        "reg-b3",
+        snapshot("sel-b3", "obj-b3", "C", Some("甲😀乙")),
+    );
+    let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
+    let source_mock = SourceMock::new();
+    let location = inspect_plain(&db, &scope, &source_mock, &reg.source.id, 1, "loc-b3");
+    let ref_view = domain
+        .select_reference(&SelectReference {
+            request_id: "sel-b3-ref".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap();
+    let read_req = ReadMaterial {
+        location_id: location.id.clone(),
+        location_revision: 1,
+        reference_id: ref_view.reference.id.clone(),
+        expected_revision: 1,
+    };
+    let source_read = SourceMock::new();
+    source_read.set_read(ReadReply {
+        text: "😀".into(),
+        content_id: "C".into(),
+    });
+    domain
+        .read_material("read-b3", &read_req, &scope, Some(&source_read))
+        .unwrap();
+    assert_eq!(source_read.read_calls(), 1);
+
+    let user2_access = TestAccess::allow_all();
+    let user2 = MaterialsDomain::with_access(&db, "user-2", &user2_access);
+    let counts = |db: &Connection| -> (i64, i64, i64, i64) {
+        db.query_row(
+            "SELECT (SELECT count(*) FROM files_sources),(SELECT count(*) FROM files_materials),
+                    (SELECT count(*) FROM files_references),(SELECT count(*) FROM files_events)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap()
+    };
+    let before = counts(&db);
+
+    // 跨主体同 requestId 冲突，不返回他人结果，也不写新事实。
+    let selections = Selections::new(vec![snapshot("sel-b3", "obj-b3", "C", Some("甲😀乙"))]);
+    assert!(matches!(
+        user2.register_material(
+            &RegisterMaterial {
+                request_id: "reg-b3".into(),
+                selection_id: "sel-b3".into(),
+                source_id: None,
+                expected_revision: None,
+            },
+            &selections
+        ),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.register_material(
+            &RegisterMaterial {
+                request_id: "u2-reg".into(),
+                selection_id: "sel-b3".into(),
+                source_id: Some(reg.source.id.clone()),
+                expected_revision: Some(1),
+            },
+            &selections
+        ),
+        Err(Failure::Denied)
+    ));
+    assert!(matches!(
+        user2.select_reference(&SelectReference {
+            request_id: "sel-b3-ref".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: None,
+            end: None,
+        }),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.select_reference(&SelectReference {
+            request_id: "u2-sel".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: None,
+            end: None,
+        }),
+        Err(Failure::Denied)
+    ));
+    assert!(matches!(
+        user2.read_material("read-b3", &read_req, &scope, Some(&source_read)),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.read_material("u2-read", &read_req, &scope, Some(&source_read)),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source_read.read_calls(), 1);
+    assert!(matches!(
+        user2.inspect_location(
+            "loc-b3",
+            &InspectLocation {
+                source_id: reg.source.id.clone(),
+                source_revision: 1,
+                candidate_id: "dir-1".into(),
+                scope_id: "scope-1".into(),
+                project_id: None,
+                harness_id: None,
+            },
+            &scope,
+            Some(&source_mock),
+            None
+        ),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.inspect_location(
+            "u2-loc",
+            &InspectLocation {
+                source_id: reg.source.id.clone(),
+                source_revision: 1,
+                candidate_id: "dir-1".into(),
+                scope_id: "scope-1".into(),
+                project_id: None,
+                harness_id: None,
+            },
+            &scope,
+            Some(&source_mock),
+            None
+        ),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(source_mock.inspect_calls(), 1);
+    // 移除与披露：跨主体拒绝；同号冲突。
+    assert!(matches!(
+        user2.remove_reference(&RemoveReference {
+            request_id: "u2-rm".into(),
+            reference_id: ref_view.reference.id.clone(),
+            expected_revision: 1,
+        }),
+        Err(Failure::Denied)
+    ));
+    let disclose_port = DiscloseMock::new(
+        DiscloseVerdict::Approved,
+        Ok(DiscloseReply::Delivered {
+            receipt: "rcpt-b3".into(),
+        }),
+    );
+    let disclose_req = DiscloseReference {
+        request_id: "disc-b3".into(),
+        reference_id: ref_view.reference.id.clone(),
+        expected_revision: 1,
+        destination_id: "dest-b3".into(),
+        purpose_id: "purpose-b3".into(),
+        run_id: None,
+    };
+    domain
+        .disclose_reference(&disclose_req, &disclose_port)
+        .unwrap();
+    assert_eq!(disclose_port.calls(), 1);
+    assert!(matches!(
+        user2.disclose_reference(&disclose_req, &disclose_port),
+        Err(Failure::Conflict(_))
+    ));
+    let mut u2_disclose = disclose_req.clone();
+    u2_disclose.request_id = "u2-disc".into();
+    assert!(matches!(
+        user2.disclose_reference(&u2_disclose, &disclose_port),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(disclose_port.calls(), 1);
+    // 同一 actor 换账户身份（profile/account）时同号冲突。
+    let other_account = TestAccess::allow_all();
+    other_account.set_account("acct-other");
+    let same_actor_other_account = MaterialsDomain::with_access(&db, "local", &other_account);
+    assert!(matches!(
+        same_actor_other_account.register_material(
+            &RegisterMaterial {
+                request_id: "reg-b3".into(),
+                selection_id: "sel-b3".into(),
+                source_id: None,
+                expected_revision: None,
+            },
+            &selections
+        ),
+        Err(Failure::Conflict(_))
+    ));
+    assert_eq!(counts(&db), before);
+
+    // 撤回来源：跨主体同号冲突、换号无权拒绝。
+    domain
+        .revoke_source(&RevokeSource {
+            request_id: "rv-b3".into(),
+            source_id: reg.source.id.clone(),
+            expected_revision: 1,
+        })
+        .unwrap();
+    assert!(matches!(
+        user2.revoke_source(&RevokeSource {
+            request_id: "rv-b3".into(),
+            source_id: reg.source.id.clone(),
+            expected_revision: 1,
+        }),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.revoke_source(&RevokeSource {
+            request_id: "u2-rv".into(),
+            source_id: reg.source.id.clone(),
+            expected_revision: 2,
+        }),
+        Err(Failure::Denied)
+    ));
+}
+
+#[test]
+fn b3_cross_subject_git_actions_denied() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let (scope, _source_mock, _source_id, location) = setup_git(&db);
+    let git_mock = GitMock::new();
+    git_mock.set_observation(git_observation("sha-d", "sha-d", "tree-d"));
+    let req = InspectGit {
+        location_id: location.id.clone(),
+        location_revision: 1,
+        scope_id: "scope-1".into(),
+        compare_ids: None,
+        run_id: None,
+    };
+    domain
+        .inspect_git("git-b3", &req, &scope, Some(&git_mock), None)
+        .unwrap();
+    let plan = preview(
+        &domain,
+        PreviewGit {
+            operation: "remove".into(),
+            repository_id: "repo-1".into(),
+            target_id: "wt-1".into(),
+            scope_id: "scope-1".into(),
+            base_id: None,
+            branch_id: None,
+            remote_id: None,
+        },
+    );
+    let user2_access = TestAccess::allow_all();
+    let user2 = MaterialsDomain::with_access(&db, "user-2", &user2_access);
+    assert!(matches!(
+        user2.inspect_git("git-b3", &req, &scope, Some(&git_mock), None),
+        Err(Failure::Conflict(_))
+    ));
+    assert!(matches!(
+        user2.inspect_git("u2-git", &req, &scope, Some(&git_mock), None),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(git_mock.calls(), 1);
+    assert!(matches!(
+        user2.read_git(&ReadGit {
+            repository_id: "repo-1".into(),
+            worktree_id: None,
+        }),
+        Err(Failure::Denied)
+    ));
+    assert!(matches!(
+        user2.preview_git(&PreviewGit {
+            operation: "remove".into(),
+            repository_id: "repo-1".into(),
+            target_id: "wt-1".into(),
+            scope_id: "scope-1".into(),
+            base_id: None,
+            branch_id: None,
+            remote_id: None,
+        }),
+        Err(Failure::Denied)
+    ));
+    let run = RunMock::new();
+    assert!(matches!(
+        user2.submit_git(
+            &SubmitGit {
+                request_id: "u2-sub".into(),
+                plan_id: plan.id,
+                expected_revision: 1,
+                approval_id: "u2-app".into(),
+            },
+            &run
+        ),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(run.submits(), 0);
+}
+
+#[test]
+fn b5_browse_rejects_cross_source_versions() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg1 = register_one(
+        &db,
+        "reg-b5-1",
+        snapshot("sel-b5-1", "obj-b5-1", "C1", Some("甲乙")),
+    );
+    let mut s2 = snapshot("sel-b5-2", "obj-b5-2", "C2", Some("丙丁"));
+    s2.origin_id = "origin-2".into();
+    s2.root_id = "root-2".into();
+    s2.account_id = "account-2".into();
+    let reg2 = register_one(&db, "reg-b5-2", s2);
+    assert_ne!(reg1.source.id, reg2.source.id);
+    assert!(matches!(
+        domain.browse_materials(&BrowseMaterials {
+            source_id: reg1.source.id.clone(),
+            material_id: None,
+            version_ids: Some(vec![reg1.version.id.clone(), reg2.version.id.clone()]),
+        }),
+        Err(Failure::Denied)
+    ));
+    // 同来源正确 diff 仍可用。
+    let view = domain
+        .browse_materials(&BrowseMaterials {
+            source_id: reg1.source.id,
+            material_id: Some(reg1.material.id),
+            version_ids: Some(vec![reg1.version.id]),
+        })
+        .unwrap();
+    assert!(view.diff.is_none());
+}
+
+#[test]
+fn b2_revoke_clears_lookups_lists_unknown_and_survives_reopen() {
+    let dir = std::env::temp_dir().join(format!(
+        "work-materials-r2-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("core.sqlite");
+    let source_id;
+    let location_id;
+    {
+        let db = Connection::open(&path).unwrap();
+        init(&db).unwrap();
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&db, "local", &access);
+        let reg = register_one(
+            &db,
+            "reg-b2",
+            snapshot("sel-b2", "obj-b2", "C2", Some("甲😀乙")),
+        );
+        source_id = reg.source.id.clone();
+        location_id = inspect_plain(
+            &db,
+            &TestScope::granted("host-1", "root-1", Some("dir-1")),
+            &SourceMock::new(),
+            &source_id,
+            1,
+            "loc-b2",
+        )
+        .id;
+        let _ = location_id;
+        let ref_view = domain
+            .select_reference(&SelectReference {
+                request_id: "sel-b2".into(),
+                material_id: reg.material.id.clone(),
+                version_id: reg.version.id.clone(),
+                expected_revision: 1,
+                start: None,
+                end: None,
+            })
+            .unwrap();
+        // 披露结果未知：进入 retained 待处理说明。
+        let unknown_port = DiscloseMock::new(DiscloseVerdict::Approved, Ok(DiscloseReply::Unknown));
+        assert!(matches!(
+            domain.disclose_reference(
+                &DiscloseReference {
+                    request_id: "disc-b2-unknown".into(),
+                    reference_id: ref_view.reference.id.clone(),
+                    expected_revision: 1,
+                    destination_id: "dest-unknown".into(),
+                    purpose_id: "purpose-b2".into(),
+                    run_id: None,
+                },
+                &unknown_port
+            ),
+            Err(Failure::Unknown)
+        ));
+        let revoked = domain
+            .revoke_source(&RevokeSource {
+                request_id: "rv-b2".into(),
+                source_id: source_id.clone(),
+                expected_revision: 1,
+            })
+            .unwrap();
+        assert!(revoked.retained.iter().any(|r| r.contains("dest-unknown")));
+        assert!(revoked.pending_cleanup.is_empty());
+        let source_lookups: i64 = db
+            .query_row(
+                "SELECT count(*) FROM files_lookups WHERE source_id=?1 AND result IS NOT NULL",
+                [&source_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(source_lookups, 0);
+    }
+    let db = Connection::open(&path).unwrap();
+    init(&db).unwrap();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
+    let fresh = SourceMock::new();
+    assert!(matches!(
+        domain.inspect_location(
+            "loc-b2",
+            &InspectLocation {
+                source_id: source_id.clone(),
+                source_revision: 1,
+                candidate_id: "dir-1".into(),
+                scope_id: "scope-1".into(),
+                project_id: None,
+                harness_id: None,
+            },
+            &scope,
+            Some(&fresh),
+            None
+        ),
+        Err(Failure::Revoked)
+    ));
+    assert_eq!(fresh.inspect_calls(), 0);
+    let leaked: i64 = db
+        .query_row(
+            "SELECT count(*) FROM files_lookups
+             WHERE result LIKE '%😀%' OR result LIKE '%/work/root%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+    drop(db);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+struct DefaultDisclose {
+    calls: Cell<usize>,
+}
+impl DisclosePort for DefaultDisclose {
+    fn deliver(&self, _req: &DiscloseRequest) -> PortResult<DiscloseReply> {
+        self.calls.set(self.calls.get() + 1);
+        Ok(DiscloseReply::Delivered {
+            receipt: "default".into(),
+        })
+    }
+}
+
+struct DefaultRun {
+    submits: Cell<usize>,
+}
+impl GitRunPort for DefaultRun {
+    fn submit(
+        &self,
+        _actor: &str,
+        _plan: &GitPlan,
+        _approval_id: &str,
+        _request_id: &str,
+    ) -> PortResult<RunReply> {
+        self.submits.set(self.submits.get() + 1);
+        Ok(RunReply::Dispatched {
+            run_id: "default".into(),
+            receipt: None,
+        })
+    }
+    fn reconcile(&self, _actor: &str, _run_id: &str) -> PortResult<RunReply> {
+        Ok(RunReply::Unknown { run_id: None })
+    }
+}
+
+#[test]
+fn m1_m2_default_authorizers_and_access_deny_all() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(
+        &db,
+        "reg-m12",
+        snapshot("sel-m12", "obj-m12", "C", Some("甲😀乙")),
+    );
+    let ref_view = domain
+        .select_reference(&SelectReference {
+            request_id: "sel-m12".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap();
+    // M1：DisclosePort 默认 authorize 拒绝，零交还。
+    let default_disclose = DefaultDisclose {
+        calls: Cell::new(0),
+    };
+    assert!(matches!(
+        domain.disclose_reference(
+            &DiscloseReference {
+                request_id: "disc-m1".into(),
+                reference_id: ref_view.reference.id.clone(),
+                expected_revision: 1,
+                destination_id: "dest".into(),
+                purpose_id: "purpose".into(),
+                run_id: None,
+            },
+            &default_disclose
+        ),
+        Err(Failure::Denied)
+    ));
+    assert_eq!(default_disclose.calls.get(), 0);
+    // 未显式注入 AccessPort 的默认拒绝：所有动作拒绝且零写入。
+    let deny_domain = MaterialsDomain::new(&db);
+    assert!(matches!(
+        deny_domain.browse_materials(&BrowseMaterials {
+            source_id: reg.source.id.clone(),
+            material_id: None,
+            version_ids: None,
+        }),
+        Err(Failure::Denied)
+    ));
+    assert!(matches!(
+        deny_domain.select_reference(&SelectReference {
+            request_id: "sel-deny".into(),
+            material_id: reg.material.id.clone(),
+            version_id: reg.version.id.clone(),
+            expected_revision: 1,
+            start: None,
+            end: None,
+        }),
+        Err(Failure::Denied)
+    ));
+    let refs_after: i64 = db
+        .query_row("SELECT count(*) FROM files_references", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(refs_after, 1);
+    drop(domain);
+    drop(deny_domain);
+
+    // M2：GitRunPort 默认 authorize 返回 NeedsApproval，零派发。
+    let db2 = open_db();
+    let access2 = TestAccess::allow_all();
+    let domain2 = MaterialsDomain::with_access(&db2, "local", &access2);
+    let (scope, _source_mock, _source_id, location) = setup_git(&db2);
+    let git_mock = GitMock::new();
+    git_mock.set_observation(git_observation("sha-d", "sha-d", "tree-d"));
+    domain2
+        .inspect_git(
+            "seed-m2",
+            &InspectGit {
+                location_id: location.id,
+                location_revision: 1,
+                scope_id: "scope-1".into(),
+                compare_ids: None,
+                run_id: None,
+            },
+            &scope,
+            Some(&git_mock),
+            None,
+        )
+        .unwrap();
+    let plan = preview(
+        &domain2,
+        PreviewGit {
+            operation: "remove".into(),
+            repository_id: "repo-1".into(),
+            target_id: "wt-1".into(),
+            scope_id: "scope-1".into(),
+            base_id: None,
+            branch_id: None,
+            remote_id: None,
+        },
+    );
+    let default_run = DefaultRun {
+        submits: Cell::new(0),
+    };
+    assert_eq!(
+        domain2
+            .submit_git(
+                &SubmitGit {
+                    request_id: "sub-m2".into(),
+                    plan_id: plan.id,
+                    expected_revision: 1,
+                    approval_id: "app-m2".into(),
+                },
+                &default_run
+            )
+            .unwrap(),
+        SubmitOutcome::NeedsApproval
+    );
+    assert_eq!(default_run.submits.get(), 0);
+    let runs: i64 = db2
+        .query_row("SELECT count(*) FROM files_runs", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(runs, 0);
 }

@@ -12,12 +12,12 @@ CREATE TABLE IF NOT EXISTS files_meta(
     value INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS files_requests(
+    request_id TEXT PRIMARY KEY,
     actor TEXT NOT NULL,
-    request_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
     action TEXT NOT NULL,
     frozen TEXT NOT NULL,
-    result TEXT NOT NULL,
-    PRIMARY KEY(actor, request_id)
+    result TEXT NOT NULL
 );
 -- F3 适配（contracts gaps files-request-id）：InspectLocation、ReadMaterial、
 -- InspectGit 是 external_read 却无 requestId。调用方传入的去重标识登记在
@@ -25,13 +25,14 @@ CREATE TABLE IF NOT EXISTS files_requests(
 -- （崩溃或中断），重放按未知处理，需新标识主动核对。external 记录是否发生
 -- 过真实外部读取（拒绝路径严格为 0）。
 CREATE TABLE IF NOT EXISTS files_lookups(
+    request_key TEXT PRIMARY KEY,
     actor TEXT NOT NULL,
-    request_key TEXT NOT NULL,
+    account_id TEXT NOT NULL,
     action TEXT NOT NULL,
     frozen TEXT NOT NULL,
     result TEXT,
     external INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY(actor, request_key)
+    source_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS files_sources(
     id TEXT PRIMARY KEY,
@@ -41,7 +42,9 @@ CREATE TABLE IF NOT EXISTS files_sources(
     root_id TEXT NOT NULL,
     host_id TEXT,
     state TEXT NOT NULL,
-    checked_at TEXT NOT NULL
+    checked_at TEXT NOT NULL,
+    owner_actor TEXT NOT NULL,
+    owner_account TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS files_materials(
     id TEXT PRIMARY KEY,
@@ -101,7 +104,10 @@ CREATE TABLE IF NOT EXISTS files_repositories(
     id TEXT PRIMARY KEY,
     host_id TEXT NOT NULL,
     root_id TEXT NOT NULL,
-    revision INTEGER NOT NULL
+    revision INTEGER NOT NULL,
+    owner_actor TEXT NOT NULL,
+    owner_account TEXT NOT NULL,
+    source_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS files_worktrees(
     id TEXT PRIMARY KEY,
@@ -154,6 +160,8 @@ CREATE TABLE IF NOT EXISTS files_runs(
     plan_id TEXT NOT NULL,
     approval_id TEXT NOT NULL,
     request_id TEXT NOT NULL DEFAULT '',
+    actor TEXT NOT NULL DEFAULT '',
+    account_id TEXT NOT NULL DEFAULT '',
     run_id TEXT,
     state TEXT NOT NULL,
     receipt TEXT,

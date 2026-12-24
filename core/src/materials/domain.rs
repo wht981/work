@@ -48,10 +48,52 @@ fn check_revision(value: i64, field: &str) -> PortResult<()> {
 
 // ---- 窄端口 ----------------------------------------------------------
 
+/// 当前调用主体（核实的)权限核对端口。每个 contract 动作按其权限
+/// （read/write/external_read/disclose/execute）先经本端口授权；缺省拒绝。
+/// 权限事实归 #70（授权）与 #67/#69，接线项登记在 README 与任务记录。
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessRequest {
+    pub actor: String,
+    pub action: String,
+    pub permission: String,
+    pub source_id: Option<String>,
+    pub scope_id: Option<String>,
+    pub object_id: Option<String>,
+    pub destination_id: Option<String>,
+    pub purpose_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AccessVerdict {
+    /// 已授权，附当前主体账户/档案身份与授权修订；去重台账按
+    /// actor + account 隔离，跨主体同 requestId/request_key 视为冲突。
+    Granted {
+        account_id: String,
+        revision: i64,
+    },
+    Denied,
+    Expired,
+    Revoked,
+    Unknown,
+}
+
+pub trait AccessPort {
+    fn authorize(&self, request: &AccessRequest) -> AccessVerdict;
+}
+
+/// 缺省权限端口：一律拒绝，任何动作零写入零外调。
+pub struct DenyAllAccess;
+impl AccessPort for DenyAllAccess {
+    fn authorize(&self, _request: &AccessRequest) -> AccessVerdict {
+        AccessVerdict::Denied
+    }
+}
+
 /// 授权范围核对：打开/绑定 Project 或选择工作位置绝不自动授予目录访问，
 /// 每次外部读取前逐项核对。权限事实归 #70，#74 接线。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScopeQuery {
+    pub actor: String,
     pub scope_id: String,
     pub host_id: String,
     pub root_id: String,
@@ -84,10 +126,13 @@ impl ScopeAccessPort for DenyAllScope {
     }
 }
 
+static DENY_ALL_ACCESS: DenyAllAccess = DenyAllAccess;
+
 /// 外部文件/目录只读端口。实现方负责真实主机解析；核心在调用前后
 /// 各自核对范围与版本。测试只用合成替身，禁止读真实目录。
 #[derive(Clone, Debug, PartialEq)]
 pub struct InspectRequest {
+    pub actor: String,
     pub host_id: String,
     pub root_id: String,
     pub candidate_id: String,
@@ -124,6 +169,7 @@ pub enum InspectReply {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadRequest {
+    pub actor: String,
     pub host_id: String,
     pub root_id: String,
     pub directory_id: String,
@@ -151,6 +197,7 @@ pub trait SourceReadPort {
 /// 依赖检出身份的动作返回 unsupported，不伪造 Git 信息。
 #[derive(Clone, Debug, PartialEq)]
 pub struct GitObserveRequest {
+    pub actor: String,
     pub location_id: String,
     pub directory_id: String,
     pub scope_id: String,
@@ -235,17 +282,24 @@ pub enum ApprovalVerdict {
 
 pub trait GitRunPort {
     /// 执行前核对独立批准记录。默认无法核实（不派发）。
-    fn authorize(&self, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
+    fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
         ApprovalVerdict::NeedsApproval
     }
-    fn submit(&self, plan: &GitPlan, approval_id: &str, request_id: &str) -> PortResult<RunReply>;
-    fn reconcile(&self, run_id: &str) -> PortResult<RunReply>;
+    fn submit(
+        &self,
+        actor: &str,
+        plan: &GitPlan,
+        approval_id: &str,
+        request_id: &str,
+    ) -> PortResult<RunReply>;
+    fn reconcile(&self, actor: &str, run_id: &str) -> PortResult<RunReply>;
 }
 
 /// 披露端口：只把预览内的片段交还指定目的地。run_id 存在时表示
 /// 交还原工具，委托方按 ReturnToolResult 只转交一次（E 域语义）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiscloseRequest {
+    pub actor: String,
     pub reference_id: String,
     pub destination_id: String,
     pub purpose_id: String,
@@ -287,13 +341,13 @@ pub trait DisclosePort {
 /// 手选快照登记处（04 域，#74 接线）。selectionId 只解析核心已接收的
 /// 范围和快照，不接受界面自报的路径或可信身份。
 pub trait SelectionPort {
-    fn resolve(&self, selection_id: &str) -> Option<SelectionSnapshot>;
+    fn resolve(&self, actor: &str, selection_id: &str) -> Option<SelectionSnapshot>;
 }
 
 /// 缺省选择登记处：一律无快照（拒绝，零副作用）。
 pub struct NoSelections;
 impl SelectionPort for NoSelections {
-    fn resolve(&self, _selection_id: &str) -> Option<SelectionSnapshot> {
+    fn resolve(&self, _actor: &str, _selection_id: &str) -> Option<SelectionSnapshot> {
         None
     }
 }
@@ -315,7 +369,7 @@ pub enum ProjectVerdict {
 }
 
 pub trait ProjectFactPort {
-    fn check_source(&self, project_id: &str, source_id: &str) -> ProjectVerdict;
+    fn check_source(&self, actor: &str, project_id: &str, source_id: &str) -> ProjectVerdict;
 }
 
 // ---- 视图与结果 --------------------------------------------------------
@@ -450,10 +504,12 @@ pub struct RevokeOutcome {
     pub source: Source,
     /// 受影响的可见引用。
     pub affected_references: Vec<String>,
-    /// 已清除的派生内容缓存条数。
+    /// 已清除的派生内容缓存条数（版本正文 + F3 台账结果）。
     pub cache_cleared: usize,
-    /// 无法收回的已交还副本说明。
+    /// 无法收回的已交还副本说明（含结果未知的披露）。
     pub retained: Vec<String>,
+    /// 清除失败或隔离待处理的缓存条目；整笔事务失败时不返回结果。
+    pub pending_cleanup: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -900,32 +956,199 @@ fn fetch_commit(db: &Connection, id: &str) -> PortResult<Option<Commit>> {
 
 // ---- 请求去重与 F3 查询去重台账 ----------------------------------------
 
+/// 先按全局 requestId 探测归属主体：跨主体同号一律冲突，不泄露旧结果。
+fn peek_request_actor(db: &Connection, request_id: &str) -> PortResult<Option<String>> {
+    db.query_row(
+        "SELECT actor FROM files_requests WHERE request_id=?1",
+        [request_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+fn peek_lookup_actor(db: &Connection, request_key: &str) -> PortResult<Option<String>> {
+    db.query_row(
+        "SELECT actor FROM files_lookups WHERE request_key=?1",
+        [request_key],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+/// 同标识异参/跨主体在触碰业务状态前即冲突；不返回已登记结果。
+fn request_identity_check(
+    db: &Connection,
+    actor: &str,
+    account_id: &str,
+    request_id: &str,
+    action: &str,
+    frozen: &Value,
+) -> PortResult<()> {
+    let row: Option<(String, String, String, String)> = db
+        .query_row(
+            "SELECT actor,account_id,action,frozen FROM files_requests WHERE request_id=?1",
+            [request_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if let Some((stored_actor, stored_account, stored_action, stored_frozen)) = row {
+        if stored_actor != actor || stored_account != account_id {
+            return conflict(format!("requestId {request_id} 属于其他主体"));
+        }
+        if stored_action != action || stored_frozen != frozen.to_string() {
+            return conflict(format!("requestId {request_id} 已用于不同输入"));
+        }
+    }
+    Ok(())
+}
+
 /// 读取已登记写请求结果。空串表示「已登记但未完成」（崩溃在途），
-/// 返回 Unknown，禁止自动重发。
+/// 返回 Unknown，禁止自动重发。台账按全局 requestId 定位，跨主体
+/// （actor 或 accountId 不同）一律冲突，不返回他人结果。
 fn load_request(
     db: &Connection,
     actor: &str,
+    account_id: &str,
     request_id: &str,
     action: &str,
     frozen: &Value,
 ) -> PortResult<Option<String>> {
-    let row: Option<(String, String, String)> = db
+    let row: Option<(String, String, String, String, String)> = db
         .query_row(
-            "SELECT action,frozen,result FROM files_requests WHERE actor=?1 AND request_id=?2",
-            params![actor, request_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            "SELECT actor,account_id,action,frozen,result FROM files_requests WHERE request_id=?1",
+            [request_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()
         .map_err(db_err)?;
     match row {
         None => Ok(None),
-        Some((stored_action, stored_frozen, result)) => {
+        Some((stored_actor, stored_account, stored_action, stored_frozen, result)) => {
+            if stored_actor != actor || stored_account != account_id {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
             if stored_action != action || stored_frozen != frozen.to_string() {
                 return conflict(format!("requestId {request_id} 已用于不同输入"));
             }
             Ok(Some(result))
         }
     }
+}
+
+fn authorize_access(
+    access: &dyn AccessPort,
+    actor: &str,
+    action: &str,
+    permission: &str,
+    source_id: Option<&str>,
+    scope_id: Option<&str>,
+    object_id: Option<&str>,
+    destination_id: Option<&str>,
+    purpose_id: Option<&str>,
+) -> PortResult<String> {
+    let request = AccessRequest {
+        actor: actor.to_string(),
+        action: action.to_string(),
+        permission: permission.to_string(),
+        source_id: source_id.map(str::to_string),
+        scope_id: scope_id.map(str::to_string),
+        object_id: object_id.map(str::to_string),
+        destination_id: destination_id.map(str::to_string),
+        purpose_id: purpose_id.map(str::to_string),
+    };
+    match access.authorize(&request) {
+        AccessVerdict::Granted {
+            account_id,
+            revision,
+        } => {
+            check_revision(revision, "accessRevision")?;
+            let account_id = account_id.trim().to_string();
+            if account_id.is_empty() {
+                return Err(Failure::Denied);
+            }
+            Ok(account_id)
+        }
+        AccessVerdict::Denied | AccessVerdict::Unknown => Err(Failure::Denied),
+        AccessVerdict::Expired => Err(Failure::Expired),
+        AccessVerdict::Revoked => Err(Failure::Revoked),
+    }
+}
+
+fn source_owner(db: &Connection, source_id: &str) -> PortResult<Option<(String, String)>> {
+    db.query_row(
+        "SELECT owner_actor,owner_account FROM files_sources WHERE id=?1",
+        [source_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+fn require_source_owner(
+    db: &Connection,
+    source_id: &str,
+    actor: &str,
+    account_id: &str,
+) -> PortResult<()> {
+    match source_owner(db, source_id)? {
+        Some((owner_actor, owner_account))
+            if owner_actor == actor && owner_account == account_id =>
+        {
+            Ok(())
+        }
+        _ => Err(Failure::Denied),
+    }
+}
+
+fn repository_owner(db: &Connection, repo_id: &str) -> PortResult<Option<(String, String)>> {
+    db.query_row(
+        "SELECT owner_actor,owner_account FROM files_repositories WHERE id=?1",
+        [repo_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+fn require_repository_owner(
+    db: &Connection,
+    repo_id: &str,
+    actor: &str,
+    account_id: &str,
+) -> PortResult<()> {
+    match repository_owner(db, repo_id)? {
+        Some((owner_actor, owner_account))
+            if owner_actor == actor && owner_account == account_id =>
+        {
+            Ok(())
+        }
+        _ => Err(Failure::Denied),
+    }
+}
+
+/// 仓库关联来源撤回后停止新读与新执行。
+fn require_repository_active(db: &Connection, repo_id: &str) -> PortResult<()> {
+    let source_id: Option<String> = db
+        .query_row(
+            "SELECT source_id FROM files_repositories WHERE id=?1",
+            [repo_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if let Some(source_id) = source_id.filter(|id| !id.trim().is_empty()) {
+        match fetch_source(db, &source_id)? {
+            Some(source) if source.state == STATE_REVOKED => return Err(Failure::Revoked),
+            Some(source) if source.state == STATE_UNAVAILABLE => {
+                return Err(Failure::Unavailable("来源当前不可核实".into()))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn decode_result<T: serde::de::DeserializeOwned>(json: &str) -> PortResult<T> {
@@ -1017,8 +1240,9 @@ fn scope_verdict(port: &dyn ScopeAccessPort, query: &ScopeQuery) -> PortResult<(
     }
 }
 
-fn location_scope_query(location: &WorkLocation) -> ScopeQuery {
+fn location_scope_query(location: &WorkLocation, actor: &str) -> ScopeQuery {
     ScopeQuery {
+        actor: actor.to_string(),
         scope_id: location.scope_id.clone(),
         host_id: location.host_id.clone(),
         root_id: location.root_id.clone(),
@@ -1053,13 +1277,18 @@ fn ensure_repository(
     id: &str,
     host_id: &str,
     root_id: &str,
+    owner_actor: &str,
+    owner_account: &str,
+    source_id: &str,
 ) -> PortResult<Repository> {
     if let Some(repo) = fetch_repository(tx, id)? {
+        require_repository_owner(tx, id, owner_actor, owner_account)?;
         return Ok(repo);
     }
     tx.execute(
-        "INSERT INTO files_repositories(id,host_id,root_id,revision) VALUES(?1,?2,?3,1)",
-        params![id, host_id, root_id],
+        "INSERT INTO files_repositories(id,host_id,root_id,revision,owner_actor,owner_account,source_id)
+         VALUES(?1,?2,?3,1,?4,?5,?6)",
+        params![id, host_id, root_id, owner_actor, owner_account, source_id],
     )
     .map_err(db_err)?;
     Ok(Repository {
@@ -1505,13 +1734,16 @@ fn diff_counts(from: &str, to: &str) -> (usize, usize, bool) {
 pub struct MaterialsDomain<'a> {
     db: &'a Connection,
     actor: String,
+    access: &'a dyn AccessPort,
 }
 
 impl<'a> MaterialsDomain<'a> {
+    /// 缺省权限端口为 `DenyAllAccess`：未显式注入 AccessPort 时一切动作拒绝。
     pub fn new(db: &'a Connection) -> Self {
         Self {
             db,
             actor: "local".to_string(),
+            access: &DENY_ALL_ACCESS,
         }
     }
 
@@ -1519,6 +1751,20 @@ impl<'a> MaterialsDomain<'a> {
         Self {
             db,
             actor: actor.into(),
+            access: &DENY_ALL_ACCESS,
+        }
+    }
+
+    /// 注入调用主体与权限端口；所有动作按合同权限先经 AccessPort 授权。
+    pub fn with_access(
+        db: &'a Connection,
+        actor: impl Into<String>,
+        access: &'a dyn AccessPort,
+    ) -> Self {
+        Self {
+            db,
+            actor: actor.into(),
+            access,
         }
     }
 
@@ -1537,10 +1783,22 @@ impl<'a> MaterialsDomain<'a> {
                 check_id(id, "versionId")?;
             }
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "BrowseMaterials",
+            "read",
+            Some(&source_id),
+            None,
+            Some(&source_id),
+            None,
+            None,
+        )?;
         let source = fetch_source(self.db, &source_id)?;
         let Some(source) = source else {
             return missing("来源不存在");
         };
+        require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
         let mut materials: Vec<Material> = Vec::new();
         if let Some(mid) = &req.material_id {
             let material = fetch_material(self.db, mid.trim())?;
@@ -1580,6 +1838,13 @@ impl<'a> MaterialsDomain<'a> {
                 let mut owners: Vec<String> = Vec::new();
                 for id in ids {
                     if let Some(row) = fetch_version_row(self.db, id.trim())? {
+                        let owner_material = fetch_material(self.db, &row.version.material_id)?;
+                        let Some(owner_material) = owner_material else {
+                            return Err(Failure::Denied);
+                        };
+                        if owner_material.source_id != source.id {
+                            return Err(Failure::Denied);
+                        }
                         if !owners.contains(&row.version.material_id) {
                             owners.push(row.version.material_id);
                         }
@@ -1602,6 +1867,15 @@ impl<'a> MaterialsDomain<'a> {
                         }
                     }
                     Some(row) => {
+                        // B5：版本必须属于请求来源（且若指定 material 则属于该材料），
+                        // 跨来源/错属在计算差异前即拒绝，不泄露其他来源内容。
+                        let owner_material = fetch_material(self.db, &row.version.material_id)?;
+                        let Some(owner_material) = owner_material else {
+                            return Err(Failure::Denied);
+                        };
+                        if owner_material.source_id != source.id {
+                            return Err(Failure::Denied);
+                        }
                         if let Some(mid) = &req.material_id {
                             if row.version.material_id != mid.trim() {
                                 return invalid("指定版本不属于该材料");
@@ -1716,11 +1990,33 @@ impl<'a> MaterialsDomain<'a> {
             check_revision(rev, "expectedRevision")?;
         }
         let frozen = frozen_value(req)?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "RegisterMaterial",
+            "write",
+            req.source_id.as_deref().map(str::trim),
+            None,
+            Some(&selection_id),
+            None,
+            None,
+        )?;
         let tx = begin(self.db)?;
-        if let Some(json) =
-            load_request(&tx, &self.actor, &request_id, "RegisterMaterial", &frozen)?
-        {
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "RegisterMaterial",
+            &frozen,
+        )? {
             let mut out: RegisterOutcome = decode_result(&json)?;
+            require_source_owner(&tx, &out.source.id, &self.actor, &account_id)?;
             if let Some(source) = fetch_source(&tx, &out.source.id)? {
                 if source.state == STATE_REVOKED {
                     return Err(Failure::Revoked);
@@ -1731,7 +2027,7 @@ impl<'a> MaterialsDomain<'a> {
             return Ok(out);
         }
         let snapshot = selections
-            .resolve(&selection_id)
+            .resolve(&self.actor, &selection_id)
             .ok_or_else(|| Failure::Missing("selectionId 未登记快照".to_string()))?;
         for (value, field) in [
             (snapshot.origin_id.as_str(), "originId"),
@@ -1761,13 +2057,14 @@ impl<'a> MaterialsDomain<'a> {
         if obs_kind == KIND_BINARY && snapshot.content.is_some() {
             return invalid("二进制快照不保留文本内容");
         }
-        // 来源：复用给定来源或按 origin/account/root/host 复用已有来源；
+        // 来源：复用给定来源或按 origin/account/root/host 复用本主体已有来源；
         // 仍不存在则新建。新建不授予任何目录访问权限。
         let source = match &req.source_id {
             Some(raw) => {
                 let sid = raw.trim();
                 let source =
                     fetch_source(&tx, sid)?.ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+                require_source_owner(&tx, &source.id, &self.actor, &account_id)?;
                 if source.state == STATE_REVOKED {
                     return Err(Failure::Revoked);
                 }
@@ -1800,12 +2097,15 @@ impl<'a> MaterialsDomain<'a> {
                         "SELECT id,revision,origin_id,account_id,root_id,host_id,state,checked_at
                          FROM files_sources
                          WHERE origin_id=?1 AND account_id=?2 AND root_id=?3 AND host_id IS ?4
+                           AND owner_actor=?5 AND owner_account=?6 AND state != 'revoked'
                          LIMIT 1",
                         params![
                             snapshot.origin_id,
                             snapshot.account_id,
                             snapshot.root_id,
-                            host_param
+                            host_param,
+                            self.actor,
+                            account_id
                         ],
                         |r| {
                             Ok(Source {
@@ -1842,8 +2142,8 @@ impl<'a> MaterialsDomain<'a> {
                     let now = store::rfc3339(store::now_epoch());
                     tx.execute(
                         "INSERT INTO files_sources(id,revision,origin_id,account_id,root_id,
-                            host_id,state,checked_at)
-                         VALUES(?1,1,?2,?3,?4,?5,?6,?7)",
+                            host_id,state,checked_at,owner_actor,owner_account)
+                         VALUES(?1,1,?2,?3,?4,?5,?6,?7,?8,?9)",
                         params![
                             id,
                             snapshot.origin_id,
@@ -1851,7 +2151,9 @@ impl<'a> MaterialsDomain<'a> {
                             snapshot.root_id,
                             snapshot.host_id,
                             STATE_AVAILABLE,
-                            now
+                            now,
+                            self.actor,
+                            account_id
                         ],
                     )
                     .map_err(db_err)?;
@@ -1974,11 +2276,12 @@ impl<'a> MaterialsDomain<'a> {
             changed,
         };
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'RegisterMaterial',?3,?4)",
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'RegisterMaterial',?4,?5)",
             params![
-                self.actor,
                 request_id,
+                self.actor,
+                account_id,
                 frozen.to_string(),
                 encode_result(&Ok(outcome.clone()))
             ],
@@ -1999,28 +2302,55 @@ impl<'a> MaterialsDomain<'a> {
             return invalid("start 与 end 必须同有同无");
         }
         let frozen = frozen_value(req)?;
-        let tx = begin(self.db)?;
-        if let Some(json) = load_request(&tx, &self.actor, &request_id, "SelectReference", &frozen)?
-        {
-            let view: ReferenceView = decode_result(&json)?;
-            if let Some(source) = fetch_source(&tx, &view.reference.source_id)? {
-                if source.state == STATE_REVOKED {
-                    return Err(Failure::Revoked);
-                }
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
             }
-            return Ok(view);
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "SelectReference",
+            "write",
+            None,
+            None,
+            Some(&material_id),
+            None,
+            None,
+        )?;
+        let tx = begin(self.db)?;
+        request_identity_check(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "SelectReference",
+            &frozen,
+        )?;
         let material = fetch_material(&tx, &material_id)?
             .ok_or_else(|| Failure::Missing("材料不存在".into()))?;
+        require_source_owner(&tx, &material.source_id, &self.actor, &account_id)?;
+        let source = fetch_source(&tx, &material.source_id)?
+            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        if source.state == STATE_REVOKED {
+            return Err(Failure::Revoked);
+        }
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "SelectReference",
+            &frozen,
+        )? {
+            let view: ReferenceView = decode_result(&json)?;
+            return Ok(view);
+        }
         if material.revision != req.expected_revision {
             return stale("材料修订已变化");
         }
-        let source = fetch_source(&tx, &material.source_id)?
-            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
-        match source.state.as_str() {
-            STATE_REVOKED => return Err(Failure::Revoked),
-            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
-            _ => {}
+        if source.state == STATE_UNAVAILABLE {
+            return Err(Failure::Unavailable("来源当前不可核实".into()));
         }
         if material.version_id.as_deref() != Some(version_id.as_str()) {
             return stale("指定版本不是材料当前版本，需重定位");
@@ -2110,11 +2440,12 @@ impl<'a> MaterialsDomain<'a> {
             direction,
         };
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'SelectReference',?3,?4)",
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'SelectReference',?4,?5)",
             params![
-                self.actor,
                 request_id,
+                self.actor,
+                account_id,
                 frozen.to_string(),
                 encode_result(&Ok(view.clone()))
             ],
@@ -2131,13 +2462,49 @@ impl<'a> MaterialsDomain<'a> {
         let reference_id = check_id(&req.reference_id, "referenceId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        let tx = begin(self.db)?;
-        if let Some(json) = load_request(&tx, &self.actor, &request_id, "RemoveReference", &frozen)?
-        {
-            return decode_result(&json);
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "RemoveReference",
+            "write",
+            None,
+            None,
+            Some(&reference_id),
+            None,
+            None,
+        )?;
+        let tx = begin(self.db)?;
+        request_identity_check(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "RemoveReference",
+            &frozen,
+        )?;
         let (reference, direction) = fetch_reference(&tx, &reference_id)?
             .ok_or_else(|| Failure::Missing("引用不存在".into()))?;
+        require_source_owner(&tx, &reference.source_id, &self.actor, &account_id)?;
+        let source = fetch_source(&tx, &reference.source_id)?
+            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        if source.state == STATE_REVOKED {
+            return Err(Failure::Revoked);
+        }
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "RemoveReference",
+            &frozen,
+        )? {
+            return decode_result(&json);
+        }
         if reference.revision != req.expected_revision {
             return stale("引用修订已变化");
         }
@@ -2171,11 +2538,12 @@ impl<'a> MaterialsDomain<'a> {
             direction,
         };
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'RemoveReference',?3,?4)",
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'RemoveReference',?4,?5)",
             params![
-                self.actor,
                 request_id,
+                self.actor,
+                account_id,
                 frozen.to_string(),
                 encode_result(&Ok(view.clone()))
             ],
@@ -2192,12 +2560,24 @@ impl<'a> MaterialsDomain<'a> {
         if let Some(dest) = &req.destination_id {
             check_id(dest, "destinationId")?;
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "PreviewReference",
+            "read",
+            None,
+            None,
+            Some(&reference_id),
+            req.destination_id.as_deref(),
+            None,
+        )?;
         let Some((reference, direction)) = fetch_reference(self.db, &reference_id)? else {
             return Ok(PreviewOutcome::Missing("引用不存在".into()));
         };
         let Some(source) = fetch_source(self.db, &reference.source_id)? else {
             return Ok(PreviewOutcome::Missing("来源不存在".into()));
         };
+        require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
         if source.state == STATE_REVOKED {
             return Ok(PreviewOutcome::Revoked(
                 "来源已撤回，仅保留出处与撤回原因".into(),
@@ -2263,12 +2643,44 @@ impl<'a> MaterialsDomain<'a> {
         let source_id = check_id(&req.source_id, "sourceId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        let tx = begin(self.db)?;
-        if let Some(json) = load_request(&tx, &self.actor, &request_id, "RevokeSource", &frozen)? {
-            return decode_result(&json);
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "RevokeSource",
+            "write",
+            Some(&source_id),
+            None,
+            Some(&source_id),
+            None,
+            None,
+        )?;
+        let tx = begin(self.db)?;
+        request_identity_check(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "RevokeSource",
+            &frozen,
+        )?;
         let source =
             fetch_source(&tx, &source_id)?.ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        require_source_owner(&tx, &source.id, &self.actor, &account_id)?;
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "RevokeSource",
+            &frozen,
+        )? {
+            return decode_result(&json);
+        }
         if source.state == STATE_REVOKED {
             return Err(Failure::Revoked);
         }
@@ -2284,7 +2696,7 @@ impl<'a> MaterialsDomain<'a> {
             .collect::<std::result::Result<_, _>>()
             .map_err(db_err)?;
         drop(stmt);
-        let cleared = tx
+        let cleared_versions = tx
             .execute(
                 "UPDATE files_versions SET content=NULL
                  WHERE content IS NOT NULL AND material_id IN
@@ -2292,11 +2704,33 @@ impl<'a> MaterialsDomain<'a> {
                 [&source.id],
             )
             .map_err(db_err)?;
+        // B2：清除该来源的 F3 派生台账结果（正文、位置、Git 路径等），
+        // 撤权后不可从旧缓存恢复；清理失败保持事务回滚并隔离待处理说明。
+        let cleared_lookups = tx
+            .execute(
+                "UPDATE files_lookups SET result=NULL
+                 WHERE source_id=?1 AND result IS NOT NULL",
+                [&source.id],
+            )
+            .map_err(db_err)?;
+        let mut stmt = tx
+            .prepare(
+                "SELECT request_key FROM files_lookups
+                 WHERE source_id=?1 AND result IS NOT NULL ORDER BY request_key",
+            )
+            .map_err(db_err)?;
+        let pending_cleanup: Vec<String> = stmt
+            .query_map([&source.id], |r| r.get(0))
+            .map_err(db_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(db_err)?;
+        drop(stmt);
         let mut stmt = tx
             .prepare(
                 "SELECT d.id,d.destination_id FROM files_disclosures d
                  JOIN files_references r ON d.reference_id=r.id
-                 WHERE r.source_id=?1 AND d.state='delivered' ORDER BY d.id",
+                 WHERE r.source_id=?1 AND d.state IN ('delivered','unknown')
+                 ORDER BY d.id",
             )
             .map_err(db_err)?;
         let retained: Vec<String> = stmt
@@ -2338,15 +2772,17 @@ impl<'a> MaterialsDomain<'a> {
                 ..source
             },
             affected_references: affected,
-            cache_cleared: cleared,
+            cache_cleared: cleared_versions + cleared_lookups,
             retained,
+            pending_cleanup,
         };
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'RevokeSource',?3,?4)",
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'RevokeSource',?4,?5)",
             params![
-                self.actor,
                 request_id,
+                self.actor,
+                account_id,
                 frozen.to_string(),
                 encode_result(&Ok(outcome.clone()))
             ],
@@ -2369,9 +2805,21 @@ impl<'a> MaterialsDomain<'a> {
         if !matches!(state, STATE_AVAILABLE | STATE_UNAVAILABLE) {
             return invalid("来源可信观测只接受 available 或 unavailable");
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "ObserveSourceState",
+            "write",
+            Some(&source_id),
+            None,
+            Some(&source_id),
+            None,
+            None,
+        )?;
         let tx = begin(self.db)?;
         let source =
             fetch_source(&tx, &source_id)?.ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        require_source_owner(&tx, &source.id, &self.actor, &account_id)?;
         if source.state == STATE_REVOKED {
             return Err(Failure::Revoked);
         }
@@ -2417,9 +2865,21 @@ impl<'a> MaterialsDomain<'a> {
         observation: &VersionObservation,
     ) -> PortResult<ObserveVerdict> {
         let material_id = check_id(material_id, "materialId")?;
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "ObserveMaterialVersion",
+            "write",
+            None,
+            None,
+            Some(&material_id),
+            None,
+            None,
+        )?;
         let tx = begin(self.db)?;
         let material = fetch_material(&tx, &material_id)?
             .ok_or_else(|| Failure::Missing("材料不存在".into()))?;
+        require_source_owner(&tx, &material.source_id, &self.actor, &account_id)?;
         let source = fetch_source(&tx, &material.source_id)?
             .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
         if source.state == STATE_REVOKED {
@@ -2495,66 +2955,165 @@ pub fn events(db: &Connection) -> PortResult<Vec<StoredEvent>> {
 impl<'a> MaterialsDomain<'a> {
     // ---- F3 外部读取去重台账 -----------------------------------------
 
+    fn lookup_identity_check(
+        &self,
+        key: &str,
+        account_id: &str,
+        action: &str,
+        frozen: &Value,
+    ) -> PortResult<()> {
+        let key = request_key_check(key)?;
+        let row: Option<(String, String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT actor,account_id,action,frozen FROM files_lookups WHERE request_key=?1",
+                [&key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        if let Some((stored_actor, stored_account, stored_action, stored_frozen)) = row {
+            if stored_actor != self.actor || stored_account != account_id {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
+            if stored_action != action || stored_frozen != frozen.to_string() {
+                return conflict(format!("request key {key} 已用于不同输入"));
+            }
+        }
+        Ok(())
+    }
+
     fn lookup_existing(
         &self,
         key: &str,
+        account_id: &str,
         action: &str,
         frozen: &Value,
     ) -> PortResult<Option<String>> {
         let key = request_key_check(key)?;
-        let row: Option<(String, String, Option<String>)> = self
+        let row: Option<(String, String, String, String, Option<String>, i64)> = self
             .db
             .query_row(
-                "SELECT action,frozen,result FROM files_lookups
-                 WHERE actor=?1 AND request_key=?2",
-                params![self.actor, key],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                "SELECT actor,account_id,action,frozen,result,external
+                 FROM files_lookups WHERE request_key=?1",
+                [&key],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_err)?;
         match row {
             None => Ok(None),
-            Some((stored_action, stored_frozen, result)) => {
+            Some((
+                stored_actor,
+                stored_account,
+                stored_action,
+                stored_frozen,
+                result,
+                external,
+            )) => {
+                if stored_actor != self.actor || stored_account != account_id {
+                    return conflict(format!("request key {key} 属于其他主体"));
+                }
                 if stored_action != action || stored_frozen != frozen.to_string() {
                     return conflict(format!("request key {key} 已用于不同输入"));
                 }
                 match result {
-                    None => Err(Failure::Unknown),
                     Some(json) => Ok(Some(json)),
+                    // 已登记并标记外调但未回写（崩溃/中断）→ Unknown，不自动重发。
+                    None if external != 0 => Err(Failure::Unknown),
+                    // 未外调（external=0）可重查，由 lookup_begin_external 原子认领。
+                    None => Ok(None),
                 }
             }
         }
     }
 
-    fn lookup_begin(&self, key: &str, action: &str, frozen: &Value) -> PortResult<()> {
+    fn lookup_begin_external(
+        &self,
+        key: &str,
+        account_id: &str,
+        action: &str,
+        frozen: &Value,
+        source_id: &str,
+    ) -> PortResult<()> {
         let key = key.trim();
         let tx = begin(self.db)?;
-        tx.execute(
-            "INSERT INTO files_lookups(actor,request_key,action,frozen,result,external)
-             VALUES(?1,?2,?3,?4,NULL,0)",
-            params![self.actor, key, action, frozen.to_string()],
-        )
-        .map_err(db_err)?;
+        let existing: Option<(String, String, String, String, Option<String>, i64)> = tx
+            .query_row(
+                "SELECT actor,account_id,action,frozen,result,external
+                 FROM files_lookups WHERE request_key=?1",
+                [key],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_err)?;
+        match existing {
+            Some((a, acc, act, fro, None, 0))
+                if a == self.actor
+                    && acc == account_id
+                    && act == action
+                    && fro == frozen.to_string() =>
+            {
+                let changed = tx
+                    .execute(
+                        "UPDATE files_lookups SET external=1,source_id=?1
+                         WHERE request_key=?2 AND result IS NULL AND external=0",
+                        params![source_id, key],
+                    )
+                    .map_err(db_err)?;
+                if changed != 1 {
+                    return conflict(format!("request key {key} 状态已变化"));
+                }
+            }
+            Some(_) => return conflict(format!("request key {key} 已登记")),
+            None => {
+                tx.execute(
+                    "INSERT INTO files_lookups(request_key,actor,account_id,action,frozen,
+                        result,external,source_id)
+                     VALUES(?1,?2,?3,?4,?5,NULL,1,?6)",
+                    params![
+                        key,
+                        self.actor,
+                        account_id,
+                        action,
+                        frozen.to_string(),
+                        source_id
+                    ],
+                )
+                .map_err(db_err)?;
+            }
+        }
         tx.commit().map_err(db_err)?;
         Ok(())
     }
 
-    fn lookup_mark_external(&self, key: &str) -> PortResult<()> {
+    fn lookup_finish<T: Serialize>(
+        &self,
+        key: &str,
+        account_id: &str,
+        result: &PortResult<T>,
+    ) -> PortResult<()> {
         let key = key.trim();
         let tx = begin(self.db)?;
-        tx.execute(
-            "UPDATE files_lookups SET external=1 WHERE actor=?1 AND request_key=?2",
-            params![self.actor, key],
-        )
-        .map_err(db_err)?;
-        tx.commit().map_err(db_err)?;
-        Ok(())
-    }
-
-    fn lookup_finish<T: Serialize>(&self, key: &str, result: &PortResult<T>) -> PortResult<()> {
-        let key = key.trim();
-        let tx = begin(self.db)?;
-        Self::lookup_finish_tx(&tx, &self.actor, key, result)?;
+        Self::lookup_finish_tx(&tx, &self.actor, account_id, key, result)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
@@ -2562,12 +3121,14 @@ impl<'a> MaterialsDomain<'a> {
     fn lookup_finish_tx<T: Serialize>(
         tx: &Connection,
         actor: &str,
+        account_id: &str,
         key: &str,
         result: &PortResult<T>,
     ) -> PortResult<()> {
         tx.execute(
-            "UPDATE files_lookups SET result=?1 WHERE actor=?2 AND request_key=?3",
-            params![encode_result(result), actor, key],
+            "UPDATE files_lookups SET result=?1
+             WHERE request_key=?2 AND actor=?3 AND account_id=?4",
+            params![encode_result(result), key, actor, account_id],
         )
         .map_err(db_err)?;
         Ok(())
@@ -2585,9 +3146,6 @@ impl<'a> MaterialsDomain<'a> {
     ) -> PortResult<LocationOutcome> {
         let key = request_key_check(request_key)?;
         let frozen = frozen_value(req)?;
-        if let Some(json) = self.lookup_existing(&key, "InspectLocation", &frozen)? {
-            return decode_result::<LocationOutcome>(&json);
-        }
         check_revision(req.source_revision, "sourceRevision")?;
         let source_id = check_id(&req.source_id, "sourceId")?;
         let candidate_id = check_id(&req.candidate_id, "candidateId")?;
@@ -2598,11 +3156,29 @@ impl<'a> MaterialsDomain<'a> {
         if let Some(hid) = &req.harness_id {
             check_id(hid, "harnessId")?;
         }
+        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
+            if actor != self.actor {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
+        }
         if !valid_relative_candidate(&candidate_id) {
             return Err(Failure::Denied);
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "InspectLocation",
+            "external_read",
+            Some(&source_id),
+            Some(&scope_id),
+            Some(&candidate_id),
+            None,
+            None,
+        )?;
+        self.lookup_identity_check(&key, &account_id, "InspectLocation", &frozen)?;
         let source = fetch_source(self.db, &source_id)?
             .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
         if source.state == STATE_REVOKED {
             return Err(Failure::Revoked);
         }
@@ -2617,7 +3193,7 @@ impl<'a> MaterialsDomain<'a> {
             Some(pid) => {
                 let port =
                     project_port.ok_or_else(|| Failure::Unavailable("缺少项目事实端口".into()))?;
-                match port.check_source(pid, &source.id) {
+                match port.check_source(&self.actor, pid, &source.id) {
                     ProjectVerdict::Linked { revision } => {
                         check_revision(revision, "projectRevision")?;
                         (Some(pid.clone()), Some(revision))
@@ -2634,18 +3210,24 @@ impl<'a> MaterialsDomain<'a> {
             None => (None, None),
         };
         let pre_query = ScopeQuery {
+            actor: self.actor.clone(),
             scope_id: scope_id.clone(),
             host_id: host_id.clone(),
             root_id: source.root_id.clone(),
             directory_id: candidate_id.clone(),
         };
         scope_verdict(scope, &pre_query)?;
+        // B1：先完成主体/权限/来源状态/范围复核，再查 F3 台账；失效权限
+        // 不能从旧缓存拿回位置事实。
+        if let Some(json) = self.lookup_existing(&key, &account_id, "InspectLocation", &frozen)? {
+            return decode_result::<LocationOutcome>(&json);
+        }
         let port =
             source_port.ok_or_else(|| Failure::Unsupported("文件来源读取端口未提供".into()))?;
-        // 通过全部本地核对后才登记 F3 操作标识并标记外读。
-        self.lookup_begin(&key, "InspectLocation", &frozen)?;
-        self.lookup_mark_external(&key)?;
+        // 通过全部本地核对后才登记 F3 操作标识并标记外读（单事务 external=1）。
+        self.lookup_begin_external(&key, &account_id, "InspectLocation", &frozen, &source.id)?;
         let reply = port.inspect(&InspectRequest {
+            actor: self.actor.clone(),
             host_id: host_id.clone(),
             root_id: source.root_id.clone(),
             candidate_id: candidate_id.clone(),
@@ -2654,24 +3236,25 @@ impl<'a> MaterialsDomain<'a> {
         match reply {
             Err(e) => {
                 let outcome: PortResult<LocationOutcome> = Err(e.clone());
-                self.lookup_finish(&key, &outcome)?;
+                self.lookup_finish(&key, &account_id, &outcome)?;
                 outcome
             }
             Ok(InspectReply::Unavailable) => {
                 let outcome: PortResult<LocationOutcome> = Ok(LocationOutcome::Unavailable(
                     "位置当前不可核实，可稍后手动重查".into(),
                 ));
-                self.lookup_finish(&key, &outcome)?;
+                self.lookup_finish(&key, &account_id, &outcome)?;
                 outcome
             }
             Ok(InspectReply::Candidates(candidates)) => {
                 let outcome: PortResult<LocationOutcome> = Ok(LocationOutcome::Clarify(candidates));
-                self.lookup_finish(&key, &outcome)?;
+                self.lookup_finish(&key, &account_id, &outcome)?;
                 outcome
             }
             Ok(InspectReply::Resolved(fact)) => {
                 let result = self.persist_location(
                     &key,
+                    &account_id,
                     &source,
                     req,
                     fact,
@@ -2683,7 +3266,7 @@ impl<'a> MaterialsDomain<'a> {
                 );
                 if let Err(e) = &result {
                     let outcome: PortResult<LocationOutcome> = Err(e.clone());
-                    self.lookup_finish(&key, &outcome)?;
+                    self.lookup_finish(&key, &account_id, &outcome)?;
                 }
                 result
             }
@@ -2694,6 +3277,7 @@ impl<'a> MaterialsDomain<'a> {
     fn persist_location(
         &self,
         key: &str,
+        account_id: &str,
         source: &Source,
         req: &InspectLocation,
         fact: DirFact,
@@ -2716,6 +3300,7 @@ impl<'a> MaterialsDomain<'a> {
             return Err(Failure::Denied);
         }
         let post_query = ScopeQuery {
+            actor: self.actor.clone(),
             scope_id: scope_id.to_string(),
             host_id: host_id.to_string(),
             root_id: source.root_id.clone(),
@@ -2729,7 +3314,15 @@ impl<'a> MaterialsDomain<'a> {
                 (None, None, None) => (None, None, None),
                 (None, _, _) => return Err(Failure::Unavailable("缺少仓库绑定".into())),
                 (Some(repo_id), maybe_wt_id, maybe_wt_fact) => {
-                    let repo = ensure_repository(&tx, repo_id, host_id, &source.root_id)?;
+                    let repo = ensure_repository(
+                        &tx,
+                        repo_id,
+                        host_id,
+                        &source.root_id,
+                        &self.actor,
+                        account_id,
+                        &source.id,
+                    )?;
                     if repo.host_id != host_id || repo.root_id != source.root_id {
                         return stale("仓库主机或根与位置不符");
                     }
@@ -2899,7 +3492,7 @@ impl<'a> MaterialsDomain<'a> {
             }
         };
         let outcome = LocationOutcome::Verified(location);
-        Self::lookup_finish_tx(&tx, &self.actor, key, &Ok(outcome.clone()))?;
+        Self::lookup_finish_tx(&tx, &self.actor, account_id, key, &Ok(outcome.clone()))?;
         tx.commit().map_err(db_err)?;
         Ok(outcome)
     }
@@ -2915,25 +3508,40 @@ impl<'a> MaterialsDomain<'a> {
     ) -> PortResult<ReadOutcome> {
         let key = request_key_check(request_key)?;
         let frozen = frozen_value(req)?;
-        if let Some(json) = self.lookup_existing(&key, "ReadMaterial", &frozen)? {
-            return decode_result::<ReadOutcome>(&json);
-        }
         let location_id = check_id(&req.location_id, "locationId")?;
         let reference_id = check_id(&req.reference_id, "referenceId")?;
         check_revision(req.location_revision, "locationRevision")?;
         check_revision(req.expected_revision, "expectedRevision")?;
+        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
+            if actor != self.actor {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
+        }
         let (reference, direction) = fetch_reference(self.db, &reference_id)?
             .ok_or_else(|| Failure::Missing("引用不存在".into()))?;
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "ReadMaterial",
+            "external_read",
+            Some(&reference.source_id),
+            None,
+            Some(&reference.id),
+            None,
+            None,
+        )?;
+        self.lookup_identity_check(&key, &account_id, "ReadMaterial", &frozen)?;
+        require_source_owner(self.db, &reference.source_id, &self.actor, &account_id)?;
+        let source = fetch_source(self.db, &reference.source_id)?
+            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        if source.state == STATE_REVOKED {
+            return Ok(ReadOutcome::Revoked("来源已撤回，停止新读取".into()));
+        }
         if reference.revision != req.expected_revision {
             return stale("引用修订已变化");
         }
         if reference.state != STATE_SELECTED {
             return Ok(ReadOutcome::Missing("引用已移除".into()));
-        }
-        let source = fetch_source(self.db, &reference.source_id)?
-            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
-        if source.state == STATE_REVOKED {
-            return Ok(ReadOutcome::Revoked("来源已撤回，停止新读取".into()));
         }
         let location = fetch_location(self.db, &location_id)?
             .ok_or_else(|| Failure::Missing("位置不存在".into()))?;
@@ -2955,7 +3563,7 @@ impl<'a> MaterialsDomain<'a> {
         if location_state.as_deref() != Some(STATE_VERIFIED) {
             return Err(Failure::Unavailable("位置未核实".into()));
         }
-        scope_verdict(scope, &location_scope_query(&location))?;
+        scope_verdict(scope, &location_scope_query(&location, &self.actor))?;
         let material = fetch_material(self.db, &reference.material_id)?
             .ok_or_else(|| Failure::Missing("材料不存在".into()))?;
         if material.version_id.as_deref() != Some(reference.version_id.as_str()) {
@@ -2979,11 +3587,21 @@ impl<'a> MaterialsDomain<'a> {
         if !store::non_empty(&relative_id) {
             return Err(Failure::Missing("版本缺少来源相对定位".into()));
         }
+        // B1：以上主体/权限/来源状态/范围/引用/版本复核先于 F3 台账查重。
+        if let Some(json) = self.lookup_existing(&key, &account_id, "ReadMaterial", &frozen)? {
+            return decode_result::<ReadOutcome>(&json);
+        }
         let port =
             source_port.ok_or_else(|| Failure::Unsupported("文件来源读取端口未提供".into()))?;
-        self.lookup_begin(&key, "ReadMaterial", &frozen)?;
-        self.lookup_mark_external(&key)?;
+        self.lookup_begin_external(
+            &key,
+            &account_id,
+            "ReadMaterial",
+            &frozen,
+            &reference.source_id,
+        )?;
         let reply = port.read(&ReadRequest {
+            actor: self.actor.clone(),
             host_id: location.host_id.clone(),
             root_id: location.root_id.clone(),
             directory_id: location.directory_id.clone(),
@@ -2994,9 +3612,11 @@ impl<'a> MaterialsDomain<'a> {
         });
         let outcome = match reply {
             Err(e) => Err(e),
-            Ok(reply) => self.finish_read(&reference, &direction, &location, reply, scope),
+            Ok(reply) => {
+                self.finish_read(&reference, &direction, &location, reply, scope, &account_id)
+            }
         };
-        self.lookup_finish::<ReadOutcome>(&key, &outcome)?;
+        self.lookup_finish(&key, &account_id, &outcome)?;
         outcome
     }
 
@@ -3007,6 +3627,7 @@ impl<'a> MaterialsDomain<'a> {
         location: &WorkLocation,
         reply: ReadReply,
         scope: &dyn ScopeAccessPort,
+        account_id: &str,
     ) -> PortResult<ReadOutcome> {
         let source = fetch_source(self.db, &reference.source_id)?;
         match source {
@@ -3051,7 +3672,22 @@ impl<'a> MaterialsDomain<'a> {
                 reason: "材料在读取期间换版，旧偏移不应用于新正文".into(),
             }));
         }
-        scope_verdict(scope, &location_scope_query(location))?;
+        let current_account = authorize_access(
+            self.access,
+            &self.actor,
+            "ReadMaterial",
+            "external_read",
+            Some(&reference.source_id),
+            Some(&location.scope_id),
+            Some(&reference.id),
+            None,
+            None,
+        )?;
+        if current_account != account_id {
+            return Err(Failure::Denied);
+        }
+        require_source_owner(self.db, &reference.source_id, &self.actor, account_id)?;
+        scope_verdict(scope, &location_scope_query(location, &self.actor))?;
         let row = fetch_version_row(self.db, &reference.version_id)?
             .ok_or_else(|| Failure::Missing("版本不存在".into()))?;
         if reply.content_id != row.version.content_id {
@@ -3105,42 +3741,58 @@ impl<'a> MaterialsDomain<'a> {
             check_id(run_id, "runId")?;
         }
         let frozen = frozen_value(req)?;
-        let tx = begin(self.db)?;
-        if let Some(json) =
-            load_request(&tx, &self.actor, &request_id, "DiscloseReference", &frozen)?
-        {
-            let outcome: DiscloseOutcome = decode_result(&json)?;
-            let source_id: Option<String> = tx
-                .query_row(
-                    "SELECT source_id FROM files_references WHERE id=?1",
-                    [&outcome.reference_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(db_err)?;
-            if let Some(sid) = source_id {
-                if let Some(source) = fetch_source(&tx, &sid)? {
-                    if source.state == STATE_REVOKED {
-                        return Err(Failure::Revoked);
-                    }
-                }
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
             }
-            return Ok(outcome);
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "DiscloseReference",
+            "disclose",
+            None,
+            None,
+            Some(&reference_id),
+            Some(&destination_id),
+            Some(&purpose_id),
+        )?;
+        let tx = begin(self.db)?;
+        request_identity_check(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "DiscloseReference",
+            &frozen,
+        )?;
         let (reference, _direction) = fetch_reference(&tx, &reference_id)?
             .ok_or_else(|| Failure::Missing("引用不存在".into()))?;
+        require_source_owner(&tx, &reference.source_id, &self.actor, &account_id)?;
+        let source = fetch_source(&tx, &reference.source_id)?
+            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        if source.state == STATE_REVOKED {
+            return Err(Failure::Revoked);
+        }
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "DiscloseReference",
+            &frozen,
+        )? {
+            let outcome: DiscloseOutcome = decode_result(&json)?;
+            return Ok(outcome);
+        }
         if reference.revision != req.expected_revision {
             return stale("引用修订已变化");
         }
         if reference.state != STATE_SELECTED {
             return Err(Failure::Missing("引用已移除".into()));
         }
-        let source = fetch_source(&tx, &reference.source_id)?
-            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
-        match source.state.as_str() {
-            STATE_REVOKED => return Err(Failure::Revoked),
-            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
-            _ => {}
+        if source.state == STATE_UNAVAILABLE {
+            return Err(Failure::Unavailable("来源当前不可核实".into()));
         }
         let material = fetch_material(&tx, &reference.material_id)?
             .ok_or_else(|| Failure::Missing("材料不存在".into()))?;
@@ -3162,6 +3814,7 @@ impl<'a> MaterialsDomain<'a> {
             _ => content.to_string(),
         };
         let request = DiscloseRequest {
+            actor: self.actor.clone(),
             reference_id: reference.id.clone(),
             destination_id: destination_id.clone(),
             purpose_id: purpose_id.clone(),
@@ -3197,9 +3850,9 @@ impl<'a> MaterialsDomain<'a> {
         )
         .map_err(db_err)?;
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'DiscloseReference',?3,'')",
-            params![self.actor, request_id, frozen.to_string()],
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'DiscloseReference',?4,'')",
+            params![request_id, self.actor, account_id, frozen.to_string()],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
@@ -3221,8 +3874,13 @@ impl<'a> MaterialsDomain<'a> {
                 .map_err(db_err)?;
                 tx.execute(
                     "UPDATE files_requests SET result=?1
-                     WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&Ok(outcome.clone())), self.actor, request_id],
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![
+                        encode_result(&Ok(outcome.clone())),
+                        request_id,
+                        self.actor,
+                        account_id
+                    ],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -3237,8 +3895,9 @@ impl<'a> MaterialsDomain<'a> {
                 )
                 .map_err(db_err)?;
                 tx.execute(
-                    "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&outcome), self.actor, request_id],
+                    "UPDATE files_requests SET result=?1
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![encode_result(&outcome), request_id, self.actor, account_id],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -3253,8 +3912,9 @@ impl<'a> MaterialsDomain<'a> {
                 )
                 .map_err(db_err)?;
                 tx.execute(
-                    "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&outcome), self.actor, request_id],
+                    "UPDATE files_requests SET result=?1
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![encode_result(&outcome), request_id, self.actor, account_id],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -3269,8 +3929,9 @@ impl<'a> MaterialsDomain<'a> {
                 )
                 .map_err(db_err)?;
                 tx.execute(
-                    "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&outcome), self.actor, request_id],
+                    "UPDATE files_requests SET result=?1
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![encode_result(&outcome), request_id, self.actor, account_id],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -3287,8 +3948,21 @@ impl<'a> MaterialsDomain<'a> {
         if let Some(wid) = &req.worktree_id {
             check_id(wid, "worktreeId")?;
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "ReadGit",
+            "read",
+            None,
+            None,
+            Some(&repository_id),
+            None,
+            None,
+        )?;
         let repository = fetch_repository(self.db, &repository_id)?
             .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
+        require_repository_owner(self.db, &repository.id, &self.actor, &account_id)?;
+        require_repository_active(self.db, &repository.id)?;
         let mut stmt = self
             .db
             .prepare("SELECT id FROM files_worktrees WHERE repository_id=?1 ORDER BY id")
@@ -3370,14 +4044,16 @@ impl<'a> MaterialsDomain<'a> {
     ) -> PortResult<InspectOutcome> {
         let key = request_key_check(request_key)?;
         let frozen = frozen_value(req)?;
-        if let Some(json) = self.lookup_existing(&key, "InspectGit", &frozen)? {
-            return decode_result::<InspectOutcome>(&json);
-        }
         let location_id = check_id(&req.location_id, "locationId")?;
         let scope_id = check_id(&req.scope_id, "scopeId")?;
         check_revision(req.location_revision, "locationRevision")?;
         if let Some(run_id) = &req.run_id {
             check_id(run_id, "runId")?;
+        }
+        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
+            if actor != self.actor {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
         }
         let compare_ids: Vec<String> = match &req.compare_ids {
             Some(ids) => {
@@ -3395,20 +4071,64 @@ impl<'a> MaterialsDomain<'a> {
             }
             None => Vec::new(),
         };
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "InspectGit",
+            "external_read",
+            None,
+            Some(&scope_id),
+            Some(&location_id),
+            None,
+            None,
+        )?;
+        self.lookup_identity_check(&key, &account_id, "InspectGit", &frozen)?;
         let location = fetch_location(self.db, &location_id)?
             .ok_or_else(|| Failure::Missing("位置不存在".into()))?;
+        require_source_owner(self.db, &location.source_id, &self.actor, &account_id)?;
+        let source = fetch_source(self.db, &location.source_id)?
+            .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        match source.state.as_str() {
+            STATE_REVOKED => return Err(Failure::Revoked),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
+        }
         if location.revision != req.location_revision {
             return stale("位置修订已变化");
         }
         if location.scope_id != scope_id {
             return Err(Failure::Denied);
         }
-        scope_verdict(scope, &location_scope_query(&location))?;
+        let location_state: Option<String> = self
+            .db
+            .query_row(
+                "SELECT state FROM files_locations WHERE id=?1",
+                [&location.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        if location_state.as_deref() != Some(STATE_VERIFIED) {
+            return Err(Failure::Unavailable("位置未核实".into()));
+        }
+        scope_verdict(scope, &location_scope_query(&location, &self.actor))?;
+        if let Some(repo_id) = &location.repository_id {
+            require_repository_owner(self.db, repo_id, &self.actor, &account_id)?;
+        }
+        // B1：主体/权限/来源/位置/范围复核先于 F3 台账查重。
+        if let Some(json) = self.lookup_existing(&key, &account_id, "InspectGit", &frozen)? {
+            return decode_result::<InspectOutcome>(&json);
+        }
         if let Some(run_id) = &req.run_id {
             let port = run.ok_or_else(|| Failure::Unsupported("执行核对端口未提供".into()))?;
-            self.lookup_begin(&key, "InspectGit", &frozen)?;
-            self.lookup_mark_external(&key)?;
-            let outcome: PortResult<InspectOutcome> = match port.reconcile(run_id) {
+            self.lookup_begin_external(
+                &key,
+                &account_id,
+                "InspectGit",
+                &frozen,
+                &location.source_id,
+            )?;
+            let outcome: PortResult<InspectOutcome> = match port.reconcile(&self.actor, run_id) {
                 Ok(RunReply::Dispatched {
                     run_id: id,
                     receipt,
@@ -3433,16 +4153,22 @@ impl<'a> MaterialsDomain<'a> {
                 })),
                 Err(e) => Err(e),
             };
-            self.lookup_finish::<InspectOutcome>(&key, &outcome)?;
+            self.lookup_finish::<InspectOutcome>(&key, &account_id, &outcome)?;
             return outcome;
         }
         if location.repository_id.is_none() || location.worktree_id.is_none() {
             return Err(Failure::Unsupported("位置未绑定检出，Git 不可用".into()));
         }
         let port = git.ok_or_else(|| Failure::Unsupported("Git 读取端口未提供".into()))?;
-        self.lookup_begin(&key, "InspectGit", &frozen)?;
-        self.lookup_mark_external(&key)?;
+        self.lookup_begin_external(
+            &key,
+            &account_id,
+            "InspectGit",
+            &frozen,
+            &location.source_id,
+        )?;
         let reply = port.observe(&GitObserveRequest {
+            actor: self.actor.clone(),
             location_id: location.id.clone(),
             directory_id: location.directory_id.clone(),
             scope_id: scope_id.clone(),
@@ -3451,11 +4177,13 @@ impl<'a> MaterialsDomain<'a> {
         });
         let outcome = match reply {
             Err(e) => Err(e),
-            Ok(obs) => self.finish_inspect_git(&key, &location, scope, &compare_ids, obs),
+            Ok(obs) => {
+                self.finish_inspect_git(&key, &account_id, &location, scope, &compare_ids, obs)
+            }
         };
         if let Err(e) = &outcome {
             let stored: PortResult<InspectOutcome> = Err(e.clone());
-            self.lookup_finish::<InspectOutcome>(&key, &stored)?;
+            self.lookup_finish::<InspectOutcome>(&key, &account_id, &stored)?;
         }
         outcome
     }
@@ -3463,6 +4191,7 @@ impl<'a> MaterialsDomain<'a> {
     fn finish_inspect_git(
         &self,
         key: &str,
+        account_id: &str,
         location: &WorkLocation,
         scope: &dyn ScopeAccessPort,
         compare_ids: &[String],
@@ -3498,7 +4227,23 @@ impl<'a> MaterialsDomain<'a> {
                 )));
             }
         }
-        scope_verdict(scope, &location_scope_query(location))?;
+        let current_account = authorize_access(
+            self.access,
+            &self.actor,
+            "InspectGit",
+            "external_read",
+            Some(&location.source_id),
+            Some(&location.scope_id),
+            Some(&location.id),
+            None,
+            None,
+        )?;
+        if current_account != account_id {
+            return Err(Failure::Denied);
+        }
+        require_source_owner(self.db, &location.source_id, &self.actor, account_id)?;
+        require_repository_owner(self.db, &expected_repo, &self.actor, account_id)?;
+        scope_verdict(scope, &location_scope_query(location, &self.actor))?;
         let now = store::rfc3339(store::now_epoch());
         let tx = begin(self.db)?;
         let repo = fetch_repository(&tx, &expected_repo)?
@@ -3506,21 +4251,58 @@ impl<'a> MaterialsDomain<'a> {
         if repo.host_id != obs.host_id || repo.root_id != obs.root_id {
             return stale("仓库主机或根与观察不符");
         }
-        let repository = Repository {
-            id: repo.id.clone(),
-            host_id: repo.host_id.clone(),
-            root_id: repo.root_id.clone(),
-            revision: repo.revision + 1,
+        let existing_branches: Vec<Branch> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id,repository_id,name,tip_id,revision FROM files_branches
+                     WHERE repository_id=?1",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([&repo.id], |r| {
+                    Ok(Branch {
+                        id: r.get(0)?,
+                        repository_id: r.get(1)?,
+                        name: r.get(2)?,
+                        tip_id: r.get(3)?,
+                        revision: r.get(4)?,
+                    })
+                })
+                .map_err(db_err)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(db_err)?);
+            }
+            out
         };
-        tx.execute(
-            "UPDATE files_repositories SET revision=?1 WHERE id=?2",
-            params![repository.revision, repository.id],
-        )
-        .map_err(db_err)?;
+        let existing_commits: Vec<String> = {
+            let mut stmt = tx
+                .prepare("SELECT object_id FROM files_commits WHERE repository_id=?1")
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([&repo.id], |r| r.get::<_, String>(0))
+                .map_err(db_err)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(db_err)?);
+            }
+            out
+        };
+        let mut repo_changed = false;
 
         let mut observed_branches: Vec<Branch> = Vec::new();
         for fact in &obs.branches {
+            let old_tip = existing_branches
+                .iter()
+                .find(|b| b.name == fact.name)
+                .and_then(|b| b.tip_id.clone());
+            if !existing_branches.iter().any(|b| b.name == fact.name) {
+                repo_changed = true;
+            }
             let branch = ensure_branch(&tx, &repo.id, &fact.name, fact.tip.as_deref())?;
+            if old_tip != branch.tip_id {
+                repo_changed = true;
+            }
             observed_branches.push(branch);
         }
         let branch_id = match &obs.worktree.branch {
@@ -3530,7 +4312,17 @@ impl<'a> MaterialsDomain<'a> {
                     .iter()
                     .find(|b| &b.name == name)
                     .and_then(|b| b.tip.as_deref());
+                let old_tip = existing_branches
+                    .iter()
+                    .find(|b| &b.name == name)
+                    .and_then(|b| b.tip_id.clone());
+                if !existing_branches.iter().any(|b| &b.name == name) {
+                    repo_changed = true;
+                }
                 let branch = ensure_branch(&tx, &repo.id, name, tip)?;
+                if old_tip != branch.tip_id {
+                    repo_changed = true;
+                }
                 if !observed_branches.iter().any(|b| b.id == branch.id) {
                     observed_branches.push(branch.clone());
                 }
@@ -3543,9 +4335,17 @@ impl<'a> MaterialsDomain<'a> {
             None => None,
         };
         let head_id = head_commit.as_ref().map(|c| c.id.clone());
+        if let Some(object_id) = &obs.worktree.head {
+            if !existing_commits.contains(object_id) {
+                repo_changed = true;
+            }
+        }
 
         let mut observed_commits: Vec<Commit> = Vec::new();
         for fact in &obs.commits {
+            if !existing_commits.contains(&fact.object_id) {
+                repo_changed = true;
+            }
             let commit = ensure_commit(&tx, &repo.id, &fact.object_id)?;
             if !observed_commits.iter().any(|c| c.id == commit.id) {
                 observed_commits.push(commit);
@@ -3576,6 +4376,7 @@ impl<'a> MaterialsDomain<'a> {
                     || old.risks != obs.worktree.risks
                     || row.unknown != obs.unknown;
                 if changed {
+                    repo_changed = true;
                     let revision = old.revision + 1;
                     tx.execute(
                         "UPDATE files_worktrees SET directory_id=?1,registration_id=?2,
@@ -3620,6 +4421,7 @@ impl<'a> MaterialsDomain<'a> {
                 }
             }
             None => {
+                repo_changed = true;
                 let worktree = Worktree {
                     id: obs.worktree.worktree_id,
                     repository_id: repo.id.clone(),
@@ -3663,19 +4465,38 @@ impl<'a> MaterialsDomain<'a> {
                 worktree
             }
         };
-        emit_event(
-            &tx,
-            "GitObserved",
-            &repository.id,
-            repository.revision,
-            json!({
+        // 无变化的复核不升仓库修订，也不发 GitObserved（不使已冻结计划失效）。
+        let repository = if repo_changed {
+            let revision = repo.revision + 1;
+            tx.execute(
+                "UPDATE files_repositories SET revision=?1 WHERE id=?2",
+                params![revision, repo.id],
+            )
+            .map_err(db_err)?;
+            Repository {
+                id: repo.id.clone(),
+                host_id: repo.host_id.clone(),
+                root_id: repo.root_id.clone(),
+                revision,
+            }
+        } else {
+            repo.clone()
+        };
+        if repo_changed {
+            let mut payload = json!({
                 "repositoryId": repository.id,
                 "revision": repository.revision,
-                "worktreeId": worktree.id,
-                "runId": Value::Null,
                 "at": now,
-            }),
-        )?;
+            });
+            payload["worktreeId"] = json!(worktree.id);
+            emit_event(
+                &tx,
+                "GitObserved",
+                &repository.id,
+                repository.revision,
+                payload,
+            )?;
+        }
         let view = GitObservationView {
             repository: repository.clone(),
             worktree: worktree.clone(),
@@ -3687,7 +4508,7 @@ impl<'a> MaterialsDomain<'a> {
             unknown: obs.unknown,
         };
         let outcome = Ok(InspectOutcome::Observed(view));
-        Self::lookup_finish_tx(&tx, &self.actor, key, &outcome)?;
+        Self::lookup_finish_tx(&tx, &self.actor, account_id, key, &outcome)?;
         tx.commit().map_err(db_err)?;
         outcome
     }
@@ -3714,8 +4535,21 @@ impl<'a> MaterialsDomain<'a> {
         ) {
             return invalid("未知 Git 操作意图");
         }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "PreviewGit",
+            "read",
+            None,
+            None,
+            Some(&repository_id),
+            None,
+            None,
+        )?;
         let repo = fetch_repository(self.db, &repository_id)?
             .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
+        require_repository_owner(self.db, &repo.id, &self.actor, &account_id)?;
+        require_repository_active(self.db, &repo.id)?;
         let base_commit = match &req.base_id {
             Some(value) => Some(
                 find_commit(self.db, &repo.id, value.trim())?
@@ -3912,13 +4746,51 @@ impl<'a> MaterialsDomain<'a> {
         let approval_id = check_id(&req.approval_id, "approvalId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "SubmitGit",
+            "execute",
+            None,
+            None,
+            Some(&plan_id),
+            None,
+            Some(&approval_id),
+        )?;
         let tx = begin(self.db)?;
-        if let Some(json) = load_request(&tx, &self.actor, &request_id, "SubmitGit", &frozen)? {
+        request_identity_check(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "SubmitGit",
+            &frozen,
+        )?;
+        let plan =
+            fetch_plan(&tx, &plan_id)?.ok_or_else(|| Failure::Missing("冻结计划不存在".into()))?;
+        let repo = fetch_repository(&tx, &plan.repository_id)?
+            .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
+        require_repository_owner(&tx, &repo.id, &self.actor, &account_id)?;
+        require_repository_active(&tx, &repo.id)?;
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "SubmitGit",
+            &frozen,
+        )? {
             if json.is_empty() {
                 let run_id: Option<String> = tx
                     .query_row(
-                        "SELECT run_id FROM files_runs WHERE request_id=?1 LIMIT 1",
-                        [&request_id],
+                        "SELECT run_id FROM files_runs
+                         WHERE request_id=?1 AND actor=?2 AND account_id=?3 LIMIT 1",
+                        params![request_id, self.actor, account_id],
                         |r| r.get(0),
                     )
                     .optional()
@@ -3928,8 +4800,6 @@ impl<'a> MaterialsDomain<'a> {
             }
             return decode_result(&json);
         }
-        let plan =
-            fetch_plan(&tx, &plan_id)?.ok_or_else(|| Failure::Missing("冻结计划不存在".into()))?;
         if plan.revision != req.expected_revision {
             return stale("计划修订已变化，请重新预览");
         }
@@ -3941,7 +4811,27 @@ impl<'a> MaterialsDomain<'a> {
         if !blockers.is_empty() {
             return Ok(SubmitOutcome::Blocked { reasons: blockers });
         }
-        match run.authorize(&plan, &approval_id) {
+        // B4：同计划或同批准的已登记尝试（含已派发/未知）一律拒绝换号重发。
+        let plan_used: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM files_runs WHERE plan_id=?1",
+                [&plan.id],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        let approval_used: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM files_runs WHERE approval_id=?1",
+                [&approval_id],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        if plan_used > 0 || approval_used > 0 {
+            return Err(Failure::Conflict(
+                "该计划或批准已登记执行尝试，换号不能绕过".into(),
+            ));
+        }
+        match run.authorize(&self.actor, &plan, &approval_id) {
             ApprovalVerdict::Approved => {}
             ApprovalVerdict::NeedsApproval => return Ok(SubmitOutcome::NeedsApproval),
             ApprovalVerdict::Denied => return Err(Failure::Denied),
@@ -3951,20 +4841,29 @@ impl<'a> MaterialsDomain<'a> {
         let attempt_id = store::next_id(&tx, "attempt").map_err(db_err)?;
         let now_text = store::rfc3339(now);
         tx.execute(
-            "INSERT INTO files_runs(id,plan_id,approval_id,request_id,run_id,state,receipt,created_at)
-             VALUES(?1,?2,?3,?4,NULL,'pending',NULL,?5)",
-            params![attempt_id, plan.id, approval_id, request_id, now_text],
+            "INSERT INTO files_runs(id,plan_id,approval_id,request_id,actor,account_id,
+                run_id,state,receipt,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6,NULL,'pending',NULL,?7)",
+            params![
+                attempt_id,
+                plan.id,
+                approval_id,
+                request_id,
+                self.actor,
+                account_id,
+                now_text
+            ],
         )
         .map_err(db_err)?;
         tx.execute(
-            "INSERT INTO files_requests(actor,request_id,action,frozen,result)
-             VALUES(?1,?2,'SubmitGit',?3,'')",
-            params![self.actor, request_id, frozen.to_string()],
+            "INSERT INTO files_requests(request_id,actor,account_id,action,frozen,result)
+             VALUES(?1,?2,?3,'SubmitGit',?4,'')",
+            params![request_id, self.actor, account_id, frozen.to_string()],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
 
-        let reply = run.submit(&plan, &approval_id, &request_id);
+        let reply = run.submit(&self.actor, &plan, &approval_id, &request_id);
         let outcome: PortResult<SubmitOutcome> = match reply {
             Ok(RunReply::Dispatched { run_id, receipt }) => {
                 let tx = begin(self.db)?;
@@ -3979,22 +4878,31 @@ impl<'a> MaterialsDomain<'a> {
                     plan_id: plan.id.clone(),
                 };
                 tx.execute(
-                    "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&Ok(outcome.clone())), self.actor, request_id],
+                    "UPDATE files_requests SET result=?1
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![
+                        encode_result(&Ok(outcome.clone())),
+                        request_id,
+                        self.actor,
+                        account_id
+                    ],
                 )
                 .map_err(db_err)?;
+                let mut payload = json!({
+                    "repositoryId": plan.repository_id,
+                    "revision": plan.repository_revision,
+                    "at": store::rfc3339(store::now_epoch()),
+                });
+                if let Some(worktree_id) = &plan.worktree_id {
+                    payload["worktreeId"] = json!(worktree_id);
+                }
+                payload["runId"] = json!(run_id);
                 emit_event(
                     &tx,
                     "GitObserved",
                     &plan.repository_id,
                     plan.repository_revision,
-                    json!({
-                        "repositoryId": plan.repository_id,
-                        "revision": plan.repository_revision,
-                        "worktreeId": plan.worktree_id,
-                        "runId": run_id,
-                        "at": store::rfc3339(store::now_epoch()),
-                    }),
+                    payload,
                 )?;
                 tx.commit().map_err(db_err)?;
                 Ok(outcome)
@@ -4007,8 +4915,8 @@ impl<'a> MaterialsDomain<'a> {
                 )
                 .map_err(db_err)?;
                 tx.execute(
-                    "DELETE FROM files_requests WHERE actor=?1 AND request_id=?2",
-                    params![self.actor, request_id],
+                    "DELETE FROM files_requests WHERE request_id=?1",
+                    [&request_id],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -4022,8 +4930,8 @@ impl<'a> MaterialsDomain<'a> {
                 )
                 .map_err(db_err)?;
                 tx.execute(
-                    "DELETE FROM files_requests WHERE actor=?1 AND request_id=?2",
-                    params![self.actor, request_id],
+                    "DELETE FROM files_requests WHERE request_id=?1",
+                    [&request_id],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -4040,8 +4948,14 @@ impl<'a> MaterialsDomain<'a> {
                     run_id: run_id.clone(),
                 };
                 tx.execute(
-                    "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                    params![encode_result(&Ok(outcome.clone())), self.actor, request_id],
+                    "UPDATE files_requests SET result=?1
+                     WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                    params![
+                        encode_result(&Ok(outcome.clone())),
+                        request_id,
+                        self.actor,
+                        account_id
+                    ],
                 )
                 .map_err(db_err)?;
                 tx.commit().map_err(db_err)?;
@@ -4056,8 +4970,8 @@ impl<'a> MaterialsDomain<'a> {
                     )
                     .map_err(db_err)?;
                     tx.execute(
-                        "DELETE FROM files_requests WHERE actor=?1 AND request_id=?2",
-                        params![self.actor, request_id],
+                        "DELETE FROM files_requests WHERE request_id=?1",
+                        [&request_id],
                     )
                     .map_err(db_err)?;
                     tx.commit().map_err(db_err)?;
@@ -4072,8 +4986,14 @@ impl<'a> MaterialsDomain<'a> {
                     .map_err(db_err)?;
                     let outcome = SubmitOutcome::Unknown { run_id: None };
                     tx.execute(
-                        "UPDATE files_requests SET result=?1 WHERE actor=?2 AND request_id=?3",
-                        params![encode_result(&Ok(outcome.clone())), self.actor, request_id],
+                        "UPDATE files_requests SET result=?1
+                         WHERE request_id=?2 AND actor=?3 AND account_id=?4",
+                        params![
+                            encode_result(&Ok(outcome.clone())),
+                            request_id,
+                            self.actor,
+                            account_id
+                        ],
                     )
                     .map_err(db_err)?;
                     tx.commit().map_err(db_err)?;
@@ -4085,17 +5005,6 @@ impl<'a> MaterialsDomain<'a> {
     }
 
     fn submit_blockers(&self, db: &Connection, plan: &GitPlan) -> PortResult<Vec<String>> {
-        let open: i64 = db
-            .query_row(
-                "SELECT count(*) FROM files_runs
-                 WHERE plan_id=?1 AND state IN ('pending','unknown')",
-                [&plan.id],
-                |r| r.get(0),
-            )
-            .map_err(db_err)?;
-        if open > 0 {
-            return Ok(vec!["open_attempt".into()]);
-        }
         let repo = fetch_repository(db, &plan.repository_id)?
             .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
         if repo.revision != plan.repository_revision {

@@ -8,8 +8,12 @@
 
 - `init(db)`：在同一连接/接入事务内运行 `files_*` 前缀幂等 DDL，不开第二个数据库或连接。
   这些表未并入 `core/migrations/` 与 `user_version`，由 #74 统一核对迁移关系。
-- `MaterialsDomain::new(db)` / `with_actor(db, actor)`：写动作各自开启一个
-  `Immediate` 事务，不嵌套；拒绝或冲突整笔回滚，仅业务对象与修订不变。
+- `MaterialsDomain::new(db)` / `with_actor(db, actor)`（缺省权限端口一律拒绝）与
+  `with_access(db, actor, access)`：写动作各自开启一个 `Immediate` 事务，不嵌套；
+  拒绝或冲突整笔回滚，仅业务对象与修订不变。`AccessPort` 对每个动作按其合同权限
+  （read/write/external_read/disclose/execute）先授权，返回 `accountId` 与修订；
+  去重台账按全局 `requestId`/`request_key` + `actor` + `accountId` 隔离，跨主体
+  同号一律 `conflict`，跨主体对象访问（来源/仓库/引用/位置/计划）拒绝且不泄露。
 - `events(db)`：按 `seq` 读取最小事件信封（只含标识、修订、时刻，不含路径/原文/凭据）。
 - 动作：`browse_materials`、`register_material`、`select_reference`、`remove_reference`、
   `preview_reference`、`revoke_source`、`inspect_location`、`read_material`、
@@ -19,18 +23,24 @@
 
 ## 窄端口（可替换、测试零真实 IO）
 
-- `ScopeAccessPort`：每次外部文件/Git 读取前核对范围、主机、选定根与目录，
+- `AccessPort`：主体权限端口（#70/#74 接线），默认 `DenyAllAccess` 拒绝。`AccessRequest`
+  带 actor、动作名、合同权限与对象标识；`Allowed` 判定返回 `accountId`/修订。
+  所有者事实按创建主体写入来源/仓库，跨主体写、读、披露、执行与 Git 动作拒绝。
+- `ScopeAccessPort`：每次外部文件/Git 读取前核对范围、actor、主机、选定根与目录，
   以及有效期与撤回。`DenyAllScope` 缺省拒绝。打开/绑定 Project 或选择工作位置
   绝不自动授予目录访问；位置绑定后仍须逐次核对。
-- `SourceReadPort`：目录候选核实（`InspectRequest`）与按片段读取（`ReadRequest`）。
-- `GitReadPort`：核对本地仓库、工作树、分支、提交与分路径差异；Git 是可选能力，
-  端口缺席或位置未绑定检出时返回 `Unsupported`，不伪造 Git 事实。
-- `GitRunPort`：Git 派发（`submit`）与原尝试只读核对（`reconcile`）及批准核对
-  （`authorize`，E 域 #70 实现）；`InspectGit` 带 `runId` 时只调用 `reconcile`。
-- `DisclosePort`：披露许可（`authorize`，默认拒绝）与交付（`deliver`）。
-- `SelectionPort`：手选快照登记处（04 域，#74 接线），`selectionId` 只解析核心
-  已接收的范围与快照，不接受界面自报路径或可信身份。
-- `ProjectFactPort`：项目与来源关联事实（#67 接线）。
+- `SourceReadPort`：目录候选核实（`InspectRequest{actor,...}`）与按片段读取
+  （`ReadRequest{actor,...}`）。
+- `GitReadPort`：核对本地仓库、工作树、分支、提交与分路径差异；`GitObserveRequest`
+  带 actor。Git 是可选能力，端口缺席或位置未绑定检出时返回 `Unsupported`，不伪造事实。
+- `GitRunPort`：Git 派发（`submit(actor,...)`）与原尝试只读核对（`reconcile(actor,...)`）
+  及批准核对（`authorize(actor,...)`，E 域 #70 实现）；`InspectGit` 带 `runId` 时只
+  调用 `reconcile`。`authorize` 默认 `NeedsApproval`（零派发）。
+- `DisclosePort`：披露许可（`authorize(DiscloseRequest{actor,...})`，默认拒绝）与
+  交付（`deliver`，默认 authorize 拒绝时零交付）。
+- `SelectionPort::resolve(actor, selectionId)`：手选快照登记处（04 域，#74 接线），
+  只解析核心已接收的范围与快照，不接受界面自报路径或可信身份。
+- `ProjectFactPort::check_source(actor, projectId, sourceId)`：项目与来源关联事实（#67 接线）。
 
 ## 目录与路径边界
 
@@ -47,15 +57,22 @@
 操作去重标识，重复标识只读本地结果”存在张力（ADR 0009 `gaps` 记为 open）。
 本模块在不改 `contracts/` 的前提下适配：
 
-1. 这三个方法要求调用方传入内部去重标识 `request_key`，并在**调用外部端口之前**于
-   `files_lookups` 登记 `(actor, request_key, action, frozen请求参数指纹)`；只有
-   通过全部本地/权限/修订校验、即将外调时才登记外读计数（`external=1`）。预检拒绝
-   不写台账、外调为 0。
-2. 同一标识同参重放直接返回已登记结果（`Ok` 或拒绝），零外调；同标识异参返回
-   `conflict`；同标识已登记但 `result IS NULL`（模拟崩溃/中断）按 `Unknown` 处理，
-   不自动重发，需新标识主动核对。
-3. 该台账与事实同库持久化，重开同一 SQLite 文件后仍生效；不承诺跨进程并发。
-4. 是否把 `requestId` 补进公共契约由 #74 决定。
+1. 这三个方法要求调用方传入内部去重标识 `request_key`。**每次调用先复核当前主体
+   权限、来源状态（撤回/不可核实）、范围、位置/引用修订与引用状态，再做台账查重**；
+   撤权、失权、范围拒绝或引用移除后同键重放拒绝且不返回旧正文/位置/Git 路径。
+   权限恢复后可回放既有本地结果（零外调），此行为显式记录于测试。
+2. 通过全部本地核对、即将外调时在单一事务内向 `files_lookups` 登记
+   `(request_key, actor, accountId, action, frozen请求参数指纹, external=1, sourceId)`；
+   预检拒绝不写台账、外调为 0。`external=0` 且 `result IS NULL` 表示已登记未外调，
+   重放可重新外调；`external=1` 且 `result IS NULL` 表示已外调未回写（崩溃/中断），
+   按 `Unknown` 处理不自动重发，需新标识主动核对。
+3. 同一标识同参（权限仍有效）重放直接返回已登记结果（`Ok` 或拒绝），零外调；
+   同标识异参或跨主体返回 `conflict`。
+4. 台账与事实同库持久化，重开同一 SQLite 文件后仍生效；不承诺跨进程并发。
+5. `RevokeSource` 同时清除该来源全部 `files_lookups.result`（正文/位置/Git 路径），
+   记录清理条数与 `pending_cleanup`（SQLite 事务失败时整笔回滚，不产生部分写入）；
+   重开库后同键重放仍拒绝且不泄露。
+6. 是否把 `requestId` 补进公共契约由 #74 决定。
 
 ## 版本、选区与换版
 
@@ -68,8 +85,14 @@
   无确认映射不把旧偏移套到新正文），不丢原草稿与原选区。
 - `ReadMaterial` 在发起前与接收时都复核位置/引用修订、来源状态、版本与读权；
   撤回或换版丢弃在途内容，之后零读取、零披露。
-- `RevokeSource` 清除派生正文缓存，保留出处/事件/草稿；已交还副本无法收回，列在
-  `retained` 供人处理；撤回后重放不泄露旧内容。
+- `RevokeSource` 清除派生正文缓存与 F3 台账结果，保留出处/事件/草稿；已交还及结果
+  未知的披露无法收回，列在 `retained` 供人处理；清除失败/待处理列 `pending_cleanup`
+  （当前 SQLite 原子事务失败即整笔回滚，故成功路径为空）；撤回后重放不泄露旧内容。
+- `SubmitGit` 同一计划或同一批准（含已派发/未知/未发已耗尝试）换新 requestId 一律
+  `conflict`，跨主体拒绝；同 requestId 重放幂等，`Unknown` 只允许按原 Run 核对。
+- `BrowseMaterials` 版本差异仅允许同来源且属于请求材料的版本；跨来源/错属拒绝。
+- `InspectGit` 观察无变化时不递增仓库修订、不发 `GitObserved`，避免已冻结计划无谓失效；
+  事件可选字段（`runId`/`worktreeId`）为空时省略而不是写 JSON null。
 
 ## 测试
 
@@ -79,6 +102,21 @@ sh core/src/materials/run_tests.sh
 
 脚本核对 `core/src/lib.rs` 干净后备份、临时加入 `pub mod materials;`、运行
 `sh app/cargo.sh test --locked --offline -p records`，并由 trap 在退出/中断时恢复
-原 `lib.rs`。当前模块有 21 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
-与重开持久化、范围越权零外调、换版选区保留、迟到旧版不覆盖、Git 可选降级与
-原子回滚），覆盖 100+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
+原 `lib.rs`。当前模块有 28 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
+与重开持久化、撤权/失权/范围复核与缓存清除、跨主体与账户隔离、同计划/批准换号
+守卫、跨来源 diff 拒绝、默认拒绝端口、换版选区保留、迟到旧版不覆盖、Git 可选降级
+与原子回滚），覆盖 150+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
+
+## 留给 #74 的契约/接线缺口
+
+- `InspectLocation`/`ReadMaterial`/`InspectGit` 公共契约缺 `requestId`，现由内部
+  `request_key` 适配；需要 #74 决定是否补字段并统一错误码。
+- `AccessPort`、主体账户/档案身份与来源所有者、`ScopeQuery.actor`、各端口 actor
+  字段是 #70（授权/执行）与 #67（项目）接入项；当前默认拒绝。
+- `PreviewGit` 的 `create` 对新分支尚无本地 `Branch` 行，`branchId` 暂存调用方
+  新分支标识（已有分支存 Branch id）；`fetch/pull/push` 的 `remoteId` 无 remote
+  事实表核对；`deleteBranch` 未使用 `targetId`；`remove` 风险聚合未覆盖全部
+  README 风险（未合并/忽略文件/活动进程/依赖引用等）；`BrowseMaterials` 契约无
+  观察时间分页字段；以上均待 #74 契约/事实接入补齐。
+- `files_*` 幂等 DDL 未并入 `core/migrations/` 与 `user_version`；`pending_cleanup`
+  当前字段保留但成功路径为空（失败整笔回滚）。

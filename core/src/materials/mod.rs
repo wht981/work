@@ -46,17 +46,18 @@ mod store;
 mod tests;
 
 pub use domain::{
-    events, init, ApprovalVerdict, BranchFact, BrowseEntry, BrowseView, Candidate, CommitFact,
-    ContentDiff, DenyAllScope, DenyAllSelections, DirFact, DiscloseOutcome, DisclosePort,
-    DiscloseReply, DiscloseRequest, DiscloseVerdict, Excerpt, GitObservation, GitObservationView,
-    GitObserveRequest, GitReadPort, GitRunPort, GitView, InspectOutcome, InspectReply,
-    InspectRequest, LocationOutcome, MaterialsDomain, NoSelections, ObserveVerdict, PortResult,
-    PreviewOutcome, ProjectFactPort, ProjectVerdict, ReadContent, ReadOutcome, ReadReply,
-    ReadRequest, ReferenceView, RegisterOutcome, RevokeOutcome, RunReply, RunState,
-    ScopeAccessPort, ScopeQuery, ScopeVerdict, SelectionPort, SelectionSnapshot, SourceReadPort,
-    StaleNotice, StoredEvent, SubmitOutcome, VersionObservation, WorktreeFact, DIRECTION_BACKWARD,
-    DIRECTION_FORWARD, KIND_BINARY, KIND_TEXT, STATE_AVAILABLE, STATE_REMOVED, STATE_REVOKED,
-    STATE_SELECTED, STATE_UNAVAILABLE, STATE_VERIFIED,
+    events, init, AccessPort, AccessRequest, AccessVerdict, ApprovalVerdict, BranchFact,
+    BrowseEntry, BrowseView, Candidate, CommitFact, ContentDiff, DenyAllAccess, DenyAllScope,
+    DenyAllSelections, DirFact, DiscloseOutcome, DisclosePort, DiscloseReply, DiscloseRequest,
+    DiscloseVerdict, Excerpt, GitObservation, GitObservationView, GitObserveRequest, GitReadPort,
+    GitRunPort, GitView, InspectOutcome, InspectReply, InspectRequest, LocationOutcome,
+    MaterialsDomain, NoSelections, ObserveVerdict, PortResult, PreviewOutcome, ProjectFactPort,
+    ProjectVerdict, ReadContent, ReadOutcome, ReadReply, ReadRequest, ReferenceView,
+    RegisterOutcome, RevokeOutcome, RunReply, RunState, ScopeAccessPort, ScopeQuery, ScopeVerdict,
+    SelectionPort, SelectionSnapshot, SourceReadPort, StaleNotice, StoredEvent, SubmitOutcome,
+    VersionObservation, WorktreeFact, DIRECTION_BACKWARD, DIRECTION_FORWARD, KIND_BINARY,
+    KIND_TEXT, STATE_AVAILABLE, STATE_REMOVED, STATE_REVOKED, STATE_SELECTED, STATE_UNAVAILABLE,
+    STATE_VERIFIED,
 };
 
 use handoff::api::{self, ApiError};
