@@ -1,0 +1,21 @@
+{
+  "branch": "feature/68-api-files",
+  "issue": 68,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-68",
+  "goal": "材料、工作位置与可选 Git 引用核心接口",
+  "acceptance": "files contract 全覆盖，目录范围授权、版本选区重定位、external_read 去重登记测试通过",
+  "scope": [
+    "core/src/materials/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "第二轮返工后：sh core/src/materials/run_tests.sh：records 60 项通过（其中 materials 模块 34 项、200+ 断言；相对上轮 28 项新增 6 项：R1/R4 InspectLocation 在途撤回/失权/账户切换/unavailable 拒绝且零位置零台账、R2 InspectGit 在途撤回/账户/unavailable 拒绝不升修订不发事件、R3 InspectGit run reconcile 在途撤回不写回台账、R5 unavailable 入口/重放/在途复核及恢复 available 后旧键 Unknown 新键可读、R6 先 AccessPort 鉴权后读对象/台账与存在性不可区分、M1/M2/M11 跨主体 Browse/Preview 所有者拒绝与 Read 在途账户切换、legacy 空 source_id 台账随撤回清除）。跑后 git diff --exit-code core/src/lib.rs 为空。python3 -B design/api/domains/files/check.py 16 项 OK。npm ci --offline（依赖已在树）后 npm run lint exit 0、npm test exit 0（contract:cases 15/15、workspace cargo test、ui/check.cjs）。git work backend、git work api --complete（8/8 领域）、git work quality、env -u WORK_KIMI_ID git work test（exit 0，输出含 Quiet window violation: focus）均通过。WORK_KIMI_ID=kimi:feb195959b252846e7948727ea517e3a7e454b12bda277de376444c1bee91bba（沿用 #68 既有绑定；本 opencode 聊天另生成 kimi:f4880cf71e8b8692d2543372ae497fa29e87b53f4f05b1ff43bef6aef37b2863 未用于写入）。",
+  "risks": "第二轮审查 R1-R6 已修：外调后写位置/事件/台账前重核 AccessPort/账户/所有者/来源状态（revoked/unavailable）/修订/仓库活跃性/范围，失效丢弃结果且不写回已清台账；ReadMaterial 授权先于任何对象读取与 actor 探测（存在性 oracle 消除）；unavailable 在三处一致拒绝，转 unavailable 清该来源台账结果，恢复 available 后旧键 Unknown 新键可重查；撤回清理也覆盖历史 source_id=\"\" 行。M1/M2/M11 补测；默认 AccessPort 拒绝与默认 authorize 补测保留。留 #74：F3 requestId 契约缺口；AccessPort/主体账户/所有者接入 #70/#67；files_repositories.source_id 仅个来源绑定，多来源共用仓库需来源关联表；PreviewGit create 新分支 branchId 标识、remote 无事实表、deleteBranch targetId、remove 风险聚合不完整；Browse 无时间分页；files_* DDL 未并入 core/migrations；observe_source_state/observe_material_version 无 requestId 幂等台账；pending_cleanup 成功路径为空（失败整笔回滚）。未测真实主机/Git、多进程并发、跨进程崩溃。",
+  "next": "#74 在共享 Core 连接调用 init 并注册 pub mod materials，合并迁移；接入 #67 项目事实、#70 AccessPort/GitRun/批准与 #69 能力协商、04 选择登记；处理仓库多来源关联/PreviewGit/remote/remove 风险/Browse 分页与旧库清理迁移；安排非作者复验、推送 PR 与合入；本人验收 #68。",
+  "rollback": "整目录新增，删除 core/src/materials/ 与任务记录即回退；全部状态在 files_ 前缀表，DROP 即清，不影响既有核心与桌面 v1。",
+  "compatibility": "公共类型全部复用 handoff::api::files；未改 contracts/、lib.rs、migrations、根 Cargo 或既有 #15 材料表；DDL 仅新增 files_ 前缀表（未合入分支内调整 files_ 结构与 owner/source 列，无既有库兼容承诺）。"
+}
