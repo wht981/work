@@ -1,0 +1,21 @@
+{
+  "branch": "integration/16-codex-read-only",
+  "issue": 16,
+  "status": "ready",
+  "base": "6a9104afde0e1074617f3a7b62595eb16462cc92",
+  "owner": "kimi-16",
+  "goal": "Codex 原生协议适配：能力探测、只读历史、受限执行、审批、中断与重连核对",
+  "acceptance": "隔离替身下握手/只读零副作用/审批路由与重放防护/连接换代与只读核对通过，核心许可门控严格",
+  "scope": [
+    "adapters/codex/"
+  ],
+  "depends": [
+    "6a9104afde0e1074617f3a7b62595eb16462cc92"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
+  "evidence": "第 3 轮（rustfmt 修复）：sh app/cargo.sh fmt -p mock-codex 仅格式化本包 5 个文件（gate/json/proto/session/wire），git diff -w 确认纯折行零语义变化。npm run lint 退出码 0（含 contract:check \"IPC compatible with v1, 6a9104af up to date\"、cargo fmt --all --check、node --check）；sh app/cargo.sh test --locked --offline -p mock-codex 29 项全过；git work backend 通过；git work api --complete 8/8 领域通过；git work quality 通过；env -u WORK_KIMI_ID git work test Ran 66 tests OK。此前轮次证据保留：B1 json 深度上限独立子进程探针退出码 0、B2 同 approvalId 并发审批零串线、reconnect fence、Gate 高水位。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
+  "risks": "真实二进制与真实账户仍未测；信任边界为同进程可信核心持有 &mut Session/&mut Gate 的签发权（无密码学签名，已写入 lib.rs 文档）；json.rs 为手写最小实现仅覆盖协议所需结构；work-desktop 在新工作树因 gitignore 的 app/dist 缺失无法编译（基线同样如此，与本改动无关）。",
+  "next": "本地 rustfmt 修复提交后等待推送授权与 CI 复跑；真实二进制与真实账户验证需本人另行授权；等 #26 进程池交付真实 Transport 句柄联调（#17 验收组合）。",
+  "rollback": "git revert 本分支提交即可，adapters/codex 之外零改动，无数据迁移。",
+  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与测试；json::write 签名为 Result 属本 crate 内部 API；contracts/core/runtime/根清单与锁文件零改动；桌面 IPC v1 兼容检查通过。"
+}
