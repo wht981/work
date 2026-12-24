@@ -1,0 +1,21 @@
+{
+  "branch": "feature/72-api-delivery",
+  "issue": 72,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-72",
+  "goal": "交付、证据与版本验收核心接口",
+  "acceptance": "delivery contract 全覆盖，证据绑定版本目标标准方法、判断点与 supersedes 纠正状态机测试通过",
+  "scope": [
+    "core/src/delivery/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/delivery/run_tests.sh 在最终 HEAD 上 66 项 records 测试全过（含 40 个 delivery 测试：契约 6 动作/7 类对象、五态状态机与纠正、批量原子性、requestId 幂等，以及审查返工回归：B1 同版本替代旧点 superseded/allowed=[] 且新动作与纠正 Closed、替代前决定可读且同负载重放不二次写；B2 游标 dc1 绑定筛选/快照/校验与 includeHistory，换筛选/篡改/页间写入均 invalid；M1 混合方法依据拒绝；M2 adopt 空依据拒绝；M4 失效传播不误伤同目标无关交付；M5 已退回换依据重退拒绝；O1 四类事件 payload 键集逐字等于 contract.json；O2 同内容新号 LinkEvidence 幂等不增行且同 requestId 异内容 RequestConflict；O3 同态 MarkReportUnavailable 幂等而 missing↔withdrawn 切换传播；O4 adopted 可分组而 returned/accepted Closed），跑后 git diff --exit-code core/src/lib.rs 为空；rustfmt --check 通过；npm run lint exit 0（contract:check 通过、全工作区 cargo fmt、node --check）；npm test exit 0（contract 15/15、tsc 与 ui build、workspace cargo：handoff 32/mock-codex 29/mock-pool 23/records 26+2、ui/check.cjs 全 PASS）；git work backend 通过；git work api --complete 8/8 领域通过；git work quality 通过；env -u WORK_KIMI_ID git work test exit 0（66 tests OK + 2 headless checks）。",
+  "risks": "判断点 required_method 为模块内部列（公共 DecisionPoint 无此字段），供 #74 汇总核对；Closed 候选名不在 #63 errorMapping，按语义归入 invalid；分页快照采用页间写入即失效并从头重读的一致策略（README:78），未做跨页固定快照隔离；includeHistory 随交付页展开全部历史不单独分页；MarkReportUnavailable 允许 missing↔withdrawn 切换并传播；跨进程并发写仅依赖 SQLite 单写事务未压测；真实受信目录 ingest 与 EvidenceSource 以模拟端口测试。",
+  "next": "由原审查员 kimi-review-72-d8bd68 按最终 HEAD（本地已合入最新 origin/main）独立复验两个阻塞项与补测；随后按 REVIEW 流程推进 PR（当前未 push、未开 PR）。#74 在共享 Core 连接调用 DeliveryApi::init 并挂 pub mod delivery; 根注册、接协商与 IPC，接入真实受信目录 ingest 与 EvidenceSource 实现。",
+  "rollback": "改动全部限制在 core/src/delivery/ 与本任务记录，未触碰 lib.rs/migrations/contracts；回退即删除该目录与记录，主线行为不变。",
+  "compatibility": "公共类型复用 handoff::api::delivery，错误只用 18 个 canonical 码（候选名仅在注释与 README 映射表）；Evidence 无私加 deliveryId，关联走登记处与 EvidenceChanged；v1 IPC 未触碰，lint 内 v1 兼容核对通过。"
+}
