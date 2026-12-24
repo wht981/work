@@ -334,13 +334,18 @@ pub struct PointView {
     pub point: DecisionPoint,
     pub current_decision: Option<Decision>,
     /// Normal actions the caller may propose now; empty for stale targets,
-    /// terminal points and callers without owner write rights.
+    /// superseded deliveries, terminal points and callers without owner
+    /// write rights.
     pub allowed: Vec<String>,
     /// Distinct findings of valid available evidence for this point's
     /// target, version and criterion; `["unknown"]` when nothing verifiable.
     pub findings: Vec<String>,
     /// The point's frozen version is no longer the target's current version.
     pub historical: bool,
+    /// The point's delivery was superseded by a corrected delivery; its
+    /// judgments stay readable as history but it has no current actions
+    /// (delivery README:70).
+    pub superseded: bool,
     /// A source needed to read this point is missing or withdrawn.
     pub missing: bool,
 }
@@ -841,6 +846,52 @@ fn valid_evidence_of_delivery(
     Ok(rows)
 }
 
+/// Find an already stored evidence row with the same immutable content
+/// (delivery, report, target, version, criterion, method, finding and
+/// supersedes link). A new request id must not create a second row for the
+/// same source claim (README:53, README:88).
+fn duplicate_evidence(
+    tx: &Transaction,
+    input: &LinkEvidence,
+) -> Result<Option<EvidenceRow>, ApiError> {
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT id FROM dapi_evidence
+             WHERE delivery_id=?1 AND report_id=?2 AND target_id=?3
+               AND version=?4 AND criterion=?5 AND method=?6 AND finding=?7
+               AND supersedes_id IS ?8
+             ORDER BY rowid LIMIT 1",
+            params![
+                input.delivery_id,
+                input.report_id,
+                input.target_id,
+                input.version,
+                input.criterion,
+                input.method,
+                input.finding,
+                input.supersedes_id.as_deref(),
+            ],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(internal)?;
+    match existing {
+        Some(id) => get_evidence(tx, &id),
+        None => Ok(None),
+    }
+}
+
+fn evidence_is_superseded(tx: &Transaction, evidence_id: &str) -> Result<bool, ApiError> {
+    let count: i64 = tx
+        .query_row(
+            "SELECT count(*) FROM dapi_evidence WHERE supersedes_id=?1",
+            [evidence_id],
+            |r| r.get(0),
+        )
+        .map_err(internal)?;
+    Ok(count > 0)
+}
+
 /// Allocate an event id, stamp it onto the event, persist the event and
 /// return the stamped copy for the action outcome.
 fn emit(
@@ -850,43 +901,74 @@ fn emit(
 ) -> Result<DeliveryEvent, ApiError> {
     let id = next_id(tx, "evt")?;
     let at = clock.now();
-    let (kind, stamped) = match event {
-        DeliveryEvent::DeliveryChanged(e) => (
-            "DeliveryChanged",
-            DeliveryEvent::DeliveryChanged(DeliveryChanged {
+    let (kind, stamped, payload) = match event {
+        DeliveryEvent::DeliveryChanged(e) => {
+            let inner = DeliveryChanged {
                 event_id: id.clone(),
                 ..e.clone()
-            }),
-        ),
-        DeliveryEvent::EvidenceChanged(e) => (
-            "EvidenceChanged",
-            DeliveryEvent::EvidenceChanged(EvidenceChanged {
+            };
+            (
+                "DeliveryChanged",
+                DeliveryEvent::DeliveryChanged(inner.clone()),
+                serde_json::to_string(&inner).map_err(internal)?,
+            )
+        }
+        DeliveryEvent::EvidenceChanged(e) => {
+            let inner = EvidenceChanged {
                 event_id: id.clone(),
                 ..e.clone()
-            }),
-        ),
-        DeliveryEvent::DecisionPointChanged(e) => (
-            "DecisionPointChanged",
-            DeliveryEvent::DecisionPointChanged(handoff::api::delivery::DecisionPointChanged {
+            };
+            (
+                "EvidenceChanged",
+                DeliveryEvent::EvidenceChanged(inner.clone()),
+                serde_json::to_string(&inner).map_err(internal)?,
+            )
+        }
+        DeliveryEvent::DecisionPointChanged(e) => {
+            let inner = handoff::api::delivery::DecisionPointChanged {
                 event_id: id.clone(),
                 ..e.clone()
-            }),
-        ),
-        DeliveryEvent::DecisionRecorded(e) => (
-            "DecisionRecorded",
-            DeliveryEvent::DecisionRecorded(handoff::api::delivery::DecisionRecorded {
+            };
+            (
+                "DecisionPointChanged",
+                DeliveryEvent::DecisionPointChanged(inner.clone()),
+                serde_json::to_string(&inner).map_err(internal)?,
+            )
+        }
+        DeliveryEvent::DecisionRecorded(e) => {
+            let inner = handoff::api::delivery::DecisionRecorded {
                 event_id: id.clone(),
                 ..e.clone()
-            }),
-        ),
+            };
+            (
+                "DecisionRecorded",
+                DeliveryEvent::DecisionRecorded(inner.clone()),
+                serde_json::to_string(&inner).map_err(internal)?,
+            )
+        }
     };
-    let payload = serde_json::to_string(&stamped).map_err(internal)?;
+    // The dapi_events payload is exactly the contract event object (no
+    // extra type tag); the kind lives in the dedicated table column.
     tx.execute(
         "INSERT INTO dapi_events VALUES(?1,?2,?3,?4)",
         params![id, kind, payload, at],
     )
     .map_err(internal)?;
     Ok(stamped)
+}
+
+/// A delivery stops being the current record once a corrected delivery
+/// supersedes it. Derived from the registry, so chains of any depth work
+/// without extra schema.
+fn delivery_is_superseded(tx: &Transaction, delivery_id: &str) -> Result<bool, ApiError> {
+    let count: i64 = tx
+        .query_row(
+            "SELECT count(*) FROM dapi_deliveries WHERE supersedes_id=?1",
+            [delivery_id],
+            |r| r.get(0),
+        )
+        .map_err(internal)?;
+    Ok(count > 0)
 }
 
 /// The current confirmed version of a decision target: an artifact's
@@ -925,6 +1007,229 @@ fn manifest_version(delivery_parts: &[String]) -> String {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!("m:{hash:016x}")
+}
+
+fn fnv64_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Canonical fingerprint of every filter that shapes `ReadDeliveries`. The
+/// cursor binds this so a later page cannot silently switch filters (README:78).
+fn filter_fingerprint(input: &ReadDeliveries) -> String {
+    let delivery_ids = match &input.delivery_ids {
+        None => serde_json::Value::Null,
+        Some(ids) => {
+            let mut normalized = dedup_ids(ids);
+            normalized.sort();
+            serde_json::Value::from(normalized)
+        }
+    };
+    let canonical = serde_json::json!({
+        "deliveryIds": delivery_ids,
+        "taskId": input.task_id,
+        "includeHistory": input.include_history,
+    });
+    fnv64_hex(canonical.to_string().as_bytes())
+}
+
+const CURSOR_VERSION: &str = "dc1";
+
+fn cursor_mac(snapshot: &str, filter: &str, last_id: &str) -> String {
+    fnv64_hex(format!("{CURSOR_VERSION}|{snapshot}|{filter}|{last_id}").as_bytes())
+}
+
+fn encode_cursor(snapshot: &str, filter: &str, last_id: &str) -> String {
+    let last_hex: String = last_id.bytes().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{CURSOR_VERSION}.{filter}.{snapshot}.{last_hex}.{}",
+        cursor_mac(snapshot, filter, last_id)
+    )
+}
+
+fn decode_hex(s: &str) -> Option<String> {
+    if s.is_empty() || s.len() % 2 != 0 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(s.len() / 2);
+    for i in (0..s.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(&s[i..i + 2], 16).ok()?);
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Parse an opaque pagination cursor and enforce its filter and snapshot
+/// binding. Malformed, tampered, re-filtered or expired cursors are rejected
+/// (`invalid`) without exposing any rows; the caller re-reads from the start.
+fn decode_cursor(token: &str, filter: &str, snapshot: &str) -> Result<String, ApiError> {
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() != 5 || parts[0] != CURSOR_VERSION {
+        return Err(invalid("分页游标无法解析，请从头重读。"));
+    }
+    let last_id = decode_hex(parts[3]).ok_or_else(|| invalid("分页游标无法解析，请从头重读。"))?;
+    if cursor_mac(parts[2], parts[1], &last_id) != parts[4] {
+        return Err(invalid("分页游标校验失败，请从头重读。"));
+    }
+    if parts[1] != filter {
+        return Err(invalid("分页筛选条件与游标不一致，请从头重取。"));
+    }
+    if parts[2] != snapshot {
+        return Err(invalid("分页快照已失效，请从头重读。"));
+    }
+    Ok(last_id)
+}
+
+/// Fingerprint of the whole delivery read snapshot in one read transaction.
+/// Any relevant write (delivery/point/evidence/report/artifact change) moves
+/// it, which invalidates outstanding cursors per README:78 "快照失效从头重取".
+fn read_snapshot_hash(tx: &Transaction) -> Result<String, ApiError> {
+    let mut state = String::new();
+    {
+        let mut stmt = tx
+            .prepare("SELECT id, current_version, revision FROM dapi_artifacts ORDER BY id")
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "a|{}|{:?}|{}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, i64>(2)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    {
+        let mut stmt = tx
+            .prepare("SELECT id, state, revision FROM dapi_reports ORDER BY id")
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "r|{}|{}|{}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    {
+        let mut stmt = tx
+            .prepare("SELECT id, version, revision, supersedes_id FROM dapi_deliveries ORDER BY id")
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "d|{}|{}|{}|{:?}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<String>>(3)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    {
+        let mut stmt = tx
+            .prepare(&format!("SELECT {POINT_COLS} FROM dapi_points ORDER BY id"))
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "p|{}|{}|{}|{}|{}|{}|{:?}|{}|{}|{:?}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, String>(8)?,
+                    r.get::<_, Option<String>>(9)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, point_id, delivery_id, action, evidence_ids, reason,
+                        revision, supersedes_id
+                 FROM dapi_decisions ORDER BY id",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "j|{}|{}|{}|{}|{}|{}|{}|{:?}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, Option<String>>(7)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, delivery_id, report_id, target_id, version, criterion,
+                        method, finding, supersedes_id
+                 FROM dapi_evidence ORDER BY id",
+            )
+            .map_err(internal)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "e|{}|{}|{}|{}|{}|{}|{}|{}|{:?}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, Option<String>>(8)?
+                ))
+            })
+            .map_err(internal)?;
+        for row in rows {
+            state.push_str(&row.map_err(internal)?);
+            state.push('\n');
+        }
+    }
+    Ok(fnv64_hex(state.as_bytes()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1223,6 +1528,12 @@ impl DeliveryApi {
             return Err(invalid("limit 必须在 1–100 之间。"));
         }
         let tx = db.unchecked_transaction().map_err(internal)?;
+        let snapshot = read_snapshot_hash(&tx)?;
+        let filter = filter_fingerprint(input);
+        let after_id = match &input.after {
+            Some(token) => Some(decode_cursor(token, &filter, &snapshot)?),
+            None => None,
+        };
         let mut ids: Vec<String> = {
             let mut stmt = tx
                 .prepare("SELECT id FROM dapi_deliveries ORDER BY recorded_at DESC, rowid DESC")
@@ -1243,7 +1554,7 @@ impl DeliveryApi {
             }
             ids = keep;
         }
-        if let Some(after) = &input.after {
+        if let Some(after) = &after_id {
             match ids.iter().position(|id| id == after) {
                 Some(pos) => ids = ids.split_off(pos + 1),
                 // An expired or foreign cursor never guesses a position.
@@ -1253,7 +1564,8 @@ impl DeliveryApi {
         let total = ids.len();
         ids.truncate(input.limit as usize);
         let next_after = if total > ids.len() {
-            ids.last().cloned()
+            ids.last()
+                .map(|last| encode_cursor(&snapshot, &filter, last))
         } else {
             None
         };
@@ -1261,6 +1573,7 @@ impl DeliveryApi {
         let mut deliveries = Vec::new();
         for id in &ids {
             let delivery = get_delivery(&tx, id)?.ok_or_else(|| internal("delivery lost"))?;
+            let delivery_superseded = delivery_is_superseded(&tx, id)?;
             let mut reports_missing = false;
             for report_id in &delivery.report_ids {
                 match get_report(&tx, report_id)? {
@@ -1278,7 +1591,7 @@ impl DeliveryApi {
                 };
                 let current = current_version_of(&tx, &point.target_id)?;
                 let historical = current.as_deref() != Some(point.version.as_str());
-                let allowed = if can_decide && !historical {
+                let allowed = if can_decide && !historical && !delivery_superseded {
                     allowed_actions(&point.state)
                 } else {
                     Vec::new()
@@ -1310,6 +1623,7 @@ impl DeliveryApi {
                     allowed,
                     findings,
                     historical,
+                    superseded: delivery_superseded,
                     missing: basis_missing,
                 });
             }
@@ -1604,6 +1918,33 @@ impl DeliveryApi {
         // External source verification: at most one read, only while the
         // external-read grant is live. Denied or lapsed grants read zero.
         access.external_read.require("外部证据读取")?;
+        // A new request id resubmitting the exact same immutable source
+        // evidence is an idempotent association: return the existing row
+        // without a second insert, revision bump, event or external read.
+        // The same content previously replaced by a correction cannot be
+        // resurrected under a new request id.
+        if let Some(existing) = duplicate_evidence(&tx, input)? {
+            if evidence_is_superseded(&tx, &existing.evidence.id)? {
+                return Err(wrong_evidence(format!(
+                    "依据 {} 已被纠正记录取代，不能以同一内容重新关联。",
+                    existing.evidence.id
+                )));
+            }
+            let outcome = LinkEvidenceOutcome {
+                evidence: existing.evidence,
+                affected_points: Vec::new(),
+                events: Vec::new(),
+            };
+            dedup_store(
+                &tx,
+                &input.request_id,
+                "LinkEvidence",
+                &body,
+                &serde_json::to_string(&outcome).map_err(internal)?,
+            )?;
+            tx.commit().map_err(internal)?;
+            return Ok(outcome);
+        }
         let claim = EvidenceClaim {
             target_id: input.target_id.clone(),
             version: input.version.clone(),
@@ -1741,6 +2082,26 @@ impl DeliveryApi {
                 "报告 {} 的修订已为 {}。",
                 input.report_id, report.revision
             )));
+        }
+        // Marking an already-unavailable report to the same state is an
+        // idempotent no-op: no revision bump, no repeated events, no new
+        // propagation. Switching between `missing` and `withdrawn` is a
+        // real state change (both are allowed targets per README:81).
+        if report.state == input.state {
+            let outcome = MarkReportOutcome {
+                report,
+                affected_deliveries: Vec::new(),
+                events: Vec::new(),
+            };
+            dedup_store(
+                &tx,
+                &input.request_id,
+                "MarkReportUnavailable",
+                &body,
+                &serde_json::to_string(&outcome).map_err(internal)?,
+            )?;
+            tx.commit().map_err(internal)?;
+            return Ok(outcome);
         }
         tx.execute(
             "UPDATE dapi_reports SET state=?1, revision=revision+1 WHERE id=?2",
@@ -1917,7 +2278,13 @@ impl DeliveryApi {
                     row.point.revision
                 )));
             }
-            if row.point.state != STATE_PENDING && row.point.state != STATE_DEFERRED {
+            // README:82 only excludes closed/terminal points (`已结项`);
+            // `adopted` is still open (待验收的已采纳项, README:68) and can
+            // be regrouped. `returned` and `accepted` are terminal.
+            if !matches!(
+                row.point.state.as_str(),
+                STATE_PENDING | STATE_DEFERRED | STATE_ADOPTED
+            ) {
                 return Err(closed(format!("判断点 {point_id} 已结项，不能分组。")));
             }
             rows.push(row);
@@ -2102,6 +2469,15 @@ impl DeliveryApi {
             // or withdrawn source stops every decision on its points.
             let delivery =
                 get_delivery(&tx, &point.delivery_id)?.ok_or_else(|| internal("delivery lost"))?;
+            if delivery_is_superseded(&tx, &point.delivery_id)? {
+                // A corrected delivery supersedes the old one: its points keep
+                // their recorded history but have no current actions, so both
+                // ordinary decisions and corrections are rejected (README:70).
+                return Err(closed(format!(
+                    "交付 {} 已被更正交付替代，旧版没有现行允许动作。",
+                    point.delivery_id
+                )));
+            }
             for report_id in &delivery.report_ids {
                 let available = get_report(&tx, report_id)?
                     .map(|report| report.state == "available")

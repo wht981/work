@@ -36,6 +36,13 @@ expectedRevision）→ 核心登记处 `dapi_evidence.delivery_id`（内部列�
 标准或不同方法不能互相套用（`WrongEvidence` / `NoSupport`）。迟到的旧版证据只归档到匹配旧版
 的交付记录，不推进现版判断点的修订，也不覆盖现有的人工决定。
 
+`LinkEvidence` 换新 requestId 重传同一不可变来源内容（同一交付、报告、目标、版本、标准、方法、
+结论与 `supersedesId`）时返回已有依据，不新增行、不推进修订、不发事件、不再调用外部来源；若该内
+容对应的旧依据已被纠正替代，则 `WrongEvidence` 且不恢复。同 requestId 异内容仍为
+`RequestConflict`。`MarkReportUnavailable` 对已是目标状态的同值重标（新 requestId）幂等无操作，
+不推进修订也不重发事件；`missing` 与 `withdrawn` 之间切换仍按状态变化处理并传播（README:81 两者
+均为允许的不可见状态）。原始 requestId 同负载重放仍返回首次结果。
+
 ## 判断点状态机（完整集合）
 
 ```
@@ -51,13 +58,21 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
 - `accept`/`adopt` 需要匹配目标、版本、标准的可查依据；`accept` 另需正向（`pass`）依据。空依据或
   无正向依据 → `NoSupport`。
 - 建点时按 `(targetId, criterion)` 从受信标准目录冻结验证方法（`register_criterion_method`，对
-  应 check.py 报告的 `requiredMethod`）；`accept` 时依据方法不匹配 → `NoSupport`。本人试用不能
-  满足要求自动测试的标准。
+  应 check.py 报告的 `requiredMethod`）；`accept` 时依据集合中混入任何方法不等于冻结方法（或
+  无正向方法）的依据 → `NoSupport`，整批零写入。本人试用不能满足要求自动测试的标准。
 - 存在同目标同版同标准的相反（`fail`）依据时，`accept` 必须有非空理由说明取舍 →
   否则 `ExplainDisagreement`。
 - `return` 必须有非空非纯空白理由；`resume` 理由必须为空。
 - 终态拒绝新 requestId 的普通决定；同一 requestId 同负载重放幂等返回原结果，异负载
   `RequestConflict`。
+- 已 `returned` 的点即便换新依据，普通 `return` 与纠正 `return` 都必须拒绝（README:66/83 “重
+  复退回拒绝”“已退回不能再次退回”），状态/修订/历史零变化。
+- 被替代交付（`supersedesId`）的全部判断点在读视图中 `superseded=true`、`allowed=[]`，已有决
+  定与历史完整保留可读（README:70）。对旧交付点的新 requestId 普通决定与纠正一律 `Closed`
+  （`invalid`），零写入；替代前已成功提交的同 requestId 同负载决定重放仍按去重返回原结果且不二
+  次写。新交付自己新建的判断点不受影响，可正常验收。
+- `RegroupDecisionPoints` 允许 `pending / deferred / adopted`（`adopted` 是待验收的未结项，见
+  README:68，README:82 仅以“已结项”排除终态）；`returned / accepted` 返回 `Closed`。
 - 纠正（`supersedesIds` 与点同序）：理由非空；引用必须是该点当前有效决定，且点处于
   adopted/returned/accepted → 否则 `CorrectionRequired`；只允许重判为 adopt/return/accept；重判
   必须改变结论或依据；已退回不能再次退回；历史链（`Decision.supersedesId`）保留可查。
@@ -65,6 +80,18 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
   留。
 - 批量 `RecordDecision`：各数组等长配对、点不重复、整批一种标准；共享依据池按目标分配，孤立依
   据 `WrongEvidence`；任一行失败整批不落账。
+
+## 读取、分页游标与快照
+
+- `after` 是自校验的不透明字符串（`dc1.<filterHash>.<snapshotHash>.<hex(lastId)>.<mac>`），仍
+  符合 contract.json 的 `string?`。畸形、篡改或校验失败的游标返回 `invalid` 且不 panic、不返回
+  数据。
+- 游标绑定全部筛选参数与视图开关：`deliveryIds`（规范化排序去重）、`taskId`、`includeHistory`。
+  翻页中途改任一条件 → `invalid`，零数据。
+- 快照指纹覆盖本域可见状态（产物现版与修订、报告状态与修订、交付、判断点、决定、依据）。页间
+  发生写入则旧游标失效并返回 `invalid`，按 README:78 “快照失效从头重取”；从头重读不漏不重。
+- `includeHistory=true` 在每页展开该页各交付的全部历史决定（历史本身不单独分页）；其开关与游标
+  绑定，中途切换被拒。
 
 ## 错误映射（delivery 候选名 → canonical 码）
 
@@ -105,6 +132,8 @@ canonical 码。
 断点修订；`DecisionRecorded.version` 是该点冻结目标版本，`DeliveryChanged.version` 是整份交付
 版本。依据增减、来源失效、分组变化推进相关交付与判断点修订；决定本身只推进判断点修订（与 #65
 `decision-guards.json` 终态一致）。事件同时落 `dapi_events` 供 J（#73）按 eventId 去重消费。
+`dapi_events.kind` 保留事件类型名，`payload` 的 JSON 字段集合严格等于 contract.json 对应事件的字
+段（camelCase），不再夹带 `kind` 或任何额外字段，可由 #73 直接按契约解码。
 
 ## 运行测试
 
@@ -118,5 +147,6 @@ sh core/src/delivery/run_tests.sh
 
 - 根注册、协商接线、与 #66–#73 同库共存时的表名/事务协调：DDL 幂等可重复执行。
 - 真实受信目录接入（E/H/F 的实际 ingest 调用方）与真实 `EvidenceSource` 实现。
-- 分页游标只绑定位置（末项 id），“绑定相同筛选和快照”的筛选一致性校验未实现。
-- 跨进程并发写只依赖 SQLite 单写事务，未做多进程压力复验；`includeHistory` 未分页。
+- 分页快照采用“页间有写入即失效、从头重读”的一致读策略（README:78），未实现跨页固定快照隔离；
+  `includeHistory` 随交付页展开完整历史，不单独分页（开关已绑定游标）。
+- 跨进程并发写只依赖 SQLite 单写事务，未做多进程压力复验。

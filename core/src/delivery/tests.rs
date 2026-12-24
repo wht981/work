@@ -1966,3 +1966,999 @@ fn four_facts_stay_visible_side_by_side() {
     assert_eq!(c_point.point.revision, 3);
     assert_eq!(b_point.point.revision, 2);
 }
+
+// ---------------------------------------------------------------------------
+// Rework: supersede closes old scope, cursor binding, guard regressions and
+// small review observations.
+// ---------------------------------------------------------------------------
+
+fn count_rows(f: &Fx, table: &str) -> i64 {
+    f.db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn same_version_supersede_closes_old_point_keeps_history_and_allows_replay() {
+    let mut f = fx();
+    let d1 = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let ev = link(&mut f, "l1", &d1.delivery, "input", "C", "trial", "pass").unwrap();
+    let point_before_adopt = current_point(&mut f, &d1.points[0].id);
+    let adopted = decide(
+        &mut f,
+        "d-adopt",
+        &point_before_adopt,
+        "adopt",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    let d1_now = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    let rep2 = report("rep-correction", "correction");
+    f.api.ingest_report(&mut f.db, &rep2).unwrap();
+    // Same artifact version C: only the delivery content/report is corrected.
+    let d2 = f
+        .api
+        .register_delivery(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegisterDelivery {
+                request_id: "r2".to_string(),
+                report_ids: vec![rep2.id.clone()],
+                artifact_version_ids: vec!["av-input-C".to_string()],
+                recipient_id: "me".to_string(),
+                criteria: "enter".to_string(),
+                task_ids: vec!["task-1".to_string()],
+                supersedes_id: Some(d1.delivery.id.clone()),
+                expected_revision: Some(d1_now.delivery.revision),
+            },
+        )
+        .unwrap();
+    assert_eq!(d2.delivery.version, d1.delivery.version);
+    let snapshot = read_all(&mut f);
+    let old_view = snapshot
+        .deliveries
+        .iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    let old_point = &old_view.points[0];
+    assert!(old_point.superseded);
+    assert!(old_point.allowed.is_empty());
+    assert_eq!(old_point.point.state, "adopted");
+    assert_eq!(
+        old_point
+            .current_decision
+            .as_ref()
+            .map(|d| d.action.as_str()),
+        Some("adopt")
+    );
+    // Recorded history stays fully readable after supersede.
+    let old_history = old_view.history.as_ref().unwrap();
+    assert_eq!(old_history.len(), 1);
+    assert_eq!(old_history[0].action, "adopt");
+    assert_eq!(old_history[0].id, adopted.decisions[0].id);
+    let rev_before = old_point.point.revision;
+    let decisions_before = count_rows(&f, "dapi_decisions");
+    let events_before = count_rows(&f, "dapi_events");
+
+    // Any new ordinary action or correction on the superseded point is Closed
+    // and leaves the store untouched.
+    let old_point_now = old_point.point.clone();
+    let err = decide(
+        &mut f,
+        "d-old-accept",
+        &old_point_now,
+        "accept",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let err = decide(
+        &mut f,
+        "d-old-return",
+        &old_point_now,
+        "return",
+        vec![],
+        "旧版退回",
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let err = decide_with(
+        &mut f,
+        "d-old-correct",
+        &old_point_now,
+        "return",
+        vec![],
+        "纠正旧版",
+        Some(vec![adopted.decisions[0].id.clone()]),
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let after_rejects = read_all(&mut f);
+    let old_again = after_rejects
+        .deliveries
+        .iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    assert_eq!(old_again.points[0].point.state, "adopted");
+    assert_eq!(old_again.points[0].point.revision, rev_before);
+    assert_eq!(old_again.history.as_ref().unwrap().len(), 1);
+    assert_eq!(count_rows(&f, "dapi_decisions"), decisions_before);
+    assert_eq!(count_rows(&f, "dapi_events"), events_before);
+
+    // A pre-supersede request replay keeps returning its original outcome
+    // without writing a second decision.
+    let replayed = decide(
+        &mut f,
+        "d-adopt",
+        &point_before_adopt,
+        "adopt",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    assert_eq!(replayed, adopted);
+    assert_eq!(count_rows(&f, "dapi_decisions"), decisions_before);
+
+    // The superseding delivery's new point is decidable normally.
+    let new_view = snapshot
+        .deliveries
+        .iter()
+        .find(|d| d.delivery.id == d2.delivery.id)
+        .unwrap();
+    assert!(!new_view.points[0].superseded);
+    assert!(!new_view.points[0].allowed.is_empty());
+    let ev2 = link(&mut f, "l2", &d2.delivery, "input", "C", "trial", "pass").unwrap();
+    let new_point = current_point(&mut f, &d2.points[0].id);
+    let accepted = decide(
+        &mut f,
+        "d-new-accept",
+        &new_point,
+        "accept",
+        vec![ev2.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    assert_eq!(accepted.points[0].state, "accepted");
+}
+
+#[test]
+fn same_version_supersede_closes_old_pending_point_and_rejects_new_actions() {
+    let mut f = fx();
+    let d1 = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let ev = link(&mut f, "l1", &d1.delivery, "input", "C", "trial", "pass").unwrap();
+    let d1_now = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    let rep2 = report("rep-correction-2", "correction-2");
+    f.api.ingest_report(&mut f.db, &rep2).unwrap();
+    f.api
+        .register_delivery(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegisterDelivery {
+                request_id: "r2".to_string(),
+                report_ids: vec![rep2.id.clone()],
+                artifact_version_ids: vec!["av-input-C".to_string()],
+                recipient_id: "me".to_string(),
+                criteria: "enter".to_string(),
+                task_ids: vec!["task-1".to_string()],
+                supersedes_id: Some(d1.delivery.id.clone()),
+                expected_revision: Some(d1_now.delivery.revision),
+            },
+        )
+        .unwrap();
+    let old_view = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    let old_point = &old_view.points[0];
+    assert_eq!(old_point.point.state, "pending");
+    assert!(old_point.superseded);
+    assert!(old_point.allowed.is_empty());
+    let rev_before = old_point.point.revision;
+    let events_before = count_rows(&f, "dapi_events");
+    let err = decide(
+        &mut f,
+        "d-old-accept",
+        &old_point.point,
+        "accept",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let again = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    assert_eq!(again.points[0].point.state, "pending");
+    assert_eq!(again.points[0].point.revision, rev_before);
+    assert_eq!(again.points[0].point.decision_id, None);
+    assert!(again.history.as_ref().unwrap().is_empty());
+    assert_eq!(count_rows(&f, "dapi_events"), events_before);
+}
+
+#[test]
+fn cursor_binds_filters_snapshot_and_rejects_forged_tokens() {
+    let mut f = fx();
+    let a = seed_delivery(&mut f, "r-a", "input", "C", "one");
+    let b = seed_delivery(&mut f, "r-b", "editor", "C", "two");
+    let c = seed_delivery(&mut f, "r-c", "preview", "C", "three");
+    let read = |f: &mut Fx,
+                after: Option<String>,
+                task_id: Option<String>,
+                delivery_ids: Option<Vec<String>>,
+                include_history: bool,
+                limit: i64| {
+        f.api.read_deliveries(
+            &f.db,
+            &access(),
+            &ReadDeliveries {
+                delivery_ids,
+                task_id,
+                after,
+                limit,
+                include_history,
+            },
+        )
+    };
+    // Normal multi-page traversal: no repeats, no missing deliveries.
+    let page1 = read(&mut f, None, None, None, false, 2).unwrap();
+    assert_eq!(page1.deliveries.len(), 2);
+    let token1 = page1.next_after.clone().unwrap();
+    let page2 = read(&mut f, Some(token1.clone()), None, None, false, 2).unwrap();
+    assert_eq!(page2.deliveries.len(), 1);
+    assert_eq!(page2.next_after, None);
+    let mut seen: Vec<String> = page1
+        .deliveries
+        .iter()
+        .chain(page2.deliveries.iter())
+        .map(|d| d.delivery.id.clone())
+        .collect();
+    seen.sort();
+    let mut expected = vec![
+        a.delivery.id.clone(),
+        b.delivery.id.clone(),
+        c.delivery.id.clone(),
+    ];
+    expected.sort();
+    assert_eq!(seen, expected);
+
+    // Switching any filter with the old cursor is rejected with zero rows.
+    for (task_id, delivery_ids, include_history) in [
+        (Some("task-1".to_string()), None, false),
+        (None, Some(vec![a.delivery.id.clone()]), false),
+        (None, None, true),
+    ] {
+        let err = read(
+            &mut f,
+            Some(token1.clone()),
+            task_id,
+            delivery_ids,
+            include_history,
+            2,
+        )
+        .unwrap_err();
+        assert_eq!(code_of(&err), code::INVALID);
+    }
+    // Malformed and tampered cursors are rejected without panicking.
+    for bad in [
+        "not-a-cursor".to_string(),
+        format!("{}x", token1),
+        token1.replacen('.', ".tampered.", 1),
+    ] {
+        let err = read(&mut f, Some(bad), None, None, false, 2).unwrap_err();
+        assert_eq!(code_of(&err), code::INVALID);
+    }
+    // Snapshot invalidation: a write between pages expires the cursor and
+    // asks the caller to re-read from the start (README:78).
+    let d = seed_delivery(&mut f, "r-d", "fourth", "C", "four");
+    let err = read(&mut f, Some(token1), None, None, false, 2).unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let fresh1 = read(&mut f, None, None, None, false, 2).unwrap();
+    let fresh2 = read(&mut f, fresh1.next_after.clone(), None, None, false, 2).unwrap();
+    let mut fresh_seen: Vec<String> = fresh1
+        .deliveries
+        .iter()
+        .chain(fresh2.deliveries.iter())
+        .map(|d| d.delivery.id.clone())
+        .collect();
+    fresh_seen.sort();
+    let mut fresh_expected = vec![
+        a.delivery.id.clone(),
+        b.delivery.id.clone(),
+        c.delivery.id.clone(),
+        d.delivery.id.clone(),
+    ];
+    fresh_expected.sort();
+    assert_eq!(fresh_seen, fresh_expected);
+}
+
+#[test]
+fn include_history_is_bound_to_the_cursor_and_expands_within_pages() {
+    let mut f = fx();
+    let a = seed_delivery(&mut f, "r-a", "input", "C", "one");
+    let _b = seed_delivery(&mut f, "r-b", "editor", "C", "two");
+    let ev = link(&mut f, "l1", &a.delivery, "input", "C", "trial", "pass").unwrap();
+    let point = current_point(&mut f, &a.points[0].id);
+    decide(
+        &mut f,
+        "d1",
+        &point,
+        "accept",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    let page1 = f
+        .api
+        .read_deliveries(
+            &f.db,
+            &access(),
+            &ReadDeliveries {
+                delivery_ids: None,
+                task_id: None,
+                after: None,
+                limit: 1,
+                include_history: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(page1.deliveries.len(), 1);
+    let token = page1.next_after.clone().unwrap();
+    let page2 = f
+        .api
+        .read_deliveries(
+            &f.db,
+            &access(),
+            &ReadDeliveries {
+                delivery_ids: None,
+                task_id: None,
+                after: Some(token.clone()),
+                limit: 1,
+                include_history: true,
+            },
+        )
+        .unwrap();
+    // The older delivery carries its full decision history in the page view.
+    let a_view = &page2.deliveries[0];
+    assert_eq!(a_view.delivery.id, a.delivery.id);
+    assert_eq!(a_view.history.as_ref().unwrap().len(), 1);
+    assert_eq!(a_view.history.as_ref().unwrap()[0].action, "accept");
+    // Toggling includeHistory mid-pagination is a filter change.
+    let err = f
+        .api
+        .read_deliveries(
+            &f.db,
+            &access(),
+            &ReadDeliveries {
+                delivery_ids: None,
+                task_id: None,
+                after: Some(token),
+                limit: 1,
+                include_history: false,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+}
+
+#[test]
+fn adopt_requires_matching_evidence_and_rejects_empty_basis() {
+    let mut f = fx();
+    let out = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let point = out.points[0].clone();
+    let err = decide(&mut f, "d-empty", &point, "adopt", vec![], "").unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let after = read_all(&mut f).deliveries.into_iter().next().unwrap();
+    assert_eq!(after.points[0].point.state, "pending");
+    assert_eq!(after.points[0].point.revision, 1);
+    assert!(after.history.as_ref().unwrap().is_empty());
+    // With matching evidence adopt proceeds.
+    let ev = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    let point = current_point(&mut f, &point.id);
+    let adopted = decide(
+        &mut f,
+        "d-adopt",
+        &point,
+        "adopt",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    assert_eq!(adopted.points[0].state, "adopted");
+}
+
+#[test]
+fn returned_point_rejects_repeat_return_even_with_new_evidence() {
+    let mut f = fx();
+    let out = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let point = out.points[0].clone();
+    let returned = decide(&mut f, "d1", &point, "return", vec![], "先退回").unwrap();
+    let decision = returned.decisions[0].clone();
+    let returned_point = returned.points[0].clone();
+    // A new evidence link advances the point revision; it still may not be
+    // returned again through the ordinary action path.
+    let ev = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    let current = current_point(&mut f, &returned_point.id);
+    assert_eq!(current.state, "returned");
+    let err = decide(
+        &mut f,
+        "d2",
+        &current,
+        "return",
+        vec![ev.evidence.id.clone()],
+        "换依据再退回",
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    // The corrective path also refuses repeat-return on a returned point.
+    let err = decide_with(
+        &mut f,
+        "d3",
+        &current,
+        "return",
+        vec![ev.evidence.id.clone()],
+        "纠正再退回",
+        Some(vec![decision.id.clone()]),
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let after = read_all(&mut f).deliveries.into_iter().next().unwrap();
+    assert_eq!(after.points[0].point.state, "returned");
+    assert_eq!(after.points[0].point.revision, current.revision);
+    assert_eq!(after.history.as_ref().unwrap().len(), 1);
+}
+
+#[test]
+fn accept_rejects_mixed_method_evidence_set() {
+    let mut f = fx();
+    f.api.ingest_artifact(&mut f.db, "input").unwrap();
+    f.api
+        .ingest_artifact_version(&mut f.db, "av-C", "input", "C", None, None)
+        .unwrap();
+    f.api
+        .confirm_current_version(&mut f.db, "input", "C")
+        .unwrap();
+    f.api
+        .register_criterion_method(&mut f.db, "input", "enter", "automatic")
+        .unwrap();
+    let manual_rep = report("rep-manual", "manual");
+    f.api.ingest_report(&mut f.db, &manual_rep).unwrap();
+    let out = f
+        .api
+        .register_delivery(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegisterDelivery {
+                request_id: "r1".to_string(),
+                report_ids: vec![manual_rep.id.clone()],
+                artifact_version_ids: vec!["av-C".to_string()],
+                recipient_id: "me".to_string(),
+                criteria: "enter".to_string(),
+                task_ids: vec![],
+                supersedes_id: None,
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+    let manual = link(
+        &mut f,
+        "l-manual",
+        &out.delivery,
+        "input",
+        "C",
+        "trial",
+        "pass",
+    )
+    .unwrap();
+    let auto_rep = report("rep-auto-mix", "auto-mix");
+    f.api.ingest_report(&mut f.db, &auto_rep).unwrap();
+    let delivery = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .next()
+        .unwrap()
+        .delivery;
+    let auto = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l-auto".to_string(),
+                delivery_id: delivery.id.clone(),
+                expected_revision: delivery.revision,
+                report_id: auto_rep.id.clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "automatic".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: None,
+                reason: None,
+            },
+        )
+        .unwrap();
+    let point = current_point(&mut f, &out.points[0].id);
+    // Mixing the mismatched manual evidence into the set rejects acceptance.
+    let err = decide(
+        &mut f,
+        "d-mix",
+        &point,
+        "accept",
+        vec![manual.evidence.id.clone(), auto.evidence.id.clone()],
+        "",
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let after = read_all(&mut f).deliveries.into_iter().next().unwrap();
+    assert_eq!(after.points[0].point.state, "pending");
+    assert_eq!(after.points[0].point.revision, point.revision);
+    // Only the automatic evidence satisfies the frozen method.
+    let accepted = decide(
+        &mut f,
+        "d-auto",
+        &point,
+        "accept",
+        vec![auto.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    assert_eq!(accepted.points[0].state, "accepted");
+}
+
+#[test]
+fn report_unavailability_does_not_touch_unrelated_delivery_sharing_target() {
+    let mut f = fx();
+    f.api.ingest_artifact(&mut f.db, "input").unwrap();
+    f.api
+        .ingest_artifact_version(&mut f.db, "av-C", "input", "C", None, None)
+        .unwrap();
+    f.api
+        .confirm_current_version(&mut f.db, "input", "C")
+        .unwrap();
+    let rep1 = report("rep-one", "one");
+    let rep2 = report("rep-two", "two");
+    f.api.ingest_report(&mut f.db, &rep1).unwrap();
+    f.api.ingest_report(&mut f.db, &rep2).unwrap();
+    let register = |request: &str, rep: &Report| RegisterDelivery {
+        request_id: request.to_string(),
+        report_ids: vec![rep.id.clone()],
+        artifact_version_ids: vec!["av-C".to_string()],
+        recipient_id: "me".to_string(),
+        criteria: "enter".to_string(),
+        task_ids: vec![],
+        supersedes_id: None,
+        expected_revision: None,
+    };
+    let d1 = f
+        .api
+        .register_delivery(&mut f.db, &access(), &f.clock, &register("r1", &rep1))
+        .unwrap();
+    let d2 = f
+        .api
+        .register_delivery(&mut f.db, &access(), &f.clock, &register("r2", &rep2))
+        .unwrap();
+    let ev1 = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l1".to_string(),
+                delivery_id: d1.delivery.id.clone(),
+                expected_revision: d1.delivery.revision,
+                report_id: rep1.id.clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "trial".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: None,
+                reason: None,
+            },
+        )
+        .unwrap();
+    let ev2 = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l2".to_string(),
+                delivery_id: d2.delivery.id.clone(),
+                expected_revision: d2.delivery.revision,
+                report_id: rep2.id.clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "trial".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: None,
+                reason: None,
+            },
+        )
+        .unwrap();
+    let p2 = current_point(&mut f, &d2.points[0].id);
+    decide(
+        &mut f,
+        "d2-adopt",
+        &p2,
+        "adopt",
+        vec![ev2.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    let d2_before = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d2.delivery.id)
+        .unwrap();
+    let marked = f
+        .api
+        .mark_report_unavailable(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &MarkReportUnavailable {
+                request_id: "m1".to_string(),
+                report_id: rep1.id.clone(),
+                expected_revision: 1,
+                state: "missing".to_string(),
+            },
+        )
+        .unwrap();
+    assert_eq!(marked.affected_deliveries, vec![d1.delivery.id.clone()]);
+    let d2_after = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d2.delivery.id)
+        .unwrap();
+    // d2 shares artifact/version but uses a different report: nothing moves.
+    assert_eq!(d2_after.delivery.revision, d2_before.delivery.revision);
+    assert_eq!(
+        d2_after.points[0].point.revision,
+        d2_before.points[0].point.revision
+    );
+    assert_eq!(d2_after.points[0].point.state, "adopted");
+    assert_eq!(
+        d2_after.points[0].current_decision,
+        d2_before.points[0].current_decision
+    );
+    assert_eq!(d2_after.points[0].findings, vec!["pass".to_string()]);
+    assert!(!d2_after.points[0].missing);
+    assert_eq!(d2_after.points[0].allowed, d2_before.points[0].allowed);
+    assert_eq!(d2_after.history, d2_before.history);
+    let d1_after = read_all(&mut f)
+        .deliveries
+        .into_iter()
+        .find(|d| d.delivery.id == d1.delivery.id)
+        .unwrap();
+    assert!(d1_after.points[0].missing);
+    assert!(d1_after.delivery.revision > d1.delivery.revision);
+    let _ = ev1;
+}
+
+#[test]
+fn mark_report_same_state_is_idempotent_and_switches_between_unavailable_states() {
+    let mut f = fx();
+    let out = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let _ev = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    let report_id = out.delivery.report_ids[0].clone();
+    let mark = |f: &mut Fx, request: &str, expected: i64, state: &str| {
+        f.api.mark_report_unavailable(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &MarkReportUnavailable {
+                request_id: request.to_string(),
+                report_id: report_id.clone(),
+                expected_revision: expected,
+                state: state.to_string(),
+            },
+        )
+    };
+    let first = mark(&mut f, "m1", 1, "missing").unwrap();
+    assert_eq!(first.report.revision, 2);
+    assert_eq!(first.report.state, "missing");
+    assert_eq!(first.affected_deliveries, vec![out.delivery.id.clone()]);
+    assert!(!first.events.is_empty());
+    let events_after_first = count_rows(&f, "dapi_events");
+    let rev_after_first = read_all(&mut f).deliveries[0].delivery.revision;
+    let point_rev_after_first = read_all(&mut f).deliveries[0].points[0].point.revision;
+    // Same state under a new request id: no revision bump and no new events.
+    let same = mark(&mut f, "m2", 2, "missing").unwrap();
+    assert_eq!(same.report.revision, 2);
+    assert_eq!(same.report.state, "missing");
+    assert!(same.affected_deliveries.is_empty());
+    assert!(same.events.is_empty());
+    assert_eq!(count_rows(&f, "dapi_events"), events_after_first);
+    let after_same = read_all(&mut f).deliveries[0].clone();
+    assert_eq!(after_same.delivery.revision, rev_after_first);
+    assert_eq!(after_same.points[0].point.revision, point_rev_after_first);
+    // Switching between the two unavailable states is a real change.
+    let switched = mark(&mut f, "m3", 2, "withdrawn").unwrap();
+    assert_eq!(switched.report.revision, 3);
+    assert_eq!(switched.report.state, "withdrawn");
+    assert_eq!(switched.affected_deliveries, vec![out.delivery.id.clone()]);
+    assert!(!switched.events.is_empty());
+    let events_after_switch = count_rows(&f, "dapi_events");
+    assert!(events_after_switch > events_after_first);
+    // Repeating the new state is again a no-op.
+    let same_withdrawn = mark(&mut f, "m4", 3, "withdrawn").unwrap();
+    assert_eq!(same_withdrawn.report.revision, 3);
+    assert!(same_withdrawn.events.is_empty());
+    assert_eq!(count_rows(&f, "dapi_events"), events_after_switch);
+    // Switching back to missing is allowed and propagates again.
+    let back = mark(&mut f, "m5", 3, "missing").unwrap();
+    assert_eq!(back.report.revision, 4);
+    assert_eq!(back.report.state, "missing");
+    assert!(!back.events.is_empty());
+    // Replaying the original request returns the original stored outcome.
+    let replayed = mark(&mut f, "m1", 1, "missing").unwrap();
+    assert_eq!(replayed, first);
+}
+
+#[test]
+fn link_same_content_new_request_is_idempotent_and_conflicts_on_changed_content() {
+    let mut f = fx();
+    let out = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let first = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    assert_eq!(f.source.calls.get(), 1);
+    let events_after_first = count_rows(&f, "dapi_events");
+    let delivery = read_all(&mut f).deliveries[0].delivery.clone();
+    let point_rev = read_all(&mut f).deliveries[0].points[0].point.revision;
+    let duplicate = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l2".to_string(),
+                delivery_id: delivery.id.clone(),
+                expected_revision: delivery.revision,
+                report_id: delivery.report_ids[0].clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "trial".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: None,
+                reason: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(duplicate.evidence, first.evidence);
+    assert!(duplicate.affected_points.is_empty());
+    assert!(duplicate.events.is_empty());
+    assert_eq!(f.source.calls.get(), 1);
+    assert_eq!(count_rows(&f, "dapi_evidence"), 1);
+    assert_eq!(count_rows(&f, "dapi_events"), events_after_first);
+    let after_dup = read_all(&mut f).deliveries[0].clone();
+    assert_eq!(after_dup.delivery.revision, delivery.revision);
+    assert_eq!(after_dup.points[0].point.revision, point_rev);
+    assert_eq!(after_dup.evidence.len(), 1);
+    // Same request id, identical payload replays the original outcome.
+    let replayed = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    assert_eq!(replayed, first);
+    // Same request id with a changed finding is RequestConflict.
+    let err = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "fail").unwrap_err();
+    assert_eq!(code_of(&err), code::REQUEST_MISMATCH);
+    assert_eq!(count_rows(&f, "dapi_evidence"), 1);
+    // A correction replaces the first evidence; the replaced content cannot
+    // be resurrected under a fresh request id.
+    let corrected = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l-corr".to_string(),
+                delivery_id: delivery.id.clone(),
+                expected_revision: delivery.revision,
+                report_id: delivery.report_ids[0].clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "trial".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: Some(first.evidence.id.clone()),
+                reason: Some("更正出处".to_string()),
+            },
+        )
+        .unwrap();
+    assert_ne!(corrected.evidence.id, first.evidence.id);
+    let delivery_now = read_all(&mut f).deliveries[0].delivery.clone();
+    let err = f
+        .api
+        .link_evidence(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &f.source,
+            &LinkEvidence {
+                request_id: "l-resurrect".to_string(),
+                delivery_id: delivery.id.clone(),
+                expected_revision: delivery_now.revision,
+                report_id: delivery.report_ids[0].clone(),
+                target_id: "input".to_string(),
+                version: "C".to_string(),
+                criterion: "enter".to_string(),
+                method: "trial".to_string(),
+                finding: "pass".to_string(),
+                supersedes_id: None,
+                reason: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(code_of(&err), code::REVISION_MISMATCH);
+    let final_view = read_all(&mut f).deliveries[0].clone();
+    assert_eq!(final_view.evidence.len(), 1);
+    assert_eq!(final_view.evidence[0].id, corrected.evidence.id);
+}
+
+#[test]
+fn event_payload_fields_match_contract_exactly() {
+    let mut f = fx();
+    let out = seed_delivery(&mut f, "r1", "input", "C", "trial-C");
+    let ev = link(&mut f, "l1", &out.delivery, "input", "C", "trial", "pass").unwrap();
+    let point = current_point(&mut f, &out.points[0].id);
+    decide(
+        &mut f,
+        "d1",
+        &point,
+        "accept",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    let manifest = handoff::api::delivery::manifest();
+    let mut kinds = Vec::new();
+    let mut stmt =
+        f.db.prepare("SELECT kind, payload FROM dapi_events ORDER BY rowid")
+            .unwrap();
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap();
+    for row in rows {
+        let (kind, payload) = row.unwrap();
+        if !kinds.contains(&kind) {
+            kinds.push(kind.clone());
+        }
+        let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let object = value.as_object().unwrap();
+        assert!(object.get("kind").is_none(), "{kind} payload leaked kind");
+        let mut actual: Vec<String> = object.keys().cloned().collect();
+        actual.sort();
+        let expected_object = manifest["events"][&kind]["fields"].as_object().unwrap();
+        let mut expected: Vec<String> = expected_object.keys().cloned().collect();
+        expected.sort();
+        assert_eq!(actual, expected, "{kind} payload keys must match contract");
+        match kind.as_str() {
+            "DeliveryChanged" => {
+                serde_json::from_value::<handoff::api::delivery::DeliveryChanged>(value).unwrap();
+            }
+            "EvidenceChanged" => {
+                serde_json::from_value::<handoff::api::delivery::EvidenceChanged>(value).unwrap();
+            }
+            "DecisionPointChanged" => {
+                serde_json::from_value::<handoff::api::delivery::DecisionPointChanged>(value)
+                    .unwrap();
+            }
+            "DecisionRecorded" => {
+                serde_json::from_value::<handoff::api::delivery::DecisionRecorded>(value).unwrap();
+            }
+            other => panic!("unexpected event kind {other}"),
+        }
+    }
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        vec![
+            "DecisionPointChanged",
+            "DecisionRecorded",
+            "DeliveryChanged",
+            "EvidenceChanged"
+        ]
+    );
+}
+
+#[test]
+fn regroup_allows_adopted_open_points_and_rejects_terminal_ones() {
+    let mut f = fx();
+    let a = seed_delivery(&mut f, "r-a", "input", "C", "one");
+    let b = seed_delivery(&mut f, "r-b", "editor", "C", "two");
+    let ev = link(&mut f, "l-a", &a.delivery, "input", "C", "trial", "pass").unwrap();
+    let pa = current_point(&mut f, &a.points[0].id);
+    let adopted = decide(
+        &mut f,
+        "d-adopt",
+        &pa,
+        "adopt",
+        vec![ev.evidence.id.clone()],
+        "",
+    )
+    .unwrap();
+    assert_eq!(adopted.points[0].state, "adopted");
+    let pa = current_point(&mut f, &a.points[0].id);
+    let pb = current_point(&mut f, &b.points[0].id);
+    let merged = f
+        .api
+        .regroup_decision_points(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegroupDecisionPoints {
+                request_id: "g-merge".to_string(),
+                point_ids: vec![pa.id.clone(), pb.id.clone()],
+                expected_revisions: vec![pa.revision, pb.revision],
+                operation: "merge".to_string(),
+            },
+        )
+        .unwrap();
+    assert_eq!(merged.points[0].group_id, merged.points[1].group_id);
+    assert_eq!(merged.points[0].state, "adopted");
+    let pa2 = current_point(&mut f, &a.points[0].id);
+    let pb2 = current_point(&mut f, &b.points[0].id);
+    let split = f
+        .api
+        .regroup_decision_points(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegroupDecisionPoints {
+                request_id: "g-split".to_string(),
+                point_ids: vec![pa2.id.clone(), pb2.id.clone()],
+                expected_revisions: vec![pa2.revision, pb2.revision],
+                operation: "split".to_string(),
+            },
+        )
+        .unwrap();
+    assert_ne!(split.points[0].group_id, split.points[1].group_id);
+    // A terminal (returned) point is closed to regrouping and the batch rolls back.
+    let pb3 = current_point(&mut f, &b.points[0].id);
+    let returned = decide(&mut f, "d-ret", &pb3, "return", vec![], "退回").unwrap();
+    assert_eq!(returned.points[0].state, "returned");
+    let pa3 = current_point(&mut f, &a.points[0].id);
+    let pb4 = current_point(&mut f, &b.points[0].id);
+    let err = f
+        .api
+        .regroup_decision_points(
+            &mut f.db,
+            &access(),
+            &f.clock,
+            &RegroupDecisionPoints {
+                request_id: "g-closed".to_string(),
+                point_ids: vec![pa3.id.clone(), pb4.id.clone()],
+                expected_revisions: vec![pa3.revision, pb4.revision],
+                operation: "merge".to_string(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(code_of(&err), code::INVALID);
+    let pa_after = current_point(&mut f, &a.points[0].id);
+    assert_eq!(pa_after.revision, pa3.revision);
+}
