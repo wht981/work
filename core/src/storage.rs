@@ -82,11 +82,7 @@ fn migrate(db: &mut Connection, path: Option<&Path>) -> Result<()> {
                 let fixture = sample();
                 tx.execute(
                     "INSERT INTO materials VALUES(?,?,1,?)",
-                    params![
-                        fixture.scene.material,
-                        fixture.scene.version,
-                        fixture.paper
-                    ],
+                    params![fixture.scene.material, fixture.scene.version, fixture.paper],
                 )?;
             }
             _ => unreachable!(),
@@ -153,7 +149,11 @@ mod tests {
                 3
             );
             assert_eq!(
-                db.query_row("SELECT content FROM materials WHERE identity='paper:scale'", [], |r| r.get::<_, String>(0))?,
+                db.query_row(
+                    "SELECT content FROM materials WHERE identity='paper:scale'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )?,
                 sample().paper
             );
         }

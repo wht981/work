@@ -231,7 +231,11 @@ fn item(db: &Connection, report: &Report) -> Result<ReviewItem> {
         [&report.target],
         |r| r.get(0),
     )?;
-    let current_version = if removed { String::new() } else { current_version };
+    let current_version = if removed {
+        String::new()
+    } else {
+        current_version
+    };
     let stale = removed || report.version != current_version;
     let decision = if stale {
         None
@@ -354,7 +358,12 @@ pub(crate) fn save(
 
 /// Tombstone one delivered report. The scene, draft and material stay
 /// readable; the removed report's decisions become history only.
-pub(crate) fn remove(db: &mut Connection, source: &str, account: &str, event: &str) -> Result<bool> {
+pub(crate) fn remove(
+    db: &mut Connection,
+    source: &str,
+    account: &str,
+    event: &str,
+) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let row: Option<(String, String, String)> = tx
         .query_row(
@@ -367,7 +376,8 @@ pub(crate) fn remove(db: &mut Connection, source: &str, account: &str, event: &s
         return Ok(false);
     };
     tx.execute("UPDATE reading SET revision=revision+1 WHERE id=1", [])?;
-    let revision: i64 = tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
+    let revision: i64 =
+        tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
     tx.execute(
         "INSERT INTO tombstones VALUES(?,?,?,?,?,?,?)",
         params![source, account, event, target, version, payload, revision],
@@ -393,7 +403,8 @@ pub(crate) fn remove_source(db: &mut Connection, source: &str, account: &str) ->
         return Ok(0);
     }
     tx.execute("UPDATE reading SET revision=revision+1 WHERE id=1", [])?;
-    let revision: i64 = tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
+    let revision: i64 =
+        tx.query_row("SELECT revision FROM reading WHERE id=1", [], |r| r.get(0))?;
     for (event, target, version, payload) in &rows {
         tx.execute(
             "INSERT INTO tombstones VALUES(?,?,?,?,?,?,?)",

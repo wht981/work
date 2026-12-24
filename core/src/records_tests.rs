@@ -382,10 +382,22 @@ fn material_reversion_rejects_stale_window_and_preserves_draft() -> anyhow::Resu
     assert_eq!(after.revision, 2);
     assert_eq!(after.scene.version, "2");
     assert_eq!(after.scene.draft, scene.draft);
-    assert_eq!(after.scene.paper, Anchor { start: 0, end: 0, direction: "none".into(), scroll: 0 });
+    assert_eq!(
+        after.scene.paper,
+        Anchor {
+            start: 0,
+            end: 0,
+            direction: "none".into(),
+            scroll: 0
+        }
+    );
     assert_eq!(core.reading()?.paper, new_text);
     assert_eq!(
-        core.db.query_row("SELECT revision FROM materials WHERE identity='paper:scale'", [], |r| r.get::<_, i64>(0))?,
+        core.db.query_row(
+            "SELECT revision FROM materials WHERE identity='paper:scale'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
         2
     );
     // The original defect: a stale window overwrote the new version and the
@@ -400,7 +412,12 @@ fn material_reversion_rejects_stale_window_and_preserves_draft() -> anyhow::Resu
     assert_eq!(core.read()?, after);
     // Paper anchors are validated against the new text.
     let mut bad = after.scene.clone();
-    bad.paper = Anchor { start: 0, end: 1000, direction: "none".into(), scroll: 0 };
+    bad.paper = Anchor {
+        start: 0,
+        end: 1000,
+        direction: "none".into(),
+        scroll: 0,
+    };
     assert!(core.save(2, &bad, None).is_err());
     // A fresh window keeps writing notes against the new version.
     let mut notes = after.scene.clone();

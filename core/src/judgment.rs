@@ -19,7 +19,10 @@ pub enum Judgment {
     /// A target is still unknown: clarify before any decision.
     Clarify { target: String },
     /// Both reports share one decision: display merged, supporters together.
-    Merged { action: String, supporters: Vec<Supporter> },
+    Merged {
+        action: String,
+        supporters: Vec<Supporter>,
+    },
     /// The decisions differ: both bases stay visible, supporters split.
     Split { entries: Vec<Supporter> },
     /// A deferral holds: do not invite again immediately.
@@ -77,7 +80,10 @@ pub(crate) fn judge(db: &Connection) -> Result<Judgment> {
 /// facts. Accepted or not, the proposal is kept for audit; returns held.
 pub(crate) fn propose(db: &mut Connection, relation: &str, note: &str) -> Result<bool> {
     ensure!(
-        matches!(relation, "shared" | "opposed" | "unknown-target" | "deferred"),
+        matches!(
+            relation,
+            "shared" | "opposed" | "unknown-target" | "deferred"
+        ),
         "relation"
     );
     ensure!(note.encode_utf16().count() <= 500, "note");
@@ -90,10 +96,8 @@ pub(crate) fn propose(db: &mut Connection, relation: &str, note: &str) -> Result
             | ("deferred", Judgment::Deferred { .. })
     );
     let snapshot = reports::read(&tx)?;
-    let events = serde_json::to_string(&[
-        &snapshot.review.first.event,
-        &snapshot.review.second.event,
-    ])?;
+    let events =
+        serde_json::to_string(&[&snapshot.review.first.event, &snapshot.review.second.event])?;
     tx.execute(
         "INSERT INTO proposals(revision,relation,events,note,accepted) VALUES(?,?,?,?,?)",
         params![snapshot.revision, relation, events, note, held as i64],
