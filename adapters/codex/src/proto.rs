@@ -79,7 +79,9 @@ pub fn encode(message: &Message) -> String {
             ));
         }
     }
-    json::write(&Value::Obj(entries))
+    // Outbound frames are adapter-built and shallow by construction (never
+    // nested beyond a few levels), so the depth cap cannot fire here.
+    json::write(&Value::Obj(entries)).expect("outbound frames are shallow")
 }
 
 pub fn decode(text: &str) -> Result<Message, String> {

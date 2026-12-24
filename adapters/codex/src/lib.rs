@@ -4,6 +4,12 @@
 //! never spawns processes (#26 owns handles via the injected transport) and
 //! never touches a database. All evidence in this crate is simulated; real
 //! binaries and real accounts are untested.
+//!
+//! Trust boundary: the trusted core runs in the same process and owns every
+//! `&mut Session`/`&mut Gate`; permit issuance is the core's in-process
+//! signing right, and the gate's issuance ledger is the whole trust root.
+//! Any permit id the gate never registered is refused fail-closed. No
+//! cryptographic signing is involved and none is claimed.
 mod gate;
 mod json;
 mod proto;

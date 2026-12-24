@@ -13,9 +13,9 @@
     "6a9104afde0e1074617f3a7b62595eb16462cc92"
   ],
   "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
-  "evidence": "已测（全内存/脚本化替身，零外部进程零网络）：sh app/cargo.sh test --locked --offline -p mock-codex 22 通过（握手与模拟能力证据/只读历史零执行帧/门控未许可-过期-撤回-版本错-越权均零帧/受限执行最小信封/审批归属-跨线程错配-答复后重放与对端已解决重放拒绝/定向中断/断线换代在途 fenced 不自动重发/只读对账每次恰好一次查询缺回执保持 Unknown 撤权零查询/退出封代新代实例只读核对原尝试/不可隔离通道显式失败保留只读）；workspace 回归 handoff 32、records 14+1、mock-pool 2 全过；git work backend 通过；git work api --complete 8/8；git work quality 通过；env -u WORK_KIMI_ID git work test 66 通过（输出含既有 Quiet window violation: focus 沙盒提示，测试全绿）。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
-  "risks": "JSON 编解码为本目录手写最小实现（不新增依赖），仅覆盖整数数字与协议所需结构，非通用解析器；会话为单实例拉模型，异步并发与持久审批归后续集成；Evidence::Native 变体存在但无任何构造路径，真实能力探测未验证；app/dist 为 gitignore 构建产物，新工作树全量 cargo test 中 work-desktop 因缺 dist 无法编译（基线同样如此，与本改动无关）。",
-  "next": "等 #26 进程池交付真实 Transport 句柄后联调（#17 验收组合）；独立审查本分支；真实二进制与真实账户验证需本人另行授权后单列补测。",
-  "rollback": "git revert 本分支提交即可，adapters/codex 之外零改动，无数据迁移。",
-  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与两个原测试，core boundary 测试未改且通过；contracts/core/runtime/根清单与锁文件零改动。"
+  "evidence": "第 2 轮（审查返工）：修复 B1 json 递归无深度上限（解析与序列化均加 MAX_DEPTH=128 受控 ParseError，审查复现的 \"[\"*8000 栈溢出改为受控拒绝，独立子进程探针退出码 0，Session poll 入口 5000 层返回 Rejected(Malformed) 且后续只读请求正常）；修复 B2 审批串线（approval_ids 改按完整 Route 查找并委托 Approvals 台账，删除漂移的 approvalId 单键映射，同 approvalId 不同 item 并发审批交错答复零串线，重放/重复答复拒绝零帧）。顺手项：reconnect 先 fence 在途（无断线事件也转 unknown+FencedId 零自动帧）；Gate::issue 改 revision 高水位（旧快照无法复活已撤回许可，删除矛盾注释）；前导零词法拒绝与重复键取首个写为受控规则；补 req-N 跨重连严格单调与尾随内容拒绝锁定测试。sh app/cargo.sh test --locked --offline -p mock-codex 29 通过；handoff 32、records 14+1、mock-pool 2 回归全过；git work backend/api --complete(8/8)/quality 通过；env -u WORK_KIMI_ID git work test 66 项 OK。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
+  "risks": "真实二进制与真实账户仍未测；信任边界为同进程可信核心持有 &mut Session/&mut Gate 的签发权（已在 lib.rs 文档写明，无密码学签名）；json.rs 为手写最小实现仅覆盖协议所需结构；work-desktop 在新工作树因 gitignore 的 app/dist 缺失无法编译（基线同样如此，与本改动无关）。",
+  "next": "交原审查员 kimi-review-16-7d2e9a 按新 HEAD 复验 B1/B2；复验通过后等 #26 进程池交付真实 Transport 句柄联调（#17 验收组合）。",
+  "rollback": "git revert 本分支两个提交即可，adapters/codex 之外零改动，无数据迁移。",
+  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与两个原测试（仅新增 is_resolved 只读访问器）；json::write 签名改为 Result 属本 crate 内部可见 API，core/handoff/mock-pool 回归未改且通过；contracts/core/runtime/根清单与锁文件零改动。"
 }

@@ -69,16 +69,31 @@ impl Gate {
     pub fn advance(&mut self, now: i64) {
         self.now = now;
     }
-    /// Record a freshly issued permit. Mirrors the core signing a grant;
-    /// issuing again supersedes the previous revision.
+    /// Record a freshly issued permit. Mirrors the core signing a grant.
+    /// Revision is a high-water mark: only a strictly newer snapshot
+    /// (re-)activates a grant. A snapshot at or below the highest revision
+    /// ever seen is ignored, so re-issuing an old snapshot can never
+    /// reactivate a revoked grant; re-granting requires the trusted core to
+    /// issue a strictly higher revision.
     pub fn issue(&mut self, permit: &Permit) {
-        self.grants.insert(
-            permit.id.clone(),
-            Grant {
-                revision: permit.revision,
-                revoked: false,
-            },
-        );
+        match self.grants.get_mut(&permit.id) {
+            Some(grant) if permit.revision > grant.revision => {
+                *grant = Grant {
+                    revision: permit.revision,
+                    revoked: false,
+                };
+            }
+            Some(_) => {}
+            None => {
+                self.grants.insert(
+                    permit.id.clone(),
+                    Grant {
+                        revision: permit.revision,
+                        revoked: false,
+                    },
+                );
+            }
+        }
     }
     /// Revoke a grant. The revision moves, so even a re-signed snapshot of
     /// the old revision is rejected afterwards.
@@ -152,7 +167,22 @@ fn gate_denies_before_any_frame() {
     gate.advance(10);
     gate.revoke("g1");
     assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
-    // Re-signing the old snapshot does not help after revocation.
+    // Re-issuing the revoked snapshot (or an even older one) is ignored:
+    // revision is a high-water mark and cannot reactivate the grant.
     gate.issue(&permit);
-    assert_eq!(gate.check(&permit, "acc", "p", "t"), Ok(()));
+    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
+    let mut older = permit.clone();
+    older.revision = 0;
+    gate.issue(&older);
+    assert_eq!(gate.check(&permit, "acc", "p", "t"), Err(GateError::Revoked));
+    // Only a strictly higher revision is a legitimate new grant; the stale
+    // snapshot then fails as a revision mismatch.
+    let mut renewed = permit.clone();
+    renewed.revision = 3;
+    gate.issue(&renewed);
+    assert_eq!(gate.check(&renewed, "acc", "p", "t"), Ok(()));
+    assert_eq!(
+        gate.check(&permit, "acc", "p", "t"),
+        Err(GateError::RevisionMismatch)
+    );
 }

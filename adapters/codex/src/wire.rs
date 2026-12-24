@@ -68,6 +68,9 @@ impl Approvals {
     pub fn is_pending(&self, route: &Route) -> bool {
         self.pending.contains(route)
     }
+    pub fn is_resolved(&self, route: &Route) -> bool {
+        self.resolved.contains(route)
+    }
     /// A peer can resolve an item before its request arrives locally.
     pub fn resolve(&mut self, route: &Route) {
         if self.current(route) && !self.resolved.contains(route) {

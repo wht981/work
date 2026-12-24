@@ -97,8 +97,11 @@ pub struct Session<T: Transport> {
     tainted: bool,
     framer: Framer,
     approvals: Approvals,
-    resolved_ids: BTreeSet<String>,
-    approval_ids: BTreeMap<String, String>,
+    /// Server request id per FULL approval route. Keyed by the same Route
+    /// the `Approvals` ledger dedupes on, so two approvals sharing an
+    /// approval id but differing in thread/turn/item can never cross-route
+    /// an answer.
+    approval_ids: Vec<(Route, String)>,
     pending: BTreeMap<String, Pending>,
     fenced: BTreeSet<String>,
     unknown: BTreeSet<String>,
@@ -123,8 +126,7 @@ impl<T: Transport> Session<T> {
             tainted: false,
             framer: Framer::default(),
             approvals,
-            resolved_ids: BTreeSet::new(),
-            approval_ids: BTreeMap::new(),
+            approval_ids: Vec::new(),
             pending: BTreeMap::new(),
             fenced: BTreeSet::new(),
             unknown: BTreeSet::new(),
@@ -318,17 +320,20 @@ impl<T: Transport> Session<T> {
         if self.tainted {
             return Err(SessionError::IsolationUnavailable);
         }
-        if self.resolved_ids.contains(&route.approval) {
+        if self.approvals.is_resolved(route) {
             return Err(SessionError::ApprovalResolved);
         }
         if !self.approvals.answer(route) {
             return Err(SessionError::ApprovalUnknown);
         }
-        let server_id = self
+        // The ledger accepted the answer, so the route is pending and its
+        // server id is recorded under exactly this route.
+        let at = self
             .approval_ids
-            .remove(&route.approval)
+            .iter()
+            .position(|(r, _)| r == route)
             .expect("pending approval has a server id");
-        self.resolved_ids.insert(route.approval.clone());
+        let (_, server_id) = self.approval_ids.remove(at);
         self.send(proto::answer_approval(&server_id, &route.approval, decision))
     }
 
@@ -339,15 +344,15 @@ impl<T: Transport> Session<T> {
         if self.exited {
             return Err(SessionError::Exited);
         }
+        // Fence in-flight requests exactly like a disconnect, even when the
+        // caller reconnects without an explicit drop event: pending requests
+        // turn unknown and can never be answered on the new epoch. Nothing
+        // is resent or resumed.
+        self.fence();
         self.transport = transport;
         self.connection += 1;
         self.approvals.connect(&self.lease, self.connection);
-        self.caps = None;
         self.framer.reset();
-        self.approval_ids.clear();
-        // Resolved approvals stay fenced only within their connection; a new
-        // connection may legitimately reuse approval numbers.
-        self.resolved_ids.clear();
         self.connected = true;
         Ok(())
     }
@@ -468,10 +473,13 @@ impl<T: Transport> Session<T> {
             Ok(route) => route,
             Err(reason) => return Notice::Rejected(RejectReason::Unroutable(reason)),
         };
-        if self.resolved_ids.contains(&route.approval) || !self.approvals.request(route.clone()) {
+        // The ledger fences both duplicates of this exact route and routes
+        // resolved earlier on this connection epoch. A repeated request for
+        // the same route is rejected, never silently overwritten.
+        if !self.approvals.request(route.clone()) {
             return Notice::Rejected(RejectReason::Replay);
         }
-        self.approval_ids.insert(route.approval.clone(), server_id);
+        self.approval_ids.push((route.clone(), server_id));
         Notice::ApprovalRequested(route)
     }
 
@@ -481,8 +489,7 @@ impl<T: Transport> Session<T> {
             Err(reason) => return Notice::Rejected(RejectReason::Unroutable(reason)),
         };
         self.approvals.resolve(&route);
-        self.resolved_ids.insert(route.approval.clone());
-        self.approval_ids.remove(&route.approval);
+        self.approval_ids.retain(|(r, _)| *r != route);
         Notice::ApprovalResolved(route)
     }
 }
@@ -1198,4 +1205,195 @@ mod tests {
         // Denied before any frame: only the handshake left the process.
         assert_eq!(limited.transport().written.len(), 1);
     }
+
+    #[test]
+    fn deep_hostile_frame_is_rejected_and_the_session_survives() {
+        let mut s = session();
+        ready(&mut s);
+        // 5000 nested brackets must return a controlled rejection through
+        // the real poll() entry, never crash the process.
+        s.transport_mut().feed_bytes("[".repeat(5000).as_bytes());
+        s.transport_mut().feed_bytes(b"\n");
+        let notices = s.poll();
+        assert!(matches!(
+            notices.as_slice(),
+            [Notice::Rejected(RejectReason::Malformed(_))]
+        ));
+        // The connection keeps serving read-only calls afterwards.
+        let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
+        s.read_history(&reader, None).expect("session survives");
+        assert_eq!(
+            s.transport().written_methods().last().unwrap(),
+            proto::THREAD_READ
+        );
+    }
+
+    #[test]
+    fn same_approval_id_on_different_items_never_cross_routes() {
+        let mut s = session();
+        ready(&mut s);
+        // Two concurrent approvals share approval id ap-1 but differ by item.
+        s.transport_mut().feed(&Message::Request {
+            id: "srv-1".into(),
+            method: proto::ITEM_APPROVAL.into(),
+            params: Value::from(vec![
+                ("threadId", "th-1".into()),
+                ("turnId", "turn-1".into()),
+                ("itemId", "item-1".into()),
+                ("approvalId", "ap-1".into()),
+            ]),
+        });
+        s.transport_mut().feed(&Message::Request {
+            id: "srv-2".into(),
+            method: proto::ITEM_APPROVAL.into(),
+            params: Value::from(vec![
+                ("threadId", "th-1".into()),
+                ("turnId", "turn-1".into()),
+                ("itemId", "item-2".into()),
+                ("approvalId", "ap-1".into()),
+            ]),
+        });
+        let notices = s.poll();
+        assert_eq!(notices.len(), 2);
+        let item1 = route_of(&notices[0]).clone();
+        let item2 = route_of(&notices[1]).clone();
+        assert_eq!(item1.item, "item-1");
+        assert_eq!(item2.item, "item-2");
+        let answer = answer_permit(&mut s.gate_mut(), "ap-1");
+        // Interleaved order: answer item-2 first, then item-1.
+        s.answer_approval(&answer, &item2, "deny").expect("answer item-2");
+        s.answer_approval(&answer, &item1, "allow").expect("answer item-1");
+        let written = s.transport().written_messages();
+        assert_eq!(written.len(), 3);
+        // Each answer went to exactly its own server request.
+        let Message::Result { id, result } = &written[1] else {
+            panic!("answer frame");
+        };
+        assert_eq!(id, "srv-2");
+        assert_eq!(result.get("decision").and_then(Value::as_str), Some("deny"));
+        let Message::Result { id, result } = &written[2] else {
+            panic!("answer frame");
+        };
+        assert_eq!(id, "srv-1");
+        assert_eq!(result.get("decision").and_then(Value::as_str), Some("allow"));
+        // Each route answers exactly once; a second answer emits nothing.
+        assert_eq!(
+            s.answer_approval(&answer, &item2, "allow"),
+            Err(SessionError::ApprovalResolved)
+        );
+        assert_eq!(
+            s.answer_approval(&answer, &item1, "deny"),
+            Err(SessionError::ApprovalResolved)
+        );
+        assert_eq!(s.transport().written.len(), 3);
+        // A replay of either resolved route is rejected, not re-inserted.
+        s.transport_mut().feed(&Message::Request {
+            id: "srv-9".into(),
+            method: proto::ITEM_APPROVAL.into(),
+            params: Value::from(vec![
+                ("threadId", "th-1".into()),
+                ("turnId", "turn-1".into()),
+                ("itemId", "item-2".into()),
+                ("approvalId", "ap-1".into()),
+            ]),
+        });
+        assert_eq!(s.poll(), vec![Notice::Rejected(RejectReason::Replay)]);
+    }
+
+    #[test]
+    fn reconnect_without_disconnect_event_fences_in_flight() {
+        let mut s = session();
+        ready(&mut s);
+        let execute = permit(
+            &mut s.gate_mut(),
+            Scope::Execute {
+                turn: "turn-1".into(),
+            },
+        );
+        let attempt = s.start_turn(&execute, &payload()).expect("start");
+        // Reconnect directly, without any disconnect event.
+        s.reconnect(Scripted::new()).expect("reconnect");
+        // The in-flight attempt is unknown and fenced; nothing is resent.
+        assert!(s.unknown_attempts().contains(&attempt));
+        assert_eq!(s.transport().written.len(), 0);
+        s.transport_mut().feed(&Message::Result {
+            id: attempt.clone(),
+            result: Value::from(vec![("receipt", "late".into())]),
+        });
+        assert_eq!(
+            s.poll(),
+            vec![Notice::Rejected(RejectReason::FencedId(attempt.clone()))]
+        );
+        assert_eq!(s.receipt(&attempt), None);
+        // After the explicit handshake, read-only reconciliation works.
+        ready(&mut s);
+        let reconcile = permit(
+            &mut s.gate_mut(),
+            Scope::Reconcile {
+                attempt: attempt.clone(),
+            },
+        );
+        s.reconcile(&reconcile).expect("reconcile");
+        assert_eq!(
+            s.transport().written_methods(),
+            vec![proto::INITIALIZE, proto::REQUEST_STATUS]
+        );
+    }
+
+    #[test]
+    fn revoked_grant_cannot_be_reactivated_by_an_old_snapshot() {
+        let mut s = session();
+        let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
+        ready(&mut s);
+        s.gate_mut().revoke(&reader.id);
+        // Re-issuing the stale snapshot is rejected by the high-water mark.
+        s.gate_mut().issue(&reader);
+        let before = s.transport().written.len();
+        assert_eq!(
+            s.read_history(&reader, None),
+            Err(SessionError::Gate(GateError::Revoked))
+        );
+        assert_eq!(s.transport().written.len(), before);
+        // Issuing an even older revision is ignored as well.
+        let mut older = reader.clone();
+        older.revision = 0;
+        s.gate_mut().issue(&older);
+        assert_eq!(
+            s.read_history(&reader, None),
+            Err(SessionError::Gate(GateError::Revoked))
+        );
+        // Only a strictly higher revision re-grants.
+        let mut renewed = reader.clone();
+        renewed.revision = 3;
+        s.gate_mut().issue(&renewed);
+        s.read_history(&renewed, None).expect("renewed grant");
+        assert_eq!(s.transport().written.len(), before + 1);
+    }
+
+    #[test]
+    fn request_ids_stay_strictly_monotonic_across_reconnect() {
+        let num = |id: &str| {
+            id.strip_prefix("req-")
+                .and_then(|n| n.parse::<u64>().ok())
+                .expect("request id shape")
+        };
+        let mut s = session();
+        let h1 = s.handshake().expect("handshake");
+        s.transport_mut().feed(&caps_result(&h1));
+        s.poll();
+        let reader = permit(&mut s.gate_mut(), Scope::ReadHistory);
+        let r1 = s.read_history(&reader, None).expect("read");
+        assert!(num(&r1) > num(&h1));
+        s.transport_mut().disconnect();
+        s.poll();
+        s.reconnect(Scripted::new()).expect("reconnect");
+        // Lock: reconnect must never reset or reuse request ids.
+        let h2 = s.handshake().expect("second handshake");
+        assert!(num(&h2) > num(&r1));
+        s.transport_mut().feed(&caps_result(&h2));
+        s.poll();
+        let r2 = s.read_history(&reader, None).expect("second read");
+        assert!(num(&r2) > num(&h2));
+    }
+
 }

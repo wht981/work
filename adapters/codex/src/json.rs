@@ -2,6 +2,20 @@
 //! dependencies, so the protocol codec cannot use serde. Integer numbers
 //! only; non-integer numbers are rejected on parse (the simulated protocol
 //! never produces them).
+//!
+//! Hardening rules (controlled parse policy, documented for reviewers):
+//! - Recursion is depth-capped at [`MAX_DEPTH`] in BOTH parser and writer;
+//!   hostile frames like 5000 nested arrays return a controlled
+//!   [`ParseError`] instead of overflowing the stack.
+//! - Leading-zero numbers (`01`, `-01`) are rejected; plain `0` and `-0`
+//!   parse as integers.
+//! - Duplicate object keys keep the FIRST occurrence (`Value::get` scans in
+//!   order). This is deliberate and must not change silently.
+
+/// Maximum nesting depth for parsing and serializing. 128 covers every
+/// adapter-built frame by a wide margin; deeper input is rejected with a
+/// controlled error, never a stack overflow.
+pub const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -84,7 +98,7 @@ pub fn parse(input: &str) -> Result<Value, ParseError> {
         pos: 0,
     };
     p.ws();
-    let value = p.value()?;
+    let value = p.value(0)?;
     p.ws();
     if p.pos != p.bytes.len() {
         return Err(p.err("trailing bytes"));
@@ -92,13 +106,21 @@ pub fn parse(input: &str) -> Result<Value, ParseError> {
     Ok(value)
 }
 
-pub fn write(value: &Value) -> String {
+/// Serialize. Returns a controlled error for adapter-hostile values nested
+/// deeper than [`MAX_DEPTH`] instead of recursing into a stack overflow.
+pub fn write(value: &Value) -> Result<String, ParseError> {
     let mut out = String::new();
-    emit(value, &mut out);
-    out
+    emit(value, &mut out, 0)?;
+    Ok(out)
 }
 
-fn emit(value: &Value, out: &mut String) {
+fn emit(value: &Value, out: &mut String, depth: usize) -> Result<(), ParseError> {
+    if depth > MAX_DEPTH {
+        return Err(ParseError {
+            offset: out.len(),
+            reason: "nesting too deep",
+        });
+    }
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
@@ -111,7 +133,7 @@ fn emit(value: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                emit(item, out);
+                emit(item, out, depth + 1)?;
             }
             out.push(']');
         }
@@ -123,11 +145,12 @@ fn emit(value: &Value, out: &mut String) {
                 }
                 emit_str(k, out);
                 out.push(':');
-                emit(v, out);
+                emit(v, out, depth + 1)?;
             }
             out.push('}');
         }
     }
+    Ok(())
 }
 
 fn emit_str(s: &str, out: &mut String) {
@@ -171,10 +194,13 @@ impl<'a> Parser<'a> {
             Err(self.err("unexpected byte"))
         }
     }
-    fn value(&mut self) -> Result<Value, ParseError> {
+    fn value(&mut self, depth: usize) -> Result<Value, ParseError> {
+        if depth > MAX_DEPTH {
+            return Err(self.err("nesting too deep"));
+        }
         match self.bytes.get(self.pos) {
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
+            Some(b'{') => self.object(depth),
+            Some(b'[') => self.array(depth),
             Some(b'"') => Ok(Value::Str(self.string()?)),
             Some(b't') => self.keyword("true", Value::Bool(true)),
             Some(b'f') => self.keyword("false", Value::Bool(false)),
@@ -195,6 +221,13 @@ impl<'a> Parser<'a> {
         let start = self.pos;
         if self.bytes.get(self.pos) == Some(&b'-') {
             self.pos += 1;
+        }
+        // JSON forbids leading zeros: `01` and `-01` are rejected, while a
+        // lone `0` (or `-0`) is fine.
+        if self.bytes.get(self.pos) == Some(&b'0')
+            && matches!(self.bytes.get(self.pos + 1), Some(b'0'..=b'9'))
+        {
+            return Err(self.err("leading zero"));
         }
         while matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
             self.pos += 1;
@@ -279,7 +312,7 @@ impl<'a> Parser<'a> {
         }
         Ok(v)
     }
-    fn array(&mut self) -> Result<Value, ParseError> {
+    fn array(&mut self, depth: usize) -> Result<Value, ParseError> {
         self.expect(b'[')?;
         let mut items = Vec::new();
         self.ws();
@@ -289,7 +322,7 @@ impl<'a> Parser<'a> {
         }
         loop {
             self.ws();
-            items.push(self.value()?);
+            items.push(self.value(depth + 1)?);
             self.ws();
             match self.bytes.get(self.pos) {
                 Some(b',') => self.pos += 1,
@@ -301,7 +334,7 @@ impl<'a> Parser<'a> {
             }
         }
     }
-    fn object(&mut self) -> Result<Value, ParseError> {
+    fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
         self.expect(b'{')?;
         let mut entries = Vec::new();
         self.ws();
@@ -315,7 +348,7 @@ impl<'a> Parser<'a> {
             self.ws();
             self.expect(b':')?;
             self.ws();
-            let value = self.value()?;
+            let value = self.value(depth + 1)?;
             entries.push((key, value));
             self.ws();
             match self.bytes.get(self.pos) {
@@ -346,7 +379,7 @@ fn round_trip_and_escapes() {
             ]),
         ),
     ]);
-    let text = write(&value);
+    let text = write(&value).expect("shallow value serializes");
     let back = parse(&text).expect("round trip");
     assert_eq!(back, value);
     assert_eq!(back.get("params").unwrap().get("n").unwrap().as_int(), Some(-42));
@@ -370,4 +403,50 @@ fn rejects_malformed_and_non_integer() {
     let pair = parse("\"\\ud83d\\ude00\"").expect("surrogate pair");
     assert_eq!(pair.as_str(), Some("\u{1f600}"));
     assert!(parse("9223372036854775808").is_err());
+}
+
+
+#[test]
+fn depth_cap_allows_reasonable_nesting_and_rejects_hostile_frames() {
+    let build = |n: usize| format!("{}0{}", "[".repeat(n), "]".repeat(n));
+    // 64 levels of nesting parse and round-trip.
+    let value = parse(&build(64)).expect("64 levels");
+    let text = write(&value).expect("serialize");
+    assert_eq!(parse(&text).expect("re-parse"), value);
+    // 200 and 5000 levels fail with a controlled error, never a crash.
+    for n in [200, 5000] {
+        let err = parse(&build(n)).expect_err("deep nesting rejected");
+        assert_eq!(err.reason, "nesting too deep");
+    }
+    // Unterminated deep input hits the same cap instead of recursing.
+    let err = parse(&"[".repeat(5000)).expect_err("unterminated deep input");
+    assert_eq!(err.reason, "nesting too deep");
+    // Brackets inside a string are content, not structure.
+    let value = parse(&format!("\"{}\"", "[".repeat(5000))).expect("string content");
+    assert_eq!(value.as_str().map(str::len), Some(5000));
+    // Serializing an adapter-hostile deep value fails controlled too.
+    let mut deep = Value::Int(0);
+    for _ in 0..200 {
+        deep = Value::Arr(vec![deep]);
+    }
+    let err = write(&deep).expect_err("deep value rejected");
+    assert_eq!(err.reason, "nesting too deep");
+}
+
+#[test]
+fn leading_zeros_and_trailing_content_are_rejected() {
+    // JSON forbids leading zeros; lone 0 and -0 stay valid integers.
+    for bad in ["01", "-01", "00"] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+    for good in ["0", "-0"] {
+        assert_eq!(parse(good).expect("zero").as_int(), Some(0));
+    }
+    // The parser must consume the whole input.
+    for bad in ["{} {}", "[] garbage", "{}{}", "0 0", "\"a\" \"b\""] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+    // Duplicate keys keep the first occurrence (documented policy).
+    let dup = parse("{\"a\":1,\"a\":2}").expect("duplicate keys");
+    assert_eq!(dup.get("a").and_then(Value::as_int), Some(1));
 }
