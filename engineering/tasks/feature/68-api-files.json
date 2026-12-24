@@ -1,0 +1,21 @@
+{
+  "branch": "feature/68-api-files",
+  "issue": 68,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-68",
+  "goal": "材料、工作位置与可选 Git 引用核心接口",
+  "acceptance": "files contract 全覆盖，目录范围授权、版本选区重定位、external_read 去重登记测试通过",
+  "scope": [
+    "core/src/materials/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/materials/run_tests.sh：records 47 项通过（其中 materials 模块 21 项、100+ 断言覆盖 files contract 全部 13 动作：BrowseMaterials、RegisterMaterial、SelectReference、RemoveReference、PreviewReference、RevokeSource、InspectLocation、ReadMaterial、DiscloseReference、ReadGit、InspectGit、PreviewGit、SubmitGit，及范围越权零外调、F3 去重/冲突/崩溃与重开持久化、换版选区保留与重定位、迟到旧版不覆盖、Git 可选降级、原子回滚、事件最小信封）；跑后 git diff --exit-code core/src/lib.rs 为空。python3 -B design/api/domains/files/check.py 16 项 OK。npm run lint exit 0（contract:check+cargo fmt --all --check+node --check）。npm test 离线通过 contract:cases 15/15 后在 tsc 处因 node_modules 未安装退出 127（环境限制）。git work backend、git work api --complete（8/8 领域）、git work quality 均通过；env -u WORK_KIMI_ID git work test exit 0（66 tests OK，输出含 Quiet window violation: focus，退出码仍为 0）。WORK_KIMI_ID=kimi:feb195959b252846e7948727ea517e3a7e454b12bda277de376444c1bee91bba（经协调者授权沿用 #68 既有路由绑定；本 opencode 聊天另生成 kimi:f4880cf71e8b8692d2543372ae497fa29e87b53f4f05b1ff43bef6aef37b2863 未用于写入）。",
+  "risks": "F3 适配：InspectLocation/ReadMaterial/InspectGit 缺公共 requestId，方法入口要求内部 request_key，先于外部端口持久登记 files_lookups；待 #74 决定是否补进契约。模块 DDL 幂等但未并入 core/migrations 与 user_version，待 #74 核对。符号链接/前缀逃逸需一次主机解析调用才能识别，拒绝后不登记位置也不读取正文，预检路径越权与缺权限外调严格为 0。GitPlan 的 branchId/baseId 存本地 Branch/Commit 引用 id；Disclose 与 Git 批准由窄端口默认拒绝。未测真实主机/Git 仓库、多进程并发、跨进程崩溃恢复。",
+  "next": "#74 在共享 Core 连接调用 init 并注册 pub mod materials，合并迁移；接入 #67 项目事实、#70 GitRun/批准、#69 能力协商与 04 选择登记；安排非作者独立审查、推送 PR 与合入；本人验收 #68。",
+  "rollback": "整目录新增，删除 core/src/materials/ 与任务记录即回退；全部状态在 files_ 前缀表，DROP 即清，不影响既有核心与桌面 v1。",
+  "compatibility": "公共类型全部复用 handoff::api::files；未改 contracts/、lib.rs、migrations、根 Cargo 或既有 #15 材料表；DDL 仅新增 files_ 前缀表。"
+}
