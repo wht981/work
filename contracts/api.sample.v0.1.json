@@ -1,0 +1,179 @@
+{
+  "User": {"id": "user-h", "name": "合成用户", "revision": 1},
+  "Team": {"id": "team-1", "name": "合成团队", "ownerId": "user-h", "revision": 1},
+  "Participation": {"subjectKind": "bot", "subjectId": "bot-r", "containerKind": "team", "containerId": "team-1", "present": true, "revision": 1},
+  "Bot": {"id": "bot-r", "ownerId": "user-h", "name": "复核", "revision": 2, "configVersion": 3, "state": "enabled"},
+  "BotConfig": {"botId": "bot-r", "version": 3, "duty": "只读复核交付版本", "skillRefs": ["skill-review"], "tools": ["read"], "harnessId": "harness-b", "modelRef": "m9"},
+  "BotMemory": {"id": "mem-1", "botId": "bot-r", "sourceRef": "chat-W", "scopeRef": "project-work", "contentRef": null, "expiresAt": "2026-12-31T00:00:00Z", "revision": 1},
+  "Director": {"userId": "user-h", "scopeRef": "project-work", "botId": "bot-d", "revision": 1, "expiresAt": null},
+  "CoordinationProposal": {
+    "id": "proposal-1", "revision": 1, "userId": "user-h", "scopeRef": "project-work",
+    "originRef": "chat-W", "originKind": "chat", "botId": "bot-d", "configVersion": 1,
+    "directorRevision": 1, "chatId": "chat-W", "taskId": "task-38", "reason": "改稿后需要独立复核",
+    "impact": "新增一次只读运行", "uncertainty": null, "evidenceRefs": ["ev-1"], "stepIds": ["step-1"],
+    "asOf": "2026-12-24T10:00:00Z", "expiresAt": "2026-12-24T10:05:00Z", "state": "open"
+  },
+  "CoordinationStep": {
+    "id": "step-1", "proposalId": "proposal-1", "purpose": "只读复核 C 版", "targetRef": "harness-b",
+    "inputRefs": ["ref-1"], "after": ["T2"], "returnScopeRef": "chat-W", "limitRef": "limit-1",
+    "expiresAt": "2026-12-24T10:05:00Z"
+  },
+  "DirectorInvitation": {"proposalId": "proposal-1", "userId": "user-h", "revision": 1, "notBefore": "2026-12-24T18:00:00Z", "muted": false},
+  "Chat": {
+    "id": "chat-W", "revision": 7, "title": "API 设计", "state": "active", "targetRevision": 4,
+    "targetId": "ct-1", "locationId": null, "sourceChatId": null, "cutoffMessageId": null,
+    "cutoffRevision": null, "updatedAt": "2026-12-24T10:00:00Z"
+  },
+  "Message": {
+    "id": "M2", "chatId": "chat-W", "revision": 1, "sequence": 12, "source": "user",
+    "authorId": "user-h", "sourceRunId": null, "sourceRef": null, "text": "先改稿再复核",
+    "referenceIds": ["ref-1"], "targetId": "ct-1", "routeId": "route-8", "createdAt": "2026-12-24T10:00:00Z"
+  },
+  "ChatTarget": {
+    "id": "ct-1", "chatId": "chat-W", "routeId": "route-8", "optionsId": null,
+    "botId": "bot-r", "botConfigVersion": 3, "locationId": "loc-1"
+  },
+  "Draft": {"id": "draft-1", "chatId": "chat-W", "revision": 5, "text": "写了一半的草稿", "referenceIds": ["ref-1"]},
+  "Checkpoint": {
+    "id": "ckpt-1", "chatId": "chat-W", "draftId": "draft-1", "draftRevision": 5, "anchor": 10,
+    "focus": 12, "scrollTop": 30.0, "focusArea": "draft", "materialId": "mat-C",
+    "materialVersionId": "matv-C3", "positionId": "loc-1", "savedAt": "2026-12-24T10:00:00Z"
+  },
+  "Harness": {
+    "id": "harness-a", "revision": 1, "displayName": "环境 A", "sourceId": "src-a",
+    "accountId": "acct-1", "profileId": "prof-1", "clientVersion": "0.0-synthetic", "protocolVersion": "0"
+  },
+  "Session": {
+    "id": "session-a7", "chatId": "chat-W", "harnessId": "harness-a", "revision": 1,
+    "state": "bound", "sourceSessionId": null, "cutoffId": null
+  },
+  "HarnessCapabilities": {
+    "id": "caps-r4", "revision": 4, "harnessId": "harness-a", "scopeId": "scope-chat-W",
+    "observedAt": "2026-12-24T10:00:00Z", "expiresAt": "2026-12-24T10:05:00Z", "complete": true,
+    "modelIds": ["m7"], "actions": ["send", "read"], "evidenceId": "ev-caps-1"
+  },
+  "SessionRoute": {
+    "id": "route-8", "chatId": "chat-W", "harnessId": "harness-a", "mode": "continue", "selection": 8,
+    "scopeId": "scope-chat-W", "capabilitiesId": "caps-r4", "modelId": "m7", "sessionId": "session-a7",
+    "sourceSessionId": null, "cutoffId": null, "materialIds": ["mat-C"], "differences": []
+  },
+  "Run": {
+    "id": "T1", "requestId": "K1", "revision": 2, "state": "unknown", "actorId": "user-h",
+    "scopeId": "scope-1", "grantId": "grant-1", "targetVersion": "v3", "originId": "chat-W",
+    "messageId": "M1", "chatId": "chat-W", "sessionId": "session-a7", "harnessId": "harness-a",
+    "botId": null, "parentRunId": null, "retryOf": null, "deliveryIds": null, "nativeRunId": null,
+    "checkedAt": "2026-12-24T10:01:00Z"
+  },
+  "Receipt": {
+    "id": "rcpt-1", "runId": "T1", "sourceId": "src-a", "eventId": "evt-9", "targetVersion": "v3",
+    "kind": "accepted", "evidenceId": "ev-1", "observedAt": "2026-12-24T10:01:00Z", "runRevision": 2
+  },
+  "ExecutionScope": {
+    "id": "scope-1", "revision": 1, "actorId": "user-h", "originId": "chat-W", "action": "send",
+    "accountId": "acct-1", "profileId": "prof-1", "targetId": "ct-1", "targetVersion": "v3",
+    "contentRef": "msg-M1", "routeRef": "route-8", "capabilityRevision": 4, "limitsRef": "limit-1",
+    "expiresAt": "2026-12-24T10:05:00Z"
+  },
+  "ExecutionGrant": {
+    "id": "grant-1", "revision": 1, "scopeId": "scope-1", "scopeRevision": 1, "authorityId": "user-h",
+    "permission": "execute", "expiresAt": "2026-12-24T10:05:00Z", "revoked": false, "spentBy": "T1"
+  },
+  "RunApproval": {
+    "id": "appr-1", "runId": "T1", "revision": 1, "routeId": "route-8", "itemId": "item-1",
+    "nativeApprovalId": "na-1", "scopeId": "scope-1", "expiresAt": "2026-12-24T10:05:00Z", "state": "pending"
+  },
+  "RunStop": {"id": "stop-1", "runId": "T1", "routeId": "route-8", "revision": 1, "state": "requested", "effectsRef": null},
+  "ToolReturn": {
+    "id": "tr-1", "runId": "T1", "callId": "call-1", "reviewRunId": "T2", "deliveryId": "dlv-1",
+    "version": "v3", "routeId": "route-8", "revision": 1, "state": "returned"
+  },
+  "Project": {"id": "project-work", "name": "Work", "revision": 3, "archived": false},
+  "ProjectLink": {"projectId": "project-work", "targetKind": "source", "targetId": "src-a", "revision": 1},
+  "Goal": {"id": "goal-1", "outcome": "公共 API 可独立验收", "revision": 1},
+  "Task": {
+    "id": "task-38", "title": "总体设计", "revision": 5, "phase": "review", "criteria": "八域候选合入",
+    "reviewRequired": true, "paused": false, "archived": false, "parentId": null,
+    "goalIds": ["goal-1"], "deliveryId": "dlv-1", "decisionId": null, "version": "v3", "reason": null
+  },
+  "TaskDependency": {"taskId": "task-38", "prerequisiteId": "task-13", "scope": "契约", "condition": "合入", "revision": 1},
+  "TaskLink": {"taskId": "task-38", "targetKind": "chat", "targetId": "chat-W", "mark": "assigned", "revision": 2},
+  "Source": {
+    "id": "src-a", "revision": 1, "originId": "origin-1", "accountId": "acct-1", "rootId": "root-1",
+    "hostId": "host-local", "state": "available", "checkedAt": "2026-12-24T10:00:00Z"
+  },
+  "Material": {"id": "mat-C", "sourceId": "src-a", "objectId": "obj-1", "revision": 3, "versionId": "matv-C3"},
+  "MaterialVersion": {
+    "id": "matv-C3", "materialId": "mat-C", "contentId": "content-v3", "locationId": "loc-1",
+    "repositoryId": "repo-1", "commitId": "cmt-1", "relativeId": "docs/c.md", "observedAt": "2026-12-24T10:00:00Z"
+  },
+  "Reference": {
+    "id": "ref-1", "sourceId": "src-a", "materialId": "mat-C", "versionId": "matv-C3",
+    "start": 10, "end": 12, "revision": 1, "state": "selected"
+  },
+  "WorkLocation": {
+    "id": "loc-1", "revision": 1, "sourceId": "src-a", "sourceRevision": 1, "hostId": "host-local",
+    "rootId": "root-1", "directoryId": "dir-1", "scopeId": "scope-chat-W", "projectId": "project-work",
+    "projectRevision": 3, "repositoryId": "repo-1", "worktreeId": "wt-1", "worktreeRevision": 1,
+    "checkedAt": "2026-12-24T10:00:00Z"
+  },
+  "Repository": {"id": "repo-1", "hostId": "host-local", "rootId": "root-1", "revision": 1},
+  "Worktree": {
+    "id": "wt-1", "repositoryId": "repo-1", "directoryId": "dir-1", "registrationId": "reg-1",
+    "revision": 1, "primary": false, "manager": "work", "harnessId": null, "creationRunId": null,
+    "branchId": "br-1", "headId": "cmt-1", "contentId": "content-v3", "risks": [], "checkedAt": "2026-12-24T10:00:00Z"
+  },
+  "Branch": {"id": "br-1", "repositoryId": "repo-1", "name": "integration/63-api-contracts", "tipId": "cmt-1", "revision": 1},
+  "Commit": {"id": "cmt-1", "repositoryId": "repo-1", "objectId": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"},
+  "GitPlan": {
+    "id": "gitplan-1", "revision": 1, "operation": "create_worktree", "repositoryId": "repo-1",
+    "repositoryRevision": 1, "targetId": "dir-2", "scopeId": "scope-chat-W", "worktreeId": null,
+    "worktreeRevision": null, "branchId": "br-1", "baseId": "cmt-1", "remoteId": null, "risks": ["占用磁盘"],
+    "expiresAt": "2026-12-24T10:05:00Z"
+  },
+  "Artifact": {"id": "art-1", "currentVersion": "v3", "revision": 3},
+  "ArtifactVersion": {"id": "artv-3", "artifactId": "art-1", "version": "v3", "materialId": "mat-C", "materialVersionId": "matv-C3"},
+  "Report": {
+    "id": "rpt-1", "sourceId": "src-a", "accountId": "acct-1", "externalId": "ext-1", "eventId": "evt-9",
+    "observedAt": "2026-12-24T10:01:00Z", "recordedAt": "2026-12-24T10:01:05Z", "textRef": null,
+    "state": "available", "revision": 1
+  },
+  "Delivery": {
+    "id": "dlv-1", "version": "v3", "revision": 1, "artifactVersionIds": ["artv-3"], "reportIds": ["rpt-1"],
+    "recipientId": "user-h", "criteria": "离线复核通过", "taskIds": ["task-38"], "runId": "T1",
+    "receiptId": "rcpt-1", "supersedesId": null, "recordedAt": "2026-12-24T10:01:05Z"
+  },
+  "Evidence": {
+    "id": "ev-1", "reportId": "rpt-1", "targetId": "art-1", "version": "v3", "criterion": "离线复核通过",
+    "method": "synthetic-check", "finding": "固定输入得到预期结果", "supersedesId": null, "revision": 1
+  },
+  "DecisionPoint": {
+    "id": "dp-1", "groupId": "grp-1", "deliveryId": "dlv-1", "targetId": "art-1", "version": "v3",
+    "criterion": "离线复核通过", "revision": 1, "state": "pending", "decisionId": null
+  },
+  "Decision": {
+    "id": "dec-1", "pointId": "dp-1", "deliveryId": "dlv-1", "targetId": "art-1", "version": "v3",
+    "criterion": "离线复核通过", "actorId": "user-h", "action": "defer", "evidenceIds": ["ev-1"],
+    "reason": "等待独立审查", "revision": 1, "supersedesId": null, "recordedAt": "2026-12-24T11:00:00Z"
+  },
+  "Cursor": {"id": "cur-1", "kind": "change", "expiresAt": "2026-12-24T12:00:00Z"},
+  "ViewQuery": {
+    "id": "vq-1", "entry": "task", "anchorId": "task-38", "scopeId": "project-work", "mode": "list",
+    "term": null, "day": null, "zone": null, "limit": 20
+  },
+  "ViewRow": {
+    "id": "row-1", "sourceKind": "delivery", "sourceId": "dlv-1", "revision": 1,
+    "updatedAt": "2026-12-24T10:01:05Z", "summary": "v3 待验收", "provenance": ["rpt-1"],
+    "gaps": [], "allowed": ["read", "decide"], "version": "v3", "sourceRevision": 1
+  },
+  "ViewPage": {"queryId": "vq-1", "asOf": "2026-12-24T11:00:00Z", "rowIds": ["row-1"], "pageCursorId": "cur-1", "changeCursorId": "cur-1"},
+  "ViewSubscription": {"id": "sub-1", "queryId": "vq-1", "state": "live", "expiresAt": "2026-12-24T12:00:00Z"},
+  "ViewBatch": {"subscriptionId": "sub-1", "fromCursorId": "cur-1", "nextCursorId": "cur-2", "asOf": "2026-12-24T11:00:00Z", "changeIds": ["vc-1"], "more": false},
+  "ViewChanged": {"id": "vc-1", "rowId": "row-1", "sourceKind": "delivery", "sourceId": "dlv-1", "revision": 1, "op": "upsert", "valueId": null, "sourceRevision": 1},
+  "ProjectChanged": {"eventId": "evt-1", "projectId": "project-work", "revision": 3, "intent": "rename"},
+  "MessageSaved": {"eventId": "evt-2", "chatId": "chat-W", "messageId": "M2", "revision": 1},
+  "HarnessCapabilitiesChanged": {"eventId": "evt-3", "harnessId": "harness-a", "scopeId": "scope-chat-W", "revision": 4, "reason": "refresh"},
+  "RunChanged": {"eventId": "evt-4", "runId": "T1", "state": "accepted", "receiptId": "rcpt-1", "revision": 3, "occurredAt": "2026-12-24T10:02:00Z"},
+  "ParticipantChanged": {"eventId": "evt-5", "kind": "bot", "targetRef": "bot-r", "revision": 2, "at": "2026-12-24T10:00:00Z"},
+  "SourceChanged": {"eventId": "evt-6", "sourceId": "src-a", "revision": 1, "state": "available", "at": "2026-12-24T10:00:00Z"},
+  "DeliveryChanged": {"eventId": "evt-7", "deliveryId": "dlv-1", "version": "v3", "revision": 1, "recordedAt": "2026-12-24T10:01:05Z"}
+}

@@ -11,6 +11,8 @@ mod desktop;
 pub use desktop::*;
 mod ipc;
 pub use ipc::decode;
+// Public API v0.1 lives in its own namespace; desktop v1 above is unchanged.
+pub mod api;
 record!(Request {
     id: String,
     target: String,
