@@ -174,14 +174,21 @@ class CatalogAdmittance(unittest.TestCase):
         self.assertFalse(ui.receive(stale, ("m9",), now=1, expiry=9))
         self.assertTrue(ui.ready(4))
 
-    def test_same_choice_monotonic_refresh(self):
+    def test_same_choice_revision_orders_not_ttl(self):
+        # revision (HarnessCapabilities.revision) decides freshness; expiry is
+        # only the per-response TTL and never orders revisions.
         ui = Composer()
-        self.assertTrue(ui.receive(ui.choice, ("m7",), now=1, expiry=9))
-        self.assertFalse(ui.receive(ui.choice, ("m9",), now=2, expiry=8))
-        self.assertEqual(ui.catalog[1], ("m7",))
-        self.assertFalse(ui.receive(ui.choice, ("m9",), now=2, expiry=9))
-        self.assertTrue(ui.receive(ui.choice, ("m7", "m9"), now=2, expiry=10))
+        self.assertTrue(ui.receive(ui.choice, ("m7",), now=1, expiry=10, revision=1))
+        self.assertTrue(ui.receive(ui.choice, ("m9",), now=2, expiry=6, revision=2))
+        self.assertEqual(ui.catalog[1], ("m9",))
+        self.assertTrue(ui.catalog[2] == 6 and 2 < ui.catalog[2])
+        self.assertFalse(ui.receive(ui.choice, ("m7",), now=2, expiry=12, revision=1))
+        self.assertEqual(ui.catalog[1], ("m9",))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=2, expiry=12, revision=2))
+        self.assertEqual(ui.catalog[1], ("m9",))
+        self.assertTrue(ui.receive(ui.choice, ("m7", "m9"), now=3, expiry=8, revision=3))
         self.assertEqual(ui.catalog[1], ("m7", "m9"))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=9, expiry=7, revision=4))
 
     def test_scroll_rejects_bool(self):
         self.assertFalse(replace(Scene(), scroll=True).valid())
@@ -235,6 +242,61 @@ class RequestLedger(unittest.TestCase):
         self.assertEqual(world.submit(peer, other, key="KX", grant="G2", thread="x1"),
                          "unknown")
         self.assertEqual(peer.count("send"), 1)
+
+    def test_accepted_then_terminal_releases_writer(self):
+        for terminal in ("succeeded", "failed", "interrupted"):
+            with self.subTest(terminal=terminal):
+                world = World()
+                ui = world.editor("W")
+                ui.receive(ui.choice, ("m7",), now=world.now)
+                first = Trace()
+                world.submit(first, ui)
+                self.assertTrue(first.receipt(first.original, 2, "ack"))
+                self.assertTrue(first.writer)
+                self.assertEqual(world.submit(Trace(), ui, key="K2", grant="G2"), "busy")
+                self.assertFalse(first.receipt(first.original, 3, "not_sent"))
+                self.assertTrue(first.writer)
+                wrong = replace(first.original, run="T2")
+                self.assertFalse(first.receipt(wrong, 3, terminal))
+                self.assertTrue(first.writer)
+                self.assertTrue(first.receipt(first.original, 3, terminal))
+                self.assertEqual((first.state, first.writer), (terminal, False))
+                follow = Trace()
+                self.assertEqual(world.submit(follow, ui, key="K2", grant="G2"), "unknown")
+                self.assertEqual(follow.count("send"), 1)
+
+    def test_accepted_lookup_with_terminal_releases(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        trace = Trace()
+        world.submit(trace, ui)
+        trace.receipt(trace.original, 2, "ack")
+        trace.lookup("Q1", Proof(trace.original, 3, "ack"),
+                     scope_live=world.read_scope_live())
+        self.assertEqual((trace.state, trace.count("query")), ("accepted", 0))
+        trace.lookup("Q2", Proof(trace.original, 3, "succeeded"),
+                     scope_live=world.read_scope_live())
+        self.assertEqual((trace.state, trace.writer, trace.count("query")),
+                         ("succeeded", False, 1))
+        follow = Trace()
+        self.assertEqual(world.submit(follow, ui, key="K2", grant="G2"), "unknown")
+
+    def test_accepted_lookup_mismatch_and_revoked(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        trace = Trace()
+        world.submit(trace, ui)
+        trace.receipt(trace.original, 2, "ack")
+        wrong = Proof(replace(trace.original, thread="b9"), 3, "succeeded")
+        trace.lookup("Q1", wrong, scope_live=world.read_scope_live())
+        self.assertEqual((trace.state, trace.writer), ("accepted", True))
+        world.read_enabled = False
+        trace.lookup("Q2", Proof(trace.original, 3, "succeeded"),
+                     scope_live=world.read_scope_live())
+        self.assertEqual((trace.state, trace.writer, trace.count("query")),
+                         ("accepted", True, 1))
 
     def test_now_zero_boundary(self):
         world = World()

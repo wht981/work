@@ -115,26 +115,26 @@ class Composer:
         self.catalog = None
         return self.choice
 
-    def receive(self, choice, models, now=1, expiry=5, complete=True):
+    def receive(self, choice, models, now=1, expiry=5, complete=True, revision=1):
         # Rejections are pure drops: they never clear or overwrite the live
-        # catalog. Within one selection, a response is accepted only when its
-        # expiry (the fixture's stand-in for the refresh version) is strictly
-        # newer than the catalog already held.
+        # catalog. revision mirrors HarnessCapabilities.revision and decides
+        # freshness within one selection; expiry is only the TTL of a single
+        # response and never orders revisions.
         if choice != self.choice and "stale-catalog" not in self.faults:
             return False
         if not self.chat_capability or now >= expiry or not complete:
             return False
         if self.catalog is not None:
-            held_choice, _, held_expiry = self.catalog
-            if choice == held_choice and expiry <= held_expiry:
+            held_choice, _, _, held_revision = self.catalog
+            if choice == held_choice and revision <= held_revision:
                 return False
-        self.catalog = (choice, models, expiry)
+        self.catalog = (choice, models, expiry, revision)
         return True
 
     def ready(self, now=1):
         if not self.catalog:
             return False
-        choice, models, expiry = self.catalog
+        choice, models, expiry, _ = self.catalog
         return choice == self.choice and now < expiry and self.choice.model in models
 
 
@@ -199,14 +199,20 @@ class Trace:
             self.calls.append(("send", self.original))
 
     def receipt(self, binding, revision, evidence):
+        # Lifecycle: unknown -> accepted -> terminal. ack only applies while
+        # unknown and keeps the writer; a matching terminal applies from
+        # either live state and releases it. A "not_sent" claim after any
+        # dispatch evidence is contradictory and stays isolated.
         foreign_ok = "foreign-receipt" in self.faults
-        if not self.original or not evidence or self.state != "unknown":
+        if not self.original or not evidence or self.state not in ("unknown", "accepted"):
             return False
         if binding != self.original and not foreign_ok:
             return False
         if revision <= self.revision:
             return False
         if evidence == "ack":
+            if self.state != "unknown":
+                return False
             self.state = "accepted"
         elif evidence in ("succeeded", "failed", "interrupted"):
             # A verified terminal releases the logical writer on this thread.
@@ -220,7 +226,14 @@ class Trace:
         return True
 
     def lookup(self, operation, proof=None, scope_live=True):
-        if self.state != "unknown" or operation in self.checked:
+        if operation in self.checked or self.state == "unknown" and not self.original:
+            return self.state
+        if self.state == "accepted":
+            # Acceptance is no longer queried. Only a terminal reconcile is
+            # still meaningful, and it costs one registered query.
+            if proof is None or proof.evidence not in ("succeeded", "failed", "interrupted"):
+                return self.state
+        elif self.state != "unknown":
             return self.state
         if not scope_live and "revoked-query" not in self.faults:
             return self.state
