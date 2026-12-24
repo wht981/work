@@ -23,6 +23,18 @@
 
 [比较器](compat.cjs)始终核对[冻结的首版形状](compat/v1.json)。PR 有已发布的结构清单时再核对目标主线，普通检出使用与 origin/main 的共同祖先。无 Git 归档或主线尚无清单时使用首版。检查目标是旧页面调用新核心。新增可省略输入、额外返回字段和新命令允许通过。删除旧字段、改变类型或参数封装、增加必填输入、移除错误名及直接改协议号会被拒绝。语义、授权以及新页面调用旧核心的可行性需要另验。详见 [ADR 0005](../engineering/decisions/0005-desktop-contract.md)。
 
+## 公共 API v0.1（独立命名空间）
+
+[Rust 源](src/api/) 按已评审的[八域候选](../design/api/domains/) 逐字段定义公共类型、错误模型与版本能力协商，与桌面 IPC v1 互不重名、互不影响。接入前先发送 ApiHello 协商，未知必需能力或不兼容版本明确拒绝，缺非读取类必需能力只读降级；只读降级的 granted 只含 read 与 external_read 能力，写、批准、执行、披露动作一律拒绝。可选字段在线端可省略键（等价于显式 null），TypeScript 声明写作必填可空键。详见 [ADR 0009](../engineering/decisions/0009-public-api-v01-contract.md)。
+
+| 时机 | 执行方式 |
+| --- | --- |
+| 单次生成 | `node contracts/api.generate.cjs --write`，只写变化的 [schema](api.v0.1.schema.json)、[声明](api.v0.1.d.ts) 与 [参考](API-v0.1.md) |
+| 只读核对 | `node contracts/api.generate.cjs --check`，过期即失败 |
+| 验证行为 | `sh app/cargo.sh test --locked -p handoff api::` 跑描述符一致性、设计稿对照、63 个合成样例往返与协商/拒绝用例；`node --test contracts/api.test.cjs` 核对生成器与样例清单一致 |
+
+根 `package.json` 脚本由集成会话在合入时接入，当前不要手改生成物。
+
 ## 隔离样本
 
 [公共类型](src/lib.rs)和[脱敏数据](sample.json)由集成维护。可在 `npm run web` 后用 `sh app/cargo.sh test --locked -p records boundary::` 单独复跑许可检查。全程禁止真实客户端、账户、网络派工与费用。下表次数是模拟端的预期，所有场景真实服务启动和真实派发均为零。

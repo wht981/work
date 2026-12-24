@@ -1,0 +1,75 @@
+{
+  "tool": "work-api-fixtures-chat",
+  "issue": 64,
+  "sources": {
+    "overall": {
+      "issue": 38,
+      "commit": "9560bc3a2153ad7e4fac63c71bcbd9bc844d69b0",
+      "paths": [
+        "design/api/v0.1/SCENARIOS.md",
+        "design/api/v0.1/MESSAGING.md",
+        "design/api/v0.1/CAPABILITIES.md"
+      ]
+    },
+    "chat": {
+      "issue": 41,
+      "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+      "paths": ["design/api/domains/chat/README.md", "design/api/domains/chat/contract.json"]
+    },
+    "harness": {
+      "issue": 42,
+      "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+      "paths": ["design/api/domains/harness/README.md", "design/api/domains/harness/contract.json"]
+    },
+    "execution": {
+      "issue": 43,
+      "mainline": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+      "paths": ["design/api/domains/execution/README.md", "design/api/domains/execution/contract.json"]
+    },
+    "pilot": {
+      "issue": 9,
+      "commit": "9ab0a44ac8db72c582817d863c88cae1ae0a1e90",
+      "paths": ["engineering/p0/D/collab/chat.js"]
+    }
+  },
+  "scenarios": [
+    {"name": "chat.ready", "fixture": "reply", "sends": 1, "reads": 0, "result": "reply",
+     "note": "目录有效且目标匹配：确认发送一次，另有合成回复展示；回复不代表真实验收"},
+    {"name": "chat.loading", "fixture": "loading", "sends": 0, "reads": 0, "result": "blocked",
+     "note": "模型目录读取中：可继续起草，不借旧目录提交"},
+    {"name": "chat.empty", "fixture": "empty", "sends": 0, "reads": 0, "result": "blocked",
+     "note": "完整目录无可用模型：等本人改选，不代选环境或模型"},
+    {"name": "chat.offline", "fixture": "offline", "sends": 0, "reads": 0, "result": "blocked",
+     "note": "提交前断线：保留草稿，重连不补发、不恢复旧许可"},
+    {"name": "chat.denied", "fixture": "denied", "sends": 0, "reads": 0, "result": "blocked",
+     "note": "无发送许可：零申请、零启动、零发送"},
+    {"name": "chat.not-sent", "fixture": "not-sent", "sends": 0, "reads": 0, "result": "not-sent",
+     "note": "实例申请一次失败且确证零发送：释放写权，已耗许可不可复用，不自动重试"},
+    {"name": "chat.unknown", "fixture": "lost", "sends": 1, "reads": 2, "result": "accepted",
+     "note": "发送后丢回执：切走改稿再返回，第一次核对仍未知，第二次受理；只查原尝试"},
+    {"name": "chat.revoked", "fixture": "revoked", "sends": 1, "reads": 0, "result": "unknown",
+     "note": "丢回执后读权被撤：保留未知与写权，零查询"},
+    {"name": "chat.expired", "fixture": "expired", "sends": 1, "reads": 0, "result": "unknown",
+     "note": "丢回执后读权到期：到期即禁查，不顺延权限"},
+    {"name": "chat.accepted", "fixture": "accepted", "sends": 1, "reads": 0, "result": "accepted",
+     "note": "已受理暂无回复：不再查受理，不标完成，不释放写权"},
+    {"name": "chat.aba-switch", "fixture": "aba", "sends": 1, "reads": 2, "result": "accepted",
+     "note": "A→B→A 环境切换：旧目录与跨聊天回执一律丢弃，仅本次 A 目录可用，反向选区不动"},
+    {"name": "chat.checkpoint", "fixture": "checkpoint", "sends": 0, "reads": 0, "result": "restored",
+     "note": "草稿修订与接续点：旧窗口拒写、旧点只预览、换版先重定位，全程零副作用"},
+    {"name": "chat.manual-pick", "fixture": "manual", "sends": 0, "reads": 0, "result": "preview",
+     "note": "手选材料并预览路由后取消：零申请、零启动、零发送、零查询"}
+  ],
+  "faults": [
+    {"name": "foreign-receipt", "scenario": "chat.aba-switch",
+     "note": "回执不再核对原尝试绑定：跨聊天回执被接受，断言必须报出"},
+    {"name": "receipt-clears-draft", "scenario": "chat.unknown",
+     "note": "受理回执顺手重置输入框：新草稿被覆盖，断言必须报出"},
+    {"name": "auto-resend", "scenario": "chat.unknown",
+     "note": "重连后自动重发原尝试：发送计数变为 2，断言必须报出"},
+    {"name": "stale-catalog", "scenario": "chat.aba-switch",
+     "note": "旧选择序号的目录被接纳：旧 A 目录重新点亮，断言必须报出"},
+    {"name": "revoked-query", "scenario": "chat.revoked",
+     "note": "撤权后仍查询原尝试：查询计数变为 1，断言必须报出"}
+  ]
+}
