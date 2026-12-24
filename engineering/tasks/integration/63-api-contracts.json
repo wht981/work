@@ -1,0 +1,21 @@
+{
+  "branch": "integration/63-api-contracts",
+  "issue": 63,
+  "status": "ready",
+  "base": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+  "owner": "kimi-63",
+  "goal": "公共 API 兼容契约与错误模型",
+  "acceptance": "旧客户端通过，新类型可往返，错误目标和不兼容版本被拒绝",
+  "scope": [
+    "contracts/",
+    "engineering/decisions/"
+  ],
+  "depends": [
+    "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  ],
+  "evidence": "基线 2dc0a7a,在 3ec9b5e 之上追加第 3 轮返工。第 2 轮独立复验确认 B1/B3/非阻塞 1-4 通过,仅剩 B2 残留:project.unsupported(project/README.md:134 提示类别表第六行,语义=缺能力/旧清单/陌生状态只读降级,归 capability_missing)与 harness.stale(harness/README.md:67 PreviewSessionRoute 结果,语义=预览依据过期重读重定位,归 revision_mismatch)未分类。本轮通读 coverage 点名的全部来源表并逐名登记:harness 动作结果和错误表全表 11 名(hidden/denied→not_permitted,ambiguous/scope_changed→target_mismatch,owner_conflict→session_unavailable,offline→temporarily_unavailable,expired→authorization_expired,unsupported→capability_missing,stale→revision_mismatch,conflict→request_mismatch,incomplete→nonErrorCandidates partial);project 提示类别表 14 名补齐。coverage 措辞收窄为逐表精确声明并明确排除项(对象 states 归 states 文档、not-sent 属内部 NotSent、模拟器其余返回值留 #64/#65)。测试重构:内置 PROJECT_HINT_TABLE 与 HARNESS_RESULT_TABLE 两个独立誊写的来源表常量(注明文件/表名),先断言来源表每名必入静态词汇表,再做词汇表↔映射双向断言,删 harness.stale 或 project.unsupported 分类必败;review_flagged 测试补 5 项点名。ADR 0009 覆盖边界段同步。实测:sh app/cargo.sh test --locked --offline -p handoff 32 项通过;node --test contracts/api.test.cjs 5 项;node contracts/api.generate.cjs --check up to date;npm run test:contract exit 0(IPC compatible with v1);npm run contract:cases exit 0;npm run lint exit 0(含 fmt --check);git work backend 通过;git work api --complete 8/8;git work quality 通过;env -u WORK_KIMI_ID git work test exit 0(工具沙盒未隔离身份变量);v1 冻结文件相对 origin/main 0 差异,Cargo.lock 无变动。",
+  "risks": "v0.1 未接产品、未启动真实服务,全部离线合成。gaps 仍有 3 条 open 待设计稿。git work test 身份变量缺陷待协调者处理(#61 已合入无法 relay)。coverage 覆盖范围以逐表声明为准,README 其余段落新增候选名时需同步扩充词汇表与映射(测试以来源表常量兜底已点名表)。独立审查第 3 轮终审前不宣称通过。",
+  "next": "协调者交回 kimi-review-63-63fffb 按新 HEAD 做第 3 轮终审(重点:project.unsupported/harness.stale 分类、harness 全表登记、coverage 逐表措辞与来源表驱动测试)。#64/#65 按 errorMapping/nonErrorCandidates/coverage 对齐模拟器词汇。复跑:sh app/cargo.sh test --locked --offline -p handoff;node --test contracts/api.test.cjs;node contracts/api.generate.cjs --check;npm run test:contract;git work backend;git work api --complete;env -u WORK_KIMI_ID git work test;git work quality。",
+  "rollback": "无存储、迁移或生产接线变更。回退即不使用 contracts::api 命名空间及其生成物,桌面 v1 行为不变;不推送、不发布、不改标签。",
+  "compatibility": "桌面 IPC v1 四命令、错误名、生成物与兼容基线相对 origin/main 0 差异,旧消费者回归通过。v1 五个冻结错误串原样保留并列入 errorMapping;Outcome 九名仅内部,NotSent/Accepted 永不映射为错误码。只读降级只授予 read 与 external_read;未知必需能力或不兼容版本明确拒绝。详见 ADR 0009。"
+}
