@@ -4,7 +4,7 @@ from itertools import permutations
 import unittest
 
 import scenarios
-from simulator import Archive, FAULTS, Proof, Scene, Trace, World
+from simulator import Archive, Composer, FAULTS, Proof, Scene, Trace, World
 
 CANONICAL = {
     "chat.ready": ("reply", 1, 0, "reply"),
@@ -162,6 +162,91 @@ class ArchiveRules(unittest.TestCase):
         self.assertTrue(Scene("a🪴b", 3, 1).valid())
 
 
+class CatalogAdmittance(unittest.TestCase):
+    def test_rejected_response_has_no_side_effects(self):
+        ui = Composer()
+        self.assertTrue(ui.receive(ui.choice, ("m7",), now=1, expiry=5))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=4, expiry=3))
+        self.assertTrue(ui.ready(4))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=1, complete=False))
+        self.assertTrue(ui.ready(4))
+        stale = replace(ui.choice, generation=4)
+        self.assertFalse(ui.receive(stale, ("m9",), now=1, expiry=9))
+        self.assertTrue(ui.ready(4))
+
+    def test_same_choice_monotonic_refresh(self):
+        ui = Composer()
+        self.assertTrue(ui.receive(ui.choice, ("m7",), now=1, expiry=9))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=2, expiry=8))
+        self.assertEqual(ui.catalog[1], ("m7",))
+        self.assertFalse(ui.receive(ui.choice, ("m9",), now=2, expiry=9))
+        self.assertTrue(ui.receive(ui.choice, ("m7", "m9"), now=2, expiry=10))
+        self.assertEqual(ui.catalog[1], ("m7", "m9"))
+
+    def test_scroll_rejects_bool(self):
+        self.assertFalse(replace(Scene(), scroll=True).valid())
+        self.assertFalse(replace(Scene(), scroll=False).valid())
+        self.assertTrue(replace(Scene(), scroll=0).valid())
+        self.assertTrue(replace(Scene(), scroll=1.5).valid())
+
+
+class RequestLedger(unittest.TestCase):
+    def test_same_request_id_is_idempotent_across_traces(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        first = Trace()
+        self.assertEqual(world.submit(first, ui), "unknown")
+        second = Trace()
+        self.assertEqual(world.submit(second, ui), "unknown")
+        self.assertEqual((second.count("acquire"), second.count("send")), (0, 0))
+        self.assertEqual((first.count("acquire"), first.count("send")), (1, 1))
+        self.assertEqual(world.grants["G2"]["state"], "fresh")
+        ui.scene = Scene("改了内容")
+        third = Trace()
+        self.assertEqual(world.submit(third, ui), "conflict")
+        self.assertEqual(third.calls, [])
+
+    def test_single_writer_busy_then_release(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        first = Trace()
+        world.submit(first, ui)
+        blocked = Trace()
+        self.assertEqual(world.submit(blocked, ui, key="K2", grant="G2"), "busy")
+        self.assertEqual(blocked.calls, [])
+        self.assertEqual(world.grants["G2"]["state"], "fresh")
+        self.assertEqual(world.submit(first, ui), "unknown")
+        self.assertTrue(first.receipt(first.original, 2, "succeeded"))
+        self.assertFalse(first.writer)
+        follow = Trace()
+        self.assertEqual(world.submit(follow, ui, key="K2", grant="G2"), "unknown")
+        self.assertEqual((follow.count("acquire"), follow.count("send")), (1, 1))
+
+    def test_occupancy_isolated_by_thread_and_chat(self):
+        world = World()
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=world.now)
+        world.submit(Trace(), ui)
+        other = world.editor("X")
+        other.receive(other.choice, ("m7",), now=world.now)
+        peer = Trace()
+        self.assertEqual(world.submit(peer, other, key="KX", grant="G2", thread="x1"),
+                         "unknown")
+        self.assertEqual(peer.count("send"), 1)
+
+    def test_now_zero_boundary(self):
+        world = World()
+        world.now = 0
+        ui = world.editor("W")
+        ui.receive(ui.choice, ("m7",), now=0, expiry=1)
+        trace = Trace()
+        self.assertEqual(world.submit(trace, ui), "unknown")
+        self.assertEqual((trace.count("acquire"), trace.count("send")), (1, 1))
+        self.assertEqual(world.grants["G1"]["state"], "spent")
+
+
 class ReceiptOwnership(unittest.TestCase):
     def test_duplicate_and_foreign_receipt(self):
         world = World()
@@ -220,7 +305,7 @@ class ReceiptOwnership(unittest.TestCase):
         self.assertFalse(ui.ready(world.now))
         ui.receive(ui.choice, ("m7",), now=world.now)
         self.assertTrue(ui.ready(world.now))
-        self.assertEqual(world.submit(Trace(), ui), "denied")
+        self.assertEqual(world.submit(Trace(), ui, key="K2"), "denied")
 
     def test_not_sent_needs_fresh_grant(self):
         world = World()

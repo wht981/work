@@ -33,7 +33,8 @@ class Scene:
                 data[:2 * offset].decode("utf-16-le")
             except UnicodeDecodeError:
                 return False
-        return (math.isfinite(self.scroll) and self.scroll >= 0
+        return (type(self.scroll) in (int, float)
+                and math.isfinite(self.scroll) and self.scroll >= 0
                 and self.area in ("draft", "material"))
 
 
@@ -115,11 +116,18 @@ class Composer:
         return self.choice
 
     def receive(self, choice, models, now=1, expiry=5, complete=True):
+        # Rejections are pure drops: they never clear or overwrite the live
+        # catalog. Within one selection, a response is accepted only when its
+        # expiry (the fixture's stand-in for the refresh version) is strictly
+        # newer than the catalog already held.
         if choice != self.choice and "stale-catalog" not in self.faults:
             return False
         if not self.chat_capability or now >= expiry or not complete:
-            self.catalog = None
             return False
+        if self.catalog is not None:
+            held_choice, _, held_expiry = self.catalog
+            if choice == held_choice and expiry <= held_expiry:
+                return False
         self.catalog = (choice, models, expiry)
         return True
 
@@ -164,11 +172,13 @@ class Trace:
         self.revision = 0
         self.editor = None
 
-    def submit(self, editor, key="K", allowed=True, acquired=True, composing=False):
-        frozen = Binding(key, editor.choice, editor.scene.text, editor.scene.refs)
+    def submit(self, editor, key="K", allowed=True, acquired=True, composing=False,
+               thread="a7", now=1):
+        frozen = Binding(key, editor.choice, editor.scene.text, editor.scene.refs,
+                         thread=thread)
         if self.original:
             return self.state if frozen == self.original else "conflict"
-        if composing or not allowed or not editor.ready():
+        if composing or not allowed or not editor.ready(now):
             return "blocked"
         self.original = frozen
         self.editor = editor
@@ -196,7 +206,14 @@ class Trace:
             return False
         if revision <= self.revision:
             return False
-        self.state = "accepted"
+        if evidence == "ack":
+            self.state = "accepted"
+        elif evidence in ("succeeded", "failed", "interrupted"):
+            # A verified terminal releases the logical writer on this thread.
+            self.state = evidence
+            self.writer = False
+        else:
+            return False
         self.revision = revision
         if "receipt-clears-draft" in self.faults and self.editor is not None:
             self.editor.scene = Scene()
@@ -234,6 +251,13 @@ class World:
         self.grants = {name: {"state": "fresh", "harness": "A", "model": "m7",
                               "generation": self.generation}
                        for name in ("G1", "G2")}
+        # Profile-wide request ledger: one requestId registers at most one
+        # attempt. Same id with same frozen inputs reads the old result.
+        self.requests = {}
+        # Logical writer per native thread key (source, account, profile,
+        # thread). Held while the attempt is unresolved; released by a
+        # verified terminal or by proven zero-send.
+        self.writers = {}
 
     def editor(self, chat="W"):
         return self.editors[chat]
@@ -269,12 +293,18 @@ class World:
         return self.read_enabled and self.now < self.read_expiry
 
     def submit(self, trace, editor, key="K", grant="G1", allowed=True,
-               acquired=True, composing=False):
+               acquired=True, composing=False, thread="a7"):
         # Replay of a recorded request reads the old result, even after the
         # grant is spent. A first registration spends the grant only when the
         # attempt actually enters the ledger.
         if trace.original is not None:
             return trace.submit(editor, key)
+        frozen = Binding(key, editor.choice, editor.scene.text, editor.scene.refs,
+                         thread=thread)
+        entry = self.requests.get(key)
+        if entry is not None:
+            old_frozen, old_trace = entry
+            return old_trace.state if old_frozen == frozen else "conflict"
         permit = self.grants.get(grant)
         if permit is None:
             return "denied"
@@ -286,5 +316,15 @@ class World:
             return "spent"
         if composing or not allowed or not self.online or not editor.ready(self.now):
             return "blocked"
+        holder = self.writers.get(choice.key(thread))
+        if holder is not None and holder.writer:
+            # Unresolved attempt on this thread: no redispatch, no spend.
+            return "busy"
         self.spend(grant)
-        return trace.submit(editor, key, True, acquired, composing)
+        result = trace.submit(editor, key, True, acquired, composing, thread=thread,
+                              now=self.now)
+        if trace.original is not None:
+            self.requests[key] = (trace.original, trace)
+            if trace.writer:
+                self.writers[choice.key(thread)] = trace
+        return result

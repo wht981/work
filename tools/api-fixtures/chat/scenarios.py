@@ -169,7 +169,7 @@ def run_aba(row, faults=()):
 
     b = ui.switch("B", "m2")
     ui.scene = Scene("写到这里，继续", 7, 2, 63)
-    cross = world.submit(Trace(faults), ui)
+    cross = world.submit(Trace(faults), ui, key="KB")
     check(record, "grant-not-inherited", cross == "denied" and trace.count("send") == 1,
           "cross=%s" % cross)
     a3 = ui.switch("A", "m7")
