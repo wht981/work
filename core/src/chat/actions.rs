@@ -4,8 +4,9 @@
 //! 失败整体回滚、零部分写入。
 use super::store::{self, Dedup};
 use super::{
-    dedup_ids, err, iso8601, need_read, need_write, non_empty, persist_err, utf16_len,
-    valid_offset, CatalogObservation, Chat, ChatAuth, ChatHarnessPort, ChatResult, MaterialState,
+    dedup_ids, err, iso8601, need_dispose, need_external_read, need_read, need_write, non_empty,
+    persist_err, principal_key, utf16_len, valid_offset, CatalogObservation, Chat, ChatAuth,
+    ChatHarnessPort, ChatResult, MaterialState,
 };
 use handoff::api::chat::{
     ChangeChat, Chat as ChatRecord, ChatTarget, Checkpoint, CorrectMessageTarget, CreateChat,
@@ -211,6 +212,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         obs: &CatalogObservation,
     ) -> ChatResult<bool> {
         need_write(auth)?;
+        need_external_read(auth)?;
         self.chat_or_missing("ObserveCatalog", &obs.chat_id)?;
         let current = store::selection(self.db, &obs.chat_id)?;
         if current == 0 || obs.selection != current {
@@ -261,13 +263,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         const ACTION: &str = "CreateChat";
         need_write(auth)?;
         non_empty(&req.request_id, "requestId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         // 分叉四元组成组存在：源 Chat、预期源修订、截止消息及其修订。
@@ -354,6 +359,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -410,13 +416,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         need_write(auth)?;
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         let chat =
@@ -474,6 +483,8 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 result_chat = store::get_chat(&tx, &chat.id)?;
             }
             "delete" => {
+                // 删除还需独立处置权限。
+                need_dispose(auth)?;
                 // 删除须本人确认有效 impactId；影响有变化或在途运行未结拒绝。
                 let impact_id = req
                     .impact_id
@@ -525,6 +536,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                     "chat_attempts",
                     "chat_impacts",
                     "chat_fork_refs",
+                    "chat_inbound_conflicts",
                 ] {
                     tx.execute(&format!("DELETE FROM {table} WHERE chat_id=?"), [&chat.id])
                         .map_err(persist_err)?;
@@ -559,6 +571,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -576,13 +589,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         need_write(auth)?;
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now_ts = self.now();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         let chat =
@@ -680,6 +696,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -697,13 +714,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         need_write(auth)?;
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         let chat =
@@ -816,6 +836,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -835,13 +856,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         non_empty(&req.chat_id, "chatId", ACTION)?;
         non_empty(&req.message_id, "messageId", ACTION)?;
         non_empty(&req.target_id, "targetId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         let chat =
@@ -915,6 +939,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -979,13 +1004,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
         non_empty(&req.draft_id, "draftId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         store::get_chat(&tx, &req.chat_id)?.ok_or_else(|| missing_target(ACTION, "chatId"))?;
@@ -1064,6 +1092,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
@@ -1085,13 +1114,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         non_empty(&req.material_id, "materialId", ACTION)?;
         non_empty(&req.material_version_id, "materialVersionId", ACTION)?;
         non_empty(&req.position_id, "positionId", ACTION)?;
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return replay(&json);
         }
         store::get_chat(&tx, &req.chat_id)?.ok_or_else(|| missing_target(ACTION, "chatId"))?;
@@ -1108,9 +1140,12 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let draft = store::get_draft_by_chat(&tx, &req.chat_id)?
             .filter(|d| d.id == origin.draft_id)
             .ok_or_else(|| stale(ACTION, "草稿"))?;
-        // 确认期间换版即拒绝：只核当前草稿修订，原点可为旧稿（恢复旧文重定位）。
+        // 确认期间换版即拒绝；原点必须就是当前草稿修订，旧原点不得覆盖新稿。
         if draft.revision != req.expected_revision {
             return Err(stale(ACTION, "预期草稿修订"));
+        }
+        if origin.draft_revision != draft.revision {
+            return Err(stale(ACTION, "接续点原点"));
         }
         // 换了材料拒绝；来源撤回拒绝。
         if origin.material_id.as_deref() != Some(req.material_id.as_str()) {
@@ -1179,6 +1214,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,

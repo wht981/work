@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS chat_catalog(
 );
 CREATE TABLE IF NOT EXISTS chat_requests(
   request_id TEXT PRIMARY KEY,
+  principal TEXT NOT NULL,
   action TEXT NOT NULL,
   input TEXT NOT NULL,
   result TEXT NOT NULL
@@ -121,6 +122,7 @@ CREATE TABLE IF NOT EXISTS chat_cursors(
 );
 CREATE TABLE IF NOT EXISTS chat_attempts(
   request_id TEXT PRIMARY KEY,
+  principal TEXT NOT NULL,
   message_id TEXT NOT NULL,
   chat_id TEXT NOT NULL,
   route_id TEXT NOT NULL,
@@ -150,6 +152,15 @@ CREATE TABLE IF NOT EXISTS chat_impacts(
   id TEXT PRIMARY KEY,
   chat_id TEXT NOT NULL,
   digest TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_inbound_conflicts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  source_ref TEXT NOT NULL,
+  existing_message_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  detail TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chat_tombstones(
@@ -191,28 +202,30 @@ pub(crate) enum Dedup {
 pub(crate) fn dedup_check(
     tx: &Transaction<'_>,
     request_id: &str,
+    principal: &str,
     action: &str,
     input: &str,
 ) -> ChatResult<Dedup> {
-    let row: Option<(String, String, String)> = tx
+    let row: Option<(String, String, String, String)> = tx
         .query_row(
-            "SELECT action,input,result FROM chat_requests WHERE request_id=?",
+            "SELECT principal,action,input,result FROM chat_requests WHERE request_id=?",
             [request_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
         .map_err(persist_err)?;
     match row {
         None => Ok(Dedup::Fresh),
-        Some((old_action, old_input, result)) => {
-            if old_action == action && old_input == input {
+        Some((old_principal, old_action, old_input, result)) => {
+            if old_principal == principal && old_action == action && old_input == input {
                 Ok(Dedup::Replay(result))
             } else {
+                // 跨主体/跨动作/异参一律冲突，且不返回原结果。
                 Err(super::err(
                     handoff::api::code::REQUEST_MISMATCH,
-                    format!("请求标识 {request_id} 已登记过不同内容。"),
+                    format!("请求标识 {request_id} 已登记过不匹配的请求或无权披露。"),
                     Some(action.to_string()),
-                    &["沿用原标识与原内容", "换新标识另获批准"],
+                    &["沿用原主体原标识与原内容", "换新标识另获批准"],
                 ))
             }
         }
@@ -222,13 +235,14 @@ pub(crate) fn dedup_check(
 pub(crate) fn dedup_record(
     tx: &Transaction<'_>,
     request_id: &str,
+    principal: &str,
     action: &str,
     input: &str,
     result: &str,
 ) -> ChatResult<()> {
     tx.execute(
-        "INSERT INTO chat_requests VALUES(?,?,?,?)",
-        params![request_id, action, input, result],
+        "INSERT INTO chat_requests VALUES(?,?,?,?,?)",
+        params![request_id, principal, action, input, result],
     )
     .map_err(persist_err)?;
     Ok(())

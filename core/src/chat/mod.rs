@@ -2,8 +2,9 @@
 //!
 //! 实现 `design/api/domains/chat/contract.json` 的全部动作：ReadChat、
 //! CreateChat、ChangeChat、SelectChatTarget、SaveMessage、CorrectMessageTarget、
-//! SaveCheckpoint、RelocateCheckpoint。公共记录与动作类型一律复用
-//! `handoff::api::chat`（契约唯一源，ADR 0009），本模块不定义第二套公共类型。
+//! SaveCheckpoint、RelocateCheckpoint。公共输入动作与实体记录复用
+//! `handoff::api::chat`（契约唯一源，ADR 0009）；动作的组合结果视图与
+//! 窄端口封装是本模块本地类型，待 #74 收口进契约。
 //!
 //! 边界（对照 engineering/API-IMPLEMENTATION.md 与任务书）：
 //! - 持久化复用同一 Core SQLite 连接；`Chat::new` 在事务内执行幂等 DDL
@@ -47,20 +48,37 @@ pub type ChatResult<T> = Result<T, ApiError>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatAuth {
     pub actor: String,
+    /// 档案归属（账户/档案）；与 actor 一起构成 requestId 去重主体键。
+    pub account_id: String,
+    pub profile_id: String,
     pub read: bool,
     pub write: bool,
     pub execute: bool,
+    /// 处置权限：delete 必须有；契约公共 Auth 暂缺，已登记 #74 缺口。
+    pub dispose: bool,
+    /// external_read：目录外部刷新与原尝试主动核对必须有。
+    pub external_read: bool,
 }
 
 impl ChatAuth {
     pub fn full(actor: &str) -> Self {
         Self {
             actor: actor.to_string(),
+            account_id: String::new(),
+            profile_id: String::new(),
             read: true,
             write: true,
             execute: true,
+            dispose: true,
+            external_read: true,
         }
     }
+}
+
+/// requestId 去重主体键：主体（actor）与账户/档案一起比较，跨主体同号冲突。
+pub(crate) fn principal_key(auth: &ChatAuth) -> String {
+    serde_json::to_string(&(&auth.actor, &auth.account_id, &auth.profile_id))
+        .unwrap_or_else(|_| auth.actor.clone())
 }
 
 /// D.SessionRoute 的只读快照（#69 提供），含路由归属与连接代次。
@@ -139,6 +157,11 @@ pub struct FrozenSend {
     pub text: String,
     pub reference_ids: Vec<String>,
     pub route_id: String,
+    pub harness_id: String,
+    pub source_id: String,
+    pub account_id: String,
+    pub profile_id: String,
+    pub model_id: Option<String>,
     pub selection: i64,
     pub generation: i64,
     pub thread: String,
@@ -186,7 +209,11 @@ pub struct IncomingReceipt {
     pub thread: String,
     pub revision: i64,
     pub kind: ReceiptKind,
+    /// 来源环境、来源账户与档案：必须与冻结路由身份一致。
+    pub harness_id: String,
     pub source_id: String,
+    pub account_id: String,
+    pub profile_id: String,
     pub evidence_id: String,
 }
 
@@ -318,6 +345,8 @@ pub(crate) fn need_read(auth: &ChatAuth) -> ChatResult<()> {
 }
 
 pub(crate) fn need_write(auth: &ChatAuth) -> ChatResult<()> {
+    // 写入需 write 及读权（写入引用的来源/目标须可读）。
+    need_read(auth)?;
     if !auth.write {
         return Err(err(
             code::NOT_PERMITTED,
@@ -330,12 +359,37 @@ pub(crate) fn need_write(auth: &ChatAuth) -> ChatResult<()> {
 }
 
 pub(crate) fn need_execute(auth: &ChatAuth) -> ChatResult<()> {
+    need_read(auth)?;
     if !auth.execute {
         return Err(err(
             code::NOT_PERMITTED,
             "当前授权不允许提交执行。",
             None,
             &["申请授权", "仅本地保存"],
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn need_dispose(auth: &ChatAuth) -> ChatResult<()> {
+    if !auth.dispose {
+        return Err(err(
+            code::NOT_PERMITTED,
+            "当前授权不允许处置删除。",
+            None,
+            &["申请处置授权", "仅保留本地记录"],
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn need_external_read(auth: &ChatAuth) -> ChatResult<()> {
+    if !auth.external_read {
+        return Err(err(
+            code::NOT_PERMITTED,
+            "当前授权不允许外部只读刷新或核对。",
+            None,
+            &["申请 external_read 授权", "仅读取本地事实"],
         ));
     }
     Ok(())

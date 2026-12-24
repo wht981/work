@@ -7,9 +7,9 @@
 //! 绝不触碰草稿、选区、其他聊天或其他尝试。
 use super::store::{self, Dedup};
 use super::{
-    err, iso8601, need_execute, need_read, need_write, non_empty, persist_err, AttemptState, Chat,
-    ChatAuth, ChatResult, DispatchResult, FrozenSend, GrantKey, GrantState, IncomingReceipt,
-    ReceiptKind,
+    err, iso8601, need_execute, need_external_read, need_read, need_write, non_empty, persist_err,
+    principal_key, AttemptState, Chat, ChatAuth, ChatResult, DispatchResult, FrozenSend, GrantKey,
+    GrantState, IncomingReceipt, ReceiptKind,
 };
 use handoff::api::code;
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
@@ -54,7 +54,8 @@ pub enum ReceiptVerdict {
     Duplicate,
     /// 找不到原尝试。
     NoAttempt,
-    /// 归属与冻结输入不符（错 Chat/错消息/错路由/错序号/错代次/错线程）。
+    /// 归属与冻结输入不符（错 Chat/错消息/错路由/错序号/错代次/错线程/
+    /// 错来源环境/错账户/错档案），隔离拒绝且不生效。
     Foreign,
     /// 修订不更高。
     OldRevision,
@@ -120,9 +121,9 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         Ok(row)
     }
 
-    /// 提交一次发送。门控顺序：能力 → 归属 → 账本去重 → 目标与路由 →
-    /// 在线与目录就绪 → 许可快照 → 线程写权。任一失败零外调。
-    /// 写权与许可只在尝试真正入账时占用/核销（同一事务）。
+    /// 提交一次发送。门控顺序：能力 → 归属 → 幂等重放（按首次冻结的请求主体
+    /// 与绑定，不比当前世界状态）→ 目标与路由 → 在线与目录就绪 → 许可快照 →
+    /// 线程写权。任一失败零外调。写权与许可只在尝试真正入账时占用/核销。
     pub fn send_message(
         &mut self,
         auth: &ChatAuth,
@@ -133,17 +134,56 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
         non_empty(&req.message_id, "messageId", ACTION)?;
-        // 账本去重：同号同冻结输入返回原尝试当前状态，零核销零发送；
-        // 同号异参冲突。拒绝（blocked/denied）从不入账。
-        let frozen_existing: Option<String> = self
+        let principal = principal_key(auth);
+        // 同号重放：只比较首次登记的主体与请求绑定（chat/message/thread）及
+        // 冻结语义，不比较消息当前修订/选择/代次/路由是否存在。消息被纠正、
+        // 选择切换、连接换代、路由移除后仍返回原尝试状态，零核销零发送。
+        let existing: Option<(String, String, String)> = self
             .db
             .query_row(
-                "SELECT frozen FROM chat_attempts WHERE request_id=?",
+                "SELECT principal,frozen,state FROM chat_attempts WHERE request_id=?",
                 [&req.request_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(persist_err)?;
+        if let Some((old_principal, old_frozen, state)) = existing {
+            let old: FrozenSend = serde_json::from_str(&old_frozen).map_err(persist_err)?;
+            if old_principal != principal
+                || old.chat_id != req.chat_id
+                || old.message_id != req.message_id
+                || old.thread != req.thread
+            {
+                return Err(err(
+                    code::REQUEST_MISMATCH,
+                    format!(
+                        "请求标识 {} 已登记过不匹配的请求或无权披露。",
+                        req.request_id
+                    ),
+                    Some(ACTION.to_string()),
+                    &["沿用原主体原标识与原内容", "换新标识另获批准"],
+                ));
+            }
+            let state = AttemptState::parse(&state).ok_or_else(|| persist_err("未知尝试状态"))?;
+            return Ok(super::SendVerdict::Attempt(state));
+        }
+        // 跨动作共用一个 requestId 账本：已被其他动作占用即冲突。
+        let seen_request: bool = self
+            .db
+            .prepare("SELECT 1 FROM chat_requests WHERE request_id=?")
+            .and_then(|mut s| s.exists([&req.request_id]))
+            .map_err(persist_err)?;
+        if seen_request {
+            return Err(err(
+                code::REQUEST_MISMATCH,
+                format!(
+                    "请求标识 {} 已登记过不匹配的请求或无权披露。",
+                    req.request_id
+                ),
+                Some(ACTION.to_string()),
+                &["沿用原主体原标识与原内容", "换新标识另获批准"],
+            ));
+        }
         let chat = store::get_chat(self.db, &req.chat_id)?
             .ok_or_else(|| super::actions::missing_target(ACTION, "chatId"))?;
         let message = store::get_message(self.db, &req.message_id)?
@@ -156,7 +196,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 &["重读当前目标"],
             ));
         }
-        // 冻结输入：消息修订、原路由、正文、引用、选择序号、代次与线程。
+        if chat.state != "active" {
+            return Err(err(
+                code::INVALID,
+                "对话已归档，先恢复再发送。",
+                Some(ACTION.to_string()),
+                &["恢复对话", "保留草稿"],
+            ));
+        }
+        // 目标：消息当前 targetId 优先；纠正后新尝试按纠正后的 target 路由，
+        // 历史 message.route_id 保留原归属不参与新路由解析。
         let target_id = message.target_id.clone().or(chat.target_id.clone());
         let target = match &target_id {
             Some(id) => Some(
@@ -165,9 +214,9 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             ),
             None => None,
         };
-        let route_id = match (&message.route_id, &target) {
-            (Some(route), _) => route.clone(),
-            (None, Some(target)) => target.route_id.clone(),
+        let route_id = match (&target, &message.route_id) {
+            (Some(target), _) => target.route_id.clone(),
+            (None, Some(route)) => route.clone(),
             (None, None) => {
                 return Err(err(
                     code::TARGET_MISSING,
@@ -178,45 +227,8 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             }
         };
         let selection = store::selection(self.db, &chat.id)?;
-        let route = self.harness.route(&route_id);
-        let generation = route.as_ref().map(|r| r.generation).unwrap_or(0);
-        let frozen = FrozenSend {
-            request_id: req.request_id.clone(),
-            chat_id: chat.id.clone(),
-            message_id: message.id.clone(),
-            message_revision: message.revision,
-            text: message.text.clone().unwrap_or_default(),
-            reference_ids: message.reference_ids.clone(),
-            route_id: route_id.clone(),
-            selection,
-            generation,
-            thread: req.thread.clone(),
-        };
-        let frozen_json = serde_json::to_string(&frozen).map_err(persist_err)?;
-        if let Some(old) = frozen_existing {
-            if old != frozen_json {
-                return Err(err(
-                    code::REQUEST_MISMATCH,
-                    format!("请求标识 {} 已登记过不同内容。", req.request_id),
-                    Some(ACTION.to_string()),
-                    &["沿用原标识与原内容", "换新标识另获批准"],
-                ));
-            }
-            let (state, _, _) = self
-                .attempt_state(&req.request_id)?
-                .expect("attempt row exists");
-            return Ok(super::SendVerdict::Attempt(state));
-        }
-        if chat.state != "active" {
-            return Err(err(
-                code::INVALID,
-                "对话已归档，先恢复再发送。",
-                Some(ACTION.to_string()),
-                &["恢复对话", "保留草稿"],
-            ));
-        }
         // 路由必须仍解析到同一 Chat；断线换代后旧目录与旧批准不作依据。
-        let Some(route) = route else {
+        let Some(route) = self.harness.route(&route_id) else {
             return Err(err(
                 code::TARGET_MISMATCH,
                 "目标路由已失效，请重新选择。",
@@ -232,6 +244,25 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 &["重读当前目标", "澄清后重选"],
             ));
         }
+        // 冻结输入：消息修订、原路由身份、正文、引用、选择序号、代次与线程。
+        let frozen = FrozenSend {
+            request_id: req.request_id.clone(),
+            chat_id: chat.id.clone(),
+            message_id: message.id.clone(),
+            message_revision: message.revision,
+            text: message.text.clone().unwrap_or_default(),
+            reference_ids: message.reference_ids.clone(),
+            route_id: route_id.clone(),
+            harness_id: route.harness_id.clone(),
+            source_id: route.source_id.clone(),
+            account_id: route.account_id.clone(),
+            profile_id: route.profile_id.clone(),
+            model_id: route.model_id.clone(),
+            selection,
+            generation: route.generation,
+            thread: req.thread.clone(),
+        };
+        let frozen_json = serde_json::to_string(&frozen).map_err(persist_err)?;
         // 线程单写：同一逻辑线程存在未解决尝试则 busy，不申请、不发送、
         // 不入账、不核销。
         let writer_key = serde_json::to_string(&(
@@ -336,9 +367,10 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             return Err(persist_err("许可核销与尝试登记未同事务完成"));
         }
         tx.execute(
-            "INSERT INTO chat_attempts VALUES(?,?,?,?,?,?,?,?, 'unknown', 0, 1, ?)",
+            "INSERT INTO chat_attempts VALUES(?,?,?,?,?,?,?,?,?, 'unknown', 0, 1, ?)",
             params![
                 req.request_id,
+                principal,
                 message.id,
                 chat.id,
                 route_id,
@@ -350,6 +382,15 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             ],
         )
         .map_err(persist_err)?;
+        store::dedup_record(
+            &tx,
+            &req.request_id,
+            &principal,
+            ACTION,
+            &frozen_json,
+            &serde_json::to_string(&super::SendVerdict::Attempt(AttemptState::Unknown))
+                .map_err(persist_err)?,
+        )?;
         tx.commit().map_err(persist_err)?;
         match self.exec.submit(&frozen) {
             DispatchResult::Sent => Ok(super::SendVerdict::Attempt(AttemptState::Unknown)),
@@ -390,44 +431,32 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         if seen {
             return Ok(ReceiptVerdict::Duplicate);
         }
-        let row: Option<(String, i64, String, String, i64, i64, String)> = tx
+        let row: Option<(String, i64, String)> = tx
             .query_row(
-                "SELECT state,revision,chat_id,route_id,selection,generation,thread FROM chat_attempts WHERE request_id=?",
+                "SELECT state,revision,frozen FROM chat_attempts WHERE request_id=?",
                 [&receipt.request_id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                    ))
-                },
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(persist_err)?;
-        let Some((state, revision, chat_id, route_id, selection, generation, thread)) = row else {
+        let Some((state, revision, frozen_json)) = row else {
             return Ok(ReceiptVerdict::NoAttempt);
         };
         let Some(state) = AttemptState::parse(&state) else {
             return Err(persist_err("未知尝试状态"));
         };
-        // 归属逐字段比对冻结输入（线程列为完整写权键 JSON，比尾段）。
-        let message_ok: bool = tx
-            .prepare("SELECT 1 FROM chat_attempts WHERE request_id=? AND message_id=?")
-            .and_then(|mut s| s.exists(params![receipt.request_id, receipt.message_id]))
-            .map_err(persist_err)?;
-        let thread_ok = serde_json::from_str::<(String, String, String, String)>(&thread)
-            .map(|key| key.3 == receipt.thread)
-            .unwrap_or(false);
-        if !message_ok
-            || chat_id != receipt.chat_id
-            || route_id != receipt.route_id
-            || selection != receipt.selection
-            || generation != receipt.generation
-            || !thread_ok
+        let frozen: FrozenSend = serde_json::from_str(&frozen_json).map_err(persist_err)?;
+        // 归属逐字段比对原尝试冻结输入，含来源环境、来源账户与档案。
+        if frozen.message_id != receipt.message_id
+            || frozen.chat_id != receipt.chat_id
+            || frozen.route_id != receipt.route_id
+            || frozen.selection != receipt.selection
+            || frozen.generation != receipt.generation
+            || frozen.thread != receipt.thread
+            || frozen.harness_id != receipt.harness_id
+            || frozen.source_id != receipt.source_id
+            || frozen.account_id != receipt.account_id
+            || frozen.profile_id != receipt.profile_id
         {
             return Ok(ReceiptVerdict::Foreign);
         }
@@ -476,8 +505,9 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         Ok(ReceiptVerdict::Applied(new_state))
     }
 
-    /// 对未知尝试的一次主动只读核对：先登记操作标识（每标识至多查一次），
-    /// 读取范围撤权或到期零查询；accepted 不再查受理（终态经事件通道入账）。
+    /// 对未知尝试的一次主动只读核对：核对原路由仍归本 Chat 且身份/代次与
+    /// 冻结一致；先持久登记操作标识 Q 再至多查一次，撤权/到期/归属不匹配
+    /// 时登记后零查，重复 Q 只读本地结果；accepted 不再查受理。
     pub fn reconcile(
         &mut self,
         auth: &ChatAuth,
@@ -486,6 +516,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
     ) -> ChatResult<ReconcileResult> {
         const ACTION: &str = "ReconcileAttempt";
         need_read(auth)?;
+        need_external_read(auth)?;
         non_empty(request_id, "requestId", ACTION)?;
         non_empty(query_id, "queryId", ACTION)?;
         let (state, _, _) = self
@@ -508,27 +539,52 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 queried: false,
             });
         }
-        let row: Option<(String, String, i64, String)> = self
+        let frozen_json: Option<String> = self
             .db
             .query_row(
-                "SELECT route_id,thread,generation,frozen FROM chat_attempts WHERE request_id=?",
+                "SELECT frozen FROM chat_attempts WHERE request_id=?",
                 [request_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| r.get(0),
             )
             .optional()
             .map_err(persist_err)?;
-        let Some((route_id, _thread, _generation, frozen_json)) = row else {
+        let Some(frozen_json) = frozen_json else {
             return Err(super::actions::missing_target(ACTION, "requestId"));
         };
-        let route = self.harness.route(&route_id);
+        let frozen: FrozenSend = serde_json::from_str(&frozen_json).map_err(persist_err)?;
+        // 先登记 Q：之后无论零查、撤权、换代还是只读失败，同号重放都不再查。
+        self.db
+            .execute(
+                "INSERT INTO chat_queries VALUES(?,?,?)",
+                params![query_id, request_id, iso8601(self.harness.now())],
+            )
+            .map_err(persist_err)?;
+        // 原路由必须仍属本 Chat，且环境/账户/档案/模型/连接代次与冻结一致；
+        // 归属或代次不符按降级零外调，保留原尝试状态。
+        let route_matches = self
+            .harness
+            .route(&frozen.route_id)
+            .map(|r| {
+                r.chat_id == frozen.chat_id
+                    && r.harness_id == frozen.harness_id
+                    && r.source_id == frozen.source_id
+                    && r.account_id == frozen.account_id
+                    && r.profile_id == frozen.profile_id
+                    && r.model_id == frozen.model_id
+                    && r.generation == frozen.generation
+            })
+            .unwrap_or(false);
         let key = GrantKey {
-            harness_id: route
-                .as_ref()
-                .map(|r| r.harness_id.clone())
-                .unwrap_or_default(),
-            model_id: route.as_ref().and_then(|r| r.model_id.clone()),
-            generation: route.as_ref().map(|r| r.generation).unwrap_or(0),
+            harness_id: frozen.harness_id.clone(),
+            model_id: frozen.model_id.clone(),
+            generation: frozen.generation,
         };
+        if !route_matches {
+            return Ok(ReconcileResult {
+                state,
+                queried: false,
+            });
+        }
         // 撤权、到期或无安全读取路径时零查。
         if !self.harness.read_live(&key) {
             return Ok(ReconcileResult {
@@ -536,13 +592,6 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 queried: false,
             });
         }
-        let frozen: FrozenSend = serde_json::from_str(&frozen_json).map_err(persist_err)?;
-        self.db
-            .execute(
-                "INSERT INTO chat_queries VALUES(?,?,?)",
-                params![query_id, request_id, iso8601(self.harness.now())],
-            )
-            .map_err(persist_err)?;
         if let Some(receipt) = self.exec.reconcile(&frozen, query_id) {
             self.apply_receipt(&receipt)?;
         }
@@ -554,7 +603,8 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
     }
 
     /// 可信接入登记原生/机器人回复。user 来源只能由 SaveMessage 经绑定
-    /// 作者写入；bot/native 须带来源证据。按 (chatId, sourceRef) 去重。
+    /// 作者写入；bot/native 须带来源证据。按 (chatId, sourceRef) 去重：
+    /// 同事件同内容幂等返回旧消息；同事件异内容隔离留痕并拒绝；归档拒绝。
     pub fn register_inbound(
         &mut self,
         auth: &ChatAuth,
@@ -582,17 +632,30 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 &["按描述符修正报文"],
             ));
         }
+        let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
+        let now = iso8601(self.harness.now());
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(persist_err)?;
-        if let Dedup::Replay(json) = store::dedup_check(&tx, &req.request_id, ACTION, &input)? {
+        if let Dedup::Replay(json) =
+            store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
+        {
             return serde_json::from_str(&json).map_err(persist_err);
         }
         let chat = store::get_chat(&tx, &req.chat_id)?
             .ok_or_else(|| super::actions::missing_target(ACTION, "chatId"))?;
-        // 按来源事件去重：重复回执/事件不重复登记消息。
+        if chat.state != "active" {
+            return Err(err(
+                code::INVALID,
+                "对话已归档，先恢复再登记。",
+                Some(ACTION.to_string()),
+                &["恢复对话", "保留原消息"],
+            ));
+        }
+        let reference_ids = super::dedup_ids(&req.reference_ids);
+        // 按来源事件去重：同内容幂等返回旧消息；异内容隔离留痕并拒绝。
         if let Some(source_ref) = &req.source_ref {
             let existing: Option<String> = tx
                 .query_row(
@@ -604,19 +667,63 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 .map_err(persist_err)?;
             if let Some(id) = existing {
                 let message = store::get_message(&tx, &id)?.expect("row exists");
-                let result = super::actions::SaveMessageResult {
-                    message,
-                    chat_revision: chat.revision,
-                };
-                store::dedup_record(
-                    &tx,
-                    &req.request_id,
-                    ACTION,
-                    &input,
-                    &serde_json::to_string(&result).map_err(persist_err)?,
-                )?;
+                let same = message.source == req.source
+                    && message.author_id == req.author_id
+                    && message.source_run_id == req.source_run_id
+                    && message.text == req.text
+                    && message.reference_ids == reference_ids;
+                if same {
+                    let result = super::actions::SaveMessageResult {
+                        message,
+                        chat_revision: chat.revision,
+                    };
+                    store::dedup_record(
+                        &tx,
+                        &req.request_id,
+                        &principal,
+                        ACTION,
+                        &input,
+                        &serde_json::to_string(&result).map_err(persist_err)?,
+                    )?;
+                    tx.commit().map_err(persist_err)?;
+                    return Ok(result);
+                }
+                let mut diffs = Vec::new();
+                if message.source != req.source {
+                    diffs.push("source");
+                }
+                if message.author_id != req.author_id {
+                    diffs.push("authorId");
+                }
+                if message.source_run_id != req.source_run_id {
+                    diffs.push("sourceRunId");
+                }
+                if message.text != req.text {
+                    diffs.push("text");
+                }
+                if message.reference_ids != reference_ids {
+                    diffs.push("referenceIds");
+                }
+                tx.execute(
+                    "INSERT INTO chat_inbound_conflicts(chat_id,source_ref,existing_message_id,request_id,detail,created_at)
+                     VALUES(?,?,?,?,?,?)",
+                    params![
+                        chat.id,
+                        source_ref,
+                        id,
+                        req.request_id,
+                        diffs.join(","),
+                        now
+                    ],
+                )
+                .map_err(persist_err)?;
                 tx.commit().map_err(persist_err)?;
-                return Ok(result);
+                return Err(err(
+                    code::TARGET_MISMATCH,
+                    "来源事件已登记不同内容，已隔离待核，不覆盖原消息。",
+                    Some(ACTION.to_string()),
+                    &["按原事件核对", "不覆盖已登记消息"],
+                ));
             }
         }
         let id = store::next_id(&tx, "msg")?;
@@ -627,8 +734,6 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 |r| r.get(0),
             )
             .map_err(persist_err)?;
-        let reference_ids = super::dedup_ids(&req.reference_ids);
-        let now = iso8601(self.harness.now());
         tx.execute(
             "INSERT INTO chat_messages VALUES(?,?,1,?,?,?,?,?,?,?,NULL,NULL,?)",
             params![
@@ -681,6 +786,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         store::dedup_record(
             &tx,
             &req.request_id,
+            &principal,
             ACTION,
             &input,
             &serde_json::to_string(&result).map_err(persist_err)?,
