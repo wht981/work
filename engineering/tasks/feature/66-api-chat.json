@@ -1,0 +1,21 @@
+{
+  "branch": "feature/66-api-chat",
+  "issue": 66,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-66",
+  "goal": "对话、消息、草稿与多环境接续核心接口",
+  "acceptance": "候选 chat 域 contract 全覆盖，草稿修订/选区/迟到回执/A→B→A 与最小留存边界测试通过",
+  "scope": [
+    "core/src/chat/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/chat/run_tests.sh：55 个 records 测试全过（chat 模块 29 个：8 契约动作全覆盖、草稿修订/UTF-16 选区/迟到回执归属/A→B→A/线程写权/代次失效，含十情景计数对照）；python3 -I -B tools/api-fixtures/chat/scenarios.py --check exit 0（13 情景 ok）；npm run lint exit 0；npm test 15 过 exit 0；git work backend/api --complete/quality/test 全 exit 0",
+  "risks": "契约缺口留 #74：referenceIds 落 chat_fork_refs 侧表、Checkpoint 无 text/refs 公共字段、delete 返回 delete_receipt、游标过期用 invalid 错误码、reconcile 在 accepted 态不重复查询（终态走 apply_receipt 推送）。DDL 为模块内幂等建表（chat_ 前缀），未并入 core/migrations，需 #74 折算。未测：真实 Harness/派发对接（端口模拟）、多进程并发。",
+  "next": "由协调者安排非作者独立审查与合入；#74 收口契约缺口与迁移合并；#70 对接真实执行派发端口。",
+  "rollback": "回滚即移除 core/src/chat/ 与任务记录；全部状态在 chat_ 前缀表，DROP 即清，不影响其他模块。",
+  "compatibility": "新增 chat_ 前缀表，不改既有表结构；公共类型全部复用 handoff::api，未改契约。"
+}
