@@ -26,6 +26,8 @@
 - `AccessPort`：主体权限端口（#70/#74 接线），默认 `DenyAllAccess` 拒绝。`AccessRequest`
   带 actor、动作名、合同权限与对象标识；`Allowed` 判定返回 `accountId`/修订。
   所有者事实按创建主体写入来源/仓库，跨主体写、读、披露、执行与 Git 动作拒绝。
+  所有动作（含读取存在性探测与 `request_key`/`requestId` 查重）都先授权再读对象/台账，
+  无权时存在与不存在的对象返回同一 `Denied`（不泄露存在性）。
 - `ScopeAccessPort`：每次外部文件/Git 读取前核对范围、actor、主机、选定根与目录，
   以及有效期与撤回。`DenyAllScope` 缺省拒绝。打开/绑定 Project 或选择工作位置
   绝不自动授予目录访问；位置绑定后仍须逐次核对。
@@ -69,10 +71,13 @@
 3. 同一标识同参（权限仍有效）重放直接返回已登记结果（`Ok` 或拒绝），零外调；
    同标识异参或跨主体返回 `conflict`。
 4. 台账与事实同库持久化，重开同一 SQLite 文件后仍生效；不承诺跨进程并发。
-5. `RevokeSource` 同时清除该来源全部 `files_lookups.result`（正文/位置/Git 路径），
-   记录清理条数与 `pending_cleanup`（SQLite 事务失败时整笔回滚，不产生部分写入）；
+5. `RevokeSource` 同时清除该来源全部 `files_lookups.result`（正文/位置/Git 路径，含
+   历史空 `source_id` 行），记录清理条数与 `pending_cleanup`（SQLite 事务失败时整笔
+   回滚，不产生部分写入）；`observe_source_state` 转 `unavailable` 也清空该来源台账结果；
    重开库后同键重放仍拒绝且不泄露。
-6. 是否把 `requestId` 补进公共契约由 #74 决定。
+6. 是否把 `requestId` 补进公共契约由 #74 决定。外调返回后写回台账前再次核对
+   主体权限/账户、来源状态与范围；在途撤权/失权/账户切换/不可核实丢弃结果且不写回，
+   避免复活已清台账；在途请求的结果保持 `result NULL`（`external=1` → 后续 `Unknown`）。
 
 ## 版本、选区与换版
 
@@ -83,11 +88,16 @@
   时规范化为 `[end, start)` 并保留 `backward` 方向。二进制不接受文本偏移。
 - 版本变化后旧引用保留原版本与原选区；预览/读取返回 `Stale`（`relocate=false`，
   无确认映射不把旧偏移套到新正文），不丢原草稿与原选区。
-- `ReadMaterial` 在发起前与接收时都复核位置/引用修订、来源状态、版本与读权；
-  撤回或换版丢弃在途内容，之后零读取、零披露。
-- `RevokeSource` 清除派生正文缓存与 F3 台账结果，保留出处/事件/草稿；已交还及结果
-  未知的披露无法收回，列在 `retained` 供人处理；清除失败/待处理列 `pending_cleanup`
-  （当前 SQLite 原子事务失败即整笔回滚，故成功路径为空）；撤回后重放不泄露旧内容。
+- `ReadMaterial` 在发起前与接收时都复核位置/引用修订、来源状态（revoked/unavailable）、
+  版本、读权与主体账户；在途撤回/失权/账户切换/不可核实均丢弃内容且不写回台账，
+  之后零读取、零披露。`InspectLocation`/`InspectGit` 在持久化位置/事件/台账前同样
+  重新核对主体权限/账户、来源状态/修订、仓库活跃性与范围。
+- `RevokeSource` 清除派生正文缓存与 F3 台账结果（含历史 `source_id=''` 空来源行），
+  保留出处/事件/草稿；已交还及结果未知的披露无法收回，列在 `retained` 供人处理；
+  清除失败/待处理列 `pending_cleanup`（当前 SQLite 原子事务失败即整笔回滚，成功路径为空）；
+  撤回后重放不泄露旧内容。来源转 `unavailable` 时也清空该来源台账结果，入口/重放/
+  在途 finish 一律拒绝且不返回旧正文/位置；恢复 `available` 后旧键按已外调未回写
+  返回 `Unknown`（零外调），新键可重新核实。
 - `SubmitGit` 同一计划或同一批准（含已派发/未知/未发已耗尝试）换新 requestId 一律
   `conflict`，跨主体拒绝；同 requestId 重放幂等，`Unknown` 只允许按原 Run 核对。
 - `BrowseMaterials` 版本差异仅允许同来源且属于请求材料的版本；跨来源/错属拒绝。
@@ -102,10 +112,11 @@ sh core/src/materials/run_tests.sh
 
 脚本核对 `core/src/lib.rs` 干净后备份、临时加入 `pub mod materials;`、运行
 `sh app/cargo.sh test --locked --offline -p records`，并由 trap 在退出/中断时恢复
-原 `lib.rs`。当前模块有 28 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
-与重开持久化、撤权/失权/范围复核与缓存清除、跨主体与账户隔离、同计划/批准换号
-守卫、跨来源 diff 拒绝、默认拒绝端口、换版选区保留、迟到旧版不覆盖、Git 可选降级
-与原子回滚），覆盖 150+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
+原 `lib.rs`。当前模块有 34 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
+与重开持久化、撤权/失权/不可核实/范围/账户切换的在途复核与缓存清除、跨主体与账户
+隔离（含 Browse/Preview 所有者与 Read 在途账户）、先鉴权后读对象/台账、同计划/批准
+换号守卫、跨来源 diff 拒绝、默认拒绝端口、换版选区保留、迟到旧版不覆盖、Git 可选
+降级与原子回滚），覆盖 200+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
 
 ## 留给 #74 的契约/接线缺口
 
@@ -120,3 +131,9 @@ sh core/src/materials/run_tests.sh
   观察时间分页字段；以上均待 #74 契约/事实接入补齐。
 - `files_*` 幂等 DDL 未并入 `core/migrations/` 与 `user_version`；`pending_cleanup`
   当前字段保留但成功路径为空（失败整笔回滚）。
+- `files_repositories.source_id` 当前只绑定首个创建来源；多来源共享仓库需按来源关联
+  表处理（#74）。历史 `files_lookups.source_id=''` 行在 `RevokeSource` 时一并清空，
+  但旧库是否还有其它派生表需 #74 迁移核对。
+- `observe_source_state`/`observe_material_version` 是可信观测入口而非 contract 动作，
+  没有 `requestId` 幂等台账（状态同态/同序号同内容重复已幂等；跨进程去重由调用方或
+  #74 统一接入）。

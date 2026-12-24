@@ -1990,11 +1990,6 @@ impl<'a> MaterialsDomain<'a> {
             check_revision(rev, "expectedRevision")?;
         }
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -2006,6 +2001,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         if let Some(json) = load_request(
             &tx,
@@ -2302,11 +2302,6 @@ impl<'a> MaterialsDomain<'a> {
             return invalid("start 与 end 必须同有同无");
         }
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -2318,6 +2313,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         request_identity_check(
             &tx,
@@ -2462,11 +2462,6 @@ impl<'a> MaterialsDomain<'a> {
         let reference_id = check_id(&req.reference_id, "referenceId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -2478,6 +2473,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         request_identity_check(
             &tx,
@@ -2643,11 +2643,6 @@ impl<'a> MaterialsDomain<'a> {
         let source_id = check_id(&req.source_id, "sourceId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -2659,6 +2654,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         request_identity_check(
             &tx,
@@ -2709,14 +2709,14 @@ impl<'a> MaterialsDomain<'a> {
         let cleared_lookups = tx
             .execute(
                 "UPDATE files_lookups SET result=NULL
-                 WHERE source_id=?1 AND result IS NOT NULL",
+                 WHERE (source_id=?1 OR source_id='') AND result IS NOT NULL",
                 [&source.id],
             )
             .map_err(db_err)?;
         let mut stmt = tx
             .prepare(
                 "SELECT request_key FROM files_lookups
-                 WHERE source_id=?1 AND result IS NOT NULL ORDER BY request_key",
+                 WHERE (source_id=?1 OR source_id='') AND result IS NOT NULL ORDER BY request_key",
             )
             .map_err(db_err)?;
         let pending_cleanup: Vec<String> = stmt
@@ -2836,6 +2836,15 @@ impl<'a> MaterialsDomain<'a> {
             params![state, revision, now, source.id],
         )
         .map_err(db_err)?;
+        if state == STATE_UNAVAILABLE {
+            // 暂时不可核实时不保留来源派生 F3 结果，恢复 available 后旧键也不回放旧正文/位置。
+            tx.execute(
+                "UPDATE files_lookups SET result=NULL
+                 WHERE source_id=?1 AND result IS NOT NULL",
+                [&source.id],
+            )
+            .map_err(db_err)?;
+        }
         emit_event(
             &tx,
             "SourceChanged",
@@ -3134,6 +3143,49 @@ impl<'a> MaterialsDomain<'a> {
         Ok(())
     }
 
+    /// 外调返回后写回台账前，重新核对主体权限/账户、来源所有者与状态
+    /// （revoked/unavailable）及范围；失效即丢弃结果且不复活已清台账。
+    #[allow(clippy::too_many_arguments)]
+    fn finish_lookup_checked<T: Serialize>(
+        &self,
+        key: &str,
+        account_id: &str,
+        action: &str,
+        permission: &str,
+        source_id: &str,
+        scope_id: Option<&str>,
+        object_id: Option<&str>,
+        scope: Option<(&dyn ScopeAccessPort, &ScopeQuery)>,
+        result: &PortResult<T>,
+    ) -> PortResult<()> {
+        let current_account = authorize_access(
+            self.access,
+            &self.actor,
+            action,
+            permission,
+            Some(source_id),
+            scope_id,
+            object_id,
+            None,
+            None,
+        )?;
+        if current_account != account_id {
+            return Err(Failure::Denied);
+        }
+        require_source_owner(self.db, source_id, &self.actor, account_id)?;
+        let source = fetch_source(self.db, source_id)?
+            .ok_or_else(|| Failure::Unavailable("来源当前不可核实".into()))?;
+        match source.state.as_str() {
+            STATE_REVOKED => return Err(Failure::Revoked),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
+        }
+        if let Some((port, query)) = scope {
+            scope_verdict(port, query)?;
+        }
+        self.lookup_finish(key, account_id, result)
+    }
+
     // ---- InspectLocation (external_read) -----------------------------
 
     pub fn inspect_location(
@@ -3156,11 +3208,6 @@ impl<'a> MaterialsDomain<'a> {
         if let Some(hid) = &req.harness_id {
             check_id(hid, "harnessId")?;
         }
-        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
-            if actor != self.actor {
-                return conflict(format!("request key {key} 属于其他主体"));
-            }
-        }
         if !valid_relative_candidate(&candidate_id) {
             return Err(Failure::Denied);
         }
@@ -3175,12 +3222,19 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
+            if actor != self.actor {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
+        }
         self.lookup_identity_check(&key, &account_id, "InspectLocation", &frozen)?;
         let source = fetch_source(self.db, &source_id)?
             .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
         require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
-        if source.state == STATE_REVOKED {
-            return Err(Failure::Revoked);
+        match source.state.as_str() {
+            STATE_REVOKED => return Err(Failure::Revoked),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
         }
         if source.revision != req.source_revision {
             return stale("来源修订已变化");
@@ -3233,22 +3287,53 @@ impl<'a> MaterialsDomain<'a> {
             candidate_id: candidate_id.clone(),
             scope_id: scope_id.clone(),
         });
+        let guard_scope = pre_query.clone();
         match reply {
             Err(e) => {
-                let outcome: PortResult<LocationOutcome> = Err(e.clone());
-                self.lookup_finish(&key, &account_id, &outcome)?;
+                let outcome: PortResult<LocationOutcome> = Err(e);
+                self.finish_lookup_checked(
+                    &key,
+                    &account_id,
+                    "InspectLocation",
+                    "external_read",
+                    &source.id,
+                    Some(&scope_id),
+                    Some(&candidate_id),
+                    Some((scope, &guard_scope)),
+                    &outcome,
+                )?;
                 outcome
             }
             Ok(InspectReply::Unavailable) => {
                 let outcome: PortResult<LocationOutcome> = Ok(LocationOutcome::Unavailable(
                     "位置当前不可核实，可稍后手动重查".into(),
                 ));
-                self.lookup_finish(&key, &account_id, &outcome)?;
+                self.finish_lookup_checked(
+                    &key,
+                    &account_id,
+                    "InspectLocation",
+                    "external_read",
+                    &source.id,
+                    Some(&scope_id),
+                    Some(&candidate_id),
+                    Some((scope, &guard_scope)),
+                    &outcome,
+                )?;
                 outcome
             }
             Ok(InspectReply::Candidates(candidates)) => {
                 let outcome: PortResult<LocationOutcome> = Ok(LocationOutcome::Clarify(candidates));
-                self.lookup_finish(&key, &account_id, &outcome)?;
+                self.finish_lookup_checked(
+                    &key,
+                    &account_id,
+                    "InspectLocation",
+                    "external_read",
+                    &source.id,
+                    Some(&scope_id),
+                    Some(&candidate_id),
+                    Some((scope, &guard_scope)),
+                    &outcome,
+                )?;
                 outcome
             }
             Ok(InspectReply::Resolved(fact)) => {
@@ -3264,11 +3349,23 @@ impl<'a> MaterialsDomain<'a> {
                     project_id,
                     project_revision,
                 );
-                if let Err(e) = &result {
-                    let outcome: PortResult<LocationOutcome> = Err(e.clone());
-                    self.lookup_finish(&key, &account_id, &outcome)?;
+                if let Err(e) = result {
+                    let outcome: PortResult<LocationOutcome> = Err(e);
+                    self.finish_lookup_checked(
+                        &key,
+                        &account_id,
+                        "InspectLocation",
+                        "external_read",
+                        &source.id,
+                        Some(&scope_id),
+                        Some(&candidate_id),
+                        Some((scope, &guard_scope)),
+                        &outcome,
+                    )?;
+                    outcome
+                } else {
+                    result
                 }
-                result
             }
         }
     }
@@ -3287,6 +3384,32 @@ impl<'a> MaterialsDomain<'a> {
         project_id: Option<String>,
         project_revision: Option<i64>,
     ) -> PortResult<LocationOutcome> {
+        // R1/R4：外调返回后先复核主体权限/账户、来源所有者与当前状态/修订、范围。
+        let current_account = authorize_access(
+            self.access,
+            &self.actor,
+            "InspectLocation",
+            "external_read",
+            Some(&source.id),
+            Some(scope_id),
+            Some(req.candidate_id.trim()),
+            None,
+            None,
+        )?;
+        if current_account != account_id {
+            return Err(Failure::Denied);
+        }
+        require_source_owner(self.db, &source.id, &self.actor, account_id)?;
+        let fresh = fetch_source(self.db, &source.id)?
+            .ok_or_else(|| Failure::Unavailable("来源当前不可核实".into()))?;
+        match fresh.state.as_str() {
+            STATE_REVOKED => return Err(Failure::Revoked),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
+        }
+        if fresh.revision != req.source_revision {
+            return stale("来源修订已变化");
+        }
         if fact.host_id != host_id || fact.root_id != source.root_id {
             return stale("位置主机或选定根与来源不符");
         }
@@ -3355,6 +3478,9 @@ impl<'a> MaterialsDomain<'a> {
                     }
                 }
             };
+        if let Some(repo_id) = &repository_id {
+            require_repository_active(&tx, repo_id)?;
+        }
         let existing_id: Option<String> = tx
             .query_row(
                 "SELECT id FROM files_locations WHERE source_id=?1 AND directory_id=?2",
@@ -3512,6 +3638,19 @@ impl<'a> MaterialsDomain<'a> {
         let reference_id = check_id(&req.reference_id, "referenceId")?;
         check_revision(req.location_revision, "locationRevision")?;
         check_revision(req.expected_revision, "expectedRevision")?;
+        // R6：身份/权限/主体/账户授权先于任何对象/引用读取与 actor 探测，
+        // 无权时存在与不存在的引用均返回同一 Denied。
+        let account_id = authorize_access(
+            self.access,
+            &self.actor,
+            "ReadMaterial",
+            "external_read",
+            None,
+            None,
+            Some(&reference_id),
+            None,
+            None,
+        )?;
         if let Some(actor) = peek_lookup_actor(self.db, &key)? {
             if actor != self.actor {
                 return conflict(format!("request key {key} 属于其他主体"));
@@ -3519,23 +3658,14 @@ impl<'a> MaterialsDomain<'a> {
         }
         let (reference, direction) = fetch_reference(self.db, &reference_id)?
             .ok_or_else(|| Failure::Missing("引用不存在".into()))?;
-        let account_id = authorize_access(
-            self.access,
-            &self.actor,
-            "ReadMaterial",
-            "external_read",
-            Some(&reference.source_id),
-            None,
-            Some(&reference.id),
-            None,
-            None,
-        )?;
         self.lookup_identity_check(&key, &account_id, "ReadMaterial", &frozen)?;
         require_source_owner(self.db, &reference.source_id, &self.actor, &account_id)?;
         let source = fetch_source(self.db, &reference.source_id)?
             .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
-        if source.state == STATE_REVOKED {
-            return Ok(ReadOutcome::Revoked("来源已撤回，停止新读取".into()));
+        match source.state.as_str() {
+            STATE_REVOKED => return Ok(ReadOutcome::Revoked("来源已撤回，停止新读取".into())),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
         }
         if reference.revision != req.expected_revision {
             return stale("引用修订已变化");
@@ -3616,7 +3746,22 @@ impl<'a> MaterialsDomain<'a> {
                 self.finish_read(&reference, &direction, &location, reply, scope, &account_id)
             }
         };
-        self.lookup_finish(&key, &account_id, &outcome)?;
+        // 在途撤权可返回业务结果 Revoked，但不得把结果写回已清台账。
+        if matches!(outcome, Ok(ReadOutcome::Revoked(_))) {
+            return outcome;
+        }
+        let guard_query = location_scope_query(&location, &self.actor);
+        self.finish_lookup_checked(
+            &key,
+            &account_id,
+            "ReadMaterial",
+            "external_read",
+            &reference.source_id,
+            Some(&location.scope_id),
+            Some(&reference.id),
+            Some((scope, &guard_query)),
+            &outcome,
+        )?;
         outcome
     }
 
@@ -3636,8 +3781,13 @@ impl<'a> MaterialsDomain<'a> {
                     "来源在读取期间撤回，丢弃在途内容".into(),
                 ))
             }
+            Some(s) if s.state == STATE_UNAVAILABLE => {
+                return Err(Failure::Unavailable(
+                    "来源在读取期间不可核实，丢弃在途内容".into(),
+                ))
+            }
             Some(_) => {}
-            None => return Ok(ReadOutcome::Missing("来源不存在".into())),
+            None => return Err(Failure::Unavailable("来源当前不可核实".into())),
         }
         let location_now = fetch_location(self.db, &location.id)?;
         if location_now.as_ref().map(|l| l.revision) != Some(location.revision) {
@@ -3741,11 +3891,6 @@ impl<'a> MaterialsDomain<'a> {
             check_id(run_id, "runId")?;
         }
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -3757,6 +3902,11 @@ impl<'a> MaterialsDomain<'a> {
             Some(&destination_id),
             Some(&purpose_id),
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         request_identity_check(
             &tx,
@@ -4050,11 +4200,6 @@ impl<'a> MaterialsDomain<'a> {
         if let Some(run_id) = &req.run_id {
             check_id(run_id, "runId")?;
         }
-        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
-            if actor != self.actor {
-                return conflict(format!("request key {key} 属于其他主体"));
-            }
-        }
         let compare_ids: Vec<String> = match &req.compare_ids {
             Some(ids) => {
                 if ids.len() > 2 {
@@ -4082,6 +4227,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             None,
         )?;
+        if let Some(actor) = peek_lookup_actor(self.db, &key)? {
+            if actor != self.actor {
+                return conflict(format!("request key {key} 属于其他主体"));
+            }
+        }
         self.lookup_identity_check(&key, &account_id, "InspectGit", &frozen)?;
         let location = fetch_location(self.db, &location_id)?
             .ok_or_else(|| Failure::Missing("位置不存在".into()))?;
@@ -4153,7 +4303,18 @@ impl<'a> MaterialsDomain<'a> {
                 })),
                 Err(e) => Err(e),
             };
-            self.lookup_finish::<InspectOutcome>(&key, &account_id, &outcome)?;
+            let guard_query = location_scope_query(&location, &self.actor);
+            self.finish_lookup_checked(
+                &key,
+                &account_id,
+                "InspectGit",
+                "external_read",
+                &location.source_id,
+                Some(&scope_id),
+                Some(&location_id),
+                Some((scope, &guard_query)),
+                &outcome,
+            )?;
             return outcome;
         }
         if location.repository_id.is_none() || location.worktree_id.is_none() {
@@ -4183,7 +4344,18 @@ impl<'a> MaterialsDomain<'a> {
         };
         if let Err(e) = &outcome {
             let stored: PortResult<InspectOutcome> = Err(e.clone());
-            self.lookup_finish::<InspectOutcome>(&key, &account_id, &stored)?;
+            let guard_query = location_scope_query(&location, &self.actor);
+            self.finish_lookup_checked(
+                &key,
+                &account_id,
+                "InspectGit",
+                "external_read",
+                &location.source_id,
+                Some(&scope_id),
+                Some(&location_id),
+                Some((scope, &guard_query)),
+                &stored,
+            )?;
         }
         outcome
     }
@@ -4242,7 +4414,37 @@ impl<'a> MaterialsDomain<'a> {
             return Err(Failure::Denied);
         }
         require_source_owner(self.db, &location.source_id, &self.actor, account_id)?;
+        let fresh_source = fetch_source(self.db, &location.source_id)?
+            .ok_or_else(|| Failure::Unavailable("来源当前不可核实".into()))?;
+        match fresh_source.state.as_str() {
+            STATE_REVOKED => return Err(Failure::Revoked),
+            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
+            _ => {}
+        }
+        if fresh_source.revision != location.source_revision {
+            return stale("来源修订在观察期间已变化");
+        }
         require_repository_owner(self.db, &expected_repo, &self.actor, account_id)?;
+        require_repository_active(self.db, &expected_repo)?;
+        let location_now = fetch_location(self.db, &location.id)?;
+        match location_now {
+            Some(l) if l.revision == location.revision => {
+                let location_state: Option<String> = self
+                    .db
+                    .query_row(
+                        "SELECT state FROM files_locations WHERE id=?1",
+                        [&location.id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(db_err)?;
+                if location_state.as_deref() != Some(STATE_VERIFIED) {
+                    return Err(Failure::Unavailable("位置未核实".into()));
+                }
+            }
+            Some(_) => return stale("位置在观察期间已变化"),
+            None => return Err(Failure::Missing("位置不存在".into())),
+        }
         scope_verdict(scope, &location_scope_query(location, &self.actor))?;
         let now = store::rfc3339(store::now_epoch());
         let tx = begin(self.db)?;
@@ -4746,11 +4948,6 @@ impl<'a> MaterialsDomain<'a> {
         let approval_id = check_id(&req.approval_id, "approvalId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
-            if actor != self.actor {
-                return conflict(format!("requestId {request_id} 属于其他主体"));
-            }
-        }
         let account_id = authorize_access(
             self.access,
             &self.actor,
@@ -4762,6 +4959,11 @@ impl<'a> MaterialsDomain<'a> {
             None,
             Some(&approval_id),
         )?;
+        if let Some(actor) = peek_request_actor(self.db, &request_id)? {
+            if actor != self.actor {
+                return conflict(format!("requestId {request_id} 属于其他主体"));
+            }
+        }
         let tx = begin(self.db)?;
         request_identity_check(
             &tx,
