@@ -1,0 +1,21 @@
+{
+  "branch": "feature/73-api-events",
+  "issue": 73,
+  "status": "ready",
+  "base": "2a64375b66edde758787ce1416b76d3c31bfc58c",
+  "owner": "kimi-73",
+  "goal": "查询、事件回放与权限变化同步核心接口",
+  "acceptance": "events contract 全覆盖，去重幂等/乱序单调/游标事务一致/撤权零外调/重建原子与订阅失效测试通过",
+  "scope": [
+    "core/src/events/"
+  ],
+  "depends": [
+    "2a64375b66edde758787ce1416b76d3c31bfc58c"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "第三轮复验返工 F1/F1b/F2：sh core/src/events/run_tests.sh 83 passed / 2 passed / 0 failed（events 57 项单测，原 54 + 3 新增：F1 query 级拒绝关闭 query 订阅一次性迁移+total_changes 不变+所有动作含缺失/closed 句柄统一 Denied，F1b pause/resume 先 query 级授权后状态检查且合法权限 closed→Closed/缺失→Denied，F2 QueryView/RebuildView 采用 precheck_reader 撤权/过期关闭同主体订阅且其他主体不受影响/零快照；跑后 lib.rs diff 为空）；npm run lint exit 0；npm test exit 127（本树缺 node_modules，contract 15 pass 后 tsc not found）；git work backend/api --complete/quality exit 0；env -u WORK_KIMI_ID git work test exit 0（66 tests）；fixture --check 12 scenarios ok；design check.py 15 tests OK",
+  "risks": "统一裁定已实现：identity_verified=false 零副作用 Denied；身份已验证撤权/过期六入口 precheck_reader 关闭同主体未结订阅（一次性迁移）并 Denied；query 级范围拒绝 precheck_query 关闭该 query 订阅（一次性迁移）并六动作统一 Denied（live/closed/缺失句柄同码，重复重放不再写账本）；合法权限下 closed→Closed、缺失→Denied。fingerprint 为自写 128-bit 非密码学去重指纹（README 注明非隐私加密/低熵可枚举）；anchor/scope 过滤依赖 SnapshotReadPort 端口；关闭订阅未物理清空旧批次/游标内部原始行；today 时区日界由 due_day 预计算；npm test 缺 tsc 未完整跑；未测真实跨域数据库/多进程并发/真实时钟时区",
+  "next": "协调者复验 F1/F1b/F2；#74 接入 Core 同一连接并接入事务内调用 events::init，核对 anchor/scope 端口裁剪、旧批次物理清理策略、#63 paused/clarify/ForeignArchive/TargetMissing 候选映射、today 时区与 F9 read/read 分类；未 push/未开 PR",
+  "rollback": "丢弃 events_* 派生表（含指纹台账与 query snapshots）与游标/订阅缓存，保留权威域源事实；回退此前可用核心只读路径并重跑 #73 测试",
+  "compatibility": "公共类型仍完全复用 handoff::api::events；不改 contracts/core/migrations/Cargo 清单或锁文件；仅 events_* 幂等 DDL 与模块内行为修复，桌面 v1 与旧页面不变"
+}
