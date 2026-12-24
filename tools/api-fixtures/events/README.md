@@ -49,7 +49,8 @@ python3 -I -B -m unittest discover -s tools/api-fixtures/events -v
 - `rejections` / `quarantine`：被拒绝操作与隔离记录（含复合
   去重键 `archive / source / account / eventId`；隔离原因含
   `same-event-different-content`、`same-revision-different-content`、
-  `receipt-conflict`、`contradictory-receipt`）。
+  `receipt-conflict`、`contradictory-receipt`、`unknown-run`）。
+  隔离条目按完整内容去重，重投不膨胀。
 - `finalState`：最终状态摘要（行、运行、关联、判断点及其当前决定
   `decisionId`、交付、决定记录 `decisions`、游标、代次及换代记录、
   日志位置）。
@@ -94,17 +95,42 @@ ProjectChanged/GoalCreated/TaskChanged 无时间戳。`model.py` 的
   一律拒绝为 `invalid`（参数错误），状态与修订不变。
 - `deferred` 判断点只允许 `resume`（恢复为 `pending`）与带理由的
   `return`，不允许普通 `accept`/`defer`。
+- 参数类型畸形（`action`/`reason` 非字符串、`evidenceIds` 非字符串
+  容器、`supersedesIds` 非字符串容器）一律受控拒绝 `invalid`，绝不
+  抛未捕获 `TypeError`，状态、修订与历史零变化。
 
-## 矛盾回执隔离
+## 回执隔离与归属矩阵
 
-`accepted` 等已有受理结论的运行收到 `not_sent` 回执属于矛盾证据：
-记入 `quarantine`（原因 `contradictory-receipt`）待人工核对，拒绝
-计数 `record_receipt:contradiction`，既不覆盖运行状态也不递增被
-保护状态的修订。`unknown` 状态下的 `not_sent` 仍按正常回执推进。
-已是 `not_sent` 终态的运行再收到不同 eventId 的**佐证** `not_sent`
-回执不是矛盾：按终态空操作处理（`record_receipt:terminal`），不进
-quarantine、不倒退状态、不递增修订；同 eventId 重放由回执事件
-去重，不重复计数。
+按 execution README:81（异内容、矛盾终态、未发后收到受理或归属不明
+均隔离待核，不能覆盖），完整矩阵：
+
+| 运行当前状态 | 回执 | 处理 |
+| --- | --- | --- |
+| `unknown` | `not_sent` | 正常推进到 `not_sent`（合法规则） |
+| `unknown` | `accepted` / 成功类 | 正常推进 |
+| `accepted` / `succeeded` 等 | `not_sent` | 矛盾：`quarantine`（`contradictory-receipt`）待核，状态与修订不变 |
+| `not_sent` | `accepted` / 成功类（未发后收到受理） | 矛盾：`quarantine`（`contradictory-receipt`）待核，状态与修订不变 |
+| `not_sent` | 佐证 `not_sent`（不同 eventId） | 终态空操作（`record_receipt:terminal`），不进 quarantine、不倒退、不递增修订 |
+| 不存在（归属不明） | 任意 | `quarantine`（`unknown-run`，附回执内容）待核，**不消耗去重键**：运行登记后同一事件重投正常应用；登记前重投只去重隔离条目不重复 |
+
+回执去重比较完整不可变内容（`receiptId`、`runId`、`kind`、目标运行
+修订与来源时间 `observed`，delivery README:53）：同 eventId 不同
+`observed` 走 `receipt-conflict` 冲突隔离，完全相同内容重放幂等。
+`reconcile_run` 对不存在的运行在递增 `external_queries` 之前拒绝
+（归属不明零查询，execution README:68），计数口径与 `countSemantics`
+一致。
+
+## 关联注册表一致性
+
+`link_notice` / `link_commit` 的通知必填字段（`taskId`、`targetKind`、
+`targetId`、`eventId`、`revision`）缺失或类型错误时受控拒绝
+`unsupported`（events README:88），绝不抛未捕获 `KeyError`/`TypeError`，
+且链接注册表、行投影、日志、计数零部分写入。注册表只在事件真正被
+`publish` 应用时才前进：去重、冲突隔离与陈旧事件都不写注册表；注册表
+与行修订随每次应用同步前进，因此 publish 的防倒退守卫同时保护注册表
+（project README:45 端点对防倒退），陈旧快照无法回退任一端。
+`link_commit` 两端批量提交时任一端写入被隔离（冲突）即整批回滚，冲突
+记录本身保留待核，绝不把失败端当成功部分提交。
 
 ## 词映射取舍
 
@@ -148,7 +174,11 @@ delivery README:83 对"分歧未说明"另设 `ExplainDisagreement`。本
 理由、异档案静默折叠进本地去重命名空间和矛盾回执覆盖终态；另有篡改
 预期文件对照证明 `--check` 能发现内容不一致。直接单测另覆盖空
 `evidenceIds`、终态重复决定、退回空理由、跨档案入口、真分页中段撤权、
-未知事件类型与矛盾回执的正反行为。
+未知事件类型与矛盾回执的正反行为。`FuzzFindingUnits` 固定独立模糊测试
+发现的七个缺口（F1 注册表分歧与回退及 commit 冲突回滚、F2 归属不明零
+查询、F3 未发后受理隔离、F4 归属不明回执不耗去重键且重投可补录、
+F5 去重内容含来源时间、F6 通知缺字段受控拒绝、F7 决定参数类型受控
+拒绝），每个缺口至少一个专门测试。
 
 ## 已知候选缺口（不修改候选类型，仅标注）
 

@@ -308,14 +308,12 @@ class Core:
         origin = (ARCHIVE, source or row.key[0], account, event_id)
         if origin in self.seen:
             if self.seen[origin] != row:
-                self.quarantine.append({"origin": list(origin),
-                                        "reason": "same-event-different-content"})
+                self._quarantine(origin, "same-event-different-content")
                 self.rejections.append("publish:conflict")
             return False
         old = self.current.get(row.key)
         if old and old.revision == row.revision and old != row:
-            self.quarantine.append({"origin": list(origin),
-                                    "reason": "same-revision-different-content"})
+            self._quarantine(origin, "same-revision-different-content")
             self.rejections.append("publish:conflict")
             return False
         self.seen[origin] = row
@@ -476,11 +474,22 @@ class Core:
 
     def reconcile_run(self, run_id):
         self.check(None, "query")
-        self.counts["external_queries"] += 1
         run = self.runs.get(run_id)
         if not run:
+            # Unknown attribution means zero external queries
+            # (execution README:68); the count only covers real queries.
             self.reject("reconcile_run", "not-found")
+        self.counts["external_queries"] += 1
         return run
+
+    def _quarantine(self, origin, reason, receipt=None):
+        # Quarantine entries are deduplicated: redelivering an isolated
+        # event never inflates the list with identical copies.
+        entry = {"origin": list(origin), "reason": reason}
+        if receipt is not None:
+            entry["receipt"] = receipt
+        if entry not in self.quarantine:
+            self.quarantine.append(entry)
 
     def record_receipt(self, receipt_id, run_id, source, event_id, kind,
                        run_revision, observed, epoch=None):
@@ -488,30 +497,42 @@ class Core:
             self.rejections.append("record_receipt:old-epoch")
             return None
         origin = (ARCHIVE, source, "local", event_id)
-        content = (receipt_id, run_id, kind, run_revision)
+        # The compared content is the full immutable fact, including the
+        # source-side observation time (delivery README:53).
+        content = (receipt_id, run_id, kind, run_revision, observed)
         if origin in self.receipt_events:
             if self.receipt_events[origin] != content:
-                self.quarantine.append({"origin": list(origin),
-                                        "reason": "receipt-conflict"})
+                self._quarantine(origin, "receipt-conflict")
                 self.rejections.append("record_receipt:conflict")
             return None
-        self.receipt_events[origin] = content
         run = self.runs.get(run_id)
         if not run:
+            # Unknown attribution is quarantined for adjudication
+            # (execution README:81) without consuming the dedup key: a
+            # redelivery after the run is registered still applies, and a
+            # redelivery before that dedups the quarantine entry.
+            self._quarantine(origin, "unknown-run", receipt={
+                "id": receipt_id, "runId": run_id, "kind": kind,
+                "runRevision": run_revision, "observedAt": observed})
             self.rejections.append("record_receipt:unknown-run")
             return None
-        if kind == "not_sent" and run.state not in ("unknown", "not_sent") \
-                and "overwrite-contradiction" not in self.bugs:
-            # A not_sent proof contradicting an accepted/terminal run is
-            # isolated for adjudication. It never overwrites the run and
-            # never bumps the protected revision. A corroborating not_sent
-            # against an already not_sent run is no contradiction: it falls
-            # through to the terminal no-op below.
-            self.quarantine.append({"origin": list(origin),
-                                    "reason": "contradictory-receipt"})
+        self.receipt_events[origin] = content
+        terminal = run.state in TERMINAL_RUN_STATES
+        contradiction = (
+            (kind == "not_sent" and run.state not in ("unknown", "not_sent"))
+            or (run.state == "not_sent" and kind != "not_sent"))
+        if contradiction and "overwrite-contradiction" not in self.bugs:
+            # A not_sent proof against an accepted/terminal run, or an
+            # acceptance or outcome proof against a not_sent run
+            # (未发后收到受理, execution README:81), contradicts the
+            # recorded outcome: it is isolated for adjudication and never
+            # overwrites the run or bumps the protected revision. A
+            # corroborating not_sent against an already not_sent run is no
+            # contradiction: it falls through to the terminal no-op below.
+            self._quarantine(origin, "contradictory-receipt")
             self.rejections.append("record_receipt:contradiction")
             return None
-        if run.state in TERMINAL_RUN_STATES:
+        if terminal:
             self.rejections.append("record_receipt:terminal")
             return None
         if run_revision != run.revision:
@@ -588,6 +609,16 @@ class Core:
     def record_decision(self, request_id, point_id, expected_revision, action,
                         evidence_ids, reason="", supersedes_ids=None):
         self.check(None, "evidence")
+        if type(action) is not str or type(reason) is not str \
+                or type(evidence_ids) not in (list, tuple) \
+                or any(type(item) is not str for item in evidence_ids) \
+                or (supersedes_ids is not None
+                    and (type(supersedes_ids) not in (list, tuple)
+                         or any(type(item) is not str
+                                for item in supersedes_ids))):
+            # Malformed argument types are a controlled rejection, never an
+            # uncaught TypeError.
+            self.reject("record_decision", "invalid")
         frozen = (point_id, action, tuple(evidence_ids), reason,
                   tuple(supersedes_ids or ()))
         if request_id in self.decision_requests:
@@ -678,28 +709,53 @@ class Core:
         self.publish(f"seed-{link.task_id}-{link.target_kind}-{link.target_id}",
                      self._link_row(link))
 
+    LINK_NOTICE_FIELDS = ("taskId", "targetKind", "targetId", "eventId",
+                          "revision")
+
     def link_notice(self, notice, snapshot):
         # A TaskLinkChanged event only triggers an authorized re-read of the
         # exact pair. Missing linked/mark never implies unbind; the snapshot
         # decides. A changeId shared by a transfer never merges the two ends.
+        strings = ("taskId", "targetKind", "targetId", "eventId")
+        if type(notice) is not dict or type(snapshot) is not dict \
+                or any(field not in notice for field in self.LINK_NOTICE_FIELDS) \
+                or any(type(notice[field]) is not str for field in strings) \
+                or type(notice["revision"]) is not int:
+            # Missing or mistyped required fields are a controlled
+            # rejection (events README:88), never an uncaught KeyError.
+            self.reject("link_notice", "unsupported")
         pair = (notice["taskId"], notice["targetKind"], notice["targetId"])
         fact = snapshot.get(pair)
         if not fact or fact.pair != pair or fact.revision < notice["revision"]:
             self.reject("link_notice", "reset")
         if "infer-unbind" in self.bugs and "linked" not in notice and "mark" not in notice:
             fact = replace(fact, deleted=True)  # BUG under test
-        self.links[pair] = fact
-        self.publish(notice["eventId"], self._link_row(fact))
-        return True
+        # The registry only advances when the event is actually applied;
+        # dedup, conflict quarantine and stale events leave it untouched.
+        # Since registry and row revision advance together on every applied
+        # event, publish's stale guard is also the registry anti-regression
+        # guard (project README:45): a stale snapshot can never roll the
+        # pair back, and a replayed event is an idempotent no-op.
+        applied = self.publish(notice["eventId"], self._link_row(fact))
+        if applied:
+            self.links[pair] = fact
+        return applied
 
     def link_commit(self, notices, snapshot):
         # All ends of a transfer commit together or not at all.
+        if type(notices) not in (list, tuple):
+            self.reject("link_commit", "unsupported")
         cut = len(self.log)
         state = (self.current.copy(), self.seen.copy(), self.projected.copy(),
                  dict(self.links))
         try:
             for notice in notices:
+                rejected = len(self.rejections)
                 self.link_notice(notice, snapshot)
+                if len(self.rejections) > rejected:
+                    # A quarantined conflict in any end fails the whole
+                    # batch; the conflict record itself is kept.
+                    raise Failure("conflict")
         except Failure:
             self.current, self.seen, self.projected, self.links = state
             del self.log[cut:]

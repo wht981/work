@@ -8,10 +8,12 @@ or:         python3 -I -B tools/api-fixtures/events/cli.py --selftest
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from cli import check_expected, render_json, run_scenario, scenario_names
-from model import (ENVELOPE_MAP, Core, Failure, Reader, Row, normalize_event)
+from model import (ENVELOPE_MAP, Core, Failure, Link, Reader, Row,
+                   normalize_event)
 from scenarios import DEFAULT_SEED
 
 CONTRACTS = Path(__file__).resolve().parents[3] / "design" / "api" / "domains"
@@ -279,6 +281,200 @@ class ContradictoryReceiptUnits(unittest.TestCase):
                             not_sent.revision, 2)
         self.assertEqual(core.runs[run.id], not_sent)
         self.assertEqual(len(core.quarantine), quarantine_before)
+
+
+class FuzzFindingUnits(unittest.TestCase):
+    """Regression tests for the independent fuzz findings F1-F7."""
+
+    def test_f1_registry_never_diverges_or_regresses(self):
+        core = Core()
+        core.grant("view", 1000)
+        link = Link("T", "Chat", "a", "assigned", 2)
+        core.seed_link(link)
+        notice = dict(taskId="T", targetKind="Chat", targetId="a",
+                      eventId="ev-1", revision=2, changeId="x",
+                      linked=True, mark="assigned")
+        # F1a: a conflicting redelivery (same eventId, new content) is
+        # quarantined and must not touch the registry.
+        core.link_notice(notice, {link.pair: link})
+        conflicting = replace(link, mark="related")
+        core.link_notice(notice, {link.pair: conflicting})
+        self.assertEqual(core.links[link.pair], link)
+        self.assertTrue(any(item["reason"] == "same-event-different-content"
+                            for item in core.quarantine))
+        self.assertEqual(
+            core.current[("TaskLink", "T", "Chat", "a")].summary, "assigned")
+        # F1b: a stale snapshot never regresses the registry.
+        core2 = Core()
+        core2.grant("view", 1000)
+        newer = Link("T", "Chat", "a", "assigned", 5)
+        core2.seed_link(newer)
+        stale = replace(newer, revision=2)
+        notice2 = dict(notice, eventId="ev-2", revision=2, changeId="y")
+        core2.link_notice(notice2, {newer.pair: stale})
+        self.assertEqual(core2.links[newer.pair], newer)
+        self.assertEqual(
+            core2.current[("TaskLink", "T", "Chat", "a")].revision, 5)
+        # Any sequence keeps registry and row projection in lock-step.
+        self.assertEqual(
+            core2.links[newer.pair].revision,
+            core2.current[("TaskLink", "T", "Chat", "a")].revision)
+
+    def test_f1_link_commit_rolls_back_on_conflict(self):
+        core = Core()
+        core.grant("view", 1000)
+        left = Link("T", "Chat", "a", "assigned", 1)
+        right = Link("T", "Chat", "b", "related", 1)
+        core.seed_link(left)
+        core.seed_link(right)
+        move = dict(taskId="T", targetKind="Chat", revision=2,
+                    changeId="transfer")
+        notice_a = dict(move, targetId="a", eventId="a2")
+        notice_b = dict(move, targetId="b", eventId="b2", linked=True)
+        new_left = replace(left, mark="related", revision=2)
+        new_right = replace(right, mark="assigned", revision=2)
+        # The b-end event was already applied once; a commit redelivering
+        # it with different snapshot content conflicts and must roll the
+        # whole batch back instead of committing the a-end alone.
+        core.link_notice(notice_b, {right.pair: new_right})
+        conflicting_right = replace(right, mark="reviewing", revision=2)
+        with self.assertRaises(Failure) as ctx:
+            core.link_commit([notice_a, notice_b],
+                             {left.pair: new_left,
+                              right.pair: conflicting_right})
+        self.assertEqual(str(ctx.exception), "conflict")
+        self.assertEqual(core.links[left.pair], left)
+        self.assertEqual(core.links[right.pair], new_right)
+        self.assertEqual(
+            core.current[("TaskLink", "T", "Chat", "a")].revision, 1)
+        self.assertEqual(
+            core.current[("TaskLink", "T", "Chat", "b")].revision, 2)
+        self.assertTrue(any(item["reason"] == "same-event-different-content"
+                            for item in core.quarantine))
+
+    def test_f2_reconcile_unknown_run_zero_external_queries(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("execute", 1000)
+        core.grant("query", 1000)
+        run = core.submit_run("req-1", "doc", "v1")
+        before = core.counts.get("external_queries", 0)
+        with self.assertRaises(Failure) as ctx:
+            core.reconcile_run("run-void")
+        self.assertEqual(str(ctx.exception), "not-found")
+        self.assertEqual(core.counts.get("external_queries", 0), before)
+        observed = core.reconcile_run(run.id)
+        self.assertEqual(observed.state, "unknown")
+        self.assertEqual(core.counts.get("external_queries", 0), before + 1)
+
+    def test_f3_acceptance_after_not_sent_quarantined(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("execute", 1000)
+        run = core.submit_run("req-1", "doc", "v1")
+        core.record_receipt("rc-1", run.id, "harness", "e1", "not_sent",
+                            run.revision, 1)
+        not_sent = core.runs[run.id]
+        self.assertEqual(not_sent.state, "not_sent")
+        core.record_receipt("rc-2", run.id, "harness", "e2", "accepted",
+                            not_sent.revision, 2)
+        self.assertIn("record_receipt:contradiction", core.rejections)
+        self.assertTrue(any(item["reason"] == "contradictory-receipt"
+                            for item in core.quarantine))
+        self.assertEqual(core.runs[run.id], not_sent)
+
+    def test_f4_unknown_run_receipt_quarantined_redelivery_applies(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("execute", 1000)
+        core.record_receipt("rc-1", "run-1", "harness", "e1", "accepted",
+                            1, 1)
+        unknown = [item for item in core.quarantine
+                   if item["reason"] == "unknown-run"]
+        self.assertEqual(len(unknown), 1)
+        self.assertEqual(unknown[0]["receipt"]["runId"], "run-1")
+        # A redelivery before registration dedups the quarantine entry.
+        core.record_receipt("rc-1", "run-1", "harness", "e1", "accepted",
+                            1, 1)
+        self.assertEqual(len([i for i in core.quarantine
+                              if i["reason"] == "unknown-run"]), 1)
+        # Once the run exists the redelivered receipt applies: the early
+        # delivery never consumed the dedup key.
+        run = core.submit_run("req-1", "doc", "v1")
+        core.record_receipt("rc-1", run.id, "harness", "e1", "accepted",
+                            1, 1)
+        self.assertEqual(core.runs[run.id].state, "accepted")
+        self.assertIn("rc-1", core.receipts)
+
+    def test_f5_dedup_content_includes_observed_time(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("execute", 1000)
+        run = core.submit_run("req-1", "doc", "v1")
+        core.record_receipt("rc-1", run.id, "harness", "e1", "accepted",
+                            1, 100)
+        # Same eventId, different source observation time: conflict.
+        core.record_receipt("rc-1", run.id, "harness", "e1", "accepted",
+                            1, 200)
+        self.assertIn("record_receipt:conflict", core.rejections)
+        self.assertTrue(any(item["reason"] == "receipt-conflict"
+                            for item in core.quarantine))
+        # Identical content (including observed) replays idempotently.
+        quarantine_before = len(core.quarantine)
+        core.record_receipt("rc-1", run.id, "harness", "e1", "accepted",
+                            1, 100)
+        self.assertEqual(len(core.quarantine), quarantine_before)
+        self.assertEqual(core.runs[run.id].state, "accepted")
+
+    def test_f6_link_notice_missing_fields_controlled_rejection(self):
+        core = Core()
+        core.grant("view", 1000)
+        link = Link("T", "Chat", "a", "assigned", 1)
+        core.seed_link(link)
+        log_before = len(core.log)
+        bad = dict(taskId="T", targetKind="Chat", targetId="a",
+                   eventId="ev-3", changeId="z", linked=True)
+        with self.assertRaises(Failure) as ctx:
+            core.link_notice(bad, {link.pair: link})
+        self.assertEqual(str(ctx.exception), "unsupported")
+        # Mistyped revision and malformed commit input are controlled too.
+        with self.assertRaises(Failure):
+            core.link_notice(dict(bad, revision="1"), {link.pair: link})
+        with self.assertRaises(Failure):
+            core.link_commit("not-a-list", {link.pair: link})
+        self.assertEqual(core.links[link.pair], link)
+        self.assertEqual(len(core.log), log_before)
+        self.assertEqual(core.counts.get("external_queries", 0), 0)
+
+    def test_f7_record_decision_malformed_types_controlled_rejection(self):
+        core = Core()
+        core.grant("view", 1000)
+        core.grant("evidence", 1000)
+        point = core.register_delivery("del", "C", "doc", "auto-test", "auto")
+        core.link_evidence("req-ev", "ev", "rep", "del", 1, "doc", "C",
+                           "auto-test", "auto", "pass")
+        before = core.points[point]
+        malformed = [
+            dict(evidence_ids=None),
+            dict(evidence_ids="ev"),
+            dict(evidence_ids=["ev", 1]),
+            dict(evidence_ids=True),
+            dict(action=None),
+            dict(action=1),
+            dict(reason=1),
+            dict(supersedes_ids="dec-1"),
+            dict(supersedes_ids=[1]),
+        ]
+        for index, override in enumerate(malformed):
+            kwargs = dict(request_id=f"req-m{index}", point_id=point,
+                          expected_revision=1, action="accept",
+                          evidence_ids=["ev"], reason="", supersedes_ids=None)
+            kwargs.update(override)
+            with self.assertRaises(Failure) as ctx:
+                core.record_decision(**kwargs)
+            self.assertEqual(str(ctx.exception), "invalid")
+        self.assertEqual(core.points[point], before)
+        self.assertEqual(core.decisions, [])
 
 
 class NegativeCheckerCatchesBug(unittest.TestCase):
