@@ -160,14 +160,18 @@ sh core/src/dispatch/run_tests.sh
   `grants`/`attempts`/`receipts` 表与 `Outcome` 模拟入口仍保留未接线；
   #74 应让桌面/应用经本模块（或把 #13 入口委托到本模块）并统一单写事实，
   不要同时运行两套许可/写账本。
-- 单写账本缺口：#66 chat 的 `chat_attempts`/并行写权账本（若已合入）必须
-  改用本模块的 `dispatch_one_writer` 事实（或删除其独立放行路径），不得让
-  chat 与 dispatch 各自放行同一线程/动作；#69 harness 的 `harness_writer`
-  也应并入同一写权判断。
+- 单写账本缺口（合并 origin/main 后核对）：#66 chat 的
+  `chat_attempts`/`chat_receipts`/`chat_queries`/`chat_impacts` 与 `GrantKey`
+  `(harness_id, model_id, generation)` 仍是并行账本，缺 scope/grantId/消息/
+  尝试维度；必须改用本模块的 `dispatch_one_writer` 与统一 grant/attempt/
+  receipt 事实（或删除其独立放行路径），不得让 chat 与 dispatch 各自放行
+  同一线程/动作；#69 harness 的 `harness_writer` 也应并入同一写权判断。
 - 许可维度缺口：harness 用 `(source, account, profile)` 读权 + 自己的
   `harness_read_grant`；本模块另设 `dispatch_read_grant` 与
-  `dispatch_generation`。#74 应统一读权/代次来源（例如由 harness 的代次事件
-  推进 `execution_advance_route_generation`），避免两套代次判断。
+  `dispatch_generation`；#66 chat 的 `spend_grant` 仍是测试端口替身且未接
+  生产实现。#74 应统一读权/代次/核销来源（例如由 harness 的代次事件推进
+  `execution_advance_route_generation`，由本模块统一核销尝试），避免两套
+  代次与许可判断。
 - 目标版本：当前 `dispatch_target` 为空时回退读取既有 `tasks.current_version`
   （#13 事实）；#66 消息修订、#68 材料版本、#47 交付版本应通过
   `execution_set_target_version` 写入。
