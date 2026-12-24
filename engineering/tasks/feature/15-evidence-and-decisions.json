@@ -1,0 +1,22 @@
+{
+  "branch": "feature/15-evidence-and-decisions",
+  "issue": 15,
+  "status": "ready",
+  "base": "6a9104afde0e1074617f3a7b62595eb16462cc92",
+  "owner": "kimi-15",
+  "goal": "核心存储、事务、判断与 SQLite 迁移",
+  "acceptance": "持久化重开/删除/去重/乱序/版本冲突与缺回执不重发通过，解决 #7 两项延期并独立复验通过",
+  "scope": [
+    "core/"
+  ],
+  "depends": [
+    "6a9104afde0e1074617f3a7b62595eb16462cc92"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
+  "evidence": "rustfmt 修复提交。新工具链 Rust 1.100.1（工作树外稳定目录）。sh app/cargo.sh fmt -p records 仅重排 core/ 四文件折行，token 流与 aa8f161 完全一致（去空白比对零差异），无语义变化。npm run lint exit 0（contract:check 与 fmt --all --check、node --check 全过）。sh app/cargo.sh test --locked --offline -p records：26 项单元 + 2 项中断恢复全过。git work backend、git work api --complete（8/8）、git work quality、env -u WORK_KIMI_ID git work test（66 项规则测试 OK）全绿。此前证据不变：npm test 全套 exit 0、隐藏 e2e 七场景 PASS、#7 两项延期具名回归通过。",
+  "risks": "桌面 v1 契约冻结，缺失报告以空 current_version 加 stale 表示，#14 显示\"缺失\"需按此约定（relay 登记因 #14 未领取被拒，已请协调者路由）。采纳类决定动作不在 v1 契约内，判断仅落 proposals 候选表不改事实。remove_source 只对已收录报告立碑，删除后来源的迟到新事件仍可导入但不会为现行版本背书。未测：真实账户与外部客户端、多进程并发写、真实系统输入法；e2e 用隐藏窗口，未做可见预览。",
+  "next": "协调者复核新格式提交并推送更新 PR #79。#7 两项延期交原提出方（p0/7-b-records）按新 HEAD 独立复验；安排非作者独立审查。#66–#73 待本单释放 core/ 后按 API-IMPLEMENTATION 领取。",
+  "rollback": "回退即还原本分支全部 core/ 改动；v3 之前档案不受影响。已从 v3 升级的档案：同级保留 .v1.bak/.v2.bak 已校验备份，在副本验证后用备份恢复，禁止用旧写入器对 v3 档案重放未知尝试；materials/tombstones/proposals 为新增表，旧版核心打开 v3 库会因 user_version=3 拒绝（unsupported schema），不会误写。",
+  "migration_test": "SQLite 升至 003（新增 materials/tombstones/proposals）。每步迁移独立原子事务；v1/v2 升级前在库旁生成经 integrity_check 与逐行比对的 .vN.bak。实测：磁盘满注入（max_page_count）下 v1→3 与 v2→3 均在失败步骤整笔回滚，user_version 保持原值，原数据可读，备份恢复副本与原库重试均升至 3 且草稿/报告不变；子进程未提交执行 002.sql/003.sql 即 exit(73) 的中断演练重开后可续迁至 3；全新安装直达 v3，重复打开幂等（fresh_open_is_v3_and_reopening_is_idempotent、migration_full_rollback_backup_restore_and_retry、migration_v2_failure_rolls_back_and_retry_recovers、interrupted_upgrade_is_retryable、interrupted_v3_upgrade_is_retryable）。",
+  "compatibility": "桌面 v1 四命令、请求与错误字符串不变，contracts/ 未改，npm run contract:check 与 compat 15 例通过，ui/check.cjs 与隐藏 e2e 七场景通过。snapshot 语义增量：所选报告缺失时 current_version 返回空串（ADR 0006 既定的\"缺失现行版本只读+可写笔记\"路径），report 保留已收录出处。SQLite 由 002 升 003 为纯增表，旧库自动升级并留备份；旧核心拒绝打开 v3 库，需配套回退。Imported 新增 Removed 变体（core 内部类型，app 不依赖）。"
+}
