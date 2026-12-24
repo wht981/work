@@ -1,0 +1,21 @@
+{
+  "branch": "feature/72-api-delivery",
+  "issue": 72,
+  "status": "ready",
+  "base": "d7f239b7352b3f59ca3b6957467935166061663b",
+  "owner": "kimi-72",
+  "goal": "交付、证据与版本验收核心接口",
+  "acceptance": "delivery contract 全覆盖，证据绑定版本目标标准方法、判断点与 supersedes 纠正状态机测试通过",
+  "scope": [
+    "core/src/delivery/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "sh core/src/delivery/run_tests.sh：54 项全过（28 个 delivery 测试含 100+ 断言，覆盖 contract.json 全部 6 动作、三种 version 区分、跨目标/版本/标准/方法交叉拒绝、完整五态状态机与纠正正反例、requestId 幂等重放与批量原子性），跑后 git diff --exit-code core/src/lib.rs 为空；npm run lint exit 0（含 cargo fmt --check 与契约核对）；npm test 离线跑过契约 15/15 后在 tsc 处因 node_modules 未安装退出 127（环境限制，非本次改动）；git work backend 通过；git work api --complete 8/8 通过；git work quality exit 0；env -u WORK_KIMI_ID git work test exit 0（66 项 OK）。",
+  "risks": "判断点 required_method 为模块内部列（公共 DecisionPoint 无此字段），供 #74 汇总核对；Closed 候选名不在 #63 errorMapping，按语义归入 invalid；分页游标只绑定末项 id，未校验同筛选；跨进程并发仅依赖 SQLite 单写事务未压测。",
+  "next": "由 #74 在共享 Core 连接上调用 DeliveryApi::init（事务内幂等 DDL）并挂 pub mod delivery; 根注册、接协商与 IPC；接入真实受信目录 ingest 与 EvidenceSource 实现；按 REVIEW 流程安排非作者独立审查后再谈合入。",
+  "rollback": "改动全部限制在 core/src/delivery/ 与本任务记录，未触碰 lib.rs/migrations/contracts；回退即删除该目录与记录，主线行为不变。",
+  "compatibility": "公共类型复用 handoff::api::delivery，错误只用 18 个 canonical 码（候选名仅在注释与 README 映射表）；Evidence 无私加 deliveryId，关联走登记处与 EvidenceChanged；v1 IPC 未触碰，lint 内 v1 兼容核对通过。"
+}
