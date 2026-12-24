@@ -1,0 +1,21 @@
+{
+  "branch": "integration/16-codex-read-only",
+  "issue": 16,
+  "status": "ready",
+  "base": "6a9104afde0e1074617f3a7b62595eb16462cc92",
+  "owner": "kimi-16",
+  "goal": "Codex 原生协议适配：能力探测、只读历史、受限执行、审批、中断与重连核对",
+  "acceptance": "隔离替身下握手/只读零副作用/审批路由与重放防护/连接换代与只读核对通过，核心许可门控严格",
+  "scope": [
+    "adapters/codex/"
+  ],
+  "depends": [
+    "6a9104afde0e1074617f3a7b62595eb16462cc92"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 在 Item 13 确认 13 号本地交接试用通过，授权验收并推进 P2 解锁",
+  "evidence": "已测（全内存/脚本化替身，零外部进程零网络）：sh app/cargo.sh test --locked --offline -p mock-codex 22 通过（握手与模拟能力证据/只读历史零执行帧/门控未许可-过期-撤回-版本错-越权均零帧/受限执行最小信封/审批归属-跨线程错配-答复后重放与对端已解决重放拒绝/定向中断/断线换代在途 fenced 不自动重发/只读对账每次恰好一次查询缺回执保持 Unknown 撤权零查询/退出封代新代实例只读核对原尝试/不可隔离通道显式失败保留只读）；workspace 回归 handoff 32、records 14+1、mock-pool 2 全过；git work backend 通过；git work api --complete 8/8；git work quality 通过；env -u WORK_KIMI_ID git work test 66 通过（输出含既有 Quiet window violation: focus 沙盒提示，测试全绿）。未测：真实 Codex 二进制、真实账户、真实网络与付费调用，保持未验证分列。",
+  "risks": "JSON 编解码为本目录手写最小实现（不新增依赖），仅覆盖整数数字与协议所需结构，非通用解析器；会话为单实例拉模型，异步并发与持久审批归后续集成；Evidence::Native 变体存在但无任何构造路径，真实能力探测未验证；app/dist 为 gitignore 构建产物，新工作树全量 cargo test 中 work-desktop 因缺 dist 无法编译（基线同样如此，与本改动无关）。",
+  "next": "等 #26 进程池交付真实 Transport 句柄后联调（#17 验收组合）；独立审查本分支；真实二进制与真实账户验证需本人另行授权后单列补测。",
+  "rollback": "git revert 本分支提交即可，adapters/codex 之外零改动，无数据迁移。",
+  "compatibility": "保留 mock_codex::Wire/Approvals 全部既有公开接口与两个原测试，core boundary 测试未改且通过；contracts/core/runtime/根清单与锁文件零改动。"
+}
