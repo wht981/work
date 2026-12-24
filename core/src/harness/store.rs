@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS harness_caps(
   generation INTEGER NOT NULL,
   observed_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
   complete INTEGER NOT NULL,
   missing TEXT,
   model_ids TEXT NOT NULL,
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS harness_read_grant(
   account_id TEXT NOT NULL,
   profile_id TEXT NOT NULL,
   expires_at TEXT NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
   revoked INTEGER NOT NULL,
   revision INTEGER NOT NULL
 );
@@ -104,6 +106,7 @@ CREATE TABLE IF NOT EXISTS harness_subscription(
   session_id TEXT NOT NULL,
   scope_id TEXT NOT NULL,
   until TEXT NOT NULL,
+  until_ms INTEGER NOT NULL,
   generation INTEGER NOT NULL,
   handle TEXT,
   state TEXT NOT NULL
@@ -296,6 +299,9 @@ pub struct CapsRow {
     pub generation: i64,
     pub observed_at: String,
     pub expires_at: String,
+    /// `expires_at` parsed to UTC epoch milliseconds; all gating uses this
+    /// integer, never the display text.
+    pub expires_at_ms: i64,
     pub complete: bool,
     pub missing: Option<String>,
     pub model_ids: Vec<String>,
@@ -304,8 +310,8 @@ pub struct CapsRow {
 }
 
 fn caps_row(row: &rusqlite::Row) -> rusqlite::Result<CapsRow> {
-    let models: String = row.get(10)?;
-    let actions: String = row.get(11)?;
+    let models: String = row.get(11)?;
+    let actions: String = row.get(12)?;
     Ok(CapsRow {
         id: row.get(0)?,
         harness_id: row.get(1)?,
@@ -315,15 +321,16 @@ fn caps_row(row: &rusqlite::Row) -> rusqlite::Result<CapsRow> {
         generation: row.get(5)?,
         observed_at: row.get(6)?,
         expires_at: row.get(7)?,
-        complete: row.get(8)?,
-        missing: row.get(9)?,
+        expires_at_ms: row.get(8)?,
+        complete: row.get(9)?,
+        missing: row.get(10)?,
         model_ids: serde_json::from_str(&models).unwrap_or_default(),
         actions: serde_json::from_str(&actions).unwrap_or_default(),
-        evidence_id: row.get(12)?,
+        evidence_id: row.get(13)?,
     })
 }
 
-const CAPS_COLS: &str = "id,harness_id,scope_id,revision,selection,generation,observed_at,expires_at,complete,missing,model_ids,actions,evidence_id";
+const CAPS_COLS: &str = "id,harness_id,scope_id,revision,selection,generation,observed_at,expires_at,expires_at_ms,complete,missing,model_ids,actions,evidence_id";
 
 /// The accepted snapshot with the highest source revision for one scope.
 pub fn caps_current(db: &Connection, harness_id: &str, scope_id: &str) -> Result<Option<CapsRow>> {
@@ -350,7 +357,7 @@ pub fn caps_latest(db: &Connection, harness_id: &str) -> Result<Option<CapsRow>>
 
 pub fn caps_insert(db: &Connection, row: &CapsRow) -> Result<()> {
     db.execute(
-        "INSERT INTO harness_caps VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO harness_caps VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             row.id,
             row.harness_id,
@@ -360,6 +367,7 @@ pub fn caps_insert(db: &Connection, row: &CapsRow) -> Result<()> {
             row.generation,
             row.observed_at,
             row.expires_at,
+            row.expires_at_ms,
             row.complete,
             row.missing,
             serde_json::to_string(&row.model_ids)?,
@@ -594,33 +602,42 @@ pub struct GrantRow {
     pub account_id: String,
     pub profile_id: String,
     pub expires_at: String,
+    /// `expires_at` parsed to UTC epoch milliseconds; all gating uses this
+    /// integer, never the display text.
+    pub expires_at_ms: i64,
     pub revoked: bool,
     pub revision: i64,
 }
 
-/// A live grant covering one (source, account, profile) key at `now`.
+fn grant_row(row: &rusqlite::Row) -> rusqlite::Result<GrantRow> {
+    Ok(GrantRow {
+        id: row.get(0)?,
+        source_id: row.get(1)?,
+        account_id: row.get(2)?,
+        profile_id: row.get(3)?,
+        expires_at: row.get(4)?,
+        expires_at_ms: row.get(5)?,
+        revoked: row.get(6)?,
+        revision: row.get(7)?,
+    })
+}
+
+const GRANT_COLS: &str =
+    "id,source_id,account_id,profile_id,expires_at,expires_at_ms,revoked,revision";
+
+/// A live grant covering one (source, account, profile) key at `now_ms`.
 pub fn grant_for(
     db: &Connection,
     source: &str,
     account: &str,
     profile: &str,
-    now: &str,
+    now_ms: i64,
 ) -> Result<Option<GrantRow>> {
     Ok(db
         .query_row(
-            "SELECT id,source_id,account_id,profile_id,expires_at,revoked,revision FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0 AND expires_at>? ORDER BY expires_at DESC LIMIT 1",
-            params![source, account, profile, now],
-            |row| {
-                Ok(GrantRow {
-                    id: row.get(0)?,
-                    source_id: row.get(1)?,
-                    account_id: row.get(2)?,
-                    profile_id: row.get(3)?,
-                    expires_at: row.get(4)?,
-                    revoked: row.get(5)?,
-                    revision: row.get(6)?,
-                })
-            },
+            &format!("SELECT {GRANT_COLS} FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0 AND expires_at_ms>? ORDER BY expires_at_ms DESC LIMIT 1"),
+            params![source, account, profile, now_ms],
+            grant_row,
         )
         .optional()?)
 }
@@ -635,51 +652,42 @@ pub fn grant_latest(
 ) -> Result<Option<GrantRow>> {
     Ok(db
         .query_row(
-            "SELECT id,source_id,account_id,profile_id,expires_at,revoked,revision FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? ORDER BY expires_at DESC LIMIT 1",
+            &format!("SELECT {GRANT_COLS} FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? ORDER BY expires_at_ms DESC LIMIT 1"),
             params![source, account, profile],
-            |row| {
-                Ok(GrantRow {
-                    id: row.get(0)?,
-                    source_id: row.get(1)?,
-                    account_id: row.get(2)?,
-                    profile_id: row.get(3)?,
-                    expires_at: row.get(4)?,
-                    revoked: row.get(5)?,
-                    revision: row.get(6)?,
-                })
-            },
+            grant_row,
         )
         .optional()?)
 }
 
 /// The earliest expiry among live grants for one key: the conservative
-/// permission deadline for new subscriptions.
+/// permission deadline for new subscriptions, as display text plus its
+/// parsed integer instant.
 pub fn grant_min_expiry(
     db: &Connection,
     source: &str,
     account: &str,
     profile: &str,
-    now: &str,
-) -> Result<Option<String>> {
+    now_ms: i64,
+) -> Result<Option<(String, i64)>> {
     Ok(db
         .query_row(
-            "SELECT MIN(expires_at) FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0 AND expires_at>?",
-            params![source, account, profile, now],
-            |row| row.get(0),
+            "SELECT expires_at,expires_at_ms FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0 AND expires_at_ms>? ORDER BY expires_at_ms ASC LIMIT 1",
+            params![source, account, profile, now_ms],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()?
-        .flatten())
+        .optional()?)
 }
 
 pub fn grant_insert(db: &Connection, row: &GrantRow) -> Result<()> {
     db.execute(
-        "INSERT INTO harness_read_grant VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO harness_read_grant VALUES(?,?,?,?,?,?,?,?)",
         params![
             row.id,
             row.source_id,
             row.account_id,
             row.profile_id,
             row.expires_at,
+            row.expires_at_ms,
             row.revoked,
             row.revision
         ],
@@ -743,41 +751,51 @@ pub struct SubscriptionRow {
     pub session_id: String,
     pub scope_id: String,
     pub until: String,
+    /// `until` parsed to UTC epoch milliseconds; all gating uses this
+    /// integer, never the display text.
+    pub until_ms: i64,
     pub generation: i64,
     pub handle: Option<String>,
     pub state: String,
 }
 
+fn subscription_row(row: &rusqlite::Row) -> rusqlite::Result<SubscriptionRow> {
+    Ok(SubscriptionRow {
+        id: row.get(0)?,
+        request_id: row.get(1)?,
+        session_id: row.get(2)?,
+        scope_id: row.get(3)?,
+        until: row.get(4)?,
+        until_ms: row.get(5)?,
+        generation: row.get(6)?,
+        handle: row.get(7)?,
+        state: row.get(8)?,
+    })
+}
+
+const SUBSCRIPTION_COLS: &str =
+    "id,request_id,session_id,scope_id,until,until_ms,generation,handle,state";
+
 pub fn subscription(db: &Connection, id: &str) -> Result<Option<SubscriptionRow>> {
     Ok(db
         .query_row(
-            "SELECT id,request_id,session_id,scope_id,until,generation,handle,state FROM harness_subscription WHERE id=?",
+            &format!("SELECT {SUBSCRIPTION_COLS} FROM harness_subscription WHERE id=?"),
             [id],
-            |row| {
-                Ok(SubscriptionRow {
-                    id: row.get(0)?,
-                    request_id: row.get(1)?,
-                    session_id: row.get(2)?,
-                    scope_id: row.get(3)?,
-                    until: row.get(4)?,
-                    generation: row.get(5)?,
-                    handle: row.get(6)?,
-                    state: row.get(7)?,
-                })
-            },
+            subscription_row,
         )
         .optional()?)
 }
 
 pub fn subscription_insert(db: &Connection, row: &SubscriptionRow) -> Result<()> {
     db.execute(
-        "INSERT INTO harness_subscription VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO harness_subscription VALUES(?,?,?,?,?,?,?,?,?)",
         params![
             row.id,
             row.request_id,
             row.session_id,
             row.scope_id,
             row.until,
+            row.until_ms,
             row.generation,
             row.handle,
             row.state
@@ -794,24 +812,33 @@ pub fn subscription_set_state(db: &Connection, id: &str, state: &str) -> Result<
     Ok(())
 }
 
+/// Stop a subscription and clear its external handle atomically, so a
+/// handle is handed to the port exactly once.
+pub fn subscription_set_state_clear_handle(db: &Connection, id: &str, state: &str) -> Result<()> {
+    db.execute(
+        "UPDATE harness_subscription SET state=?, handle=NULL WHERE id=?",
+        params![state, id],
+    )?;
+    Ok(())
+}
+
+/// Stopped subscriptions whose external handle was kept because the caller
+/// had no port at stop time; a later port-equipped sweep releases them.
+pub fn stopped_subscription_handles(db: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = db.prepare(
+        "SELECT id,handle FROM harness_subscription WHERE state!='active' AND handle IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// Active subscriptions for sessions of one harness generation, used when a
 /// connection or instance generation ends.
 pub fn subscriptions_of_harness(db: &Connection, harness_id: &str) -> Result<Vec<SubscriptionRow>> {
-    let mut stmt = db.prepare(
-        "SELECT s.id,s.request_id,s.session_id,s.scope_id,s.until,s.generation,s.handle,s.state FROM harness_subscription s JOIN harness_session e ON e.id=s.session_id WHERE e.harness_id=? AND s.state='active'",
-    )?;
-    let rows = stmt.query_map([harness_id], |row| {
-        Ok(SubscriptionRow {
-            id: row.get(0)?,
-            request_id: row.get(1)?,
-            session_id: row.get(2)?,
-            scope_id: row.get(3)?,
-            until: row.get(4)?,
-            generation: row.get(5)?,
-            handle: row.get(6)?,
-            state: row.get(7)?,
-        })
-    })?;
+    let mut stmt = db.prepare(&format!(
+        "SELECT s.id,s.request_id,s.session_id,s.scope_id,s.until,s.until_ms,s.generation,s.handle,s.state FROM harness_subscription s JOIN harness_session e ON e.id=s.session_id WHERE e.harness_id=? AND s.state='active'"
+    ))?;
+    let rows = stmt.query_map([harness_id], subscription_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 

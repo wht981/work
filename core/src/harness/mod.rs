@@ -21,6 +21,7 @@ mod port;
 mod store;
 #[cfg(test)]
 mod tests;
+mod time;
 
 use anyhow::Result;
 use handoff::api::code;
@@ -34,8 +35,9 @@ pub use port::{
     CatalogPage, CatalogRequest, HarnessPort, InspectRequest, NativeKey, NativeObservation,
     SubscribeRequest,
 };
-use rusqlite::{OptionalExtension, TransactionBehavior};
+use rusqlite::TransactionBehavior;
 use serde::{Deserialize, Serialize};
+use time::parse_rfc3339_millis;
 
 pub const MODE_NEW: &str = "new";
 pub const MODE_RESUME: &str = "resume";
@@ -273,7 +275,7 @@ fn outcome_uncertain() -> ApiError {
 fn require_grant(
     db: &rusqlite::Connection,
     env: &store::EnvRow,
-    now: &str,
+    now_ms: i64,
 ) -> Result<store::GrantRow, ApiError> {
     match store::grant_latest(db, &env.source_id, &env.account_id, &env.profile_id)
         .map_err(|e| invalid(e.to_string()))?
@@ -285,7 +287,7 @@ fn require_grant(
             None,
             &["停止相关读写", "仅保留可合法显示的事实"],
         )),
-        Some(grant) if passed(now, &grant.expires_at) => {
+        Some(grant) if passed(now_ms, grant.expires_at_ms) => {
             Err(expired("读权已过有效期，重新核实并另获批准。"))
         }
         Some(grant) => Ok(grant),
@@ -301,10 +303,44 @@ fn offline() -> ApiError {
     )
 }
 
-/// UTC ISO-8601 timestamps compare lexicographically. `now >= deadline`
-/// means the deadline has passed (design: 截止时刻前生效).
-fn passed(now: &str, deadline: &str) -> bool {
-    now >= deadline
+/// Deadlines compare as integer UTC epoch milliseconds — never as text,
+/// since the same instant can be written with different offsets or
+/// fractional seconds. `now >= deadline` means the deadline has passed
+/// (design: 截止时刻前生效).
+fn passed(now_ms: i64, deadline_ms: i64) -> bool {
+    now_ms >= deadline_ms
+}
+
+/// Every caller-supplied `now` must be a strict RFC 3339 timestamp;
+/// anything else fails closed instead of being compared as text.
+fn parse_now(now: &str) -> Result<i64, ApiError> {
+    parse_rfc3339_millis(now).ok_or_else(|| invalid("调用方时间必须是合法 RFC3339 时间戳。"))
+}
+
+/// Canonical dedup fingerprint: object keys sort recursively, so the same
+/// logical parameters fingerprint identically no matter which field order
+/// the caller's serializer happened to emit, and different parameters
+/// always fingerprint differently (arrays keep their semantic order).
+fn fingerprint(value: &impl Serialize) -> Result<String, ApiError> {
+    fn canonical(value: &serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key.clone(), canonical(value)))
+                    .collect::<serde_json::Map<String, serde_json::Value>>()
+                    .into()
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().map(canonical).collect::<Vec<_>>().into()
+            }
+            other => other.clone(),
+        }
+    }
+    let value = serde_json::to_value(value).map_err(|e| invalid(e.to_string()))?;
+    serde_json::to_string(&canonical(&value)).map_err(|e| invalid(e.to_string()))
 }
 
 fn env_to_public(row: &store::EnvRow) -> Harness {
@@ -471,6 +507,8 @@ impl<P, W> crate::Core<P, W> {
         if grant.id.trim().is_empty() {
             return Err(invalid("读权登记标识必须非空。"));
         }
+        let expires_at_ms = parse_rfc3339_millis(&grant.expires_at)
+            .ok_or_else(|| invalid("读权有效期必须是合法 RFC3339 时间戳。"))?;
         store::grant_insert(
             &tx,
             &store::GrantRow {
@@ -479,6 +517,7 @@ impl<P, W> crate::Core<P, W> {
                 account_id: grant.account_id.clone(),
                 profile_id: grant.profile_id.clone(),
                 expires_at: grant.expires_at.clone(),
+                expires_at_ms,
                 revoked: false,
                 revision: 1,
             },
@@ -551,7 +590,7 @@ impl<P, W> crate::Core<P, W> {
         &mut self,
         harness_id: &str,
         port: Option<&mut dyn HarnessPort>,
-        now: &str,
+        _now: &str,
     ) -> Result<i64, ApiError> {
         let mut released: Vec<String> = Vec::new();
         let generation = {
@@ -572,7 +611,7 @@ impl<P, W> crate::Core<P, W> {
             for sub in store::subscriptions_of_harness(&tx, harness_id)
                 .map_err(|e| invalid(e.to_string()))?
             {
-                store::subscription_set_state(&tx, &sub.id, "stopped")
+                store::subscription_set_state_clear_handle(&tx, &sub.id, "stopped")
                     .map_err(|e| invalid(e.to_string()))?;
                 if let Some(handle) = sub.handle {
                     released.push(handle);
@@ -601,7 +640,6 @@ impl<P, W> crate::Core<P, W> {
                 )
                 .map_err(|e| invalid(e.to_string()))?;
             }
-            let _ = now;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
             generation
         };
@@ -886,6 +924,7 @@ impl<P, W> crate::Core<P, W> {
 
     /// ReadHarness (read/read): local view only, never a port call.
     pub fn harness_read(&self, now: &str, req: &ReadHarness) -> Result<HarnessView, ApiError> {
+        let now_ms = parse_now(now)?;
         store::ensure(&self.db).map_err(|e| invalid(e.to_string()))?;
         let mut harnesses = Vec::new();
         let mut capabilities = Vec::new();
@@ -898,7 +937,7 @@ impl<P, W> crate::Core<P, W> {
                 &env.source_id,
                 &env.account_id,
                 &env.profile_id,
-                now,
+                now_ms,
             )
             .map_err(|e| invalid(e.to_string()))?
             .is_some())
@@ -970,7 +1009,7 @@ impl<P, W> crate::Core<P, W> {
                     .iter()
                     .any(|c: &HarnessCapabilities| c.id == caps.id)
                 {
-                    if passed(now, &caps.expires_at) {
+                    if passed(now_ms, caps.expires_at_ms) {
                         limitations.push(format!(
                             "环境 {} 的能力目录已于 {} 过期，只可标时间查看。",
                             env.display_name, caps.expires_at
@@ -1014,6 +1053,7 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &PreviewSessionRoute,
     ) -> Result<RoutePreview, ApiError> {
+        let now_ms = parse_now(now)?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -1023,7 +1063,7 @@ impl<P, W> crate::Core<P, W> {
         else {
             return Err(hidden());
         };
-        let grant = require_grant(&tx, &env, now);
+        let grant = require_grant(&tx, &env, now_ms);
         if grant.is_err() {
             return Err(grant.err().unwrap_or_else(hidden));
         }
@@ -1091,7 +1131,7 @@ impl<P, W> crate::Core<P, W> {
         else {
             return Err(unsupported("能力目录未知，先刷新目录再预览。"));
         };
-        if passed(now, &caps.expires_at) {
+        if passed(now_ms, caps.expires_at_ms) {
             return Err(expired(format!(
                 "能力目录已于 {} 过期，不能猜默认。",
                 caps.expires_at
@@ -1175,7 +1215,7 @@ impl<P, W> crate::Core<P, W> {
                     &source_env.source_id,
                     &source_env.account_id,
                     &source_env.profile_id,
-                    now,
+                    now_ms,
                 )
                 .map_err(|e| invalid(e.to_string()))?
                 .is_none()
@@ -1338,6 +1378,7 @@ impl<P, W> crate::Core<P, W> {
         // Gate phase: grant first, then the dedup conflict/replay check,
         // then scope currency. The pending dedup record is the last step
         // before commit — no external call happens before it exists.
+        let now_ms = parse_now(now)?;
         let (env, scope) = {
             let tx = self
                 .db
@@ -1348,8 +1389,8 @@ impl<P, W> crate::Core<P, W> {
             else {
                 return Err(hidden());
             };
-            require_grant(&tx, &env, now)?;
-            let params = serde_json::to_string(req).map_err(|e| invalid(e.to_string()))?;
+            require_grant(&tx, &env, now_ms)?;
+            let params = fingerprint(req)?;
             match dedup_lookup(&tx, &req.request_id, "RefreshHarnessCapabilities", &params)? {
                 Some(Dedup::Replay(outcome)) => {
                     tx.commit().map_err(|e| invalid(e.to_string()))?;
@@ -1443,6 +1484,26 @@ impl<P, W> crate::Core<P, W> {
                 return Ok(outcome);
             }
         }
+        // A page without a parseable deadline can never back a decision;
+        // drop it with zero side effects, leaving the current catalog.
+        let Some(expires_at_ms) = parse_rfc3339_millis(&page.expires_at) else {
+            let err = invalid("目录响应有效期不是合法 RFC3339 时间戳，已丢弃。");
+            dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
+            tx.commit().map_err(|e| invalid(e.to_string()))?;
+            return Err(err);
+        };
+        // 补页另验，范围内合并: a supplementary page extends the same
+        // scope's not-yet-complete catalog; a page arriving over a complete
+        // catalog starts a new series and replaces it wholesale, so
+        // withdrawn capabilities never survive a full refresh and pages
+        // from older revisions or other scopes never mix in.
+        let (model_ids, actions) = match &current {
+            Some(current) if !current.complete => (
+                merge_unique(&current.model_ids, &page.model_ids),
+                merge_unique(&current.actions, &page.actions),
+            ),
+            _ => (page.model_ids.clone(), page.actions.clone()),
+        };
         let row = store::CapsRow {
             id: store::next_id(&tx, "caps", "hcaps").map_err(|e| invalid(e.to_string()))?,
             harness_id: req.harness_id.clone(),
@@ -1452,10 +1513,11 @@ impl<P, W> crate::Core<P, W> {
             generation: current_env.generation,
             observed_at: page.observed_at.clone(),
             expires_at: page.expires_at.clone(),
+            expires_at_ms,
             complete: page.complete,
             missing: page.missing.clone(),
-            model_ids: page.model_ids.clone(),
-            actions: page.actions.clone(),
+            model_ids,
+            actions,
             evidence_id: page.evidence_id.clone(),
         };
         store::caps_insert(&tx, &row).map_err(|e| invalid(e.to_string()))?;
@@ -1498,13 +1560,14 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &InspectNativeSession,
     ) -> Result<InspectionView, ApiError> {
+        let now_ms = parse_now(now)?;
         let (session, env, scope, key) = match self.inspect_gate(
-            now,
+            now_ms,
             &req.request_id,
             &req.session_id,
             &req.scope_id,
             "InspectNativeSession",
-            serde_json::to_value(req).map_err(|e| invalid(e.to_string()))?,
+            fingerprint(req)?,
         )? {
             Gate::Replay(outcome) => {
                 return replay_as(&outcome, |mut view: InspectionView| {
@@ -1561,13 +1624,18 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &SubscribeNativeSession,
     ) -> Result<SubscriptionView, ApiError> {
+        let now_ms = parse_now(now)?;
+        // A malformed deadline is a malformed request: refuse before any
+        // dedup record or port call exists.
+        let until_ms = parse_rfc3339_millis(&req.until)
+            .ok_or_else(|| invalid("订阅截止时间必须是合法 RFC3339 时间戳。"))?;
         let (session, env, scope, key) = match self.inspect_gate(
-            now,
+            now_ms,
             &req.request_id,
             &req.session_id,
             &req.scope_id,
             "SubscribeNativeSession",
-            serde_json::to_value(req).map_err(|e| invalid(e.to_string()))?,
+            fingerprint(req)?,
         )? {
             Gate::Replay(outcome) => {
                 return replay_as(&outcome, |mut view: SubscriptionView| {
@@ -1582,7 +1650,7 @@ impl<P, W> crate::Core<P, W> {
             &env.source_id,
             &env.account_id,
             &env.profile_id,
-            now,
+            now_ms,
         )
         .map_err(|e| invalid(e.to_string()))?
         .ok_or_else(hidden)?;
@@ -1590,16 +1658,18 @@ impl<P, W> crate::Core<P, W> {
             .map_err(|e| invalid(e.to_string()))?
             .filter(|c| c.generation == env.generation)
             .ok_or_else(|| unsupported("能力目录未知，不能订阅。"))?;
-        let effective = [
-            req.until.as_str(),
-            grant_expiry.as_str(),
-            caps.expires_at.as_str(),
+        // The effective deadline is the earliest instant; its display text
+        // travels with the integer so views stay readable.
+        let (effective, effective_ms) = [
+            (req.until.as_str(), until_ms),
+            (grant_expiry.0.as_str(), grant_expiry.1),
+            (caps.expires_at.as_str(), caps.expires_at_ms),
         ]
         .into_iter()
-        .min()
-        .unwrap_or_default()
-        .to_string();
-        if passed(now, &effective) {
+        .min_by_key(|(_, ms)| *ms)
+        .map(|(text, ms)| (text.to_string(), ms))
+        .unwrap_or_default();
+        if passed(now_ms, effective_ms) {
             return Err(expired("读权或能力依据已过有效期，不能订阅。"));
         }
         let handle = port.subscribe(&SubscribeRequest {
@@ -1623,6 +1693,7 @@ impl<P, W> crate::Core<P, W> {
             session_id: session.id.clone(),
             scope_id: scope.id.clone(),
             until: effective.clone(),
+            until_ms: effective_ms,
             generation: env.generation,
             handle: Some(handle),
             state: "active".to_string(),
@@ -1662,7 +1733,7 @@ impl<P, W> crate::Core<P, W> {
                 return Err(ambiguous("未知订阅句柄。"));
             };
             let handle = if row.state == "active" {
-                store::subscription_set_state(&tx, &row.id, "cancelled")
+                store::subscription_set_state_clear_handle(&tx, &row.id, "cancelled")
                     .map_err(|e| invalid(e.to_string()))?;
                 row.handle.clone()
             } else {
@@ -1687,6 +1758,7 @@ impl<P, W> crate::Core<P, W> {
         subscription_id: &str,
         now: &str,
     ) -> Result<String, ApiError> {
+        let now_ms = parse_now(now)?;
         let release = {
             let tx = self
                 .db
@@ -1709,14 +1781,20 @@ impl<P, W> crate::Core<P, W> {
                 .ok_or_else(hidden)?;
             let live = session.state == SESSION_BOUND
                 && row.generation == env.generation
-                && !passed(now, &row.until)
-                && store::grant_for(&tx, &env.source_id, &env.account_id, &env.profile_id, now)
-                    .map_err(|e| invalid(e.to_string()))?
-                    .is_some();
+                && !passed(now_ms, row.until_ms)
+                && store::grant_for(
+                    &tx,
+                    &env.source_id,
+                    &env.account_id,
+                    &env.profile_id,
+                    now_ms,
+                )
+                .map_err(|e| invalid(e.to_string()))?
+                .is_some();
             let release = if live {
                 None
             } else {
-                store::subscription_set_state(&tx, &row.id, "stopped")
+                store::subscription_set_state_clear_handle(&tx, &row.id, "stopped")
                     .map_err(|e| invalid(e.to_string()))?;
                 row.handle.clone()
             };
@@ -1732,93 +1810,132 @@ impl<P, W> crate::Core<P, W> {
 
     /// Emit expiry events for accepted catalogs whose deadline passed and
     /// stop subscriptions past their deadline. Returns the number of
-    /// events recorded.
-    pub fn harness_sweep(&mut self, now: &str) -> Result<usize, ApiError> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| invalid(e.to_string()))?;
-        store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
-        let mut count = 0;
-        let mut stmt = tx
-            .prepare("SELECT id FROM harness_env")
-            .map_err(|e| invalid(e.to_string()))?;
-        let env_ids: Vec<String> = stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| invalid(e.to_string()))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| invalid(e.to_string()))?;
-        drop(stmt);
-        for env_id in env_ids {
-            let Some(caps) =
-                store::caps_latest(&tx, &env_id).map_err(|e| invalid(e.to_string()))?
-            else {
-                continue;
-            };
-            if !passed(now, &caps.expires_at) {
-                continue;
-            }
-            let payload = HarnessCapabilitiesChanged {
-                event_id: store::next_id(&tx, "event", "hevent")
-                    .map_err(|e| invalid(e.to_string()))?,
-                harness_id: env_id.clone(),
-                scope_id: caps.scope_id.clone(),
-                revision: caps.revision,
-                reason: "expired".to_string(),
-            };
-            let json = serde_json::to_string(&payload).map_err(|e| invalid(e.to_string()))?;
-            // Dedup on the stable fields (harness, scope, revision, reason);
-            // the eventId differs per emission and must not take part.
-            let mut stmt = tx
-                .prepare(
-                    "SELECT payload FROM harness_event WHERE kind='HarnessCapabilitiesChanged'",
-                )
+    /// events recorded. With a port, the expired subscriptions' external
+    /// handles are released exactly once after the stop commits — the same
+    /// symmetry cancel, poll and generation advance already have; handles
+    /// left pending by an earlier port-less sweep are released on this
+    /// pass at most once. Without a port the stop is local only and the
+    /// pending handle stays recorded for a later port-equipped sweep.
+    pub fn harness_sweep(
+        &mut self,
+        now: &str,
+        port: Option<&mut dyn HarnessPort>,
+    ) -> Result<usize, ApiError> {
+        let now_ms = parse_now(now)?;
+        let has_port = port.is_some();
+        let mut released: Vec<String> = Vec::new();
+        let count = {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|e| invalid(e.to_string()))?;
-            let payloads: Vec<String> = stmt
+            store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
+            let mut count = 0;
+            let mut stmt = tx
+                .prepare("SELECT id FROM harness_env")
+                .map_err(|e| invalid(e.to_string()))?;
+            let env_ids: Vec<String> = stmt
                 .query_map([], |row| row.get(0))
                 .map_err(|e| invalid(e.to_string()))?
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .map_err(|e| invalid(e.to_string()))?;
             drop(stmt);
-            let already = payloads.iter().any(|old| {
-                serde_json::from_str::<HarnessCapabilitiesChanged>(old)
-                    .map(|e| {
-                        e.harness_id == payload.harness_id
-                            && e.scope_id == payload.scope_id
-                            && e.revision == payload.revision
-                            && e.reason == payload.reason
-                    })
-                    .unwrap_or(false)
-            });
-            if already {
-                continue;
-            }
-            store::event_insert(
-                &tx,
-                &store::EventRow {
-                    event_id: payload.event_id.clone(),
+            for env_id in env_ids {
+                let Some(caps) =
+                    store::caps_latest(&tx, &env_id).map_err(|e| invalid(e.to_string()))?
+                else {
+                    continue;
+                };
+                if !passed(now_ms, caps.expires_at_ms) {
+                    continue;
+                }
+                let payload = HarnessCapabilitiesChanged {
+                    event_id: store::next_id(&tx, "event", "hevent")
+                        .map_err(|e| invalid(e.to_string()))?,
+                    harness_id: env_id.clone(),
+                    scope_id: caps.scope_id.clone(),
                     revision: caps.revision,
-                    kind: "HarnessCapabilitiesChanged".to_string(),
-                    payload: json,
-                },
-            )
-            .map_err(|e| invalid(e.to_string()))?;
-            count += 1;
-        }
-        let mut stmt = tx
-            .prepare("SELECT id FROM harness_subscription WHERE state='active' AND until<=?1")
-            .map_err(|e| invalid(e.to_string()))?;
-        let expired_subs: Vec<String> = stmt
-            .query_map([now], |row| row.get(0))
-            .map_err(|e| invalid(e.to_string()))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| invalid(e.to_string()))?;
-        drop(stmt);
-        for id in expired_subs {
-            store::subscription_set_state(&tx, &id, "stopped")
+                    reason: "expired".to_string(),
+                };
+                let json = serde_json::to_string(&payload).map_err(|e| invalid(e.to_string()))?;
+                // Dedup on the stable fields (harness, scope, revision, reason);
+                // the eventId differs per emission and must not take part.
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT payload FROM harness_event WHERE kind='HarnessCapabilitiesChanged'",
+                    )
+                    .map_err(|e| invalid(e.to_string()))?;
+                let payloads: Vec<String> = stmt
+                    .query_map([], |row| row.get(0))
+                    .map_err(|e| invalid(e.to_string()))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(|e| invalid(e.to_string()))?;
+                drop(stmt);
+                let already = payloads.iter().any(|old| {
+                    serde_json::from_str::<HarnessCapabilitiesChanged>(old)
+                        .map(|e| {
+                            e.harness_id == payload.harness_id
+                                && e.scope_id == payload.scope_id
+                                && e.revision == payload.revision
+                                && e.reason == payload.reason
+                        })
+                        .unwrap_or(false)
+                });
+                if already {
+                    continue;
+                }
+                store::event_insert(
+                    &tx,
+                    &store::EventRow {
+                        event_id: payload.event_id.clone(),
+                        revision: caps.revision,
+                        kind: "HarnessCapabilitiesChanged".to_string(),
+                        payload: json,
+                    },
+                )
                 .map_err(|e| invalid(e.to_string()))?;
+                count += 1;
+            }
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id,handle FROM harness_subscription WHERE state='active' AND until_ms<=?1",
+                )
+                .map_err(|e| invalid(e.to_string()))?;
+            let expired_subs: Vec<(String, Option<String>)> = stmt
+                .query_map([now_ms], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(|e| invalid(e.to_string()))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(|e| invalid(e.to_string()))?;
+            drop(stmt);
+            for (id, handle) in expired_subs {
+                if has_port {
+                    if let Some(handle) = handle {
+                        released.push(handle);
+                    }
+                    store::subscription_set_state_clear_handle(&tx, &id, "stopped")
+                        .map_err(|e| invalid(e.to_string()))?;
+                } else {
+                    store::subscription_set_state(&tx, &id, "stopped")
+                        .map_err(|e| invalid(e.to_string()))?;
+                }
+            }
+            if has_port {
+                for (id, handle) in
+                    store::stopped_subscription_handles(&tx).map_err(|e| invalid(e.to_string()))?
+                {
+                    store::subscription_set_state_clear_handle(&tx, &id, "stopped")
+                        .map_err(|e| invalid(e.to_string()))?;
+                    released.push(handle);
+                }
+            }
+            tx.commit().map_err(|e| invalid(e.to_string()))?;
+            count
+        };
+        if let Some(port) = port {
+            for handle in released {
+                port.unsubscribe(&handle);
+            }
         }
-        tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(count)
     }
 
@@ -1844,6 +1961,18 @@ impl<P, W> crate::Core<P, W> {
         }
         Ok(out)
     }
+}
+
+/// Union two capability lists, keeping the established order and dropping
+/// duplicates (design: 数组去重).
+fn merge_unique(base: &[String], extra: &[String]) -> Vec<String> {
+    let mut merged = base.to_vec();
+    for item in extra {
+        if !merged.contains(item) {
+            merged.push(item.clone());
+        }
+    }
+    merged
 }
 
 /// Actions the human allowed, the environment supports and the host can
@@ -1948,12 +2077,12 @@ impl<P, W> crate::Core<P, W> {
     /// before the caller's port call.
     fn inspect_gate(
         &mut self,
-        now: &str,
+        now_ms: i64,
         request_id: &str,
         session_id: &str,
         scope_id: &str,
         action: &str,
-        params: serde_json::Value,
+        params: String,
     ) -> Result<Gate, ApiError> {
         let tx = self
             .db
@@ -1968,8 +2097,7 @@ impl<P, W> crate::Core<P, W> {
         else {
             return Err(hidden());
         };
-        require_grant(&tx, &env, now)?;
-        let params = serde_json::to_string(&params).map_err(|e| invalid(e.to_string()))?;
+        require_grant(&tx, &env, now_ms)?;
         match dedup_lookup(&tx, request_id, action, &params)? {
             Some(Dedup::Replay(outcome)) => {
                 tx.commit().map_err(|e| invalid(e.to_string()))?;
@@ -2006,7 +2134,7 @@ impl<P, W> crate::Core<P, W> {
             .map_err(|e| invalid(e.to_string()))?
             .filter(|c| c.generation == env.generation)
             .ok_or_else(|| unsupported("能力目录未知，不能读取原生上下文。"))?;
-        if passed(now, &caps.expires_at) {
+        if passed(now_ms, caps.expires_at_ms) {
             return Err(expired("能力目录已过期，不能读取原生上下文。"));
         }
         let needed = if action == "InspectNativeSession" {
