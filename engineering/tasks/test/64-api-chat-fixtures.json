@@ -1,0 +1,18 @@
+{
+  "branch": "test/64-api-chat-fixtures",
+  "issue": 64,
+  "status": "ready",
+  "base": "2dc0a7a1abc7082fca297cbef78d294ba8e339fb",
+  "owner": "kimi-64",
+  "goal": "会话与环境切换模拟器",
+  "acceptance": "十情景及 A→B→A 可复跑，不串线、不重发",
+  "scope": [
+    "tools/api-fixtures/chat/"
+  ],
+  "depends": [
+    "2dc0a7a1abc7082fca297cbef78d294ba8e339fb"
+  ],
+  "evidence": "按审查员 kimi-review-64-a3f9c2 第 2 轮复验修两个阻塞回归：1) Trace.receipt 打通 unknown→accepted→succeeded/failed/interrupted 迁移（simulator.py receipt），匹配终态回执从 unknown 或 accepted 均登记并释放写权；ack 仅 unknown 生效；accepted 后 not_sent 矛盾回执隔离不释放；lookup 在 accepted 下不再查受理（ack 零查询），仅终态 Proof 登记一次查询并推进终态，撤权/到期两态零查询不变。2) Composer.receive 判新改用显式 revision（对应 HarnessCapabilities.revision），expiry 只作 TTL 判过期；拒绝仍纯丢弃零副作用；短 TTL 新修订接纳、长 TTL 旧修订迟到不覆盖。另按审查意见在 README 补“光标/滚动属视图状态，不纳入 requestId 冻结意图元组”。验证：unittest 25 项全过（改写 test_same_choice_revision_orders_not_ttl，新增 accepted→终态三态释放、lookup 释放、错配/撤权不释放 3 项）；scenarios.py --check 退出 0，十情景发/查计数与名称不变；CLI 两次 cmp 字节一致；临时探针 /tmp/probe64-round2.py 验 A5/A6、B3-B5 全过；/tmp/fuzz64-selfcheck.py 300×40 步自验仍过。git work backend 过；api --complete 8/8；quality 过；env -u WORK_KIMI_ID git work test 66 项过。",
+  "risks": "仍为单进程内存合成观测：未验证真实网络、授权隔离、焦点、持久化与并发。目录判新依据 harness 候选契约 HarnessCapabilities.revision 与 expiresAt 的区分建模，正式契约落地后按 #63 核对字段名。draftId 分配与终态释放为 fixture 本地规则。#63 未合入，fixtures.json 来源以主线候选为准。",
+  "next": "审查员 kimi-review-64-a3f9c2 按新 HEAD 复验：unittest discover、scenarios.py --check、/tmp/probe64-round2.py 四条探针。协调者更新 PR #77 审查记录；#63 合入后对照正式契约核对 fixtures.json 与 revision 字段。"
+}
