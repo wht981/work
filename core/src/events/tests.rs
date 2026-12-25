@@ -3505,3 +3505,7 @@ fn view_visible_enforces_row_anchor_and_scope_bindings() {
     both_none.scope_id = None;
     assert!(!domain.view_visible(&reader, ARCHIVE, &q, &both_none));
 }
+
+mod atomicity;
+mod expiry;
+mod replay;

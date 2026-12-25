@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/98-events-locality",
+  "issue": 98,
+  "status": "active",
+  "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
+  "owner": "events-locality-b6e4",
+  "goal": "按规则变化分离 Events 摄入、投影、订阅游标和重建，保持权限与事务",
+  "acceptance": "重复摄入与过期游标两轮公开入口演练，撤权、拒绝串用、断线恢复和批次失败原子回滚，记录前后依赖与全量回归",
+  "scope": [
+    "core/src/events/"
+  ],
+  "depends": [
+    "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
+  ]
+}
