@@ -4,13 +4,43 @@
 作为共享 Core SQLite 连接上的领域门面实现 files 域 13 个公开动作、5 类事件与
 不可变版本观测。公共请求/对象/事件类型全部复用 `handoff::api::files`，不另建第二套。
 
+## 只改 Git 预览提示
+
+从 [files 契约](../../../contracts/src/api/files.rs) 的 `PreviewGit`、`GitPlan.risks` 和 `SubmitGit` 开始。
+`Core::compose_materials_preview_git` 调用 [MaterialsDomain::preview_git](domain/git_plan/preview.rs)。
+预览先检查读取权限、仓库归属和可用状态，只用已有事实。它在本地事务中保存计划，计划五分钟后过期，不刷新 Git、不申请批准、不执行。
+
+- 改新建工作树的占用提示顺序时，只看 `create` 分支和同文件的 `creation_risks`，对照 [双占用用例](tests/git_preview.rs) 的 `create_occupied`。现行顺序为分支在前、路径在后。
+- 提示也是阻止执行的依据。[submit_blockers](domain/git_plan/submit.rs) 核对仓库修订后原序返回非空风险。预览无风险时才按当前事实重查占用，此处先查路径。只改提示顺序无需改提交复核。增删风险则要同时核对这两条路径。
+- 删除分支和移除工作树的共同判定在 [git_plan.rs](domain/git_plan.rs)。授权、尝试登记、派发和回执留在 `submit_git`。核对调用次数看 [Core 门面用例](tests/git_facade.rs)。核对未知尝试时，[Run 替身](tests/git_fixture.rs) 同时记录传入的原 Run 标识和调用次数。
+
+在仓库根目录使用已缓存锁定依赖的 Rust 工具链。第一条跑预览和门面，第二条跑整个材料域。
+
+```sh
+sh core/src/materials/run_tests.sh --lib preview_git
+sh core/src/materials/run_tests.sh --lib materials::
+```
+
+## 按职责定位
+
+[domain.rs](domain.rs) 保留门面构造、连接和通用校验。各动作在下表对应的模块直接实现。公开端口与返回类型由 [mod.rs](mod.rs) 从 [ports.rs](ports.rs) 和 [views.rs](views.rs) 导出。
+
+| 要核对的行为 | 实现与边界 | 先跑的测试 |
+| --- | --- | --- |
+| 手选材料和不可变版本 | [登记](domain/register.rs) 在一个事务内核实来源、登记材料和请求。[版本](domain/versions.rs) 决定重复、冲突、缺口和历史版本能否前移指针。[浏览](domain/browse.rs) 只比较同一材料的已留存版本。 | [登记](tests/register.rs)、[版本](tests/versions.rs)、[浏览](tests/browse.rs) |
+| 引用与撤回 | [选区](domain/selection.rs) 校验 UTF-16 端点和方向。[引用](domain/references.rs) 绑定版本，[来源](domain/source.rs) 处理撤回与清理，[披露](domain/disclose.rs) 单独核对交付许可。 | [引用](tests/references.rs)、[来源](tests/source.rs)、[披露](tests/disclose.rs) |
+| 授权与重放 | [访问](domain/access.rs) 按具名目标授权。[请求](domain/requests.rs) 核对主体、账户、动作和冻结输入。[外读](domain/lookup.rs) 在权限和范围复核后才回放，认领在写事务内重读，标记已外调但无结果时返回 Unknown。 | [授权](tests/authorization.rs)、[归属](tests/ownership.rs)、[重放](tests/replay.rs) |
+| 位置和读取 | [位置](domain/location.rs) 先拒绝越界候选，再核实主机返回的真实路径。位置、检出、事件与成功结果同事务提交。[读取](domain/read.rs) 另核对在途撤权和版本漂移。 | [位置](tests/location.rs)、[位置在途](tests/location_inflight.rs)、[读取在途](tests/read_inflight.rs) |
+| 可选 Git | [只读快照](domain/git_read.rs) 不刷新仓库。[核实](domain/git_inspect.rs) 只在观察检出与核对原 Run 之间二选一。[观测](domain/git_observation.rs) 复核修订后与[检出事实](domain/checkout.rs) 同事务落库。 | [无 Git 与核对](tests/git_inspect.rs)、[在途](tests/git_inflight.rs)、[提交](tests/git_submit.rs) |
+
+共用记录读取见 [catalog.rs](domain/catalog.rs)，事件封装见 [events.rs](domain/events.rs)，幂等建表见 [store.rs](store.rs)。事务与重开后的事实核对见 [持久化测试](tests/persistence.rs)。
+
 ## 入口与接线
 
 - `init(db)`：在同一连接/接入事务内运行 `files_*` 前缀幂等 DDL，不开第二个数据库或连接。
-  这些表未并入 `core/migrations/` 与 `user_version`，由 #74 统一核对迁移关系。
+  #74 已将表纳入 `core/migrations/004.sql`，保留幂等初始化入口。
 - `MaterialsDomain::new(db)` / `with_actor(db, actor)`（缺省权限端口一律拒绝）与
-  `with_access(db, actor, access)`：写动作各自开启一个 `Immediate` 事务，不嵌套；
-  拒绝或冲突整笔回滚，仅业务对象与修订不变。`AccessPort` 对每个动作按其合同权限
+  `with_access(db, actor, access)` 使用同一连接。提交 Git 时，尝试和请求在同一 `Immediate` 事务内登记，提交后才派发，结果另开事务写回。`AccessPort` 对每个动作按其合同权限
   （read/write/external_read/disclose/execute）先授权，返回 `accountId` 与修订；
   去重台账按全局 `requestId`/`request_key` + `actor` + `accountId` 隔离，跨主体
   同号一律 `conflict`，跨主体对象访问（来源/仓库/引用/位置/计划）拒绝且不泄露。
@@ -75,7 +105,7 @@
    历史空 `source_id` 行），记录清理条数与 `pending_cleanup`（SQLite 事务失败时整笔
    回滚，不产生部分写入）；`observe_source_state` 转 `unavailable` 也清空该来源台账结果；
    重开库后同键重放仍拒绝且不泄露。
-6. 是否把 `requestId` 补进公共契约由 #74 决定。外调返回后写回台账前再次核对
+6. 外调返回后写回台账前再次核对
    主体权限/账户、来源状态与范围；在途撤权/失权/账户切换/不可核实丢弃结果且不写回，
    避免复活已清台账；在途请求的结果保持 `result NULL`（`external=1` → 后续 `Unknown`）。
 
@@ -104,39 +134,69 @@
 - `InspectGit` 观察无变化时不递增仓库修订、不发 `GitObserved`，避免已冻结计划无谓失效；
   事件可选字段（`runId`/`worktreeId`）为空时省略而不是写 JSON null。
 
-## 测试
+## #91 的提示顺序演练
+
+对照 #74 合入版 `df0428b`。先补测试得到 `7e8cf4f`，生产逻辑未改。重构版为 `29e8f4e`。
+两个版本共读 `contracts/src/api/files.rs` 43–48、101–107。下表列出提示演练所需片段，行号对应列中的本地提交。核对 #74 接线时另读 `core/src/compose/mod.rs` 1213–1244 和权限适配器，提示排序本身无需进入适配器。
+
+| 任务 | 重构前 7e8cf4f | 重构后 29e8f4e |
+| --- | --- | --- |
+| 预览规则 | `domain.rs` 4807–4821 | `domain/git_plan/preview.rs` 68–78、182–192 |
+| 提示顺序和零派发断言 | `tests.rs` 2578–2611 | `tests/git_preview.rs` 81–114 |
+| 只读核对冻结风险的去向 | `domain.rs` 5241–5249 | `domain/git_plan/submit.rs` 280–288 |
+| 演练实际改动 | `domain.rs` 4819、`tests.rs` 2592 | `domain/git_plan/preview.rs` 189、`tests/git_preview.rs` 95 |
+
+复验时在隔离副本用同一组数据，分支 `design` 和路径 `dir-1` 都已占用。先将断言改为路径优先，运行预览测试，只有顺序断言失败。再把预览中的路径提示从追加改为插入首位，运行材料域测试。两版均通过 35 项，提交返回相同顺序的 `Blocked`，批准、派发和核对各 0 次。演练后恢复两行，交付仍为分支优先。
+
+两次演练各改实现和测试一行，跨域修改为零。复核提交行为时，重构后需多打开一个文件。好处是可以按函数名直接找到提示规则，独立运行预览用例。无需改 `Core` 调用方、`lib.rs`、公共类型、表结构或其他域。没有计量模型用量。
+
+## #91 的位置与版本差异演练
+
+在 `55e6f7e` 上先补测试得到 `2952fb0`，原实现通过 37 项。下表列出两次变更所需的规则、调用位置、断言和实际编辑行。共同入口是 [files 契约](../../../contracts/src/api/files.rs) 84–87 的 InspectLocation 和 68–70 的 BrowseMaterials。行号按各列提交计算。
+
+| 范围 | 拆分前 2952fb0 | 拆分后 1f8a19c |
+| --- | --- | --- |
+| 候选片段及外读前的拒绝点 | `domain.rs` 1182–1198、3222–3244、3304–3314 | [location.rs](domain/location.rs) 30–46、82–104、157–169 |
+| 允许、拒绝、重放次数 | `tests.rs` 4839–4878 | [位置测试](tests/location.rs) 329–368 |
+| 实际编辑 | `domain.rs` 1197、`tests.rs` 4850 | `domain/location.rs` 45、`tests/location.rs` 340 |
+| 差异算法和结果映射 | `domain.rs` 1708–1741、1957–1981 | [browse.rs](domain/browse.rs) 10–43、215–239 |
+| 阈值前、相等和超过 | `tests.rs` 4881–4924 | [浏览测试](tests/browse.rs) 109–152 |
+| 实际编辑 | `domain.rs` 1714、`tests.rs` 4886 | `domain/browse.rs` 16、`tests/browse.rs` 114 |
+
+两版分别用合成数据演练。每个场景先只改预期，单测失败，再改一行实现，单测通过，最后还原两行。
+
+- 临时拒绝完整的 `.private` 路径片段，保留 `.private-copy`。同键查两次，拒绝时主机调用为零，允许时首次返回 Unknown，重放不再调用。无需改真实路径归属、主机端口、位置写入或 Git 逻辑。交付版允许这两个片段。
+- 临时让字符数乘积等于 4,000,000 时提前切换到前后缀估算。首尾改变的两份 2,000 字正文，新增与删除各从 2 变为 2,000。1,999 和 2,001 字结果不变。无需改版本登记、选区、授权或持久化。交付版只在超过阈值时切换。
+- 两项变更拆分前都触及同一对大文件，拆分后各改一对互不重叠的文件。每项仍修改两行。生产 Rust 合计从 5,953 行到 6,089 行，`domain.rs` 从 4,764 行到 105 行。建议后续优先拆分规则和测试能独立验证的职责，保留同一事务内必须一起核对的写入。没有计量 token。
+
+独立复验可以在仓库根目录运行以下命令。
 
 ```sh
-sh core/src/materials/run_tests.sh
+sh core/src/materials/run_tests.sh --lib candidate_segments_before_external_read
+sh core/src/materials/run_tests.sh --lib browse_diff_budget_boundary
+sh core/src/materials/run_tests.sh --lib preview_git_through_core
 ```
 
-脚本核对 `core/src/lib.rs` 干净后备份、临时加入 `pub mod materials;`、运行
-`sh app/cargo.sh test --locked --offline -p records`，并由 trap 在退出/中断时恢复
-原 `lib.rs`。当前模块有 34 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
-与重开持久化、撤权/失权/不可核实/范围/账户切换的在途复核与缓存清除、跨主体与账户
-隔离（含 Browse/Preview 所有者与 Read 在途账户）、先鉴权后读对象/台账、同计划/批准
-换号守卫、跨来源 diff 拒绝、默认拒绝端口、换版选区保留、迟到旧版不覆盖、Git 可选
-降级与原子回滚），覆盖 200+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
+临时将传给 `reconcile` 的原 Run 标识换为 `wrong-run` 时，门面用例准确报告与 `run-u` 不符。演练已还原，原 Run 核对仍走只读端口。
 
-## 留给 #74 的契约/接线缺口
+脚本使用 #74 已注册的模块，不改共享源码。去掉过滤条件可跑整个 `records` 包。契约和主线回归另跑以下命令。
 
-- `InspectLocation`/`ReadMaterial`/`InspectGit` 公共契约缺 `requestId`，现由内部
-  `request_key` 适配；需要 #74 决定是否补字段并统一错误码。
-- `AccessPort`、主体账户/档案身份与来源所有者、`ScopeQuery.actor`、各端口 actor
-  字段是 #70（授权/执行）与 #67（项目）接入项；当前默认拒绝。
+```sh
+node contracts/api.generate.cjs --check
+npm run test:contract
+git work quality --app
+```
+
+## 尚存限制
+
+- `InspectLocation`、`ReadMaterial`、`InspectGit` 仍使用内部 `request_key`，公共契约未增加 `requestId`。
 - `PreviewGit` 的 `create` 对新分支尚无本地 `Branch` 行，`branchId` 暂存调用方
   新分支标识（已有分支存 Branch id）；`fetch/pull/push` 的 `remoteId` 无 remote
   事实表核对；`deleteBranch` 未使用 `targetId`；`remove` 风险聚合未覆盖全部
   README 风险（未合并/忽略文件/活动进程/依赖引用等）；`BrowseMaterials` 契约无
-  观察时间分页字段；以上均待 #74 契约/事实接入补齐。
-- `files_*` 幂等 DDL 未并入 `core/migrations/` 与 `user_version`；`pending_cleanup`
-  当前字段保留但成功路径为空（失败整笔回滚）。
-- `files_repositories.source_id` 当前只绑定首个创建来源；多来源共享仓库需按来源关联
-  表处理（#74）。历史 `files_lookups.source_id=''` 行在 `RevokeSource` 时一并清空，
-  但旧库是否还有其它派生表需 #74 迁移核对。
-- `observe_source_state`/`observe_material_version` 是可信观测入口而非 contract 动作，
-  没有 `requestId` 幂等台账（状态同态/同序号同内容重复已幂等；跨进程去重由调用方或
-  #74 统一接入）。
+  观察时间分页字段。
+- `pending_cleanup` 目前成功路径为空，失败整笔回滚。来源清理包含 `files_lookups.source_id=''` 历史行，其他历史派生表未核实。
+- `observe_source_state` 与 `observe_material_version` 是可信观测入口，依赖状态与序号去重，没有 `requestId` 台账。跨进程并发未验证。
 
 ## #74 集成后状态（2026-12-25 补充）
 

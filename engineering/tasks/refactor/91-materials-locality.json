@@ -1,0 +1,19 @@
+{
+  "branch": "refactor/91-materials-locality",
+  "issue": 91,
+  "status": "ready",
+  "base": "df0428b0a1e6e1d9234852ed494727987e99610e",
+  "owner": "codex-91-materials",
+  "goal": "按职责拆分材料域，保持门面、事务、授权与调用次数",
+  "acceptance": "材料入口按职责定位，无通配导入。公开动作覆盖拒绝、版本、失效引用、无 Git、预览零执行、重复与未知不重发并核实原 Run 标识。对照提示、路径、差异规则演练及契约与全量回归。",
+  "scope": [
+    "core/src/materials/"
+  ],
+  "depends": [
+    "df0428b0a1e6e1d9234852ed494727987e99610e"
+  ],
+  "evidence": "保留 55e6f7e 预览试点与 README 的提示顺序对照。原版 35 项，2952fb0 先核实原 Run、候选片段和版本差异，原实现 37 项。1f8a19c 分离材料、版本、访问、外读台账、位置与 Git 职责，domain.rs 4764 到 105 行，生产 Rust 总量 5953 到 6089 行，最长 455 行。两项规则在前后版本各做一次单测先失败后通过，演练已还原。故意传错 Run 时门面断言准确失败，还原后通过。对照公开再导出 69、公开函数签名 25、生产 SQL 92 种，集合相同。离线 Cargo 1.100.1 执行 sh core/src/materials/run_tests.sh --lib materials:: 37 项通过，preview_git 2 项，candidate_segments_before_external_read、browse_diff_budget_boundary 分别 1 项。覆盖无 Git、拒绝零读取、失效引用、版本变化、预览零执行、重复与未知不重发。node contracts/api.generate.cjs --check、npm run test:contract、git work quality --app（Rust 510、无头交互 33、构建）、git work backend、git work api --peers 8/8、git work test 66+2 通过。复验 #90 8473592 本机目标离线元数据 234 包及依赖归档 229 个。",
+  "risks": "本地合成数据和替身，未做真实 Git 执行、模型调用、跨进程并发、桌面人工体验或远程 CI。未计量 token。预览索引组合检查待原提出方按新 HEAD 复验，独立审查与本人验收待办。",
+  "next": "独立审查绑定最终 HEAD，从 core/src/materials/README.md 的三项演练与测试入口开始，核对授权、外读认领、冻结计划和写回事务。确认原 Run 核对仅一次，未知不重发。推广时优先选择能独立验证的规则，保留同事务内的关联写入。",
+  "rollback": "如需撤回深化，经授权按 1f8a19c 的差异恢复材料 Rust 文件至 2952fb0，保留原 Run 和两项边界回归。55e6f7e 的 Git 预览拆分仍在，无迁移和契约回退。"
+}
