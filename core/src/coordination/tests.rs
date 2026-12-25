@@ -11,6 +11,8 @@ use super::*;
 
 struct FactsState {
     users: HashMap<String, User>,
+    invisible_bots_for: HashMap<String, HashSet<String>>,
+    invisible_proposals_for: HashMap<String, HashSet<String>>,
     allow_create_bot: bool,
     extra_bot_managers: HashSet<(String, String)>,
     denied_bot_manage_users: HashSet<String>,
@@ -92,6 +94,8 @@ impl MockFacts {
         Self {
             s: RefCell::new(FactsState {
                 users,
+                invisible_bots_for: HashMap::new(),
+                invisible_proposals_for: HashMap::new(),
                 allow_create_bot: true,
                 extra_bot_managers: HashSet::new(),
                 denied_bot_manage_users: HashSet::new(),
@@ -99,7 +103,7 @@ impl MockFacts {
                 team_manage_denied: HashSet::new(),
                 part_manage_ok: true,
                 part_denied_containers: HashSet::new(),
-                read_scopes: ["scope-A", "scope-B", "scope-C"]
+                read_scopes: ["scope-A", "scope-B", "scope-C", "P1"]
                     .iter()
                     .map(|s| s.to_string())
                     .collect(),
@@ -304,11 +308,21 @@ impl CoordinationFactsPort for MockFacts {
             .propose_for_pairs
             .contains(&(actor.user_id.clone(), user_id.to_string()))
     }
-    fn object_visible(&self, _actor: &ActorContext, kind: &str, id: &str) -> bool {
-        self.s
-            .borrow()
-            .visible_objects
-            .contains(&(kind.to_string(), id.to_string()))
+    fn object_visible(&self, actor: &ActorContext, kind: &str, id: &str) -> bool {
+        let s = self.s.borrow();
+        match kind {
+            "Bot" => !s
+                .invisible_bots_for
+                .get(&actor.user_id)
+                .is_some_and(|set| set.contains(id)),
+            "CoordinationProposal" => !s
+                .invisible_proposals_for
+                .get(&actor.user_id)
+                .is_some_and(|set| set.contains(id)),
+            _ => s
+                .visible_objects
+                .contains(&(kind.to_string(), id.to_string())),
+        }
     }
     fn in_scope(&self, container_kind: &str, container_id: &str, scope_ref: &str) -> bool {
         container_id == scope_ref
@@ -781,8 +795,11 @@ impl Env {
         Self { db, facts }
     }
 
-    fn domain(&self) -> CoordinationDomain<'_> {
-        CoordinationDomain::new(&self.db, &self.facts).unwrap()
+    fn domain(&self) -> TestDom<'_> {
+        TestDom {
+            inner: CoordinationDomain::new(&self.facts),
+            db: &self.db,
+        }
     }
 
     fn actor(&self) -> ActorContext {
@@ -815,7 +832,7 @@ fn rand_suffix() -> String {
 }
 
 fn add_participation(
-    d: &CoordinationDomain<'_>,
+    d: &TestDom<'_>,
     actor: &ActorContext,
     req_id: &str,
     sk: &str,
@@ -897,8 +914,9 @@ fn actor_disclose() -> ActorContext {
     a
 }
 
-fn memory_draft(expires: &str) -> MemoryDraft {
+fn memory_draft(bot_id: &str, expires: &str) -> MemoryDraft {
     MemoryDraft {
+        bot_id: bot_id.to_string(),
         source_ref: "src-C@v1".to_string(),
         scope_ref: "scope-A".to_string(),
         content_ref: Some("content-ref-1".to_string()),
@@ -909,12 +927,12 @@ fn memory_draft(expires: &str) -> MemoryDraft {
 fn seed_memory_source(env: &Env, bot_id: &str) {
     let mut s = env.facts.s.borrow_mut();
     s.memory_drafts
-        .insert("md-1".into(), memory_draft("2026-12-25T12:00:00Z"));
+        .insert("md-1".into(), memory_draft(bot_id, "2026-12-25T12:00:00Z"));
     s.memory_drafts.insert(
         "md-2".into(),
         MemoryDraft {
             content_ref: Some("content-ref-2".into()),
-            ..memory_draft("2026-12-25T12:00:00Z")
+            ..memory_draft(bot_id, "2026-12-25T12:00:00Z")
         },
     );
     s.sources.insert(
@@ -2098,11 +2116,10 @@ fn t11_bot_memory_crud_expiry_scope_and_source_revocation() {
     assert!(cross_scope.memories.is_empty());
 
     // 到期瞬间失效（now == expiresAt）
-    env.facts
-        .s
-        .borrow_mut()
-        .memory_drafts
-        .insert("md-exp".into(), memory_draft("2026-12-25T10:00:00Z"));
+    env.facts.s.borrow_mut().memory_drafts.insert(
+        "md-exp".into(),
+        memory_draft(&bot.id, "2026-12-25T10:00:00Z"),
+    );
     let e_exp = d
         .change_bot_memory(
             &a,
@@ -3715,7 +3732,7 @@ fn t23_read_views_permission_redaction_and_evidence_trim() {
             )
             .unwrap();
         assert_eq!(r.view, view);
-        assert!(r.allowed.iter().any(|x| x == "SaveBot"));
+        assert_eq!(r.allowed.iter().any(|x| x == "SaveBot"), view == "config");
         match view {
             "participants" => assert!(r.participations.iter().any(|x| x.subject_id == b.id)),
             "config" => assert!(r.bots.iter().any(|x| x.id == b.id) && !r.configs.is_empty()),
@@ -4608,6 +4625,20 @@ fn t29_return_to_origin_success_replay_and_duplicate_reject() {
     let p = d
         .propose_coordination(&a, NOW, &propose_req("rt-p1", "pd-tool", None, 0))
         .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "rt-sel-link".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    d.link_step_run(&a, NOW, &p.proposal.id, &p.steps[0].id, "run-B2", &mut exec)
+        .unwrap();
     let req = return_req("rt-1");
     let r1 = d
         .return_to_origin(&actor_disclose(), NOW, &p.steps[0].id, &req, &mut exec)
@@ -4643,6 +4674,20 @@ fn t30_return_rejects_wrong_target_scope_version_and_disclose_permission() {
     exec.insert_run(make_run("run-B1", "u1", "accepted", None));
     let p = d
         .propose_coordination(&a, NOW, &propose_req("rtb-p1", "pd-tool", None, 0))
+        .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "rtb-sel-link".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    d.link_step_run(&a, NOW, &p.proposal.id, &p.steps[0].id, "run-B2", &mut exec)
         .unwrap();
     let sid = &p.steps[0].id;
 
@@ -4717,6 +4762,27 @@ fn t30_return_rejects_wrong_target_scope_version_and_disclose_permission() {
     let p2 = d2
         .propose_coordination(&a, NOW, &propose_req("rtb2-p", "pd-tool", None, 0))
         .unwrap();
+    d2.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "rtb2-sel-link".into(),
+            proposal_id: p2.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec2.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    d2.link_step_run(
+        &a,
+        NOW,
+        &p2.proposal.id,
+        &p2.steps[0].id,
+        "run-B2",
+        &mut exec2,
+    )
+    .unwrap();
     exec2.return_queue.borrow_mut().push_back(Err(ApiError::new(
         code::AUTHORIZATION_WITHDRAWN,
         "披露许可已撤回",
@@ -4998,14 +5064,30 @@ fn t31_lost_tool_ack_unknown_no_takeover_and_reconcile_only() {
         "同核对标识重放只读本地结果"
     );
 
-    // 撤掉 external_read 后同号重放仍拒绝、零查询且不返回旧缓存结果
+    // N7：本地核对去重命中直接回台账结果，不再进入桥接
+    let port_entries_before_re = exec.port_entries.get();
     let mut revoked_er = full_a.clone();
     revoked_er.permissions.retain(|p| p != "external_read");
-    let e_re_rev = d2
+    let r_local_re = d2
         .reconcile_tool_return(&revoked_er, NOW, &q_ok, &mut exec)
-        .unwrap_err();
-    assert_eq!(e_re_rev.code, code::NOT_PERMITTED);
+        .unwrap();
+    assert!(r_local_re.replayed && !r_local_re.queried);
+    assert_eq!(r_local_re.tool_return.state, "received");
     assert_eq!(exec.reconcile_lookups.get(), 2);
+    assert_eq!(
+        exec.port_entries.get(),
+        port_entries_before_re,
+        "本地台账重放不进自定义桥接"
+    );
+
+    // 本地 read 权限撤掉后重放仍先于台账被拒
+    let mut revoked_read = full_a.clone();
+    revoked_read.permissions.retain(|p| p != "read");
+    let e_no_read = d2
+        .reconcile_tool_return(&revoked_read, NOW, &q_ok, &mut exec)
+        .unwrap_err();
+    assert_eq!(e_no_read.code, code::NOT_PERMITTED);
+    assert_eq!(exec.port_entries.get(), port_entries_before_re);
 
     // 交还已 received 后仍不允许另派分析补送
     assert!(d2
@@ -5033,6 +5115,20 @@ fn t32_reconcile_local_visibility_before_port_and_cache() {
     exec.insert_run(make_run("run-B1", "u1", "accepted", None));
     let p = d
         .propose_coordination(&a, NOW, &propose_req("rvis-p", "pd-tool", None, 0))
+        .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "rvis-sel-link".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    d.link_step_run(&a, NOW, &p.proposal.id, &p.steps[0].id, "run-B2", &mut exec)
         .unwrap();
     let tr = d
         .return_to_origin(
@@ -5556,4 +5652,1624 @@ fn t37_director_role_snapshot_staleness_on_config_change_blocks_link() {
     assert!(d
         .propose_coordination(&a, NOW, &propose_req("dsc-p2", "pd-dsc-newcv", None, 0))
         .is_ok());
+}
+
+/// Test adapter preserving concise call syntax while production
+/// `CoordinationDomain` never stores `&Connection`.
+struct TestDom<'d> {
+    inner: CoordinationDomain<'d>,
+    db: &'d Connection,
+}
+
+impl<'d> TestDom<'d> {
+    fn set_page_size(&mut self, n: usize) {
+        self.inner.set_page_size(n);
+    }
+    fn set_page_ttl_ms(&mut self, ms: i64) {
+        self.inner.set_page_ttl_ms(ms);
+    }
+    fn events(&self) -> CoordResult<Vec<StoredCoordinationEvent>> {
+        self.inner.events(self.db)
+    }
+    fn cached_memory_count(&self, bot_id: Option<&str>) -> CoordResult<i64> {
+        self.inner.cached_memory_count(self.db, bot_id)
+    }
+    fn save_bot(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SaveBot,
+    ) -> CoordResult<BotSaveResult> {
+        self.inner.save_bot(self.db, actor, now, req)
+    }
+    fn save_team(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SaveTeam,
+    ) -> CoordResult<SaveTeamResult> {
+        self.inner.save_team(self.db, actor, now, req)
+    }
+    fn change_bot_state(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ChangeBotState,
+    ) -> CoordResult<ChangeBotStateResult> {
+        self.inner.change_bot_state(self.db, actor, now, req)
+    }
+    fn set_participation(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SetParticipation,
+    ) -> CoordResult<SetParticipationResult> {
+        self.inner.set_participation(self.db, actor, now, req)
+    }
+    fn project_participation_projection(
+        &self,
+        actor: &ActorContext,
+        project_id: &str,
+    ) -> CoordResult<Vec<Participation>> {
+        self.inner
+            .project_participation_projection(self.db, actor, project_id)
+    }
+    fn preview_bot_impact(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        bot_id: &str,
+    ) -> CoordResult<BotImpactView> {
+        self.inner.preview_bot_impact(self.db, actor, now, bot_id)
+    }
+    fn preview_container_cleanup(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        ck: &str,
+        cid: &str,
+    ) -> CoordResult<ContainerImpactView> {
+        self.inner
+            .preview_container_cleanup(self.db, actor, now, ck, cid)
+    }
+    fn cleanup_deleted_container(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        ck: &str,
+        cid: &str,
+        impact_ref: &str,
+    ) -> CoordResult<usize> {
+        self.inner
+            .cleanup_deleted_container(self.db, actor, now, ck, cid, impact_ref)
+    }
+    fn change_bot_memory(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ChangeBotMemory,
+    ) -> CoordResult<ChangeBotMemoryResult> {
+        self.inner.change_bot_memory(self.db, actor, now, req)
+    }
+    fn invalidate_source(&self, now: &str, source_ref: &str) -> CoordResult<usize> {
+        self.inner.invalidate_source(self.db, now, source_ref)
+    }
+    fn populate_memory_cache(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        bot_id: &str,
+    ) -> CoordResult<usize> {
+        self.inner
+            .populate_memory_cache(self.db, actor, now, bot_id)
+    }
+    fn set_director(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SetDirector,
+    ) -> CoordResult<SetDirectorResult> {
+        self.inner.set_director(self.db, actor, now, req)
+    }
+    fn propose_coordination(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ProposeCoordination,
+    ) -> CoordResult<ProposeCoordinationResult> {
+        self.inner.propose_coordination(self.db, actor, now, req)
+    }
+    fn select_coordination(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SelectCoordination,
+    ) -> CoordResult<SelectCoordinationResult> {
+        self.inner.select_coordination(self.db, actor, now, req)
+    }
+    fn set_invitation(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &SetInvitation,
+    ) -> CoordResult<SetInvitationResult> {
+        self.inner.set_invitation(self.db, actor, now, req)
+    }
+    fn record_invitation_prompt(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        proposal_id: &str,
+    ) -> CoordResult<DirectorInvitation> {
+        self.inner
+            .record_invitation_prompt(self.db, actor, now, proposal_id)
+    }
+    fn read_coordination(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ReadCoordination,
+    ) -> CoordResult<ReadCoordinationResult> {
+        self.inner.read_coordination(self.db, actor, now, req)
+    }
+    fn link_step_run(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        proposal_id: &str,
+        step_id: &str,
+        child_run_id: &str,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<StepRunLinkView> {
+        self.inner.link_step_run(
+            self.db,
+            actor,
+            now,
+            proposal_id,
+            step_id,
+            child_run_id,
+            exec,
+        )
+    }
+    fn return_to_origin(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        step_id: &str,
+        req: &ReturnToolResult,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<StepReturnView> {
+        self.inner
+            .return_to_origin(self.db, actor, now, step_id, req, exec)
+    }
+    fn reconcile_tool_return(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ReconcileToolReturn,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ReconcileReturnView> {
+        self.inner
+            .reconcile_tool_return(self.db, actor, now, req, exec)
+    }
+    fn evaluate_followup(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        source_step_id: &str,
+        delivery_id: &str,
+        version: &str,
+        trigger_kind: &str,
+        trigger_ref: &str,
+        exec: &dyn ExecutionCoordinationPort,
+    ) -> CoordResult<FollowupAssessment> {
+        self.inner.evaluate_followup(
+            self.db,
+            actor,
+            now,
+            source_step_id,
+            delivery_id,
+            version,
+            trigger_kind,
+            trigger_ref,
+            exec,
+        )
+    }
+    fn propose_followup_analysis(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ProposeCoordination,
+        trigger_kind: &str,
+        trigger_ref: &str,
+        delivery_id: &str,
+        version: &str,
+        source_step_id: &str,
+        exec: &dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ProposeCoordinationResult> {
+        self.inner.propose_followup_analysis(
+            self.db,
+            actor,
+            now,
+            req,
+            trigger_kind,
+            trigger_ref,
+            delivery_id,
+            version,
+            source_step_id,
+            exec,
+        )
+    }
+}
+
+fn link_tool_child(
+    d: &TestDom<'_>,
+    actor: &ActorContext,
+    exec: &mut MockExec<'_>,
+    proposal_id: &str,
+    step_id: &str,
+    child_run_id: &str,
+) {
+    d.select_coordination(
+        actor,
+        NOW,
+        &SelectCoordination {
+            request_id: format!("sel-link-{child_run_id}"),
+            proposal_id: proposal_id.to_string(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run(child_run_id, "u1", "succeeded", Some("run-B1")));
+    d.link_step_run(actor, NOW, proposal_id, step_id, child_run_id, exec)
+        .unwrap();
+}
+
+#[test]
+fn t38_f1_config_view_hides_invisible_bots_and_history_identically_to_missing() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let b = create_bot(&env, &a, "u1 的私有复核 Bot", "cfg-v1").bot;
+    let b = d
+        .save_bot(
+            &a,
+            NOW,
+            &SaveBot {
+                request_id: "f1-b-v2".into(),
+                bot_id: Some(b.id.clone()),
+                expected_revision: b.revision,
+                name: b.name.clone(),
+                config_ref: "cfg-v2".into(),
+            },
+        )
+        .unwrap()
+        .bot;
+
+    let u2 = ActorContext::user("u2");
+    env.facts
+        .s
+        .borrow_mut()
+        .invisible_bots_for
+        .entry("u2".into())
+        .or_default()
+        .insert(b.id.clone());
+
+    // 无 targetRef：列表与配置正文均不包含不可见 Bot
+    let list_u2 = d
+        .read_coordination(
+            &u2,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-B".into(),
+                view: "config".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert!(list_u2.bots.iter().all(|x| x.id != b.id));
+    assert!(list_u2.configs.iter().all(|c| c.bot_id != b.id));
+
+    // 带 targetRef：与不存在 Bot 返回完全同形（code 与 reason 都一致）
+    let e_target = d
+        .read_coordination(
+            &u2,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-B".into(),
+                view: "config".into(),
+                target_ref: Some(b.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap_err();
+    let e_missing = d
+        .read_coordination(
+            &u2,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-B".into(),
+                view: "config".into(),
+                target_ref: Some("bot-does-not-exist".into()),
+                page_ref: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(e_target.code, code::NOT_PERMITTED);
+    assert_eq!(e_target, e_missing);
+
+    // owner 正常读全部历史；撤掉可见性后历史版本同样不可读
+    let own_hist = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: Some(b.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(own_hist.configs.len(), 2);
+
+    env.facts
+        .s
+        .borrow_mut()
+        .invisible_bots_for
+        .entry("u1".into())
+        .or_default()
+        .insert(b.id.clone());
+    let e_rev = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: Some(b.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(e_rev, e_missing);
+}
+
+#[test]
+fn t39_n8_deleted_bot_metadata_redacted_to_opaque_provenance_only() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let b = create_bot(&env, &a, "秘密显示名XYZ", "cfg-v1").bot;
+    d.change_bot_state(
+        &a,
+        NOW,
+        &ChangeBotState {
+            request_id: "n8-dis".into(),
+            bot_id: b.id.clone(),
+            expected_revision: 1,
+            state: BOT_DISABLED.into(),
+            impact_ref: None,
+        },
+    )
+    .unwrap();
+    let imp = d.preview_bot_impact(&a, NOW, &b.id).unwrap();
+    d.change_bot_state(
+        &a,
+        NOW,
+        &ChangeBotState {
+            request_id: "n8-del".into(),
+            bot_id: b.id.clone(),
+            expected_revision: 2,
+            state: BOT_DELETED.into(),
+            impact_ref: Some(imp.impact_ref),
+        },
+    )
+    .unwrap();
+    let r = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: Some(b.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(r.bots.len(), 1);
+    assert_eq!(r.bots[0].id, b.id);
+    assert_eq!(r.bots[0].state, BOT_DELETED);
+    assert_eq!(r.bots[0].name, "", "删除 Bot 显示名不返回");
+    assert_eq!(r.bots[0].owner_id, "", "删除 Bot owner 元数据不返回");
+    assert!(r.configs.is_empty());
+    assert!(!serde_json::to_string(&r).unwrap().contains("秘密显示名XYZ"));
+}
+
+#[test]
+fn t40_f2_return_requires_linked_review_run_origin_run_and_tool_channel() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = actor_disclose();
+
+    // 1. 绑定 T2 却交 T3：即使 returnScope 允许 T3，也在本地拦截且桥接 0 调用
+    let p1 = d
+        .propose_coordination(&a, NOW, &propose_req("f2-p1", "pd-tool", None, 0))
+        .unwrap();
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    link_tool_child(
+        &d,
+        &a,
+        &mut exec,
+        &p1.proposal.id,
+        &p1.steps[0].id,
+        "run-B2",
+    );
+    exec.insert_run(make_run("run-T3", "u1", "succeeded", Some("run-B1")));
+    env.facts.s.borrow_mut().allowed_returns.push((
+        "rs-b1".into(),
+        "run-B1".into(),
+        "call-1".into(),
+        "run-T3".into(),
+        "deliv-1".into(),
+        "C".into(),
+    ));
+    let mut req_t3 = return_req("f2-req-t3");
+    req_t3.review_run_id = "run-T3".into();
+    let e_t3 = d
+        .return_to_origin(&a, NOW, &p1.steps[0].id, &req_t3, &mut exec)
+        .unwrap_err();
+    assert_eq!(e_t3.code, code::TARGET_MISMATCH);
+    assert_eq!(exec.port_entries.get(), 0);
+    assert_eq!(exec.external_sends.get(), 0);
+
+    // 未预 link 直接交 T2 也拒绝（本提议换一条未 link 的新步骤不可用 -> 用新提议未 link 测）
+    let p_unlinked = d
+        .propose_coordination(&a, NOW, &propose_req("f2-p-unl", "pd-tool", None, 0))
+        .unwrap();
+    assert_eq!(
+        d.return_to_origin(
+            &a,
+            NOW,
+            &p_unlinked.steps[0].id,
+            &return_req("f2-unl"),
+            &mut exec
+        )
+        .unwrap_err()
+        .code,
+        code::TARGET_MISMATCH
+    );
+    assert_eq!(exec.port_entries.get(), 0);
+
+    // 2. origin_kind=local 即使绑定 Run 也不走原通道交还
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-local-rt".into(),
+        ProposalDraft {
+            origin_kind: "local".into(),
+            origin_ref: "user-act-1".into(),
+            ..base_tool_draft()
+        },
+    );
+    let pl = d
+        .propose_coordination(&a, NOW, &propose_req("f2-pl", "pd-local-rt", None, 0))
+        .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "f2-pl-sel".into(),
+            proposal_id: pl.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run("run-L1", "u1", "succeeded", None));
+    d.link_step_run(
+        &a,
+        NOW,
+        &pl.proposal.id,
+        &pl.steps[0].id,
+        "run-L1",
+        &mut exec,
+    )
+    .unwrap();
+    let mut req_l = return_req("f2-local");
+    req_l.review_run_id = "run-L1".into();
+    assert_eq!(
+        d.return_to_origin(&a, NOW, &pl.steps[0].id, &req_l, &mut exec)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert_eq!(exec.port_entries.get(), 0);
+
+    // 3. tool 提议但 origin_run 映射缺失 -> 拒绝且桥接 0 调用
+    env.facts.s.borrow_mut().origin_runs.remove("tool-call-B1");
+    assert_eq!(
+        d.return_to_origin(
+            &a,
+            NOW,
+            &p1.steps[0].id,
+            &return_req("f2-no-orig"),
+            &mut exec
+        )
+        .unwrap_err()
+        .code,
+        code::TARGET_MISMATCH
+    );
+    assert_eq!(exec.port_entries.get(), 0);
+}
+
+#[test]
+fn t41_f3_followup_fail_closed_when_origin_run_bridge_returns_none() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-fu-f3".into(),
+        ProposalDraft {
+            origin_kind: "local".into(),
+            origin_ref: "user-act-1".into(),
+            ..base_tool_draft()
+        },
+    );
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("f3-p", "pd-tool", None, 0))
+        .unwrap();
+    let exec = MockExec::new(&env.db);
+    // origin_run_id 指向 run-B1，但桥接读不到（run 表为空 -> None）
+    let before_count = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+
+    let assess = d
+        .evaluate_followup(
+            &a,
+            NOW,
+            &p.steps[0].id,
+            "deliv-1",
+            "C",
+            "user",
+            "user-act-1",
+            &exec,
+        )
+        .unwrap();
+    assert!(
+        !assess.allowed
+            && assess.unknown_blocked
+            && !assess.takeover_allowed
+            && !assess.needs_new_run
+    );
+    let e = d
+        .propose_followup_analysis(
+            &a,
+            NOW,
+            &propose_req("f3-try", "pd-fu-f3", None, 0),
+            "user",
+            "user-act-1",
+            "deliv-1",
+            "C",
+            &p.steps[0].id,
+            &exec,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::OUTCOME_UNCERTAIN);
+
+    // 对照：读到原 Run 且为 accepted 时仍按等待态阻止（非 None 规则分支）
+    let exec2 = MockExec::new(&env.db);
+    exec2.insert_run(make_run("run-B1", "u1", "accepted", None));
+    let a2 = d
+        .evaluate_followup(
+            &a,
+            NOW,
+            &p.steps[0].id,
+            "deliv-1",
+            "C",
+            "user",
+            "user-act-1",
+            &exec2,
+        )
+        .unwrap();
+    assert!(!a2.allowed && !a2.unknown_blocked);
+
+    // 读到原 Run 已终结才允许提议
+    exec2.runs.borrow_mut().get_mut("run-B1").unwrap().state = "succeeded".into();
+    let a3 = d
+        .evaluate_followup(
+            &a,
+            NOW,
+            &p.steps[0].id,
+            "deliv-1",
+            "C",
+            "user",
+            "user-act-1",
+            &exec2,
+        )
+        .unwrap();
+    assert!(a3.allowed && a3.needs_new_run);
+    let after_count = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+    assert_eq!(before_count, after_count, "F3 拒绝时未新增任何提议");
+}
+
+#[test]
+fn t42_f4_return_replay_after_reconcile_uses_current_received_state() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = actor_disclose();
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("f4-p", "pd-tool", None, 0))
+        .unwrap();
+    link_tool_child(&d, &a, &mut exec, &p.proposal.id, &p.steps[0].id, "run-B2");
+
+    let req = return_req("f4-ret-req");
+    let r1 = d
+        .return_to_origin(&a, NOW, &p.steps[0].id, &req, &mut exec)
+        .unwrap();
+    assert_eq!(r1.tool_return.state, "unknown");
+    assert_eq!(r1.tool_return.revision, 1);
+
+    exec.reconcile_proofs
+        .borrow_mut()
+        .push_back(Some(ToolReturn {
+            state: "received".into(),
+            ..r1.tool_return.clone()
+        }));
+    let rec = d
+        .reconcile_tool_return(
+            &a,
+            NOW,
+            &ReconcileToolReturn {
+                request_id: "f4-q1".into(),
+                return_id: r1.tool_return.id.clone(),
+                expected_revision: 1,
+            },
+            &mut exec,
+        )
+        .unwrap();
+    assert_eq!(rec.tool_return.state, "received");
+    assert_eq!(rec.tool_return.revision, 2);
+
+    let port_before = exec.port_entries.get();
+    let replay = d
+        .return_to_origin(&a, "2026-12-25T10:10:00Z", &p.steps[0].id, &req, &mut exec)
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.tool_return.state, "received", "不得回退为旧 unknown");
+    assert_eq!(replay.tool_return.revision, 2);
+    assert_eq!(replay.tool_return.id, r1.tool_return.id);
+    assert_eq!(exec.port_entries.get(), port_before, "重放零端口调用");
+    assert_eq!(exec.external_sends.get(), 1);
+}
+
+#[test]
+fn t43_f5_bot_delete_rejects_inflight_runs_until_finished_and_repreview() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let b = create_bot(&env, &a, "在途 Bot", "cfg-v1").bot;
+    d.change_bot_state(
+        &a,
+        NOW,
+        &ChangeBotState {
+            request_id: "f5-dis".into(),
+            bot_id: b.id.clone(),
+            expected_revision: 1,
+            state: BOT_DISABLED.into(),
+            impact_ref: None,
+        },
+    )
+    .unwrap();
+    env.facts
+        .s
+        .borrow_mut()
+        .inflight_runs
+        .insert(b.id.clone(), vec!["run-still-inflight-1".to_string()]);
+    let pv = d.preview_bot_impact(&a, NOW, &b.id).unwrap();
+    assert!(!pv.can_delete);
+    assert_eq!(pv.inflight_runs, vec!["run-still-inflight-1".to_string()]);
+    let e = d
+        .change_bot_state(
+            &a,
+            NOW,
+            &ChangeBotState {
+                request_id: "f5-del-try".into(),
+                bot_id: b.id.clone(),
+                expected_revision: pv.bot_revision,
+                state: BOT_DELETED.into(),
+                impact_ref: Some(pv.impact_ref.clone()),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::WRITE_LOCK_HELD);
+    assert_eq!(
+        d.preview_bot_impact(&a, NOW, &b.id).unwrap().state,
+        BOT_DISABLED
+    );
+
+    // 在途结束后重新预览方可删除
+    env.facts
+        .s
+        .borrow_mut()
+        .inflight_runs
+        .insert(b.id.clone(), vec![]);
+    assert_eq!(
+        d.change_bot_state(
+            &a,
+            NOW,
+            &ChangeBotState {
+                request_id: "f5-del-old-imp".into(),
+                bot_id: b.id.clone(),
+                expected_revision: pv.bot_revision,
+                state: BOT_DELETED.into(),
+                impact_ref: Some(pv.impact_ref.clone()),
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::REVISION_MISMATCH
+    );
+    let pv2 = d.preview_bot_impact(&a, NOW, &b.id).unwrap();
+    assert!(pv2.can_delete);
+    let done = d
+        .change_bot_state(
+            &a,
+            NOW,
+            &ChangeBotState {
+                request_id: "f5-del-ok".into(),
+                bot_id: b.id.clone(),
+                expected_revision: pv2.bot_revision,
+                state: BOT_DELETED.into(),
+                impact_ref: Some(pv2.impact_ref),
+            },
+        )
+        .unwrap();
+    assert_eq!(done.bot.state, BOT_DELETED);
+}
+
+#[test]
+fn t44_f7_memory_draft_bound_to_bot_id_rejects_cross_bot_and_blank_binding() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let b1 = create_bot(&env, &a, "Bot M1", "cfg-v1").bot;
+    let b2 = create_bot(&env, &a, "Bot M2", "cfg-v1").bot;
+    seed_memory_source(&env, &b2.id);
+    env.facts.s.borrow_mut().sources.insert(
+        ("src-C@v1".into(), "scope-A".into()),
+        SourceAccess {
+            readable: true,
+            versioned: true,
+            revoked: false,
+        },
+    );
+
+    // 为 b1 签发的草稿用于 b2 -> 拒绝且不写库
+    env.facts.s.borrow_mut().memory_drafts.insert(
+        "md-for-b1".into(),
+        MemoryDraft {
+            bot_id: b1.id.clone(),
+            ..memory_draft(&b1.id, "2026-12-25T12:00:00Z")
+        },
+    );
+    let e_cross = d
+        .change_bot_memory(
+            &a,
+            NOW,
+            &ChangeBotMemory {
+                request_id: "f7-cross".into(),
+                bot_id: b2.id.clone(),
+                memory_id: None,
+                expected_revision: 0,
+                operation: "save".into(),
+                draft_ref: Some("md-for-b1".into()),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(e_cross.code, code::TARGET_MISMATCH);
+    assert!(d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "memory".into(),
+                target_ref: Some(b2.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .memories
+        .is_empty());
+
+    // bot_id 空绑定同样拒绝
+    env.facts.s.borrow_mut().memory_drafts.insert(
+        "md-blank-bot".into(),
+        memory_draft("", "2026-12-25T12:00:00Z"),
+    );
+    assert_eq!(
+        d.change_bot_memory(
+            &a,
+            NOW,
+            &ChangeBotMemory {
+                request_id: "f7-blank".into(),
+                bot_id: b2.id.clone(),
+                memory_id: None,
+                expected_revision: 0,
+                operation: "save".into(),
+                draft_ref: Some("md-blank-bot".into()),
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::TARGET_MISMATCH
+    );
+
+    // 正向对照：b2 自身绑定草稿成功；b2 已存记忆也不能用 b1 草稿 correct
+    let own = d
+        .change_bot_memory(
+            &a,
+            NOW,
+            &ChangeBotMemory {
+                request_id: "f7-own".into(),
+                bot_id: b2.id.clone(),
+                memory_id: None,
+                expected_revision: 0,
+                operation: "save".into(),
+                draft_ref: Some("md-1".into()),
+            },
+        )
+        .unwrap()
+        .memory;
+    assert_eq!(own.bot_id, b2.id);
+    assert_eq!(
+        d.change_bot_memory(
+            &a,
+            NOW,
+            &ChangeBotMemory {
+                request_id: "f7-corr-cross".into(),
+                bot_id: b2.id.clone(),
+                memory_id: Some(own.id.clone()),
+                expected_revision: own.revision,
+                operation: "correct".into(),
+                draft_ref: Some("md-for-b1".into()),
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::TARGET_MISMATCH
+    );
+}
+
+#[test]
+fn t45_n7_reconcile_local_ledger_replay_never_enters_bridge() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = actor_disclose();
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("n7-p", "pd-tool", None, 0))
+        .unwrap();
+    link_tool_child(&d, &a, &mut exec, &p.proposal.id, &p.steps[0].id, "run-B2");
+    let tr = d
+        .return_to_origin(&a, NOW, &p.steps[0].id, &return_req("n7-ret"), &mut exec)
+        .unwrap()
+        .tool_return;
+
+    let q = ReconcileToolReturn {
+        request_id: "n7-q".into(),
+        return_id: tr.id.clone(),
+        expected_revision: tr.revision,
+    };
+    let r1 = d.reconcile_tool_return(&a, NOW, &q, &mut exec).unwrap();
+    assert!(!r1.replayed && r1.queried);
+    assert_eq!(exec.reconcile_lookups.get(), 1);
+    let entries_after_first = exec.port_entries.get();
+
+    let r2 = d.reconcile_tool_return(&a, NOW, &q, &mut exec).unwrap();
+    assert!(r2.replayed && !r2.queried);
+    assert_eq!(r2.tool_return.revision, r1.tool_return.revision);
+    assert_eq!(exec.reconcile_lookups.get(), 1);
+    assert_eq!(
+        exec.port_entries.get(),
+        entries_after_first,
+        "重放完全不再进入桥接"
+    );
+}
+
+#[test]
+fn t46_m5_cross_step_same_run_and_call_tuple_cannot_return_twice() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = actor_disclose();
+    let s0 = base_tool_draft().steps[0].clone();
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-two-steps".into(),
+        ProposalDraft {
+            steps: vec![
+                StepDraft {
+                    key: "s1".into(),
+                    ..s0.clone()
+                },
+                StepDraft {
+                    key: "s2".into(),
+                    ..s0.clone()
+                },
+            ],
+            ..base_tool_draft()
+        },
+    );
+    env.facts.s.borrow_mut().allowed_returns.push((
+        "rs-b1".into(),
+        "run-B1".into(),
+        "call-1".into(),
+        "run-B2b".into(),
+        "deliv-1".into(),
+        "C".into(),
+    ));
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("m5-p", "pd-two-steps", None, 0))
+        .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "m5-sel".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    exec.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    exec.insert_run(make_run("run-B2b", "u1", "succeeded", Some("run-B1")));
+    d.link_step_run(&a, NOW, &p.proposal.id, &p.steps[0].id, "run-B2", &mut exec)
+        .unwrap();
+    d.link_step_run(
+        &a,
+        NOW,
+        &p.proposal.id,
+        &p.steps[1].id,
+        "run-B2b",
+        &mut exec,
+    )
+    .unwrap();
+
+    let r1 = d
+        .return_to_origin(&a, NOW, &p.steps[0].id, &return_req("m5-ret-1"), &mut exec)
+        .unwrap();
+    assert!(matches!(
+        r1.tool_return.state.as_str(),
+        "unknown" | "received"
+    ));
+    assert_eq!(exec.external_sends.get(), 1);
+    let port_after_1 = exec.port_entries.get();
+
+    // 不同步骤 + 新 requestId + 相同 (runId, callId)，但 reviewRunId 是该步骤已绑定的另一个 Run
+    let mut req2 = return_req("m5-ret-2-new-key");
+    req2.review_run_id = "run-B2b".into();
+    let e2 = d
+        .return_to_origin(&a, NOW, &p.steps[1].id, &req2, &mut exec)
+        .unwrap_err();
+    assert_eq!(
+        e2.code,
+        code::REQUEST_MISMATCH,
+        "全局 (runId, callId) 去重拦截跨步骤重复交还"
+    );
+    assert_eq!(exec.port_entries.get(), port_after_1, "桥接零调用");
+    assert_eq!(exec.external_sends.get(), 1);
+}
+
+#[test]
+fn t47_m6_deleted_bot_cannot_change_state_to_disabled_directly() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let b = create_bot(&env, &a, "终态 Bot", "cfg-v1").bot;
+    d.change_bot_state(
+        &a,
+        NOW,
+        &ChangeBotState {
+            request_id: "m6-dis".into(),
+            bot_id: b.id.clone(),
+            expected_revision: 1,
+            state: BOT_DISABLED.into(),
+            impact_ref: None,
+        },
+    )
+    .unwrap();
+    let imp = d.preview_bot_impact(&a, NOW, &b.id).unwrap();
+    let del = d
+        .change_bot_state(
+            &a,
+            NOW,
+            &ChangeBotState {
+                request_id: "m6-del".into(),
+                bot_id: b.id.clone(),
+                expected_revision: 2,
+                state: BOT_DELETED.into(),
+                impact_ref: Some(imp.impact_ref),
+            },
+        )
+        .unwrap()
+        .bot;
+    assert_eq!(del.state, BOT_DELETED);
+
+    let ev_before = d.events().unwrap().len();
+    let e = d
+        .change_bot_state(
+            &a,
+            NOW,
+            &ChangeBotState {
+                request_id: "m6-to-disabled".into(),
+                bot_id: b.id.clone(),
+                expected_revision: del.revision,
+                state: BOT_DISABLED.into(),
+                impact_ref: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID);
+    assert_eq!(d.events().unwrap().len(), ev_before);
+    assert_eq!(
+        d.preview_bot_impact(&a, NOW, &b.id).unwrap().state,
+        BOT_DELETED,
+        "删除态绝不变成 disabled"
+    );
+}
+
+#[test]
+fn t48_m9_bot_actor_cannot_use_user_followup_trigger() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "succeeded", None));
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-m9-user".into(),
+        ProposalDraft {
+            origin_kind: "local".into(),
+            origin_ref: "user-act-1".into(),
+            ..base_tool_draft()
+        },
+    );
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("m9-p", "pd-tool", None, 0))
+        .unwrap();
+
+    let mut bot_actor = a.clone();
+    bot_actor.actor_kind = "bot".into();
+    bot_actor.permissions = vec!["read".into(), "write".into()];
+    let before = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+
+    let assess = d
+        .evaluate_followup(
+            &bot_actor,
+            NOW,
+            &p.steps[0].id,
+            "deliv-1",
+            "C",
+            "user",
+            "user-act-1",
+            &exec,
+        )
+        .unwrap();
+    assert!(!assess.allowed, "非人类 actor 不能使用 user 触发接续");
+    let e = d
+        .propose_followup_analysis(
+            &bot_actor,
+            NOW,
+            &propose_req("m9-bot-fu", "pd-m9-user", None, 0),
+            "user",
+            "user-act-1",
+            "deliv-1",
+            "C",
+            &p.steps[0].id,
+            &exec,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::NOT_PERMITTED);
+
+    let after = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn t49_n1_proposal_object_visibility_and_step_input_refs_trimmed_in_view() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    env.facts.s.borrow_mut().inputs.insert(
+        "ref-C2@v1".into(),
+        InputRefFact {
+            version: "C".into(),
+            readable: true,
+            revoked: false,
+        },
+    );
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-2inputs".into(),
+        ProposalDraft {
+            steps: vec![StepDraft {
+                input_refs: vec!["ref-C@v1".into(), "ref-C2@v1".into()],
+                ..base_tool_draft().steps[0].clone()
+            }],
+            ..base_tool_draft()
+        },
+    );
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("n1-p", "pd-2inputs", None, 0))
+        .unwrap();
+    let step_id = p.steps[0].id.clone();
+    assert_eq!(p.steps[0].input_refs.len(), 2);
+
+    // input_ref 撤读 -> 视图裁剪 input_refs 并给 gap，库内原记录不改
+    env.facts
+        .s
+        .borrow_mut()
+        .inputs
+        .get_mut("ref-C2@v1")
+        .unwrap()
+        .readable = false;
+    let r = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: Some(p.proposal.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(r.steps[0].input_refs, vec!["ref-C@v1".to_string()]);
+    assert!(r.gaps.contains(&"input-refs-trimmed".to_string()));
+    assert_eq!(
+        super::store::step(&env.db, &step_id)
+            .unwrap()
+            .unwrap()
+            .step
+            .input_refs
+            .len(),
+        2
+    );
+
+    // 提议对象可见性关闭（User 可见与 scope 可读仍真）-> proposals 视图不再返回该提议
+    env.facts
+        .s
+        .borrow_mut()
+        .invisible_proposals_for
+        .entry("u1".into())
+        .or_default()
+        .insert(p.proposal.id.clone());
+    assert!(env.facts.object_visible(&a, "User", "u1"));
+    assert!(env.facts.can_read_scope(&a, "scope-A"));
+    let r_hidden = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: Some(p.proposal.id.clone()),
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert!(r_hidden.proposals.is_empty());
+}
+
+#[test]
+fn t50_n2_project_participation_projection_requires_can_read_scope() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    add_participation(&d, &a, "n2-p1", "User", "u2", "Project", "P1", 7, true, 0).unwrap();
+    assert_eq!(
+        d.project_participation_projection(&a, "P1").unwrap().len(),
+        1
+    );
+
+    // in_scope("Project", "P1", "P1") 在 mock 中为真，但 can_read_scope 撤销后必须拒绝
+    assert!(env.facts.in_scope("Project", "P1", "P1"));
+    env.facts.s.borrow_mut().read_scopes.remove("P1");
+    assert_eq!(
+        d.project_participation_projection(&a, "P1")
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+}
+
+#[test]
+fn t51_n4_initial_vacant_director_to_vacant_writes_no_row_and_no_event() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    let ev_before = d.events().unwrap().len();
+    let req = set_director_req("n4-init", "u1", "scope-A", 0, None, None);
+    let r1 = d.set_director(&a, NOW, &req).unwrap();
+    assert_eq!(r1.director.revision, 0);
+    assert!(r1.director.bot_id.is_none() && r1.director.expires_at.is_none());
+    assert!(r1.affected_proposals.is_empty());
+    assert_eq!(
+        d.events().unwrap().len(),
+        ev_before,
+        "空缺→空缺不发 DirectorChanged"
+    );
+    let dir_view = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "director".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    assert!(dir_view.directors.is_empty(), "空缺→空缺不落 director 行");
+
+    let r2 = d.set_director(&a, "2026-12-25T10:02:00Z", &req).unwrap();
+    assert!(r2.replayed && r2.director.revision == 0);
+    let r3 = d
+        .set_director(
+            &a,
+            NOW,
+            &set_director_req("n4-init-2", "u1", "scope-A", 0, None, None),
+        )
+        .unwrap();
+    assert_eq!(r3.director.revision, 0);
+
+    // 之后正常任命仍从 revision 1 建席位
+    let b = create_bot(&env, &a, "后任命 Bot", "cfg-v1").bot;
+    let seat = d
+        .set_director(
+            &a,
+            NOW,
+            &set_director_req(
+                "n4-appt",
+                "u1",
+                "scope-A",
+                0,
+                Some(&b.id),
+                Some("2026-12-25T12:00:00Z"),
+            ),
+        )
+        .unwrap()
+        .director;
+    assert_eq!(seat.revision, 1);
+}
+
+#[test]
+fn t52_n5_cursor_is_server_side_random_token_and_cannot_forge_expiry_or_fields() {
+    let env = Env::new();
+    let mut d = env.domain();
+    d.set_page_size(1);
+    let a = env.actor();
+    create_bot(&env, &a, "游标 Bot 1", "cfg-v1");
+    create_bot(&env, &a, "游标 Bot 2", "cfg-v1");
+
+    let p1 = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap();
+    let token = p1.next_page_ref.clone().unwrap();
+    assert!(
+        token.starts_with("pc1-") && token.len() == 36,
+        "随机 token 而非客户端可编码 JSON: {token}"
+    );
+
+    // 改 token 任意字符 -> 查无此游标 -> revision_mismatch 重读
+    let mut forged = token.clone();
+    let last = forged.pop().unwrap();
+    forged.push(if last == 'a' { 'b' } else { 'a' });
+    assert_eq!(
+        d.read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: None,
+                page_ref: Some(forged),
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::REVISION_MISMATCH
+    );
+
+    // 即使绕过 token 猜中/伪造一行过期游标，服务端 expires_ms 与 scope 条件仍强制核对
+    env.db.execute(
+        "INSERT INTO coordination_page_cursor(token,view,scope_ref,target_ref,watermark_seq,last_ms,last_key,expires_ms) VALUES('pc1-forged-expired','config','scope-A',NULL,999,999,'x',0)",
+        [],
+    ).unwrap();
+    assert_eq!(
+        d.read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: None,
+                page_ref: Some("pc1-forged-expired".into()),
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::REVISION_MISMATCH
+    );
+
+    // 原合法 token 正常翻页
+    let p2 = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "config".into(),
+                target_ref: None,
+                page_ref: Some(token),
+            },
+        )
+        .unwrap();
+    assert_eq!(p2.bots.len(), 1);
+}
+
+/// Pure safe Rust bridge proof: a bridge holding `&mut FakeCore` mutates the
+/// SAME `Connection` in its own transactions between `precheck` and `commit`.
+/// `CoordinationDomain` stores no connection reference and precheck returns an
+/// owned plan, so no `&core.db` borrow overlaps `&mut core` (pure safe Rust).
+struct CoreLike {
+    db: Connection,
+    sends: usize,
+    runs: HashMap<String, Run>,
+}
+
+struct CoreLikeBridge<'a> {
+    core: &'a mut CoreLike,
+}
+
+impl ExecutionCoordinationPort for CoreLikeBridge<'_> {
+    fn run(&self, run_id: &str) -> Option<Run> {
+        self.core.runs.get(run_id).cloned()
+    }
+
+    fn link_run_origin(&mut self, child_run_id: &str, parent_run_id: &str) -> CoordResult<()> {
+        let tx = self.core.db.unchecked_transaction().map_err(db_err)?;
+        tx.execute(
+            "CREATE TABLE IF NOT EXISTS bridge_links(child TEXT PRIMARY KEY, parent TEXT)",
+            [],
+        )
+        .map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO bridge_links VALUES(?1,?2)",
+            rusqlite::params![child_run_id, parent_run_id],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    fn return_tool_result(
+        &mut self,
+        _actor: &ActorContext,
+        _now: &str,
+        req: &ReturnToolResult,
+    ) -> CoordResult<ToolReturn> {
+        let tx = self.core.db.unchecked_transaction().map_err(db_err)?;
+        tx.execute(
+            "CREATE TABLE IF NOT EXISTS bridge_sends(id INTEGER PRIMARY KEY)",
+            [],
+        )
+        .map_err(db_err)?;
+        tx.execute("INSERT INTO bridge_sends DEFAULT VALUES", [])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        self.core.sends += 1;
+        Ok(ToolReturn {
+            id: format!("core-ret-{}", self.core.sends),
+            run_id: req.run_id.clone(),
+            call_id: req.call_id.clone(),
+            review_run_id: req.review_run_id.clone(),
+            delivery_id: req.delivery_id.clone(),
+            version: req.version.clone(),
+            route_id: "route-1".to_string(),
+            revision: 1,
+            state: "received".to_string(),
+        })
+    }
+
+    fn reconcile_tool_return(
+        &mut self,
+        _actor: &ActorContext,
+        _now: &str,
+        _req: &ReconcileToolReturn,
+    ) -> CoordResult<ReturnReconcileOutcome> {
+        Err(ApiError::new(
+            code::CAPABILITY_MISSING,
+            "本测试不用核对",
+            None,
+            &[],
+        ))
+    }
+}
+
+#[test]
+fn t53_f6_pure_safe_rust_bridge_with_mut_core_handle_no_borrow_overlap() {
+    let mut core = CoreLike {
+        db: Connection::open_in_memory().unwrap(),
+        sends: 0,
+        runs: HashMap::new(),
+    };
+    init(&core.db).unwrap();
+    core.runs
+        .insert("run-B1".into(), make_run("run-B1", "u1", "accepted", None));
+
+    let facts = MockFacts::new();
+    facts.seed_standard();
+    let dom = CoordinationDomain::new(&facts);
+    let actor = actor_disclose();
+
+    let b = dom
+        .save_bot(
+            &core.db,
+            &actor,
+            NOW,
+            &SaveBot {
+                request_id: "sfb-bot".into(),
+                bot_id: None,
+                expected_revision: 0,
+                name: "Safe Bot".into(),
+                config_ref: "cfg-v1".into(),
+            },
+        )
+        .unwrap()
+        .bot;
+    let p = dom
+        .propose_coordination(
+            &core.db,
+            &actor,
+            NOW,
+            &propose_req("sfb-p", "pd-tool", None, 0),
+        )
+        .unwrap();
+    dom.select_coordination(
+        &core.db,
+        &actor,
+        NOW,
+        &SelectCoordination {
+            request_id: "sfb-sel".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    let _ = b;
+
+    // 1. link 三段式：precheck 只用 &MockExec 做只读 run 检查，apply_bridge 阶段才创建 &mut core 桥接
+    core.runs.insert(
+        "run-B2".into(),
+        make_run("run-B2", "u1", "succeeded", Some("run-B1")),
+    );
+    let mock_read = MockExec::new(&core.db);
+    mock_read.insert_run(core.runs.get("run-B1").unwrap().clone());
+    mock_read.insert_run(core.runs.get("run-B2").unwrap().clone());
+    let lplan = dom
+        .link_step_run_precheck(
+            &core.db,
+            &actor,
+            NOW,
+            &p.proposal.id,
+            &p.steps[0].id,
+            "run-B2",
+            &mock_read,
+        )
+        .unwrap();
+    {
+        let mut bridge = CoreLikeBridge { core: &mut core };
+        lplan.apply_bridge(&mut bridge).unwrap();
+    }
+    dom.link_step_run_commit(&core.db, NOW, &lplan).unwrap();
+
+    // 2. return 三段式：precheck 完全无 exec 参数 -> 返回拥有所有权的计划 -> 桥接独占 &mut core -> commit 再借 &core.db
+    let req = return_req("sfb-ret-1");
+    let rplan = match dom
+        .return_to_origin_precheck(&core.db, &actor, NOW, &p.steps[0].id, &req)
+        .unwrap()
+    {
+        ReturnOriginPlan::Ready(r) => r,
+        ReturnOriginPlan::Replay(_) => panic!("首次交还不应重放"),
+    };
+    let tr = {
+        let mut bridge = CoreLikeBridge { core: &mut core };
+        rplan.run_bridge(&actor, NOW, &req, &mut bridge).unwrap()
+    };
+    let view = dom
+        .return_to_origin_commit(&core.db, &actor, NOW, &rplan, &req, &tr)
+        .unwrap();
+    assert_eq!(view.tool_return.state, "received");
+    assert_eq!(core.sends, 1);
+    let bridge_rows: i64 = core
+        .db
+        .query_row("SELECT COUNT(*) FROM bridge_sends", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(bridge_rows, 1);
+    let link_rows: i64 = core
+        .db
+        .query_row("SELECT COUNT(*) FROM bridge_links", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(link_rows, 1);
 }

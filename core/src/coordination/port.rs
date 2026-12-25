@@ -27,6 +27,7 @@ pub struct BotConfigDraft {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryDraft {
+    pub bot_id: String,
     pub source_ref: String,
     pub scope_ref: String,
     pub content_ref: Option<String>,
@@ -125,6 +126,11 @@ pub trait CoordinationFactsPort {
     fn can_write_scope(&self, actor: &ActorContext, scope_ref: &str) -> bool;
     fn can_propose_for(&self, actor: &ActorContext, user_id: &str, scope_ref: &str) -> bool;
     fn object_visible(&self, actor: &ActorContext, kind: &str, id: &str) -> bool;
+    /// Bot 对象在配置/身份读取中的可见性（可含范围归属核对）。
+    /// 默认调用 object_visible(actor, "Bot", bot_id)；#74 可覆写为更严的范围策略。
+    fn can_read_bot_config(&self, actor: &ActorContext, bot_id: &str) -> bool {
+        self.object_visible(actor, "Bot", bot_id)
+    }
     fn in_scope(&self, container_kind: &str, container_id: &str, scope_ref: &str) -> bool;
     fn container_fact(&self, container_kind: &str, container_id: &str) -> Option<ContainerFact>;
     fn scope_contains(&self, outer_scope: &str, inner_scope: &str) -> bool;
@@ -175,6 +181,10 @@ pub trait CoordinationFactsPort {
 /// ReturnToolResult and ReconcileToolReturn). Coordination never re-implements
 /// permits, single-writer leases, tool-return sends or external lookups.
 pub trait ExecutionCoordinationPort {
+    /// 返回 Run 事实。`None` 必须同时表示：Run 不存在、当前无读取权限或读取
+    /// 失败（任何读取失败/不可核实情形），协调域据此按未知 fail-closed，
+    /// 绝不把 `None` 当作原调用已结束或从未发生。#74 桥接 `execution_read_run`
+    /// 时把任何 Err 映射为 None 即可满足该 fail-closed 契约。
     fn run(&self, run_id: &str) -> Option<Run>;
     fn link_run_origin(&mut self, child_run_id: &str, parent_run_id: &str) -> Result<(), ApiError>;
     fn return_tool_result(

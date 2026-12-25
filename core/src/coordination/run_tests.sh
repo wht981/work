@@ -2,6 +2,7 @@
 # #71 coordination 子目录独立可复跑测试入口。
 # 开始时若 core/src/lib.rs 与 HEAD 不一致则报错退出、绝不覆盖；
 # mktemp 备份原字节并 trap 恢复（成功、失败、信号均恢复）。
+# 测试命令先落临时日志再取真实退出码，不依赖 tee/pipefail。
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -29,9 +30,10 @@ printf '\n// Temporary mount by core/src/coordination/run_tests.sh; restored on 
 
 cd "$ROOT"
 set +e
-sh app/cargo.sh test --locked --offline -p records 2>&1 | tee "$BACKUP/test.log"
+sh app/cargo.sh test --locked --offline -p records > "$BACKUP/test.log" 2>&1
 CODE=$?
 set -e
+cat "$BACKUP/test.log"
 
 COUNT="$(grep -c '^test coordination::tests::' "$BACKUP/test.log" || true)"
 echo "coordination 模块测试函数数（执行行数）: $COUNT"

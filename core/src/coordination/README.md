@@ -14,141 +14,215 @@ COMPATIBILITY。公共类型全部复用 `handoff::api::coordination`、`handoff
 
 | 动作 | 领域实现与关键守卫 | 发出事件 |
 | --- | --- | --- |
-| `ReadCoordination` | 7 个 view：`participants` / `config` / `memory` / `impact` / `director` / `proposals` / `invitations`；权限先于对象读取；裁剪来源与 `evidenceRefs` 越权项、列缺口；按 `(updated_ms, stable_key)` + `updated_seq` 水位分页，`cp1` 自校验游标过期/篡改/跨条件转 `revision_mismatch` 要求重读；无外查 | 无 |
-| `SaveBot` | 创建 `bot_id=None, expectedRevision=0`，`ownerId` 由核心绑定主体；修改核 `can_manage_bot`；配置草案解析并核 `duty` 非空、模型在 `harnessId` 下可归属；内容变更追加不可变 `(botId, version)` 并推进 `configVersion`，仅改名不动配置版；同名/同模型不合并身份；配置变更使旧配置版本提议失效 | `ParticipantChanged(kind="bot")`（无变化不发） |
-| `ChangeBotState` | `enabled` / `disabled` / `deleted`；停用暂停 Director（推进席位修订使旧角色修订失效）、提议转 stale、列出缺接手任务、保留在途 Run；重新启用重验配置与 `can_enable_bot`、沿用身份、旧提议不复活、不补发积压；删除须先停用、有效未过期 `impactRef` 预览且影响修订/指纹未变、已解除所有 Director 席位、无未处理责任与自动化，终态不可复活、配置与记忆内容不可再读出 | `ParticipantChanged`（bot/memory/participation）、`DirectorChanged`、`CoordinationChanged` |
+| `ReadCoordination` | 7 个 view：`participants`、`config`、`memory`、`impact`、`director`、`proposals`、`invitations`；权限先于对象读取。`config` 按 `can_read_bot_config`（默认 `object_visible(actor,"Bot",id)`，可由 #74 覆写叠加范围策略）裁剪，`targetRef` 不可见与不存在返回完全同形的 `not_permitted`，删除 Bot 仅返回不透明 id/修订/状态出处（`name`/`ownerId` 置空、不返回任何 `BotConfig` 版本或历史）；`proposals` 按 `proposal_readable`（`can_read_scope` + `object_visible(actor,"CoordinationProposal",id)`）过滤并裁剪越权 `evidenceRefs` 与不可读/撤权步骤 `inputRefs`（记 `evidence-trimmed`/`input-refs-trimmed` 缺口，不改库内原行）；`allowed` 按当前 view 与细粒度端口（`can_create_bot`/`can_write_scope`/`can_manage_bot`/`can_write_memory`/本人限制等）计算，不再只凭 coarse `write` 列全部写动作。分页按 `(updated_ms, stable_key)` + `updated_seq` 水位排序，游标为**服务端随机 token**（SQLite `randomblob(16)` 生成 `pc1-<32hex>`，存于 `coordination_page_cursor`，无客户端可编码的过期时间或位置字段），查无 token、跨 view/scope/target 不符或超过服务端 `expires_ms` 一律返回 `revision_mismatch` 要求重读。无外查 | 无业务事件（impact 预览与游标写入为派生视图状态，见 N6 说明） |
+| `SaveBot` | 创建 `bot_id=None, expectedRevision=0`，`ownerId` 由核心绑定主体；修改核 `can_manage_bot`；配置草案解析并核 `duty` 非空、模型在 `harnessId` 下可归属（`BotConfigDraft` 为不绑定特定 Bot 的已核实配置模板，`configRef` 本身不含 botId，故不做 botId 归属绑定；跨 Bot 归属绑定用于 `MemoryDraft`）；内容变更追加不可变 `(botId, version)` 并推进 `configVersion`，仅改名不动配置版；同名/同模型不合并身份；配置变更使旧配置版本提议失效 | `ParticipantChanged(kind="bot")`（无变化不发） |
+| `ChangeBotState` | `enabled` / `disabled` / `deleted`；停用暂停 Director（推进席位修订使旧角色修订失效）、提议转 stale、列出缺接手任务与在途 Run、保留在途 Run；重新启用重验配置与 `can_enable_bot`、沿用身份、旧提议不复活、不补发积压；删除须先停用、有效未过期 `impactRef` 预览且影响修订/指纹未变、已解除所有 Director 席位、无未处理责任与自动化、**无在途 Run（`inflight` 非空时 `can_delete=false`，新鲜预览报 `write_lock_held`，预览后新增在途等依据变化报 `revision_mismatch`）**；终态 `deleted` 不可变回 `enabled` 或 `disabled`，不可复活，配置与记忆内容不可再读出 | `ParticipantChanged`（bot/memory/participation）、`DirectorChanged`、`CoordinationChanged` |
 | `SaveTeam` | 创建绑定 `ownerId=actor.userId`，改名核 `can_manage_team` 与修订 | `ParticipantChanged(kind="team")`（无变化不发） |
 | `SetParticipation` | 仅 `User/Bot × Team/Chat/Project` 六种组合；分别比较 `containerRevision` 与关系 `expectedRevision`；`present=false` 保留行与修订防旧窗口重入；同值不重复建边；不写 `TaskLink` | `ParticipantChanged(kind="participation", targetRef="SK:SID\|CK:CID")` |
-| `ChangeBotMemory` | `save`（省 `memoryId`）/ `correct`（必填 `memoryId`+`draftRef`）/ `delete`（必填 `memoryId`、禁传 `draftRef`）；校验版本化未撤回且可读的 `sourceRef`、范围/用途交集、到期瞬间失效；删除与撤源立即置 `contentRef=None` 并清 `coordination_memory_cache` | `ParticipantChanged(kind="memory")` |
-| `SetDirector` | `(userId, scopeRef)` 唯一键，仅本人（`actorKind="user"`）且 `userId=actor.userId`；任命须启用中 Bot + 有效未来截止；退出同时清空 `botId`/`expiresAt` 且席位修订存续；换任/解除使旧角色修订失效并将依赖该角色的 open/selected 提议原子转 stale；范围精确匹配不自动扩大 | `DirectorChanged`、`CoordinationChanged` |
+| `ChangeBotMemory` | `save`（省 `memoryId`）/ `correct`（必填 `memoryId`+`draftRef`）/ `delete`（必填 `memoryId`、禁传 `draftRef`）；`MemoryDraft.bot_id` 必须非空且等于目标 `req.bot_id`（跨 Bot 草稿或不完整绑定直接拒绝、零写入）；校验版本化未撤回且可读的 `sourceRef`、范围/用途交集、到期瞬间失效；删除与撤源立即置 `contentRef=None` 并清 `coordination_memory_cache` | `ParticipantChanged(kind="memory")` |
+| `SetDirector` | `(userId, scopeRef)` 唯一键，仅本人（`actorKind="user"`）且 `userId=actor.userId`；任命须启用中 Bot + 有效未来截止；退出同时清空 `botId`/`expiresAt` 且已有席位修订存续；**首次空缺→空缺（无席位行、`expectedRevision=0`、`botId=None`）幂等返回 `revision=0` 视图、不写行、不发事件、仍记 `requestId` 去重**；换任/解除使旧角色修订失效并将依赖该角色的 open/selected 提议原子转 stale；范围精确匹配不自动扩大 | `DirectorChanged`（无变化不发）、`CoordinationChanged` |
 | `ProposeCoordination` | `originKind ∈ {tool,director,flow,local}`，`originRef` 必须经 `verify_origin` 可信核实；`botId` 与 `configVersion` 成对且等于当前版；依赖 Director 时核 `directorRevision`、Bot、服务对象 `(userId, scopeRef)` 与未到期席位；`chatId`/`taskId` 独立保存互不推导；`reason`/`impact` 非空；`inputRefs` 仅获准版本化可读引用；步骤期限不超提议且 `after` 限同草稿、拒绝缺失/自指/环（拓扑排序）；`uncertainty` 非空可存 open 但停在澄清；只存建议不建 Task、不启模型；`supersedesId` 取代时同一事务将旧 open 提议转 stale 并保留全部历史 | `CoordinationChanged`（新提议及被取代提议） |
-| `SelectCoordination` | 仅本人；`open → selected` 或 `open/selected → withdrawn`；终态/已 stale 不可再变；过期或角色/配置快照失效时**先原子提交 `state=stale`、修订+1 与一条 `CoordinationChanged`** 再返回 `revision_mismatch`（首次落账失效发一次事件）；`select` 前复核无 uncertainty、具体目标与版本（不能凭受理回执填产物）、版本化可读输入、逐步与全链额度 `remaining>0`、有效交还范围——禁发时整笔回滚保持 `open` 零事件；不派发、不取消已派发尝试 | `CoordinationChanged` |
+| `SelectCoordination` | 仅本人；`open → selected` 或 `open/selected → withdrawn`；终态/已 stale 不可再变；过期或角色/配置快照失效时**先原子提交 `state=stale`、修订+1 与一条 `CoordinationChanged`** 再返回 `revision_mismatch`（首次落账失效发一次事件）；`select` 前复核无 uncertainty、具体目标与版本（不能凭受理回执填产物）、版本化可读输入（按库内原始 `inputRefs` 全量核权，视图裁剪不影响执行前守卫）、逐步与全链额度 `remaining>0`、有效交还范围——禁发时整笔回滚保持 `open` 零事件；不派发、不取消已派发尝试 | `CoordinationChanged` |
 | `SetInvitation` | `(proposalId, actor.userId)` 本人修订，`expectedRevision` 对邀请修订（首次 0）；`notBefore` 合法时间戳；静音/最早提醒/未 open/已过期/暂缓或积压（端口）时显示“此刻无需打扰”；`record_invitation_prompt` 记录已提示的提议修订而不增邀请修订、不发事件，同一提议修订不反复打断；不动提议决定与草稿 | `InvitationChanged`（无变化不发） |
 
 事件存于 `coordination_event`，同事务与事实/去重台账提交，含独立 `eventId`、`revision`、`at`，
 无正文、理由或记忆内容。四类事件字段与 `handoff` 结构完全一致（`at` 沿用 #63 已登记的
-事件信封偏差，不编造 `occurredAt`）。`events()` 遇到表内未知 `kind` 返回错误，绝不输出未知类型。
+事件信封偏差，不编造 `occurredAt`）。`events(db)` 遇到表内未知 `kind` 返回错误，绝不输出未知类型。
 
 ## 错误模型映射（ADR 0009 canonical 蛇形码）
-
-本域候选类别名不直接上线上码：
 
 | 语义 | canonical `code` |
 | --- | --- |
 | 身份未核实 / 宿主会话无效 | `sender`（零副作用） |
 | `denied`（无权、不可见、目标不存在不区分） | `not_permitted` |
-| `invalid`（字段/组合/状态迁移/自指/环） | `invalid` |
-| `stale`（`expectedRevision` / `containerRevision` / 预览过期或变化 / 提议失效 / 分页游标过期） | `revision_mismatch` |
-| `conflict`（同 `requestId` 换参、换主体、跨操作同号、重复交还） | `request_mismatch` |
-| `clarify`（引用缺失或歧义、`impactRef` 缺/错、缺具体版本/限额禁发） | `target_mismatch`（或缺必填目标时 `target_missing`） |
+| `invalid`（字段/组合/状态迁移/自指/环/删除态变更） | `invalid` |
+| `stale`（`expectedRevision` / `containerRevision` / 预览过期或变化 / 提议失效 / 游标不存在、过期或不匹配） | `revision_mismatch` |
+| `conflict`（同 `requestId` 换参、换主体、跨操作同号、重复交还/跨步骤 `(runId,callId)` 重复交还） | `request_mismatch` |
+| `clarify`（引用缺失或歧义、`impactRef` 缺/错、跨 Bot 草稿、交还目标绑定/原通道不符、缺具体版本/限额禁发） | `target_mismatch`（缺必填目标时 `target_missing`） |
 | `expired`（时间到期瞬间失效） | `authorization_expired` |
 | 来源撤回 | `authorization_withdrawn` |
-| 未处理责任/自动化占用 | `write_lock_held` |
-| 交还或原尝试未知（禁止接管/补送） | `outcome_uncertain` |
+| 未处理责任、自动化或在途 Run 占用 | `write_lock_held` |
+| 交还、原 Run 未知或不可核实（禁止接管/补送） | `outcome_uncertain` |
 | 持久化失败（整笔回滚） | `temporarily_unavailable` |
 
-## 窄端口与跨域接线（#74）
+## 连接所有权、safe Rust 桥接与窄端口（#74 接线）
 
-### `ActorContext`（宿主每次调用注入）
+### `CoordinationDomain` 不持有连接引用（消除 E0502）
 
-宿主从受信会话构造 `ActorContext { user_id, source_id, account_id, profile_id, actor_kind, permissions, verified }`。
-`permissions` 是**当前有效权限**（撤权后必须移除对应字符串），因此权限检查天然先于去重缓存：
-撤权后同 `requestId` 重放返回 `not_permitted` 而非缓存结果。用户身份另经
-`facts.verified_user` 核实；`SetDirector` / `SelectCoordination` / `SetInvitation` 与接续的
-`user` 触发额外要求 `actor_kind == "user"`。
+`CoordinationDomain::new(&facts)` **只保存 `&dyn CoordinationFactsPort` 与分页/预览 TTL 配置，不保存
+`&Connection`**。所有本地方法显式以 `db: &Connection` 参数做**短借用**。对需要调用 #70 写桥接的
+三个动作提供显式三段式 API（计划结构拥有全部冻结字段、无生命周期参数）：
 
-### `CoordinationFactsPort`（领域事实与细粒度权限，#74 装配到各所属域）
+1. **precheck**（短借 `&core.db`）：权限/可见性/去重/冻结绑定/目标与版本检查（`link_step_run_precheck`
+   另用只读 `exec.run` 做父链环检查），返回拥有所有权的 `LinkStepRunPlan` / `ReturnOriginPlan` /
+   `ReconcileReturnPlan`（`precheck` 返回后 `&core.db` 借用立即结束）。
+2. **bridge**（完全不接触 `Connection` 引用）：调用方在此作用域创建持有 `&mut Core` 的桥接器，
+   调用计划上的 `plan.apply_bridge(&mut bridge)`、`ready.run_bridge(..., &mut bridge)` 或
+   `query.run_bridge(..., &mut bridge)`，桥接内部自行执行 #70 的事务、核权与至多一次外调；桥接块结束
+   `&mut Core` 借用即释放。
+3. **commit**（重新短借 `&core.db`）：`link_step_run_commit` / `return_to_origin_commit` /
+   `reconcile_tool_return_commit` 在短事务内写本地关联镜像与 `coordination_request` 台账并处理并发/
+   幂等补齐。若桥接在 #70 已成功而本地 commit 失败回滚（如磁盘/触发器错误），原 `requestId` 重试会
+   经 #70 自身 `dispatch_request` 去重返回原 `ToolReturn`（不二次外发），`commit` 幂等补齐本地行与台账。
 
-| 端口组 | 生产来源（#74 接线） | 未接入默认/原则 |
-| --- | --- | --- |
-| `verified_user` | 宿主已核实本地身份 | 缺失视为身份无效或不可见，本域无登录/冒充 |
-| `can_manage_bot` / `can_create_bot` / `can_enable_bot` / `can_manage_team` / `can_manage_participation` | 03 管理授权/项目权限端口 | 管理权与来源读、披露、执行、核对互不授予 |
-| `can_read_scope` / `can_write_scope` / `object_visible` / `can_propose_for` | #44 项目/任务、#41 Chat 可见与写权 | 不可见统一 `not_permitted`，不泄露存在性 |
-| `container_fact` / `in_scope` / `scope_contains` | #44 Project、#41 Chat 容器修订与删除事实（Team 由本地 `coordination_team` 提供修订） | 容器删除后读取隐藏孤立参与，显式 `cleanup_deleted_container` 凭预览清理 |
-| `bot_config_draft` / `model_in_harness` | #45 配置草案、#42 Harness 模型目录 | 模型无归属拒绝 |
-| `memory_draft` / `source_access` / `can_read_memory` / `can_write_memory` | #46 来源与 Reference 版本/读权/撤回状态 | 本地另有 `coordination_meta` 的 `revoked-source:*` 墓碑双保险 |
-| `proposal_draft` / `verify_origin` / `origin_run_id` | #43/#41 受信工具调用（原 Run、连接、调用）或 #38 流程规则版本与触发记录 | 普通回复文本或自报 Run 编号不算可信来源 |
-| `evidence_readable` / `input_ref_version` / `target_fact` / `limit_fact` | #46 Reference、#44/#43 目标与执行限额 | 非版本化、撤源或超范围拒绝 |
-| `return_scope_valid` / `return_scope_allows` | 预览冻结的 `returnScopeRef`（限定交还对象、渠道与范围） | 不匹配本地直接拒绝，零 #70 调用 |
-| `step_delivery` / `delivery_version` / `rule_authorized` / `bot_inflight_runs` / `bot_unhandled_tasks` / `bot_automations` / `proposal_reminder_blocked` | #47 交付与 DecisionPoint、#43 在途 Run、#44 Task 负责缺口、已授权流程规则 | 受理回执不等于交付；未提供事实即 fail-closed |
+同时保留一键便利方法（`link_step_run` / `return_to_origin` / `reconcile_tool_return`，参数含 `db` 与
+`exec`），供不引用同一 `Core` 的桥接器使用；对持有 `&mut Core` 的桥接器，使用上述三段式在纯 safe Rust
+下编译运行、无 E0502。`ExecutionCoordinationPort` 方法签名与首轮一致（`run` 仍返回 `Option<Run>`），
+`CoordinationFactsPort` 仅新增带默认实现的 `can_read_bot_config`（默认调用既有 `object_visible`），
+既有端口实现无需改签名；`MemoryDraft` 按 F7 增加必填 `bot_id: String`。
 
-### `ExecutionCoordinationPort`（#74 桥接 #70 `dispatch`，本域不另建执行许可或发送路径）
+### `ActorContext` 与受信内部缝边界（#74 必须遵守，对应审查 N6）
 
-`CoordinationDomain` 在调用该桥接前**不持有本地事务**（测试用同一 SQLite 连接上的
-`unchecked_transaction` 探针实测，若外层有事务会立即失败），调用顺序为：
+- `ActorContext` 必须由受信宿主会话构造并注入当前有效权限集合（撤权即移除权限字符串），`verified`、
+  `actor_kind` 与 `permissions` 都是宿主信任声明。**#74 绝不能从页面 IPC 直接 serde 反序列化
+  `ActorContext`**。`actor_kind == "user"` 时另经 `facts.verified_user(user_id)` 核实本地身份。
+- `invalidate_source(db, now, source_ref)` 无 `actor` 参数即可清空来源记忆正文与缓存，是**受信内部缝**，
+  #74 只能接在 #68/来源管理域已核实的撤源事件之后调用，**不得暴露为页面直接命令**。本地另在
+  `coordination_meta` 记录 `revoked-source:<source>` 墓碑，防止目录缓存尚未刷新时再次新增。
+- `ReadCoordination(view="impact")` 会写派生预览表 `coordination_impact_preview` 并分配预览 id；创建下一页
+  游标时会写 `coordination_page_cursor` 并清理过期 token。这些写入只属本地派生视图状态：不改业务事实、
+  不发事实事件、无外部副作用（同类张力如 #63 已登记的 `events-read-mutates`）。普通列表视图只读查询
+  与翻页解析本身不修改业务对象。`SelectCoordination` 与 `SetInvitation` 按候选“本人操作”只要求
+  `can_read_scope` + `proposal.user_id == actor.user_id`（`Select` 另核状态与步骤禁发条件），不额外要求
+  scope 的 `write` 权限——若宿主对 scope 写权另有口径，由 #74 在 `can_read_scope`/`ActorContext.permissions`
+  注入策略中统一。
 
-1. 本地可见性/范围/版本预检 → 2. `exec` 桥接（#70 自己开事务、核权、登记与至多一次外部动作） →
-3. 本地短事务记录关联与去重结果。桥接返回 `Err(ApiError)` 时原样透传 canonical 码，本地零部分写入、失败保旧。
+### `CoordinationFactsPort`（领域事实与细粒度权限）
 
-| trait 方法 | #74 桥接到 #70 的方法 | 说明 |
-| --- | --- | --- |
-| `run(run_id)` | `Core::execution_read_run`（或 #70 内部只读查询适配） | 只读 Run 状态/父 Run，用于父链成环检查与原 Run 状态判断 |
-| `link_run_origin(child, parent)` | `Core::execution_link_run_origin(child, parent, None)` | 仅关联已由 #70 登记的 Run；#71 先核提议 `selected`、未过期、步骤就绪、前置交付 `verified=true`、父链无环非自指；flow/local 提议 `parent=None` 不虚构 C0/B1 |
-| `return_tool_result` | `Core::execution_return_tool_result(&DispatchCaller, now, &ReturnToolResult, &mut ExecutionPort)` | `DispatchCaller.actor_id = actor.user_id`，权限取当前有效权限；`disclose` 许可、原等待工具调用、连接代次与唯一交还位全部由 #70 判定 |
-| `reconcile_tool_return` | `Core::execution_reconcile_tool_return(&DispatchCaller, now, &ReconcileToolReturn, &mut ReconcilePort)` | `external_read`、读权、每 Q 先登记再至多查一次、六项证明匹配、交还修订递增全部由 #70 判定；协调域从本地 `return_id` 恢复记录并拒绝跨主体/无本地读权访问 |
+- `verified_user`（宿主已核实身份）、`can_create_bot`/`can_manage_bot`/`can_enable_bot`/`can_manage_team`/
+  `can_manage_participation`（管理权与来源读、披露、执行、核对互不授予）、`can_read_bot_config`（默认
+  `object_visible(actor,"Bot",id)`，#74 可覆写加入范围归属）。
+- `can_read_scope`/`can_write_scope`/`object_visible`（含 `CoordinationProposal` 对象可见性）/`can_propose_for`
+  （#44/#41 可见与写权；不可见统一 `not_permitted`）。
+- `container_fact`/`in_scope`/`scope_contains`（容器修订与删除事实；`project_participation_projection`
+  严格要求 `can_read_scope(actor, project_id)`，不做自比较兜底）。Team 修订取本地 `coordination_team`。
+- `bot_config_draft`/`model_in_harness`（配置模板与模型归属）；`memory_draft`（`bot_id`+来源+范围+期限+
+  内容引用）/`source_access`/`can_read_memory`/`can_write_memory`。
+- `proposal_draft`/`verify_origin`/`origin_run_id`（可信工具调用/Run/规则触发来源；缺失或不可信拒绝）；
+  `evidence_readable`/`input_ref_version`/`limit_fact`/`target_fact`/`return_scope_valid`/`return_scope_allows`；
+  `step_delivery`（必须 `verified=true` 且版本非空，受理回执不算产物）/`delivery_version`/`rule_authorized`/
+  `bot_inflight_runs`/`bot_unhandled_tasks`/`bot_automations`/`proposal_reminder_blocked`。
 
-跨域方法（均为本模块公开缝，不是新增公共契约动作）：
+### `ExecutionCoordinationPort`（桥接 #70 `dispatch`）
 
-- `link_step_run`：已选提议步骤与 #70 已登记 Run 的原发起关联与防重复认领；`coordination_step_run` 以 `child_run_id` 为主键防两个步骤认领同一 Run。
-- `return_to_origin`：按原 Run/原调用/冻结交付版本与 `returnScopeRef` 交还；本地 `coordination_return` 以 `step_id` 与 `(run_id, call_id)` 去重——同 `requestId` 重放只回本地记录，**换 `requestId` 也拒绝重复交还**（unknown 与 received 均不补送）。未知时显示待核对。
-- `reconcile_tool_return`：仅本地可见且本人主体可调 #70 核对；`reconcile_tool_return` 不改 Run、写权或默认目标，普通 Run 回执不能替代交还核对。
-- `evaluate_followup` / `propose_followup_analysis`：只有原调用已结束（非 `accepted`/`unknown`）、交还既非 `unknown` 也非 `received`（确知未交还或可信零发），且触发为本人显式 `user` 或已授权 `rule` 且交付版本匹配时，才生成一份**新的 open 提议**（`origin_kind` 分别 `local`/`flow`，无直接父 Run）。`coordination_followup` 以 `trigger_ref` 主键保证同一规则触发重放只回已有提议、换版本冲突。**任何 unknown（交还或原 Run）均 `outcome_uncertain` 阻止另派与接管（`takeover_allowed` 恒 false）**，延续本人未决裁定前的保守规则。
-- `project_participation_projection` / `cleanup_deleted_container` / `preview_bot_impact` / `preview_container_cleanup` / `populate_memory_cache` / `invalidate_source` / `record_invitation_prompt`：供 #74/#67 与受信宿主调用的内部辅助缝。
+trait 方法保持不变：`run(&self, run_id) -> Option<Run>`、`link_run_origin`、`return_tool_result`、
+`reconcile_tool_return`。`run` 的 `None` 统一表示 **Run 不存在、当前无 `read` 权限或读取失败**——协调域
+遇到 `None` 一律按原尝试不可核实 fail-closed，绝不推断为已结束。#74 桥接时传带 `read` 权限的
+`DispatchCaller` 调 `Core::execution_read_run`，把 `Err` 映射为 `None`；`link_run_origin` 桥接到
+`Core::execution_link_run_origin(child, parent, None)`（`retry_of` 固定 `None`；#71 本地已做父链环检查）；
+`return_tool_result` 桥接到 `Core::execution_return_tool_result`（`DispatchCaller.actor_id` 与等待 Run
+主体一致，`disclose` 许可/原等待调用/连接代次/唯一交还位由 #70 判定）；`reconcile_tool_return` 桥接到
+`Core::execution_reconcile_tool_return`（`external_read`、独立 `read_grant`、每 Q 先登记再至多查一次、
+六项证明匹配与修订递增由 #70 判定）。缺桥接时默认 `NoExecutionBridge` 返回 `capability_missing` /
+`not_permitted` fail-closed。
+
+## 跨域/原尝试关联语义
+
+- `link_step_run`（及三段式）：已 `selected` 提议、未过期、步骤就绪、前置 `after` 全部有 `verified=true`
+  已核实交付版本（非受理回执）才允许关联已登记的 Run；`coordination_step_run` 以 `child_run_id` 为主键
+  防一个 Run 被两个步骤认领。tool/director 链定父为 `origin_run_id`，flow/local 为 `parent=None`。
+- `return_to_origin`（F2/F4/M5）：
+  - **F2 绑定**：`origin_kind` 只允许 `tool`/`director`（`local`/`flow` 无原工具通道直接拒绝）；强制
+    `origin_run_id(origin_ref).as_deref() == Some(req.run_id.as_str())`（映射缺失或不符即拒）；
+    强制 `coordination_step_run` 中存在 `child_run_id == req.review_run_id` 且属于本 `step_id` 与本
+    `proposal_id` 的行（必须先经 `link_step_run` 绑定，`reviewRunId` 是本步骤关联的复核 Run）；
+    再核 `return_scope_allows`、`delivery_version == req.version` 与本地重复槽位。全部通过才进桥接，
+    预检拒绝时桥接调用计数为 0、#70 外部交还 0 次。
+  - **去重与 M5**：本地 `coordination_return` 同时以 `step_id` 主键、`UNIQUE(run_id, call_id)` 去重，
+    即使换 `requestId`、跨不同步骤也拒绝同一原 `(runId, callId)` 的第二次交还；同 `requestId` 重放走台账。
+  - **F4 重放不倒退**：命中本地交还去重后，重读 `coordination_return` 当前镜像，核对冻结字段一致后用
+    较新的 `state`/`revision` 刷新返回视图（如已核对到 `received` rev2 则返回 `received` rev2），保持
+    `replayed=true` 且零桥接调用、零外部发送。
+- `reconcile_tool_return`（N7）：本地先核 `read` 权限与本人可见性；命中本地 `coordination_request` 台账
+  时**不再进入桥接**，直接反序列化台账存的完整 `ReconcileReturnView`（合并当前镜像的单调状态、置
+  `replayed=true`、`queried=false`）返回；未命中才返回 `Query` 计划调用桥接。`return_to_origin` 与
+  `reconcile_tool_return` 不派生子号，各自把调用方给的 `request_id` 原样传给 #70；调用方/#74 须为每个
+  动作提供独立稳定 `requestId`，跨动作复用同一字符串会在本地台账（按 `action` 比对）和 #70
+  `dispatch_request` 分别报 `request_mismatch`。
+- `evaluate_followup` / `propose_followup_analysis`（F3/M9）：仅原调用已结束（非 `accepted`/`unknown`）、
+  `exec.run` 能读到原 Run、交还既非 `unknown` 也非 `received`（确知未交还），且触发为本人（人类
+  `actor_kind == "user"`）`user` 触发或已授权 `rule` 且交付版本匹配时，才生成新 open 提议（`local`/`flow`
+  来源，无直接父 Run）。原 Run `None`（不可读/不存在/读取出错）或原 Run `unknown` 一律
+  `unknown_blocked=true`、`takeover_allowed=false`，`propose_followup_analysis` 返回 `outcome_uncertain`、
+  零新提议。非人类 actor 使用 `user` 触发返回 `not_permitted`（评估视图 `allowed=false`）。`coordination_followup`
+  以 `trigger_ref` 主键保证同一规则触发重放只回已有提议、换版本冲突。本人未决的接管与最少留存裁定
+  未放宽（`takeover_allowed` 恒 false）。
 
 ## 单一存储、DDL 与 #74 集成核对清单
 
 所有表都在调用方传入的同一条 Core SQLite `Connection` 上，`init(&Connection)` 幂等执行
 `CREATE TABLE / INDEX IF NOT EXISTS`，**不 bump `PRAGMA user_version`、不开第二个连接或文件、
-不写 `core/migrations/`**。17 张表（全部 `coordination_` 前缀）：
+不写 `core/migrations/`**。18 张表（全部 `coordination_` 前缀）：
 
 `coordination_meta`、`coordination_team`、`coordination_bot`、`coordination_bot_config`、
 `coordination_participation`、`coordination_memory`、`coordination_director`、
 `coordination_proposal`、`coordination_step`、`coordination_invitation`、
 `coordination_impact_preview`、`coordination_request`、`coordination_event`、
-`coordination_return`、`coordination_step_run`、`coordination_memory_cache`、`coordination_followup`。
+`coordination_return`、`coordination_step_run`、`coordination_memory_cache`、`coordination_followup`、
+`coordination_page_cursor`。
 
 #74 总装须处理：
 
-1. **正式迁移**：把上述幂等 DDL 折入 `core/migrations/` 下一编号迁移，统一 `user_version`，补旧库升级、`.vN.bak` 备份、迁移中断回滚与恢复后重读测试；删除对子目录内联 `init` 的运行时依赖或保持幂等兼容。`core/src/lib.rs` 注册 `pub mod coordination;`（提交内本任务保持 `lib.rs` 零差异）。
-2. **项目参与单一写入点**：`coordination_participation` 是 User/Bot × Team/Chat/Project 唯一写入表；#67 `SetProjectLink` 已拒绝 `User/Bot`（`project/domain.rs` 只写 `Chat/Task/Source`）。#67 当前 `read_project` **尚未读取 Participation 成员投影**，#74 必须让项目成员视图只读投影 `coordination_participation`（或经 `project_participation_projection`），不得另建成员表双写。`Team` 的 `scope_ref` 归属需 #74 经 `facts.in_scope` 明确映射（契约 `Team` 无 `scopeRef` 字段）。
-3. **并行账本与去重命名空间**：`coordination_request`（含主体 `principal_key`）与 #70 `dispatch_request`、#66 `chat_*`、#13 `requests` 并行。#74 应统一跨域 `requestId` 命名空间或做跨表唯一冲突核对（例如 `ReconcileToolReturn.requestId` 与 `ReturnToolResult.requestId` 跨表同号冲突，本域测试 mock 了共享命名空间，生产需 #74 保证）。`coordination_return` 只存协调侧步骤到 `ToolReturn` 的关联与状态镜像，真实交还事实与状态机以 #70 `dispatch_tool_return` 为准，#74 可在读取时用 #70 最新状态刷新镜像。`coordination_memory_cache` 仅为派生缓存，可随时清空重建，撤源/删除/纠正即物理清除对应行。
-4. **端口装配**：`CoordinationFactsPort` 与 `ExecutionCoordinationPort` 由 #74 用真实核心事实与 #70 `Core` 适配实现，生产不得使用测试 mock；缺外部桥接时默认 `NoExecutionBridge` 返回 `capability_missing` / `not_permitted` fail-closed（只保留本地建议与报告）。#70 已知非阻塞缺口（`execution_link_run_origin` 的 `retryOf` 覆盖与跨来源校验——本模块固定传 `retry_of=None` 并本地做父链环检查；`ReturnToolResult` 的 `scopeId/grantId` 契约缺口）由 #74 一并核对。
-5. **事件同步**：本域事件字段含 `at` 无 `occurredAt`（#63 已登记偏差），`ParticipantChanged.kind` 取值为 `bot`/`team`/`participation`/`memory`，#73/#14 订阅投影按此解析；撤权后停止推送与补读，订阅不启动执行。
+1. **正式迁移**：把上述幂等 DDL 折入 `core/migrations/` 下一编号迁移，统一 `user_version`，补旧库升级、
+   `.vN.bak` 备份、迁移中断回滚与恢复后重读测试；`core/src/lib.rs` 注册 `pub mod coordination;`。
+2. **项目参与单一写入点**：`coordination_participation` 是 User/Bot × Team/Chat/Project 唯一写入表；#67
+   `SetProjectLink` 已拒绝 `User/Bot`。**#67 当前 `read_project` 尚未读取 Participation 成员投影**——#74
+   必须让项目成员视图只读投影 `coordination_participation`（或经 `project_participation_projection`），
+   不得另建成员表双写。`Team` 的 `scope_ref` 归属需 #74 经 `facts.in_scope` 明确映射。
+3. **并行账本与去重命名空间**：`coordination_request`（含 `principal_key`）与 #70 `dispatch_request`、
+   #66 `chat_*`、#13 `requests` 分表并行。#74 若要跨表全局唯一命名空间需统一台账或加表前缀。`coordination_return`
+   是协调侧步骤关联与状态镜像（由 reconcile/commit 刷新、重放取最新镜像），真实交还事实以 #70
+   `dispatch_tool_return` 为准。`coordination_memory_cache` 仅派生缓存可清空重建；`coordination_page_cursor`
+   为服务端游标状态，过期行可随新页创建清理。`coordination_impact_preview` 与游标行均属派生视图数据。
+4. **端口与桥接装配**：#74 用真实核心事实实现 `CoordinationFactsPort`（`can_read_bot_config` 覆写加入 Bot
+   范围/对象读策略），`ExecutionCoordinationPort` 桥接 #70 并按上述三段式在短块内持有 `&mut Core`（无需
+   裸指针/unsafe，也不得为桥接另开第二条 SQLite 文件连接）。#70 已知非阻塞项（`execution_link_run_origin`
+   的 `retryOf` 覆盖与跨来源校验——本模块固定传 `retry_of=None` 并本地做父链环检查）由 #74 一并核对。
+5. **事件同步**：`at` 时间字段偏差已在 #63 登记；`ParticipantChanged.kind` 取值为 `bot`/`team`/`participation`/`memory`，
+   #73/#14 按此投影；撤权后停止推送与补读，订阅不启动执行。
 
-## 契约缺口与给 #74 的适配项汇总
+## 契约缺口汇总（给 #74 / #63）
 
-- **动作返回形状未在 `contract.json` 规定**：模块返回 `BotSaveResult`、`ReadCoordinationResult` 等视图适配结构（内嵌全部 `handoff` 公共对象，附 `replayed`/`gaps`/`allowed`/`notices` 等），没有复制第二套对象字段。
-- **`CoordinationStep` 无 `revision` 字段**：步骤行创建后不可变，修改步骤须经 `supersedesId` 生成新提议 id 与全新步骤 id；步骤级修订并发由所属提议 `expectedRevision` 守卫。
-- **`ParticipantChanged.kind` 与 `choice`/`operation`/`view`/`originKind` 在契约中是自由 string**：枚举闭合集在 README/模块常量固定（`choice=select|withdraw`、`operation=save|correct|delete`、7 种 `view`、4 种 `originKind`），属 #63 已登记的 README-only 枚举类缺口同类。
-- **`ChangeBotState` 删除成功路径无单独 BotDeleted 事件**：契约仅四类事件，用 `ParticipantChanged(kind="bot", revision=删除后修订)` 表达，消费者读 `Bot.state` 得 `deleted`。
-- **待本人决定项保持未决**：跨环境最少内容留存范围/期限、未知尝试何时允许其他执行方接管均沿用 #38 未决状态；本实现只读本地已获准引用、不扩大留存，未知一律不接管、不重发、不补送分析。
+- **动作返回形状未在 `contract.json` 规定**：模块返回 `BotSaveResult`、`ReadCoordinationResult` 等视图适配结构
+  （内嵌 `handoff` 公共对象，附 `replayed`/`gaps`/`allowed`/`notices` 等），未复制第二套对象字段。
+- **`CoordinationStep` 无 `revision` 字段**：步骤行创建后不可变，修改须经 `supersedesId` 新提议 id 与新步骤 id。
+- **自由 string 枚举缺口**：`ParticipantChanged.kind`（固定 `bot`/`team`/`participation`/`memory`）、`choice`
+  （`select|withdraw`）、`operation`（`save|correct|delete`）、7 种 `view`、`originKind`（`tool|director|flow|local`）
+  在契约中是 `string`，闭合集在 README/模块常量固定，属 #63 README-only 枚举同类缺口。
+- **`ChangeBotState` 删除成功路径无单独 BotDeleted 事件**：用 `ParticipantChanged(kind="bot", revision=删除后修订)` 表达。
+- **Bot 删除后元数据口径**：`ReadCoordination` 的删除 Bot `Bot` 视图保留不透明 `id`、`state="deleted"`、`revision`、
+  `config_version` 出处，`name` 与 `ownerId` 置空字符串，`BotConfig` 及历史版本一律不返回，记忆 `contentRef` 置空。
+- **待本人决定项**：跨环境最少内容留存范围/期限、未知尝试何时可由其他执行方接管均沿用 #38 未决状态，当前保守禁止。
 
 ## 独立测试与格式化
 
 ```sh
 sh core/src/coordination/run_tests.sh
+sh core/src/coordination/run_core_bridge_check.sh
 python3 -I -B design/api/domains/coordination/check.py
+python3 -I -B design/api/domains/coordination/check.py --sources
 ```
 
-`run_tests.sh` 先核对 `core/src/lib.rs` 相对 HEAD 干净且未含 `pub mod coordination;`（否则退出不覆盖），
-`mktemp -d` 备份原字节并 `trap` 恢复，`lib.rs` 临时追加 `pub mod coordination;` 后运行
-`sh app/cargo.sh test --locked --offline -p records`，核对测试通过且本模块 `coordination::tests::`
-测试函数数不少于 25（当前 37 个 `t01..t37` 测试加时间解析单测），按测试退出码退出并恢复 `lib.rs`。
+- `run_tests.sh`：核对 `lib.rs` 相对 HEAD 干净且未含 `pub mod coordination;`（否则退出不覆盖），`mktemp -d`
+  备份并 `trap` 恢复；临时追加挂载后执行 `sh app/cargo.sh test --locked --offline -p records` **重定向到临时
+  日志文件再取真实 `$?`**（不依赖 `tee`/`pipefail`），再 `cat` 输出日志，核对 `test result: ok`、无 FAILED 且
+  `coordination::tests::` 测试数 ≥25（当前 53 个 `t01..t53` 测试，加 `time` 单测共 54 个 coordination 测试、
+  `records` 库测试合计 80 passed、集成测试 2 passed，0 编译 warning）。
+- `run_core_bridge_check.sh`：在 `/tmp` 隔离副本同时挂载 `pub mod coordination;` 与 `pub mod dispatch;`，把
+  `core_bridge_tests.rs` 追加进 `tests` 模块并跑完整 `records` 测试。全部测试与桥接器均为**纯 safe Rust、
+  零 `unsafe`**，桥接器持有 `&mut crate::Core` 调真实 #70 方法。4 个 `real_core_safe_bridge_*` 测试覆盖：
+  真实关联 T2 后拒绝向 T3 交还且外部 0 发送；交还 unknown→真实核对 received rev2 后重放原交还 requestId
+  返回 received rev2 且外发计数仍 1（F4）与 Q 重放不进桥接（N7）；撤桥接主体 `read` 权限后 `execution_read_run`
+  Err → `run()` None → 接续 fail-closed 拒绝（F3）；本地提交触发器注入失败回滚后删触发器重试，由 #70 去重
+  保证外部交还计数始终为 1 且本地记录补齐。两模块共存时 `records` 库测试 **115 passed**（53 `t` + 4 真实桥接
+  + 1 时间 + 31 个 #70 dispatch 测试 + 26 个其他既有 records 测试；实测合计 115 passed、0 failed、0 warning），
+  工作树 `lib.rs` 全程零改动。
 
-测试全部使用内存 SQLite（同一连接）与纯模拟 `MockFacts` / `MockExec` 端口，合成数据，无网络、
-无真实账户、无模型调用、无子进程。覆盖：六种参与组合与容器/关系双修订、`present=false` 修订保留、
-Project 单一写入投影、删除容器隐藏与预览清理竞态；`requestId` 幂等/跨主体冲突/权限先于缓存/身份核实；
-Bot 身份与不可变配置版本、模型归属、启停角色暂停与提议失效、删除预览/角色清理/终态不可复活与缓存清理；
-记忆增改删/版本化来源/范围用途交集/到期瞬间失效/撤源清缓存；Director 本人与截止守卫/范围不扩大/席位存续/
-换任不复制记忆；提议来源可信配对/Director 快照/`chatId` 与 `taskId` 独立/步骤 DAG 与版本化输入/期限/限额/
-uncertainty 停在澄清/原子取代保历史/Select 状态机与禁发回滚/失效落账一次事件；邀请时机静音积压与同一修订不反复打断；
-7 视图读取与裁剪、分页水位与同键排序/游标篡改跨条件过期重读；四类事件精确字段集与未知 kind 拒绝；SQLite 触发器
-注入中途失败的整笔原子回滚与失败保旧、去重台账无污染；步骤-原 Run 关联防重复认领/父链环/前置已核实交付而非受理回执；
-原通道交还成功重放/换号拒绝/错误目标与披露权拒绝、丢确认 unknown 重开持久化后规则重放与换触发号均不补送不接管、
-交还核对零查询条件与错证明不改判、匹配证明一次落账、撤权重放不查；结束后显式本人或规则接续只提议一次。
+测试全部使用合成数据与纯模拟 `ExecutionPort`/`ReconcilePort`/外部执行端口，无网络、无真实账户、无模型
+调用、无子进程。`rustfmt --edition 2021 core/src/coordination/*.rs` 格式化。
 
 ## 兼容与回退
 
 不修改桌面 v1 四命令、`contracts/` 或旧存储表；旧核心不读 `coordination_*` 表，配旧端只读既有桌面交接，
 协调写入入口在 #74 接入前由能力协商隐藏或返回只读降级。回退时先停止新增协调提议/选择/交还发起，保留
-`coordination_request` 去重键、提议修订、关联 Run 与交还状态供按原标识对账，禁止回退成跨 Chat 共写或重放。
+`coordination_request` 去重键、提议修订、Run 关联与交还状态供按原标识对账，禁止重放或跨 Chat 共写。

@@ -225,7 +225,7 @@ pub struct StepReturnView {
     pub replayed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReconcileReturnView {
     pub tool_return: ToolReturn,
     pub queried: bool,
@@ -371,28 +371,67 @@ pub(crate) fn db_err(e: impl std::fmt::Display) -> ApiError {
     )
 }
 
+/// Owned frozen plan for linking a step to a #70 Run. Carries no borrow of
+/// `Connection`, so the caller can drop precheck borrows, run `apply_bridge`
+/// on `&mut Core` in safe Rust, then pass the plan to `link_step_run_commit`.
+#[derive(Clone, Debug)]
+pub struct LinkStepRunPlan {
+    pub proposal_id: String,
+    pub step_id: String,
+    pub child_run_id: String,
+    pub parent_run_id: Option<String>,
+    pub already_linked: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReturnOriginReady {
+    pub(crate) step_id: String,
+    pub(crate) proposal_id: String,
+    pub(crate) params: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum ReturnOriginPlan {
+    Replay(StepReturnView),
+    Ready(ReturnOriginReady),
+}
+
+#[derive(Clone, Debug)]
+pub struct ReconcileReturnQueryPlan {
+    pub(crate) run_id: String,
+    pub(crate) call_id: String,
+    pub(crate) params: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum ReconcileReturnPlan {
+    Replay(ReconcileReturnView),
+    Query(ReconcileReturnQueryPlan),
+}
+
 pub fn init(db: &Connection) -> anyhow::Result<()> {
     store::apply(db)
 }
 
-pub struct CoordinationDomain<'c> {
-    pub(crate) db: &'c Connection,
-    pub(crate) facts: &'c dyn CoordinationFactsPort,
+/// Coordination domain service. Deliberately holds NO `&Connection` so a
+/// bridge borrowing `&mut Core` never overlaps a connection reference held by
+/// this struct (pure safe Rust, no E0502). Methods borrow `db` only for short
+/// local phases; bridge calls run between precheck and commit on owned plans.
+pub struct CoordinationDomain<'f> {
+    pub(crate) facts: &'f dyn CoordinationFactsPort,
     pub(crate) page_size: usize,
     pub(crate) page_ttl_ms: i64,
     pub(crate) impact_ttl_ms: i64,
 }
 
-impl<'c> CoordinationDomain<'c> {
-    pub fn new(db: &'c Connection, facts: &'c dyn CoordinationFactsPort) -> CoordResult<Self> {
-        init(db).map_err(db_err)?;
-        Ok(Self {
-            db,
+impl<'f> CoordinationDomain<'f> {
+    pub fn new(facts: &'f dyn CoordinationFactsPort) -> Self {
+        Self {
             facts,
             page_size: 50,
             page_ttl_ms: 60_000,
             impact_ttl_ms: 300_000,
-        })
+        }
     }
 
     pub fn set_page_size(&mut self, size: usize) {
@@ -409,8 +448,9 @@ impl<'c> CoordinationDomain<'c> {
 
     /// Events persisted in the caller's transaction; exact four contract
     /// kinds and exact field sets (no body, reason or memory content).
-    pub fn events(&self) -> CoordResult<Vec<StoredCoordinationEvent>> {
-        let rows = store::event_rows(self.db).map_err(db_err)?;
+    pub fn events(&self, db: &Connection) -> CoordResult<Vec<StoredCoordinationEvent>> {
+        init(db).map_err(db_err)?;
+        let rows = store::event_rows(db).map_err(db_err)?;
         let mut out = Vec::with_capacity(rows.len());
         for (seq, kind, payload) in rows {
             let event = match kind.as_str() {
@@ -433,7 +473,7 @@ impl<'c> CoordinationDomain<'c> {
         Ok(out)
     }
 
-    pub fn cached_memory_count(&self, bot_id: Option<&str>) -> CoordResult<i64> {
-        store::cache_count(self.db, bot_id).map_err(db_err)
+    pub fn cached_memory_count(&self, db: &Connection, bot_id: Option<&str>) -> CoordResult<i64> {
+        store::cache_count(db, bot_id).map_err(db_err)
     }
 }

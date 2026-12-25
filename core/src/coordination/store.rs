@@ -194,6 +194,16 @@ CREATE TABLE IF NOT EXISTS coordination_memory_cache(
   content_ref TEXT NOT NULL,
   derived_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coordination_page_cursor(
+  token TEXT PRIMARY KEY,
+  view TEXT NOT NULL,
+  scope_ref TEXT NOT NULL,
+  target_ref TEXT,
+  watermark_seq INTEGER NOT NULL,
+  last_ms INTEGER NOT NULL,
+  last_key TEXT NOT NULL,
+  expires_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS coordination_followup(
   trigger_ref TEXT PRIMARY KEY,
   delivery_id TEXT NOT NULL,
@@ -1326,4 +1336,52 @@ pub fn is_source_revoked(db: &Connection, source_ref: &str) -> Result<bool> {
         .optional()?
         .unwrap_or(0)
         == 1)
+}
+
+pub struct CursorRow {
+    pub view: String,
+    pub scope_ref: String,
+    pub target_ref: Option<String>,
+    pub watermark_seq: i64,
+    pub last_ms: i64,
+    pub last_key: String,
+    pub expires_ms: i64,
+}
+
+pub fn cursor_insert(db: &Connection, row: &CursorRow) -> Result<String> {
+    let token: String = db.query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
+    let full = format!("pc1-{token}");
+    db.execute(
+        "INSERT INTO coordination_page_cursor(token,view,scope_ref,target_ref,watermark_seq,last_ms,last_key,expires_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![full, row.view, row.scope_ref, row.target_ref, row.watermark_seq, row.last_ms, row.last_key, row.expires_ms],
+    )?;
+    Ok(full)
+}
+
+pub fn cursor_prune_expired(db: &Connection, now_ms: i64) -> Result<()> {
+    db.execute(
+        "DELETE FROM coordination_page_cursor WHERE expires_ms <= ?1",
+        [now_ms],
+    )?;
+    Ok(())
+}
+
+pub fn cursor_get(db: &Connection, token: &str) -> Result<Option<CursorRow>> {
+    Ok(db
+        .query_row(
+            "SELECT view,scope_ref,target_ref,watermark_seq,last_ms,last_key,expires_ms FROM coordination_page_cursor WHERE token=?1",
+            [token],
+            |r| {
+                Ok(CursorRow {
+                    view: r.get(0)?,
+                    scope_ref: r.get(1)?,
+                    target_ref: r.get(2)?,
+                    watermark_seq: r.get(3)?,
+                    last_ms: r.get(4)?,
+                    last_key: r.get(5)?,
+                    expires_ms: r.get(6)?,
+                })
+            },
+        )
+        .optional()?)
 }

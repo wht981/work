@@ -8,7 +8,7 @@ use handoff::api::coordination::{
 };
 use handoff::api::execution::{ReconcileToolReturn, ReturnToolResult};
 use rusqlite::{Connection, Transaction};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Serialize};
 
 use super::port::{ProposalDraft, StepDraft};
 use super::store::{self, ImpactPreviewRow};
@@ -222,9 +222,10 @@ struct ValidatedProposal {
     steps: Vec<ValidatedStep>,
 }
 
-impl<'c> CoordinationDomain<'c> {
-    fn begin_tx(&self) -> CoordResult<Transaction<'_>> {
-        self.db.unchecked_transaction().map_err(db_err)
+impl<'f> CoordinationDomain<'f> {
+    fn begin_tx<'d>(&self, db: &'d Connection) -> CoordResult<Transaction<'d>> {
+        init(db).map_err(db_err)?;
+        db.unchecked_transaction().map_err(db_err)
     }
 
     fn require_actor(&self, actor: &ActorContext, permission: &str) -> CoordResult<()> {
@@ -248,10 +249,8 @@ impl<'c> CoordinationDomain<'c> {
         Ok(())
     }
 
-    fn live_bot(&self, bot_id: &str) -> CoordResult<store::BotRow> {
-        store::bot(self.db, bot_id)
-            .map_err(db_err)?
-            .ok_or_else(hidden)
+    fn live_bot(&self, db: &Connection, bot_id: &str) -> CoordResult<store::BotRow> {
+        store::bot(db, bot_id).map_err(db_err)?.ok_or_else(hidden)
     }
 
     fn validate_config_draft(&self, draft: &super::port::BotConfigDraft) -> CoordResult<BotConfig> {
@@ -284,6 +283,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn save_bot(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SaveBot,
@@ -296,7 +296,7 @@ impl<'c> CoordinationDomain<'c> {
 
         if let Some(bot_id) = req.bot_id.as_deref() {
             check_id(bot_id, "botId")?;
-            let existing = self.live_bot(bot_id)?;
+            let existing = self.live_bot(db, bot_id)?;
             if !self.facts.can_manage_bot(actor, &existing.bot.owner_id) {
                 return Err(hidden());
             }
@@ -305,7 +305,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<BotSaveResult>(&tx, actor, "SaveBot", &req.request_id, &params)? {
             Dedup::Replay(mut r) => {
                 r.replayed = true;
@@ -436,6 +436,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn save_team(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SaveTeam,
@@ -446,7 +447,7 @@ impl<'c> CoordinationDomain<'c> {
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         if let Some(team_id) = req.team_id.as_deref() {
             check_id(team_id, "teamId")?;
-            let existing = store::team(self.db, team_id)
+            let existing = store::team(db, team_id)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             if !self.facts.can_manage_team(actor, &existing.team.owner_id) {
@@ -455,7 +456,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<SaveTeamResult>(&tx, actor, "SaveTeam", &req.request_id, &params)? {
             Dedup::Replay(mut r) => {
                 r.replayed = true;
@@ -608,8 +609,13 @@ impl<'c> CoordinationDomain<'c> {
         false
     }
 
-    fn bot_impact_data(&self, bot_id: &str, bot_revision: i64) -> CoordResult<BotImpactData> {
-        let mut scopes: Vec<String> = store::directors_for_bot(self.db, bot_id)
+    fn bot_impact_data(
+        &self,
+        db: &Connection,
+        bot_id: &str,
+        bot_revision: i64,
+    ) -> CoordResult<BotImpactData> {
+        let mut scopes: Vec<String> = store::directors_for_bot(db, bot_id)
             .map_err(db_err)?
             .into_iter()
             .map(|d| format!("{}@{}", d.dir.user_id, d.dir.scope_ref))
@@ -625,14 +631,14 @@ impl<'c> CoordinationDomain<'c> {
         let mut inflight = self.facts.bot_inflight_runs(bot_id);
         inflight.sort();
         inflight.dedup();
-        let mut mem_ids: Vec<String> = store::memories_for_bot(self.db, bot_id)
+        let mut mem_ids: Vec<String> = store::memories_for_bot(db, bot_id)
             .map_err(db_err)?
             .into_iter()
             .filter(|m| !m.deleted)
             .map(|m| m.mem.id)
             .collect();
         mem_ids.sort();
-        let mut open_props: Vec<String> = store::proposals_all(self.db)
+        let mut open_props: Vec<String> = store::proposals_all(db)
             .map_err(db_err)?
             .into_iter()
             .filter(|p| {
@@ -664,23 +670,25 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn preview_bot_impact(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         bot_id: &str,
     ) -> CoordResult<BotImpactView> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "read")?;
-        let bot_row = self.live_bot(bot_id)?;
+        let bot_row = self.live_bot(db, bot_id)?;
         if !self.facts.can_manage_bot(actor, &bot_row.bot.owner_id) {
             return Err(hidden());
         }
-        let data = self.bot_impact_data(bot_id, bot_row.bot.revision)?;
+        let data = self.bot_impact_data(db, bot_id, bot_row.bot.revision)?;
         let expires_at = iso8601_millis(now_ms + self.impact_ttl_ms);
         let can_delete = bot_row.bot.state == BOT_DISABLED
             && data.scopes.is_empty()
             && data.unhandled.is_empty()
-            && data.automations.is_empty();
-        let tx = self.begin_tx()?;
+            && data.automations.is_empty()
+            && data.inflight.is_empty();
+        let tx = self.begin_tx(db)?;
         let impact_ref = store::next_id(&tx, "imp").map_err(db_err)?;
         store::impact_insert(
             &tx,
@@ -718,6 +726,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn preview_container_cleanup(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         container_kind: &str,
@@ -727,7 +736,7 @@ impl<'c> CoordinationDomain<'c> {
         self.require_actor(actor, "read")?;
         check_id(container_kind, "containerKind")?;
         check_id(container_id, "containerId")?;
-        let parts = store::participations_for_container(self.db, container_kind, container_id)
+        let parts = store::participations_for_container(db, container_kind, container_id)
             .map_err(db_err)?;
         for p in &parts {
             if !self.facts.can_manage_participation(
@@ -755,7 +764,7 @@ impl<'c> CoordinationDomain<'c> {
         active.sort();
         let fp = fingerprint(&(container_kind, container_id, &active))?;
         let expires_at = iso8601_millis(now_ms + self.impact_ttl_ms);
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         let impact_ref = store::next_id(&tx, "imp").map_err(db_err)?;
         store::impact_insert(
             &tx,
@@ -785,6 +794,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn change_bot_state(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ChangeBotState,
@@ -796,12 +806,12 @@ impl<'c> CoordinationDomain<'c> {
         if !matches!(req.state.as_str(), BOT_ENABLED | BOT_DISABLED | BOT_DELETED) {
             return Err(invalid("Bot state 只能是 enabled、disabled 或 deleted。"));
         }
-        let initial = self.live_bot(&req.bot_id)?;
+        let initial = self.live_bot(db, &req.bot_id)?;
         if !self.facts.can_manage_bot(actor, &initial.bot.owner_id) {
             return Err(hidden());
         }
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<ChangeBotStateResult>(
             &tx,
             actor,
@@ -941,15 +951,18 @@ impl<'c> CoordinationDomain<'c> {
                 if now_ms >= preview.expires_ms {
                     return Err(stale("impactRef 预览已过期，请重新预览删除影响。"));
                 }
-                let data = self.bot_impact_data(&bot.id, bot.revision)?;
+                let data = self.bot_impact_data(db, &bot.id, bot.revision)?;
                 if preview.revision != bot.revision || preview.fingerprint != data.fingerprint {
                     return Err(stale("删除影响修订或依据已变化，请重新预览。"));
                 }
                 if !data.scopes.is_empty() {
                     return Err(clarify("该 Bot 仍担任 Director，须先解除角色后再删除。"));
                 }
-                if !data.unhandled.is_empty() || !data.automations.is_empty() {
-                    return Err(busy("仍有未处理责任或未解除的自动化，拒绝删除 Bot。"));
+                if !data.unhandled.is_empty()
+                    || !data.automations.is_empty()
+                    || !data.inflight.is_empty()
+                {
+                    return Err(busy("仍有未处理责任、自动化或在途 Run，拒绝删除 Bot。"));
                 }
 
                 bot.state = BOT_DELETED.to_string();
@@ -1041,6 +1054,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn set_participation(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SetParticipation,
@@ -1059,9 +1073,9 @@ impl<'c> CoordinationDomain<'c> {
         check_id(&req.subject_id, "subjectId")?;
         check_id(&req.container_id, "containerId")?;
 
-        let current_container_rev = self.check_participation_access(actor, req)?;
+        let current_container_rev = self.check_participation_access(db, actor, req)?;
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<SetParticipationResult>(
             &tx,
             actor,
@@ -1076,7 +1090,7 @@ impl<'c> CoordinationDomain<'c> {
             }
             Dedup::None => {}
         }
-        self.check_participation_access(actor, req)?;
+        self.check_participation_access(db, actor, req)?;
         if req.container_revision != current_container_rev {
             return Err(stale("容器 containerRevision 与当前修订不一致。"));
         }
@@ -1148,12 +1162,13 @@ impl<'c> CoordinationDomain<'c> {
 
     fn check_participation_access(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         req: &SetParticipation,
     ) -> CoordResult<i64> {
         let subject_ok = match req.subject_kind.as_str() {
             "User" => self.facts.verified_user(&req.subject_id).is_some(),
-            "Bot" => store::bot(self.db, &req.subject_id)
+            "Bot" => store::bot(db, &req.subject_id)
                 .map_err(db_err)?
                 .is_some_and(|b| b.bot.state != BOT_DELETED),
             _ => false,
@@ -1162,7 +1177,7 @@ impl<'c> CoordinationDomain<'c> {
             return Err(hidden());
         }
         let container_rev = match req.container_kind.as_str() {
-            "Team" => store::team(self.db, &req.container_id)
+            "Team" => store::team(db, &req.container_id)
                 .map_err(db_err)?
                 .map(|t| t.team.revision)
                 .ok_or_else(hidden)?,
@@ -1190,6 +1205,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn project_participation_projection(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         project_id: &str,
     ) -> CoordResult<Vec<Participation>> {
@@ -1201,13 +1217,12 @@ impl<'c> CoordinationDomain<'c> {
             .filter(|f| !f.deleted)
             .ok_or_else(hidden)?;
         let _ = f;
-        if !self.facts.can_read_scope(actor, project_id)
-            && !self.facts.in_scope("Project", project_id, project_id)
-        {
+        init(db).map_err(db_err)?;
+        if !self.facts.can_read_scope(actor, project_id) {
             return Err(hidden());
         }
         Ok(
-            store::participations_for_container(self.db, "Project", project_id)
+            store::participations_for_container(db, "Project", project_id)
                 .map_err(db_err)?
                 .into_iter()
                 .filter(|p| p.part.present)
@@ -1218,6 +1233,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn cleanup_deleted_container(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         container_kind: &str,
@@ -1228,9 +1244,7 @@ impl<'c> CoordinationDomain<'c> {
         self.require_actor(actor, "write")?;
         check_id(impact_ref, "impactRef")?;
         let container_gone = match container_kind {
-            "Team" => store::team(self.db, container_id)
-                .map_err(db_err)?
-                .is_none(),
+            "Team" => store::team(db, container_id).map_err(db_err)?.is_none(),
             "Chat" | "Project" => self
                 .facts
                 .container_fact(container_kind, container_id)
@@ -1240,7 +1254,7 @@ impl<'c> CoordinationDomain<'c> {
         if !container_gone {
             return Err(clarify("容器尚未删除，不能执行删除清理。"));
         }
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         let preview = store::impact_get(&tx, impact_ref)
             .map_err(db_err)?
             .filter(|p| {
@@ -1321,6 +1335,7 @@ impl<'c> CoordinationDomain<'c> {
         db: &Connection,
         actor: &ActorContext,
         draft_ref: &str,
+        expected_bot_id: &str,
         now_ms: i64,
     ) -> CoordResult<(super::port::MemoryDraft, i64)> {
         check_id(draft_ref, "draftRef")?;
@@ -1328,6 +1343,11 @@ impl<'c> CoordinationDomain<'c> {
             .facts
             .memory_draft(draft_ref)
             .ok_or_else(|| clarify("记忆 draftRef 不存在或不可解析。"))?;
+        if draft.bot_id.trim().is_empty() || draft.bot_id != expected_bot_id {
+            return Err(clarify(
+                "记忆 draftRef 未绑定目标 Bot 或属于其他 Bot，拒绝跨 botId 使用。",
+            ));
+        }
         check_id(&draft.source_ref, "sourceRef")?;
         check_id(&draft.scope_ref, "scopeRef")?;
         if draft
@@ -1362,6 +1382,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn change_bot_memory(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ChangeBotMemory,
@@ -1370,7 +1391,7 @@ impl<'c> CoordinationDomain<'c> {
         self.require_actor(actor, "write")?;
         check_id(&req.bot_id, "botId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let bot = self.live_bot(&req.bot_id)?;
+        let bot = self.live_bot(db, &req.bot_id)?;
         if !self
             .facts
             .can_write_memory(actor, &req.bot_id, &bot.bot.owner_id)
@@ -1401,16 +1422,14 @@ impl<'c> CoordinationDomain<'c> {
             _ => return Err(invalid("记忆 operation 只能是 save、correct 或 delete。")),
         }
         if let Some(mid) = req.memory_id.as_deref() {
-            let m = store::memory(self.db, mid)
-                .map_err(db_err)?
-                .ok_or_else(hidden)?;
+            let m = store::memory(db, mid).map_err(db_err)?.ok_or_else(hidden)?;
             if m.mem.bot_id != req.bot_id {
                 return Err(hidden());
             }
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<ChangeBotMemoryResult>(
             &tx,
             actor,
@@ -1449,6 +1468,7 @@ impl<'c> CoordinationDomain<'c> {
                 req.draft_ref
                     .as_deref()
                     .ok_or_else(|| invalid("draftRef 必填"))?,
+                &req.bot_id,
                 now_ms,
             )?;
             if !self
@@ -1552,6 +1572,7 @@ impl<'c> CoordinationDomain<'c> {
             req.draft_ref
                 .as_deref()
                 .ok_or_else(|| invalid("draftRef 必填"))?,
+            &req.bot_id,
             now_ms,
         )?;
         if !self
@@ -1591,6 +1612,7 @@ impl<'c> CoordinationDomain<'c> {
 
     fn memory_readable(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         row: &store::MemRow,
         req_scope: &str,
@@ -1599,7 +1621,7 @@ impl<'c> CoordinationDomain<'c> {
         if row.deleted || row.source_revoked || now_ms >= row.expires_ms {
             return false;
         }
-        if store::is_source_revoked(self.db, &row.mem.source_ref).unwrap_or(true) {
+        if store::is_source_revoked(db, &row.mem.source_ref).unwrap_or(true) {
             return false;
         }
         if !(row.mem.scope_ref == req_scope
@@ -1621,10 +1643,15 @@ impl<'c> CoordinationDomain<'c> {
 
     /// Trusted internal seam for source withdrawal (wired by #74 from 06
     /// source revocation). Clears content and derived cache immediately.
-    pub fn invalidate_source(&self, now: &str, source_ref: &str) -> CoordResult<usize> {
+    pub fn invalidate_source(
+        &self,
+        db: &Connection,
+        now: &str,
+        source_ref: &str,
+    ) -> CoordResult<usize> {
         let now_ms = now_millis(now)?;
         check_id(source_ref, "sourceRef")?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         store::mark_source_revoked(&tx, source_ref).map_err(db_err)?;
         let mut count = 0usize;
         for mut row in store::memories_all(&tx).map_err(db_err)? {
@@ -1648,21 +1675,22 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn populate_memory_cache(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         bot_id: &str,
     ) -> CoordResult<usize> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "read")?;
-        let bot = self.live_bot(bot_id)?;
+        let bot = self.live_bot(db, bot_id)?;
         if !self.facts.can_manage_bot(actor, &bot.bot.owner_id) {
             return Err(hidden());
         }
-        let rows = store::memories_for_bot(self.db, bot_id).map_err(db_err)?;
-        let tx = self.begin_tx()?;
+        let rows = store::memories_for_bot(db, bot_id).map_err(db_err)?;
+        let tx = self.begin_tx(db)?;
         let mut count = 0usize;
         for row in &rows {
-            if self.memory_readable(actor, row, &row.mem.scope_ref, now_ms) {
+            if self.memory_readable(db, actor, row, &row.mem.scope_ref, now_ms) {
                 if let Some(content) = &row.mem.content_ref {
                     store::cache_put(&tx, &row.mem.id, content, now).map_err(db_err)?;
                     count += 1;
@@ -1675,6 +1703,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn set_director(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SetDirector,
@@ -1703,7 +1732,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<SetDirectorResult>(&tx, actor, "SetDirector", &req.request_id, &params)?
         {
             Dedup::Replay(mut r) => {
@@ -1718,6 +1747,31 @@ impl<'c> CoordinationDomain<'c> {
         let old_rev = current.as_ref().map_or(0, |d| d.dir.revision);
         if old_rev != req.expected_revision {
             return Err(stale("Director expectedRevision 已过期。"));
+        }
+        if current.is_none() && req.bot_id.is_none() {
+            let dir = Director {
+                user_id: req.user_id.clone(),
+                scope_ref: req.scope_ref.clone(),
+                bot_id: None,
+                revision: 0,
+                expires_at: None,
+            };
+            let result = SetDirectorResult {
+                director: dir,
+                affected_proposals: vec![],
+                replayed: false,
+            };
+            dedup_put(
+                &tx,
+                actor,
+                "SetDirector",
+                &req.request_id,
+                &params,
+                &result,
+                now,
+            )?;
+            tx.commit().map_err(db_err)?;
+            return Ok(result);
         }
         let expires_ms = match req.expires_at.as_deref() {
             Some(exp) => {
@@ -1816,61 +1870,6 @@ impl<'c> CoordinationDomain<'c> {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct PageCursor {
-    v: u32,
-    view: String,
-    scope_ref: String,
-    target_ref: Option<String>,
-    watermark_seq: i64,
-    last_ms: i64,
-    last_key: String,
-    expires_ms: i64,
-}
-
-fn fnv1a64(data: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for &b in data {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
-fn encode_cursor(cursor: &PageCursor) -> CoordResult<String> {
-    let json = serde_json::to_vec(cursor).map_err(db_err)?;
-    let hex: String = json.iter().map(|b| format!("{b:02x}")).collect();
-    Ok(format!("cp1.{hex}.{:016x}", fnv1a64(&json)))
-}
-
-fn decode_cursor(text: &str) -> CoordResult<PageCursor> {
-    let rest = text
-        .strip_prefix("cp1.")
-        .ok_or_else(|| invalid("分页游标格式非法，请从头重读。"))?;
-    let (hex, mac) = rest
-        .rsplit_once('.')
-        .ok_or_else(|| invalid("分页游标格式非法，请从头重读。"))?;
-    if hex.is_empty() || hex.len() % 2 != 0 {
-        return Err(invalid("分页游标编码非法，请从头重读。"));
-    }
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    let mut chars = hex.as_bytes().iter().copied();
-    while let (Some(a), Some(b)) = (chars.next(), chars.next()) {
-        let hi = (a as char)
-            .to_digit(16)
-            .ok_or_else(|| invalid("游标 hex 非法。"))?;
-        let lo = (b as char)
-            .to_digit(16)
-            .ok_or_else(|| invalid("游标 hex 非法。"))?;
-        bytes.push(((hi << 4) | lo) as u8);
-    }
-    let expected_mac = u64::from_str_radix(mac, 16).map_err(|_| invalid("游标校验段非法。"))?;
-    if fnv1a64(&bytes) != expected_mac {
-        return Err(invalid("分页游标完整性校验失败，请从头重读。"));
-    }
-    serde_json::from_slice(&bytes).map_err(|_| invalid("分页游标内容无法解码，请从头重读。"))
-}
-
 fn paginate_items<T>(
     mut rows: Vec<(i64, String, T)>,
     last: Option<&(i64, String)>,
@@ -1893,10 +1892,12 @@ fn paginate_items<T>(
     (taken.into_iter().map(|(_, _, t)| t).collect(), next_pos)
 }
 
-impl<'c> CoordinationDomain<'c> {
+impl<'f> CoordinationDomain<'f> {
     fn proposal_readable(&self, actor: &ActorContext, p: &CoordinationProposal) -> bool {
         self.facts.can_read_scope(actor, &p.scope_ref)
-            && (p.user_id == actor.user_id || self.facts.object_visible(actor, "User", &p.user_id))
+            && self
+                .facts
+                .object_visible(actor, "CoordinationProposal", &p.id)
     }
 
     fn validate_proposal_draft(
@@ -2234,6 +2235,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn propose_coordination(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ProposeCoordination,
@@ -2257,7 +2259,7 @@ impl<'c> CoordinationDomain<'c> {
             return Err(hidden());
         }
         if let Some(old_id) = req.supersedes_id.as_deref() {
-            let old = store::proposal(self.db, old_id)
+            let old = store::proposal(db, old_id)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             if !self.proposal_readable(actor, &old.prop) {
@@ -2265,7 +2267,7 @@ impl<'c> CoordinationDomain<'c> {
             }
         }
         let params = fingerprint(&(req, &draft))?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<ProposeCoordinationResult>(
             &tx,
             actor,
@@ -2346,6 +2348,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn select_coordination(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SelectCoordination,
@@ -2354,7 +2357,7 @@ impl<'c> CoordinationDomain<'c> {
         self.require_human(actor, "write")?;
         check_id(&req.proposal_id, "proposalId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let initial = store::proposal(self.db, &req.proposal_id)
+        let initial = store::proposal(db, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if initial.prop.user_id != actor.user_id
@@ -2364,7 +2367,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<SelectCoordinationResult>(
             &tx,
             actor,
@@ -2454,11 +2457,12 @@ impl<'c> CoordinationDomain<'c> {
 
     fn compute_notice(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         row: &store::InvRow,
         now_ms: i64,
     ) -> CoordResult<InvitationNotice> {
-        let proposal = store::proposal(self.db, &row.inv.proposal_id).map_err(db_err)?;
+        let proposal = store::proposal(db, &row.inv.proposal_id).map_err(db_err)?;
         let prop_rev = proposal.as_ref().map_or(0, |p| p.prop.revision);
         let (should, reason) = match &proposal {
             None => (false, "proposal-hidden".to_string()),
@@ -2496,6 +2500,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn set_invitation(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &SetInvitation,
@@ -2506,7 +2511,7 @@ impl<'c> CoordinationDomain<'c> {
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         let not_before_ms = parse_rfc3339_millis(&req.not_before)
             .ok_or_else(|| invalid("notBefore 必须是合法 RFC3339 时间戳。"))?;
-        let proposal = store::proposal(self.db, &req.proposal_id)
+        let proposal = store::proposal(db, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if proposal.prop.user_id != actor.user_id
@@ -2516,7 +2521,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<SetInvitationResult>(
             &tx,
             actor,
@@ -2574,7 +2579,7 @@ impl<'c> CoordinationDomain<'c> {
         let inv_row = store::invitation(&tx, &req.proposal_id, &actor.user_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        let notice = self.compute_notice(actor, &inv_row, now_ms)?;
+        let notice = self.compute_notice(db, actor, &inv_row, now_ms)?;
         let result = SetInvitationResult {
             invitation: inv,
             should_notify_now: notice.should_notify,
@@ -2596,13 +2601,14 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn record_invitation_prompt(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         proposal_id: &str,
     ) -> CoordResult<DirectorInvitation> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "read")?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         let proposal = store::proposal(&tx, proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
@@ -2624,6 +2630,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn read_coordination(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ReadCoordination,
@@ -2650,11 +2657,13 @@ impl<'c> CoordinationDomain<'c> {
             return Err(invalid(format!("未知 ReadCoordination view {}", req.view)));
         }
 
+        init(db).map_err(db_err)?;
         let cursor = match req.page_ref.as_deref() {
-            Some(p) => {
-                let c = decode_cursor(p)?;
-                if c.v != 1
-                    || c.view != req.view
+            Some(token) => {
+                let c = store::cursor_get(db, token)
+                    .map_err(db_err)?
+                    .ok_or_else(|| stale("分页游标不存在或已被替换，请从头重读。"))?;
+                if c.view != req.view
                     || c.scope_ref != req.scope_ref
                     || c.target_ref != req.target_ref
                 {
@@ -2668,7 +2677,7 @@ impl<'c> CoordinationDomain<'c> {
             None => None,
         };
 
-        let snapshot_seq = store::current_seq(self.db).map_err(db_err)?;
+        let snapshot_seq = store::current_seq(db).map_err(db_err)?;
         let watermark = cursor.as_ref().map_or(snapshot_seq, |c| c.watermark_seq);
         let last_pos = cursor.as_ref().map(|c| (c.last_ms, c.last_key.clone()));
         let mut out = ReadCoordinationResult {
@@ -2693,39 +2702,21 @@ impl<'c> CoordinationDomain<'c> {
             allowed: vec!["ReadCoordination".to_string()],
             next_page_ref: None,
         };
-        if actor.has("write") {
-            out.allowed.extend(
-                [
-                    "SaveBot",
-                    "ChangeBotState",
-                    "SaveTeam",
-                    "SetParticipation",
-                    "ChangeBotMemory",
-                    "SetDirector",
-                    "ProposeCoordination",
-                    "SelectCoordination",
-                    "SetInvitation",
-                ]
-                .into_iter()
-                .map(str::to_string),
-            );
-        }
-
         let mut next_key_pos: Option<(i64, String)> = None;
         let mut source_set = BTreeSet::new();
 
         match req.view.as_str() {
             "participants" => {
-                let all = store::participations_all(self.db).map_err(db_err)?;
+                let all = store::participations_all(db).map_err(db_err)?;
                 let mut candidates = Vec::new();
-                let mut all_teams = store::teams_all(self.db).map_err(db_err)?;
+                let mut all_teams = store::teams_all(db).map_err(db_err)?;
                 all_teams.sort_by(|a, b| a.team.id.cmp(&b.team.id));
                 for row in all {
                     if !row.part.present || row.updated_seq > watermark {
                         continue;
                     }
                     if row.part.container_kind == "Team" {
-                        let team = store::team(self.db, &row.part.container_id).map_err(db_err)?;
+                        let team = store::team(db, &row.part.container_id).map_err(db_err)?;
                         if team.is_none() {
                             out.gaps.push("container-deleted".to_string());
                             continue;
@@ -2777,7 +2768,7 @@ impl<'c> CoordinationDomain<'c> {
                         continue;
                     }
                     match row.part.subject_kind.as_str() {
-                        "Bot" => match store::bot(self.db, &row.part.subject_id).map_err(db_err)? {
+                        "Bot" => match store::bot(db, &row.part.subject_id).map_err(db_err)? {
                             Some(b) if b.bot.state != BOT_DELETED => {}
                             _ => continue,
                         },
@@ -2829,7 +2820,7 @@ impl<'c> CoordinationDomain<'c> {
                     .map(|t| t.team)
                     .collect();
                 for bid in bot_ids {
-                    if let Some(b) = store::bot(self.db, &bid).map_err(db_err)? {
+                    if let Some(b) = store::bot(db, &bid).map_err(db_err)? {
                         if b.bot.state != BOT_DELETED {
                             out.bots.push(b.bot);
                         }
@@ -2838,9 +2829,18 @@ impl<'c> CoordinationDomain<'c> {
                 out.participations = parts;
             }
             "config" => {
-                let mut bots = store::bots_all(self.db).map_err(db_err)?;
+                if let Some(t) = req.target_ref.as_deref() {
+                    let exists_visible = store::bot(db, t)
+                        .map_err(db_err)?
+                        .is_some_and(|b| self.facts.can_read_bot_config(actor, &b.bot.id));
+                    if !exists_visible {
+                        return Err(hidden());
+                    }
+                }
+                let mut bots = store::bots_all(db).map_err(db_err)?;
                 bots.retain(|b| {
                     b.updated_seq <= watermark
+                        && self.facts.can_read_bot_config(actor, &b.bot.id)
                         && if let Some(t) = req.target_ref.as_deref() {
                             b.bot.id == t
                         } else {
@@ -2861,20 +2861,21 @@ impl<'c> CoordinationDomain<'c> {
                     let b = wrapped.0.bot;
                     if b.state == BOT_DELETED {
                         out.gaps.push("deleted-bot-config-redacted".to_string());
-                        out.bots.push(b);
+                        out.bots.push(Bot {
+                            id: b.id,
+                            owner_id: String::new(),
+                            name: String::new(),
+                            revision: b.revision,
+                            config_version: b.config_version,
+                            state: b.state,
+                        });
                         continue;
                     }
-                    if let Some(t) = req.target_ref.as_deref() {
-                        if t == b.id {
-                            out.configs
-                                .extend(store::config_history(self.db, &b.id).map_err(db_err)?);
-                        } else if let Some(c) =
-                            store::config(self.db, &b.id, b.config_version).map_err(db_err)?
-                        {
-                            out.configs.push(c);
-                        }
+                    if req.target_ref.as_deref() == Some(b.id.as_str()) {
+                        out.configs
+                            .extend(store::config_history(db, &b.id).map_err(db_err)?);
                     } else if let Some(c) =
-                        store::config(self.db, &b.id, b.config_version).map_err(db_err)?
+                        store::config(db, &b.id, b.config_version).map_err(db_err)?
                     {
                         out.configs.push(c);
                     }
@@ -2884,7 +2885,7 @@ impl<'c> CoordinationDomain<'c> {
                 out.gaps.dedup();
             }
             "memory" => {
-                let all = store::memories_all(self.db).map_err(db_err)?;
+                let all = store::memories_all(db).map_err(db_err)?;
                 let mut candidates = Vec::new();
                 let mut expired_seen = false;
                 for row in &all {
@@ -2910,11 +2911,11 @@ impl<'c> CoordinationDomain<'c> {
                         expired_seen = true;
                         continue;
                     }
-                    let bot = store::bot(self.db, &row.mem.bot_id).map_err(db_err)?;
+                    let bot = store::bot(db, &row.mem.bot_id).map_err(db_err)?;
                     if bot.map_or(true, |b| b.bot.state == BOT_DELETED) {
                         continue;
                     }
-                    if !self.memory_readable(actor, row, &req.scope_ref, now_ms) {
+                    if !self.memory_readable(db, actor, row, &req.scope_ref, now_ms) {
                         continue;
                     }
                     candidates.push((row.updated_ms, row.mem.id.clone(), row.mem.clone()));
@@ -2935,21 +2936,21 @@ impl<'c> CoordinationDomain<'c> {
                     .target_ref
                     .as_deref()
                     .ok_or_else(|| target_missing("impact 视图需要 targetRef 指定 Bot 或容器。"))?;
-                if store::bot(self.db, target).map_err(db_err)?.is_some() {
-                    let view = self.preview_bot_impact(actor, now, target)?;
+                if store::bot(db, target).map_err(db_err)?.is_some() {
+                    let view = self.preview_bot_impact(db, actor, now, target)?;
                     if view.bot_revision < 0 || view.bot_id.is_empty() {
                         return Err(invalid("影响预览异常。"));
                     }
                     out.impact = Some(ImpactView::Bot(view));
                 } else if let Some((ck, cid)) = target.split_once(':') {
-                    let view = self.preview_container_cleanup(actor, now, ck, cid)?;
+                    let view = self.preview_container_cleanup(db, actor, now, ck, cid)?;
                     out.impact = Some(ImpactView::Container(view));
                 } else {
                     return Err(hidden());
                 }
             }
             "director" => {
-                let all = store::directors_all(self.db).map_err(db_err)?;
+                let all = store::directors_all(db).map_err(db_err)?;
                 let mut candidates = Vec::new();
                 for row in all {
                     if row.updated_seq > watermark || row.dir.scope_ref != req.scope_ref {
@@ -2969,7 +2970,7 @@ impl<'c> CoordinationDomain<'c> {
                 out.directors = dirs.into_iter().map(|d| d.dir).collect();
             }
             "proposals" => {
-                let all = store::proposals_all(self.db).map_err(db_err)?;
+                let all = store::proposals_all(db).map_err(db_err)?;
                 let mut candidates = Vec::new();
                 for row in all {
                     if row.updated_seq > watermark || row.prop.scope_ref != req.scope_ref {
@@ -2992,6 +2993,7 @@ impl<'c> CoordinationDomain<'c> {
                     paginate_items(candidates, last_pos.as_ref(), self.page_size);
                 next_key_pos = next_pos;
                 let mut trimmed_any = false;
+                let mut trimmed_inputs = false;
                 for mut row in page_rows {
                     let before = row.prop.evidence_refs.len();
                     row.prop
@@ -3003,23 +3005,36 @@ impl<'c> CoordinationDomain<'c> {
                     for e in &row.prop.evidence_refs {
                         source_set.insert(e.clone());
                     }
-                    let steps = store::steps_for_proposal(self.db, &row.prop.id).map_err(db_err)?;
-                    out.steps.extend(steps.into_iter().map(|s| s.step));
+                    let steps = store::steps_for_proposal(db, &row.prop.id).map_err(db_err)?;
+                    for mut srow in steps {
+                        let before_in = srow.step.input_refs.len();
+                        srow.step.input_refs.retain(|ir| {
+                            self.facts.input_ref_version(actor, ir).is_some_and(|f| {
+                                f.readable && !f.revoked && !f.version.trim().is_empty()
+                            })
+                        });
+                        if srow.step.input_refs.len() != before_in {
+                            trimmed_inputs = true;
+                        }
+                        out.steps.push(srow.step);
+                    }
                     out.proposals.push(row.prop);
                 }
                 if trimmed_any {
                     out.gaps.push("evidence-trimmed".to_string());
                 }
+                if trimmed_inputs {
+                    out.gaps.push("input-refs-trimmed".to_string());
+                }
             }
             "invitations" => {
-                let all_inv = store::invitations_all(self.db).map_err(db_err)?;
+                let all_inv = store::invitations_all(db).map_err(db_err)?;
                 let mut candidates = Vec::new();
                 for row in all_inv {
                     if row.updated_seq > watermark || row.inv.user_id != actor.user_id {
                         continue;
                     }
-                    let Some(prop) =
-                        store::proposal(self.db, &row.inv.proposal_id).map_err(db_err)?
+                    let Some(prop) = store::proposal(db, &row.inv.proposal_id).map_err(db_err)?
                     else {
                         continue;
                     };
@@ -3039,7 +3054,8 @@ impl<'c> CoordinationDomain<'c> {
                     paginate_items(candidates, last_pos.as_ref(), self.page_size);
                 next_key_pos = next_pos;
                 for row in &invs {
-                    out.notices.push(self.compute_notice(actor, row, now_ms)?);
+                    out.notices
+                        .push(self.compute_notice(db, actor, row, now_ms)?);
                     out.invitations.push(row.inv.clone());
                 }
             }
@@ -3048,60 +3064,243 @@ impl<'c> CoordinationDomain<'c> {
 
         out.sources = source_set.into_iter().collect();
         if let Some((last_ms, last_key)) = next_key_pos {
-            let c = PageCursor {
-                v: 1,
-                view: req.view.clone(),
-                scope_ref: req.scope_ref.clone(),
-                target_ref: req.target_ref.clone(),
-                watermark_seq: watermark,
-                last_ms,
-                last_key,
-                expires_ms: now_ms + self.page_ttl_ms,
-            };
-            out.next_page_ref = Some(encode_cursor(&c)?);
+            let tx = self.begin_tx(db)?;
+            store::cursor_prune_expired(&tx, now_ms).map_err(db_err)?;
+            let token = store::cursor_insert(
+                &tx,
+                &store::CursorRow {
+                    view: req.view.clone(),
+                    scope_ref: req.scope_ref.clone(),
+                    target_ref: req.target_ref.clone(),
+                    watermark_seq: watermark,
+                    last_ms,
+                    last_key,
+                    expires_ms: now_ms + self.page_ttl_ms,
+                },
+            )
+            .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            out.next_page_ref = Some(token);
         }
+        out.allowed = self.compute_allowed(db, actor, req, &out.bots)?;
         Ok(out)
+    }
+
+    fn compute_allowed(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        req: &ReadCoordination,
+        visible_bots: &[Bot],
+    ) -> CoordResult<Vec<String>> {
+        let mut allowed = vec!["ReadCoordination".to_string()];
+        if !actor.has("write") {
+            return Ok(allowed);
+        }
+        let write_scope = self.facts.can_write_scope(actor, &req.scope_ref);
+        let human =
+            actor.actor_kind == "user" && self.facts.verified_user(&actor.user_id).is_some();
+        let push = |list: &mut Vec<String>, item: &str| {
+            if !list.iter().any(|x| x == item) {
+                list.push(item.to_string());
+            }
+        };
+        match req.view.as_str() {
+            "config" => {
+                if self.facts.can_create_bot(actor) {
+                    push(&mut allowed, "SaveBot");
+                }
+                let any_manageable = if let Some(t) = req.target_ref.as_deref() {
+                    store::bot(db, t)
+                        .map_err(db_err)?
+                        .is_some_and(|b| self.facts.can_manage_bot(actor, &b.bot.owner_id))
+                } else {
+                    visible_bots
+                        .iter()
+                        .any(|b| self.facts.can_manage_bot(actor, &b.owner_id))
+                };
+                if any_manageable {
+                    push(&mut allowed, "ChangeBotState");
+                }
+            }
+            "participants" => {
+                push(&mut allowed, "SaveTeam");
+                if write_scope {
+                    push(&mut allowed, "SetParticipation");
+                }
+            }
+            "memory" => {
+                let can_write_any = if let Some(t) = req.target_ref.as_deref() {
+                    store::bot(db, t).map_err(db_err)?.is_some_and(|b| {
+                        self.facts
+                            .can_write_memory(actor, &b.bot.id, &b.bot.owner_id)
+                    })
+                } else {
+                    store::bots_all(db).map_err(db_err)?.into_iter().any(|b| {
+                        b.bot.state != BOT_DELETED
+                            && self
+                                .facts
+                                .can_write_memory(actor, &b.bot.id, &b.bot.owner_id)
+                    })
+                };
+                if can_write_any {
+                    push(&mut allowed, "ChangeBotMemory");
+                }
+            }
+            "director" => {
+                if human && write_scope {
+                    push(&mut allowed, "SetDirector");
+                }
+            }
+            "proposals" => {
+                if write_scope {
+                    push(&mut allowed, "ProposeCoordination");
+                }
+                if human {
+                    push(&mut allowed, "SelectCoordination");
+                    push(&mut allowed, "SetInvitation");
+                }
+            }
+            "impact" => {
+                if let Some(t) = req.target_ref.as_deref() {
+                    if store::bot(db, t)
+                        .map_err(db_err)?
+                        .is_some_and(|b| self.facts.can_manage_bot(actor, &b.bot.owner_id))
+                    {
+                        push(&mut allowed, "ChangeBotState");
+                    }
+                }
+            }
+            "invitations" => {
+                if human {
+                    push(&mut allowed, "SetInvitation");
+                }
+            }
+            _ => {}
+        }
+        Ok(allowed)
     }
 }
 
 struct BotRowWrap(store::BotRow);
 
-impl<'c> CoordinationDomain<'c> {
-    pub fn link_step_run(
+impl LinkStepRunPlan {
+    /// Execute the #70 bridge on this owned plan (no `Connection` reference).
+    /// Safe to call with a bridge holding `&mut Core` between precheck and commit.
+    pub fn apply_bridge(&self, exec: &mut dyn ExecutionCoordinationPort) -> CoordResult<()> {
+        if self.already_linked {
+            return Ok(());
+        }
+        if let Some(parent) = self.parent_run_id.as_deref() {
+            exec.link_run_origin(&self.child_run_id, parent)?;
+        }
+        Ok(())
+    }
+}
+
+impl ReturnOriginReady {
+    pub fn run_bridge(
         &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ReturnToolResult,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ToolReturn> {
+        let tool_return = exec.return_tool_result(actor, now, req)?;
+        if tool_return.run_id != req.run_id || tool_return.call_id != req.call_id {
+            return Err(clarify(
+                "交还端口返回的原 Run/调用与请求不符，不登记本地关联。",
+            ));
+        }
+        Ok(tool_return)
+    }
+}
+
+impl ReconcileReturnQueryPlan {
+    pub fn run_bridge(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        req: &ReconcileToolReturn,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ReturnReconcileOutcome> {
+        let outcome = exec.reconcile_tool_return(actor, now, req)?;
+        if outcome.tool_return.id != req.return_id
+            || outcome.tool_return.run_id != self.run_id
+            || outcome.tool_return.call_id != self.call_id
+        {
+            return Err(clarify("核对端口返回的交还目标与本地冻结记录不符。"));
+        }
+        Ok(outcome)
+    }
+}
+
+fn merge_mirror_tool_return(db: &Connection, view: &mut StepReturnView) -> CoordResult<()> {
+    if let Some(mirror) = store::return_by_id(db, &view.tool_return.id).map_err(db_err)? {
+        if mirror.revision >= view.tool_return.revision
+            && mirror.run_id == view.tool_return.run_id
+            && mirror.call_id == view.tool_return.call_id
+            && mirror.review_run_id == view.tool_return.review_run_id
+            && mirror.delivery_id == view.tool_return.delivery_id
+            && mirror.version == view.tool_return.version
+        {
+            view.tool_return.state = mirror.state;
+            view.tool_return.revision = mirror.revision;
+        }
+    }
+    Ok(())
+}
+
+fn merge_mirror_reconcile(db: &Connection, view: &mut ReconcileReturnView) -> CoordResult<()> {
+    let mut sv = StepReturnView {
+        proposal_id: String::new(),
+        step_id: String::new(),
+        tool_return: view.tool_return.clone(),
+        replayed: true,
+    };
+    merge_mirror_tool_return(db, &mut sv)?;
+    view.tool_return = sv.tool_return;
+    Ok(())
+}
+
+impl<'f> CoordinationDomain<'f> {
+    pub fn link_step_run_precheck(
+        &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         proposal_id: &str,
         step_id: &str,
         child_run_id: &str,
-        exec: &mut dyn ExecutionCoordinationPort,
-    ) -> CoordResult<StepRunLinkView> {
+        exec: &dyn ExecutionCoordinationPort,
+    ) -> CoordResult<LinkStepRunPlan> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "write")?;
+        init(db).map_err(db_err)?;
         check_id(proposal_id, "proposalId")?;
         check_id(step_id, "stepId")?;
         check_id(child_run_id, "childRunId")?;
-        let prop_row = store::proposal(self.db, proposal_id)
+        let prop_row = store::proposal(db, proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if !self.proposal_readable(actor, &prop_row.prop) {
             return Err(hidden());
         }
-        let step_row = store::step(self.db, step_id)
+        let step_row = store::step(db, step_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if step_row.step.proposal_id != proposal_id {
             return Err(clarify("步骤不属于该提议，拒绝跨提议关联 Run。"));
         }
 
-        if let Some(existing) = store::step_run(self.db, child_run_id).map_err(db_err)? {
+        if let Some(existing) = store::step_run(db, child_run_id).map_err(db_err)? {
             if existing.proposal_id == proposal_id && existing.step_id == step_id {
-                return Ok(StepRunLinkView {
+                return Ok(LinkStepRunPlan {
                     proposal_id: proposal_id.to_string(),
                     step_id: step_id.to_string(),
                     child_run_id: child_run_id.to_string(),
                     parent_run_id: existing.parent_run_id,
-                    replayed: true,
+                    already_linked: true,
                 });
             }
             return Err(conflict(
@@ -3135,7 +3334,7 @@ impl<'c> CoordinationDomain<'c> {
                     .ok_or_else(|| clarify("tool 提议缺可信发起 Run。"))?,
             ),
             "director" => {
-                if self.role_snapshot_stale(self.db, &prop_row.prop, now_ms) {
+                if self.role_snapshot_stale(db, &prop_row.prop, now_ms) {
                     return Err(stale("Director 角色或配置快照已失效，不能继续关联新 Run。"));
                 }
                 Some(
@@ -3170,45 +3369,92 @@ impl<'c> CoordinationDomain<'c> {
                 hops += 1;
                 let run = exec
                     .run(&cur_id)
-                    .ok_or_else(|| clarify("发起链上的父 Run 不可核实。"))?;
+                    .ok_or_else(|| clarify("发起链上的父 Run 不存在、无权读取或不可核实。"))?;
                 cursor = run.parent_run_id;
             }
-            exec.link_run_origin(child_run_id, parent)?;
         }
 
-        let tx = self.begin_tx()?;
+        Ok(LinkStepRunPlan {
+            proposal_id: proposal_id.to_string(),
+            step_id: step_id.to_string(),
+            child_run_id: child_run_id.to_string(),
+            parent_run_id,
+            already_linked: false,
+        })
+    }
+
+    pub fn link_step_run_commit(
+        &self,
+        db: &Connection,
+        now: &str,
+        plan: &LinkStepRunPlan,
+    ) -> CoordResult<StepRunLinkView> {
+        now_millis(now)?;
+        let tx = self.begin_tx(db)?;
+        if let Some(existing) = store::step_run(&tx, &plan.child_run_id).map_err(db_err)? {
+            if existing.proposal_id != plan.proposal_id
+                || existing.step_id != plan.step_id
+                || existing.parent_run_id != plan.parent_run_id
+            {
+                return Err(conflict("并发写入了不同的步骤-Run 关联，整笔回滚。"));
+            }
+            tx.commit().map_err(db_err)?;
+            return Ok(StepRunLinkView {
+                proposal_id: existing.proposal_id,
+                step_id: existing.step_id,
+                child_run_id: existing.child_run_id,
+                parent_run_id: existing.parent_run_id,
+                replayed: true,
+            });
+        }
         store::step_run_insert(
             &tx,
             &store::StepRunRow {
-                child_run_id: child_run_id.to_string(),
-                proposal_id: proposal_id.to_string(),
-                step_id: step_id.to_string(),
-                parent_run_id: parent_run_id.clone(),
+                child_run_id: plan.child_run_id.clone(),
+                proposal_id: plan.proposal_id.clone(),
+                step_id: plan.step_id.clone(),
+                parent_run_id: plan.parent_run_id.clone(),
             },
             now,
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
-
         Ok(StepRunLinkView {
-            proposal_id: proposal_id.to_string(),
-            step_id: step_id.to_string(),
-            child_run_id: child_run_id.to_string(),
-            parent_run_id,
-            replayed: false,
+            proposal_id: plan.proposal_id.clone(),
+            step_id: plan.step_id.clone(),
+            child_run_id: plan.child_run_id.clone(),
+            parent_run_id: plan.parent_run_id.clone(),
+            replayed: plan.already_linked,
         })
     }
 
-    pub fn return_to_origin(
+    pub fn link_step_run(
         &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        proposal_id: &str,
+        step_id: &str,
+        child_run_id: &str,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<StepRunLinkView> {
+        let plan =
+            self.link_step_run_precheck(db, actor, now, proposal_id, step_id, child_run_id, exec)?;
+        plan.apply_bridge(exec)?;
+        self.link_step_run_commit(db, now, &plan)
+    }
+
+    pub fn return_to_origin_precheck(
+        &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         step_id: &str,
         req: &ReturnToolResult,
-        exec: &mut dyn ExecutionCoordinationPort,
-    ) -> CoordResult<StepReturnView> {
+    ) -> CoordResult<ReturnOriginPlan> {
         let _ = now_millis(now)?;
         self.require_actor(actor, "read")?;
+        init(db).map_err(db_err)?;
         check_id(step_id, "stepId")?;
         for (label, v) in [
             ("requestId", &req.request_id),
@@ -3222,10 +3468,10 @@ impl<'c> CoordinationDomain<'c> {
         }
         check_nonnegative(req.expected_revision, "expectedRevision")?;
 
-        let step_row = store::step(self.db, step_id)
+        let step_row = store::step(db, step_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        let prop = store::proposal(self.db, &step_row.step.proposal_id)
+        let prop = store::proposal(db, &step_row.step.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if prop.prop.user_id != actor.user_id
@@ -3236,7 +3482,7 @@ impl<'c> CoordinationDomain<'c> {
 
         let action_name = "CoordinationStepReturn";
         let params = fingerprint(&(step_id, req))?;
-        if let Some(saved) = store::request(self.db, &req.request_id).map_err(db_err)? {
+        if let Some(saved) = store::request(db, &req.request_id).map_err(db_err)? {
             if saved.action != action_name
                 || saved.principal_key != principal_key(actor)
                 || saved.params != params
@@ -3246,9 +3492,31 @@ impl<'c> CoordinationDomain<'c> {
             let mut view: StepReturnView =
                 serde_json::from_str(&saved.result_json).map_err(db_err)?;
             view.replayed = true;
-            return Ok(view);
+            merge_mirror_tool_return(db, &mut view)?;
+            return Ok(ReturnOriginPlan::Replay(view));
         }
 
+        // F2: 原通道交还仅允许 tool/director 提议，且必须存在可核实原 Run、
+        // 步骤已通过 link_step_run 绑定到 req.reviewRunId。
+        if !matches!(prop.prop.origin_kind.as_str(), "tool" | "director") {
+            return Err(clarify(
+                "local/flow 提议无原工具等待通道，不走 ReturnToolResult 原通道交还。",
+            ));
+        }
+        if self.facts.origin_run_id(&prop.prop.origin_ref).as_deref() != Some(req.run_id.as_str()) {
+            return Err(clarify(
+                "交还 runId 与该提议链可核实原等待 Run 不符（或 origin Run 映射缺失），未调用桥接。",
+            ));
+        }
+        let linked = store::step_run(db, &req.review_run_id).map_err(db_err)?;
+        match linked {
+            Some(l) if l.step_id == step_row.step.id && l.proposal_id == prop.prop.id => {}
+            _ => {
+                return Err(clarify(
+                    "reviewRunId 未经 link_step_run 绑定到该步骤，禁止交还错误复核 Run。",
+                ));
+            }
+        }
         if !self
             .facts
             .return_scope_allows(&step_row.step.return_scope_ref, req)
@@ -3257,58 +3525,88 @@ impl<'c> CoordinationDomain<'c> {
                 "交还对象、原调用、渠道或版本超出步骤 returnScopeRef 范围，未发起交还。",
             ));
         }
-        if let Some(origin_run) = self.facts.origin_run_id(&prop.prop.origin_ref) {
-            if req.run_id != origin_run {
-                return Err(clarify(
-                    "交还 runId 不是该提议链的原等待 Run，拒绝交还到错误目标。",
-                ));
-            }
-        }
         if self.facts.delivery_version(&req.delivery_id).as_deref() != Some(req.version.as_str()) {
             return Err(clarify("交还 version 与交付记录版本不一致。"));
         }
-
-        if store::return_by_step(self.db, step_id)
+        if store::return_by_step(db, step_id)
             .map_err(db_err)?
             .is_some()
-            || store::return_by_call(self.db, &req.run_id, &req.call_id)
+            || store::return_by_call(db, &req.run_id, &req.call_id)
                 .map_err(db_err)?
                 .is_some()
         {
             return Err(conflict("该原工具调用或步骤已有交还记录，拒绝重复交还。"));
         }
 
-        // No local transaction is held across the #70 bridge: #70 verifies
-        // disclose permission, waiting call, route generation and unique
-        // return slot, and performs at most one external send itself.
-        let tool_return = exec.return_tool_result(actor, now, req)?;
-        if tool_return.run_id != req.run_id || tool_return.call_id != req.call_id {
-            return Err(clarify(
-                "交还端口返回的原 Run/调用与请求不符，不登记本地关联。",
-            ));
-        }
-
-        let tx = self.begin_tx()?;
-        store::return_insert(
-            &tx,
-            &store::ReturnRow {
-                step_id: step_id.to_string(),
-                return_id: tool_return.id.clone(),
-                proposal_id: prop.prop.id.clone(),
-                run_id: tool_return.run_id.clone(),
-                call_id: tool_return.call_id.clone(),
-                review_run_id: tool_return.review_run_id.clone(),
-                delivery_id: tool_return.delivery_id.clone(),
-                version: tool_return.version.clone(),
-                state: tool_return.state.clone(),
-                revision: tool_return.revision,
-            },
-        )
-        .map_err(db_err)?;
-        let result = StepReturnView {
-            proposal_id: prop.prop.id,
+        Ok(ReturnOriginPlan::Ready(ReturnOriginReady {
             step_id: step_id.to_string(),
-            tool_return,
+            proposal_id: prop.prop.id,
+            params,
+        }))
+    }
+
+    pub fn return_to_origin_commit(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        ready: &ReturnOriginReady,
+        req: &ReturnToolResult,
+        tool_return: &ToolReturn,
+    ) -> CoordResult<StepReturnView> {
+        let action_name = "CoordinationStepReturn";
+        let tx = self.begin_tx(db)?;
+        if let Some(saved) = store::request(&tx, &req.request_id).map_err(db_err)? {
+            if saved.action != action_name
+                || saved.principal_key != principal_key(actor)
+                || saved.params != ready.params
+            {
+                return Err(conflict("并发写入了不同的交还去重记录，整笔回滚。"));
+            }
+            let mut view: StepReturnView =
+                serde_json::from_str(&saved.result_json).map_err(db_err)?;
+            view.replayed = true;
+            merge_mirror_tool_return(&tx, &mut view)?;
+            tx.commit().map_err(db_err)?;
+            return Ok(view);
+        }
+        if let Some(existing) =
+            store::return_by_call(&tx, &tool_return.run_id, &tool_return.call_id).map_err(db_err)?
+        {
+            if existing.step_id != ready.step_id || existing.return_id != tool_return.id {
+                return Err(conflict("本地交还位置已被其他记录占用，整笔回滚。"));
+            }
+            if tool_return.revision >= existing.revision {
+                store::return_update_state(
+                    &tx,
+                    &tool_return.id,
+                    &tool_return.state,
+                    tool_return.revision,
+                )
+                .map_err(db_err)?;
+            }
+        } else {
+            store::return_insert(
+                &tx,
+                &store::ReturnRow {
+                    step_id: ready.step_id.clone(),
+                    return_id: tool_return.id.clone(),
+                    proposal_id: ready.proposal_id.clone(),
+                    run_id: tool_return.run_id.clone(),
+                    call_id: tool_return.call_id.clone(),
+                    review_run_id: tool_return.review_run_id.clone(),
+                    delivery_id: tool_return.delivery_id.clone(),
+                    version: tool_return.version.clone(),
+                    state: tool_return.state.clone(),
+                    revision: tool_return.revision,
+                },
+            )
+            .map_err(db_err)?;
+        }
+        let result = StepReturnView {
+            proposal_id: ready.proposal_id.clone(),
+            step_id: ready.step_id.clone(),
+            tool_return: tool_return.clone(),
             replayed: false,
         };
         dedup_put(
@@ -3316,7 +3614,7 @@ impl<'c> CoordinationDomain<'c> {
             actor,
             action_name,
             &req.request_id,
-            &params,
+            &ready.params,
             &result,
             now,
         )?;
@@ -3324,26 +3622,42 @@ impl<'c> CoordinationDomain<'c> {
         Ok(result)
     }
 
-    pub fn reconcile_tool_return(
+    pub fn return_to_origin(
         &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        step_id: &str,
+        req: &ReturnToolResult,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<StepReturnView> {
+        let plan = self.return_to_origin_precheck(db, actor, now, step_id, req)?;
+        let ready = match plan {
+            ReturnOriginPlan::Replay(view) => return Ok(view),
+            ReturnOriginPlan::Ready(r) => r,
+        };
+        let tr = ready.run_bridge(actor, now, req, exec)?;
+        self.return_to_origin_commit(db, actor, now, &ready, req, &tr)
+    }
+
+    pub fn reconcile_tool_return_precheck(
+        &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ReconcileToolReturn,
-        exec: &mut dyn ExecutionCoordinationPort,
-    ) -> CoordResult<ReconcileReturnView> {
+    ) -> CoordResult<ReconcileReturnPlan> {
         let _ = now_millis(now)?;
         self.require_actor(actor, "read")?;
+        init(db).map_err(db_err)?;
         check_id(&req.return_id, "returnId")?;
         check_id(&req.request_id, "requestId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
 
-        // Local visibility is checked before returning any cached result and
-        // before invoking #70; #70 then enforces external_read, live grant,
-        // per-Q registration and at most one side-effect-free lookup.
-        let rec = store::return_by_id(self.db, &req.return_id)
+        let rec = store::return_by_id(db, &req.return_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        let prop = store::proposal(self.db, &rec.proposal_id)
+        let prop = store::proposal(db, &rec.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if prop.prop.user_id != actor.user_id
@@ -3354,57 +3668,100 @@ impl<'c> CoordinationDomain<'c> {
 
         let action_name = "CoordinationReconcileReturn";
         let params = fingerprint(req)?;
-        let mut replayed = false;
-        if let Some(saved) = store::request(self.db, &req.request_id).map_err(db_err)? {
+        if let Some(saved) = store::request(db, &req.request_id).map_err(db_err)? {
             if saved.action != action_name
                 || saved.principal_key != principal_key(actor)
                 || saved.params != params
             {
                 return Err(conflict("同一核对 requestId 已绑定其他参数或主体。"));
             }
-            replayed = true;
+            let mut view: ReconcileReturnView =
+                serde_json::from_str(&saved.result_json).map_err(db_err)?;
+            view.replayed = true;
+            view.queried = false;
+            merge_mirror_reconcile(db, &mut view)?;
+            return Ok(ReconcileReturnPlan::Replay(view));
         }
 
-        let outcome = exec.reconcile_tool_return(actor, now, req)?;
+        Ok(ReconcileReturnPlan::Query(ReconcileReturnQueryPlan {
+            run_id: rec.run_id,
+            call_id: rec.call_id,
+            params,
+        }))
+    }
+
+    pub fn reconcile_tool_return_commit(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        plan: &ReconcileReturnQueryPlan,
+        req: &ReconcileToolReturn,
+        outcome: &ReturnReconcileOutcome,
+    ) -> CoordResult<ReconcileReturnView> {
+        let action_name = "CoordinationReconcileReturn";
         let tr = &outcome.tool_return;
-        if tr.id != req.return_id || tr.run_id != rec.run_id || tr.call_id != rec.call_id {
-            return Err(clarify("核对端口返回的交还目标与本地冻结记录不符。"));
+        let tx = self.begin_tx(db)?;
+        if let Some(saved) = store::request(&tx, &req.request_id).map_err(db_err)? {
+            if saved.action != action_name
+                || saved.principal_key != principal_key(actor)
+                || saved.params != plan.params
+            {
+                return Err(conflict("并发写入了不同的核对去重记录，整笔回滚。"));
+            }
+            let mut view: ReconcileReturnView =
+                serde_json::from_str(&saved.result_json).map_err(db_err)?;
+            view.replayed = true;
+            view.queried = false;
+            merge_mirror_reconcile(&tx, &mut view)?;
+            tx.commit().map_err(db_err)?;
+            return Ok(view);
         }
-
-        let tx = self.begin_tx()?;
-        if tr.revision >= rec.revision {
-            store::return_update_state(&tx, &tr.id, &tr.state, tr.revision).map_err(db_err)?;
+        if let Some(local) = store::return_by_id(&tx, &tr.id).map_err(db_err)? {
+            if tr.revision >= local.revision {
+                store::return_update_state(&tx, &tr.id, &tr.state, tr.revision).map_err(db_err)?;
+            }
         }
-        if !replayed {
-            let ledger_result = StepReturnView {
-                proposal_id: prop.prop.id,
-                step_id: rec.step_id,
-                tool_return: tr.clone(),
-                replayed: false,
-            };
-            dedup_put(
-                &tx,
-                actor,
-                action_name,
-                &req.request_id,
-                &params,
-                &ledger_result,
-                now,
-            )?;
-        }
-        tx.commit().map_err(db_err)?;
-
-        Ok(ReconcileReturnView {
+        let view = ReconcileReturnView {
             tool_return: tr.clone(),
             queried: outcome.queried,
-            replayed,
-        })
+            replayed: false,
+        };
+        dedup_put(
+            &tx,
+            actor,
+            action_name,
+            &req.request_id,
+            &plan.params,
+            &view,
+            now,
+        )?;
+        tx.commit().map_err(db_err)?;
+        Ok(view)
+    }
+
+    pub fn reconcile_tool_return(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        req: &ReconcileToolReturn,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ReconcileReturnView> {
+        let plan = self.reconcile_tool_return_precheck(db, actor, now, req)?;
+        let query = match plan {
+            ReconcileReturnPlan::Replay(view) => return Ok(view),
+            ReconcileReturnPlan::Query(q) => q,
+        };
+        let outcome = query.run_bridge(actor, now, req, exec)?;
+        self.reconcile_tool_return_commit(db, actor, now, &query, req, &outcome)
     }
 
     fn followup_precheck(
         &self,
+        db: &Connection,
         actor: &ActorContext,
-        now_ms: i64,
+        _now_ms: i64,
         source_step_id: &str,
         delivery_id: &str,
         version: &str,
@@ -3421,27 +3778,22 @@ impl<'c> CoordinationDomain<'c> {
             parent_run_id: None,
             reason: reason.to_string(),
         };
-        let _ = now_ms;
         if trigger_ref.trim().is_empty() {
             return Ok(base(false, "触发依据标识为空"));
         }
-        if let Some((d_id, ver, _)) = store::followup(self.db, trigger_ref).map_err(db_err)? {
+        if let Some((d_id, ver, _)) = store::followup(db, trigger_ref).map_err(db_err)? {
             if d_id == delivery_id && ver == version {
                 let mut a = base(false, "同一规则/用户触发已登记，重放只返回原提议");
                 a.already_started = true;
                 return Ok(a);
             }
-            let mut a = base(false, "同一触发标识不得更换版本或交付复用");
-            a.unknown_blocked = false;
-            return Ok(a);
+            return Ok(base(false, "同一触发标识不得更换版本或交付复用"));
         }
 
         match trigger_kind {
             "user" => {
                 if actor.actor_kind != "user" {
-                    let mut a = base(false, "另起分析须本人显式操作，模型或规则不能代签");
-                    a.unknown_blocked = true;
-                    return Ok(a);
+                    return Ok(base(false, "另起分析须本人显式操作，模型或规则不能代签"));
                 }
             }
             "rule" => {
@@ -3455,7 +3807,8 @@ impl<'c> CoordinationDomain<'c> {
             _ => return Ok(base(false, "triggerKind 只能是 user 或 rule")),
         }
 
-        if let Some(ret) = store::return_by_step(self.db, source_step_id).map_err(db_err)? {
+        let ret_rec = store::return_by_step(db, source_step_id).map_err(db_err)?;
+        if let Some(ret) = &ret_rec {
             if ret.state == "unknown" {
                 let mut a = base(false, "交还结果未知，只核对原交还，禁止补送或另派分析");
                 a.unknown_blocked = true;
@@ -3466,39 +3819,43 @@ impl<'c> CoordinationDomain<'c> {
             }
         }
 
-        let wait_run_id = store::return_by_step(self.db, source_step_id)
-            .map_err(db_err)?
-            .map(|r| r.run_id)
-            .or_else(|| {
-                let step_prop_id = store::step(self.db, source_step_id)
-                    .ok()
-                    .flatten()
-                    .map(|s| s.step.proposal_id)?;
-                store::proposal(self.db, &step_prop_id)
-                    .ok()
-                    .flatten()
-                    .and_then(|p| self.facts.origin_run_id(&p.prop.origin_ref))
-            });
+        let wait_run_id = ret_rec.map(|r| r.run_id).or_else(|| {
+            let step_prop_id = store::step(db, source_step_id)
+                .ok()
+                .flatten()
+                .map(|s| s.step.proposal_id)?;
+            store::proposal(db, &step_prop_id)
+                .ok()
+                .flatten()
+                .and_then(|p| self.facts.origin_run_id(&p.prop.origin_ref))
+        });
         if let Some(wid) = wait_run_id {
-            if let Some(run) = exec.run(&wid) {
-                if run.state == "unknown" {
-                    let mut a = base(
-                        false,
-                        "原执行尝试结果未知，未获本人接管裁定前禁止接管或改派",
-                    );
-                    a.unknown_blocked = true;
-                    return Ok(a);
-                }
-                if run.state == "accepted"
-                    && store::return_by_step(self.db, source_step_id)
-                        .map_err(db_err)?
-                        .is_none()
-                {
-                    return Ok(base(
-                        false,
-                        "原工具调用仍在等待受理中的结果，优先原通道交还",
-                    ));
-                }
+            // F3: 读不到 Run（不存在/无权限/读取出错）按不可核实 fail-closed。
+            let Some(run) = exec.run(&wid) else {
+                let mut a = base(
+                    false,
+                    "原执行尝试 Run 不存在或当前无权/无法读取，不可核实，禁止接管或另派分析",
+                );
+                a.unknown_blocked = true;
+                return Ok(a);
+            };
+            if run.state == "unknown" {
+                let mut a = base(
+                    false,
+                    "原执行尝试结果未知，未获本人接管裁定前禁止接管或改派",
+                );
+                a.unknown_blocked = true;
+                return Ok(a);
+            }
+            if run.state == "accepted"
+                && store::return_by_step(db, source_step_id)
+                    .map_err(db_err)?
+                    .is_none()
+            {
+                return Ok(base(
+                    false,
+                    "原工具调用仍在等待受理中的结果，优先原通道交还",
+                ));
             }
         }
 
@@ -3517,6 +3874,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn evaluate_followup(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         source_step_id: &str,
@@ -3528,14 +3886,15 @@ impl<'c> CoordinationDomain<'c> {
     ) -> CoordResult<FollowupAssessment> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "read")?;
+        init(db).map_err(db_err)?;
         check_id(source_step_id, "sourceStepId")?;
         check_id(delivery_id, "deliveryId")?;
         check_id(version, "version")?;
         check_id(trigger_ref, "triggerRef")?;
-        let step = store::step(self.db, source_step_id)
+        let step = store::step(db, source_step_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        let prop = store::proposal(self.db, &step.step.proposal_id)
+        let prop = store::proposal(db, &step.step.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if prop.prop.user_id != actor.user_id
@@ -3544,6 +3903,7 @@ impl<'c> CoordinationDomain<'c> {
             return Err(hidden());
         }
         self.followup_precheck(
+            db,
             actor,
             now_ms,
             source_step_id,
@@ -3557,6 +3917,7 @@ impl<'c> CoordinationDomain<'c> {
 
     pub fn propose_followup_analysis(
         &self,
+        db: &Connection,
         actor: &ActorContext,
         now: &str,
         req: &ProposeCoordination,
@@ -3569,12 +3930,16 @@ impl<'c> CoordinationDomain<'c> {
     ) -> CoordResult<ProposeCoordinationResult> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "write")?;
+        init(db).map_err(db_err)?;
+        if trigger_kind == "user" && actor.actor_kind != "user" {
+            return Err(not_permitted("user 触发的接续提议必须本人显式操作。"));
+        }
         check_id(source_step_id, "sourceStepId")?;
         check_id(trigger_ref, "triggerRef")?;
-        let step = store::step(self.db, source_step_id)
+        let step = store::step(db, source_step_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        let src_prop = store::proposal(self.db, &step.step.proposal_id)
+        let src_prop = store::proposal(db, &step.step.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if src_prop.prop.user_id != actor.user_id
@@ -3583,17 +3948,17 @@ impl<'c> CoordinationDomain<'c> {
             return Err(hidden());
         }
 
-        if let Some((d_id, ver, prop_id)) = store::followup(self.db, trigger_ref).map_err(db_err)? {
+        if let Some((d_id, ver, prop_id)) = store::followup(db, trigger_ref).map_err(db_err)? {
             if d_id != delivery_id || ver != version {
                 return Err(conflict("同一规则触发号不得换版本或交付补送分析。"));
             }
-            let existing = store::proposal(self.db, &prop_id)
+            let existing = store::proposal(db, &prop_id)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             if !self.proposal_readable(actor, &existing.prop) {
                 return Err(hidden());
             }
-            let steps = store::steps_for_proposal(self.db, &prop_id)
+            let steps = store::steps_for_proposal(db, &prop_id)
                 .map_err(db_err)?
                 .into_iter()
                 .map(|s| s.step)
@@ -3606,6 +3971,7 @@ impl<'c> CoordinationDomain<'c> {
         }
 
         let assess = self.followup_precheck(
+            db,
             actor,
             now_ms,
             source_step_id,
@@ -3654,7 +4020,7 @@ impl<'c> CoordinationDomain<'c> {
             version,
             source_step_id,
         ))?;
-        let tx = self.begin_tx()?;
+        let tx = self.begin_tx(db)?;
         match dedup_check::<ProposeCoordinationResult>(
             &tx,
             actor,
