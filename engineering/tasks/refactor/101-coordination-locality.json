@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/101-coordination-locality",
+  "issue": 101,
+  "status": "active",
+  "base": "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd",
+  "owner": "coordination-101-9877",
+  "goal": "按变化原因拆分协作规则和持久化，保留授权和派发单写",
+  "acceptance": "两版公开入口改错对照，验证 Bot 停用、原会话交还、拒绝、未知不重发和中断回滚，记录 LOCALITY 和相邻回归",
+  "scope": [
+    "core/src/coordination/"
+  ],
+  "depends": [
+    "df0428b0a1e6e1d9234852ed494727987e99610e"
+  ]
+}
