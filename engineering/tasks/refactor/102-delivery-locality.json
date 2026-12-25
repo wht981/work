@@ -1,7 +1,7 @@
 {
   "branch": "refactor/102-delivery-locality",
   "issue": 102,
-  "status": "active",
+  "status": "ready",
   "base": "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd",
   "owner": "delivery-102-8a9f",
   "goal": "按变化原因隔离交付、依据、报告失效与决定，保留权限、格式和事务",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd"
-  ]
+  ],
+  "evidence": "行为对照 3af387503fd7a144fa2b935796956c533e7dd61a，重构 c4f706215c501f51db4f6bf42b68a1524cab28a3。core/src/delivery/LOCALITY.md 两项脚本在两版独立副本实跑，错版关联 2 败，缺失报告恢复 1 败，每次撤回均 45/45。原 40 个测试体未改。两次 SQLite 事件中止均无部分写入，重开重试和重放通过。两版互开 7 请求重放零外查，11 张表逐行相同。临时副本已清理。sh core/src/delivery/run_tests.sh --lib -- delivery:: compose:: project:: events:: 171/171，sh app/cargo.sh test --locked --offline --workspace 515/515。git work backend、npm run lint、git work test 94+2、git work quality、CARGO_NET_OFFLINE=true npm_config_offline=true git work quality --app 均通过，含类型、契约、无头页面和构建。",
+  "risks": "跨任务同目标隔离未通过。主线及重构版两个任务同目标同版同标准，第二份交付无关联依据仍能引用任务1的 ev-6 写入 accepted。最小复现和期望断言在 LOCALITY.md 末尾，独立于 45 项。遵照 #102 保留 #72 现状，未改契约。向 #72、#74、0 提交 relay 均报找不到目标任务，未送达。read.rs 快照函数超过 100 行，保留嵌套和取余提示。仅合成单写，未测多进程、掉电、真实来源、模型和原生桌面。未推送、未独立审查或本人验收。",
+  "next": "独立审查按最终 SHA 对照 3af3875，任选 LOCALITY.md 一项演练，检查重放、授权与写入顺序。请主规划指定跨任务复现归属，明确同目标同版同标准、任务集合不同时能否共享依据。隔离要求未解决前不要按该条件验收或合入。",
+  "rollback": "获准后单独反向提交 c4f706215c501f51db4f6bf42b68a1524cab28a3，保留行为回归。无迁移、公共类型和接线变化。"
 }
