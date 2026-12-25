@@ -35,46 +35,62 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 
 > 建议 P1-A 先做手选报告、查看依据、返回原文和重开草稿。三个组件原型继续试验。桌面宿主、这条使用流程和本地保存范围是否可以按本次汇总方案确定？同意且 #12 完成后只推进本地骨架，真实 Codex 调用仍需单独授权。
 
+## 开发会话命名
+
+仅对本项目有分工的开发与审查聊天使用下表。标题为 `阶段编号 · 任务名 #工单号`。末列 `=` 表示采用交付列。独立审查在任务名后加「独立审查」。返工复用原会话和分工，更新版本证据。汇总主会话保留原名，临时咨询及已归档记录不改名。P2-N 是统筹，P2-O 下的 #96 为已完成的测试修复，原审查聊天仍以 #90 为主。P2-S 由汇总主会话执行。后续新增独立分工先登记再创建，不能猜编号。编号不授予接管、发送或合入权限。
+
+1. 用 `git work issues title 97 --live` 从同步的分工表生成标题，核实 GitHub 工单身份、已有阶段前缀和里程碑。审查加 `--review`。离线省略 `--live` 并注明待核对。缺少分工时交规划方补表。新表送审时仅以已核实的工单和候选表对照，不覆盖同步工具。
+2. 创建前核对当前项目、主工单、角色及现有聊天。创建后按返回的聊天 ID 回读，使用同一命令加 `--check '实际标题'`，不能从实际标题反推预期工单。只传标题数据，禁止把标题拼入 shell 命令。无宿主权限时提供标准标题并标待核对，禁止重建或改绑。
+3. 汇总时及已有每日巡检中，按项目过滤未归档任务聊天，分页取全。把仅含 `issue`（预期整数）、`review`（布尔）和 `title`（实际标题）的 JSON 数组经标准输入交给 `git work issues title --audit`。优先用任务树、relay 或创建记录确定归属。有歧义先报告。只复核异常项的工单，不通知无关会话，不自动改名。不得提交聊天清单。CI 用合成数据验证规则和分工表，不访问个人聊天。
+
 ## 分工与工单
 
-| 分工 | 交付 | 主工单 | 旧工作单 |
-| --- | --- | --- | --- |
-| P0-A | 桌面基础 | [#6](https://github.com/wht981/work/issues/6) | — |
-| P0-B | 工作记录 | [#7](https://github.com/wht981/work/issues/7) | — |
-| P0-C | Codex 接入边界 | [#8](https://github.com/wht981/work/issues/8) | — |
-| P0-D | 轮流验收体验，协调三个组件原型 | [#9](https://github.com/wht981/work/issues/9) | — |
-| P0-E | 参考项目与会话组织 | [#10](https://github.com/wht981/work/issues/10) | — |
-| P0-F | 独立验收与失败样例 | [#11](https://github.com/wht981/work/issues/11) | — |
-| P0-G | Task · 任务 | [#23](https://github.com/wht981/work/issues/23) | — |
-| P0-H | Project / Files · 项目与文件 | [#24](https://github.com/wht981/work/issues/24) | — |
-| P0-I | Chat / Session · 对话与会话 | [#25](https://github.com/wht981/work/issues/25) | — |
-| P1-A | 工程骨架与本地交接 | [#13](https://github.com/wht981/work/issues/13) | 00 |
-| P1-B | [公共 API 契约设计 v0.1，普通会话情景评审](BACKEND-PLAN.md) | [#38](https://github.com/wht981/work/issues/38) | — |
-| P1-C | 对话与消息 API 详细设计 | [#41](https://github.com/wht981/work/issues/41) | — |
-| P1-D | Harness 与 Session API 详细设计 | [#42](https://github.com/wht981/work/issues/42) | — |
-| P1-E | 执行、授权与回执 API 详细设计 | [#43](https://github.com/wht981/work/issues/43) | — |
-| P1-F | 项目、任务与关联 API 详细设计 | [#44](https://github.com/wht981/work/issues/44) | — |
-| P1-G | Bot、Director 与跨环境协作 API 详细设计 | [#45](https://github.com/wht981/work/issues/45) | — |
-| P1-H | 材料、工作位置与 Git API 详细设计 | [#46](https://github.com/wht981/work/issues/46) | — |
-| P1-I | 交付、证据与验收 API 详细设计 | [#47](https://github.com/wht981/work/issues/47) | — |
-| P1-J | 查询、事件与状态同步 API 详细设计 | [#48](https://github.com/wht981/work/issues/48) | — |
-| P1-K | 兼容契约、公共类型与错误模型 | [#63](https://github.com/wht981/work/issues/63) | — |
-| P1-L | 普通会话与多环境离线模拟器 | [#64](https://github.com/wht981/work/issues/64) | — |
-| P1-M | 事件、证据与回执故障模拟器 | [#65](https://github.com/wht981/work/issues/65) | — |
-| P2-A | 界面与返回现场 | [#14](https://github.com/wht981/work/issues/14) | 01 |
-| P2-B | 工作记录与判断 | [#15](https://github.com/wht981/work/issues/15) | 02 |
-| P2-C | Codex 适配与协议连接 | [#16](https://github.com/wht981/work/issues/16) | 03 |
-| P2-D | 统一进程池 | [#26](https://github.com/wht981/work/issues/26) | — |
-| P2-E | 对话、消息、草稿与接续 | [#66](https://github.com/wht981/work/issues/66) | — |
-| P2-F | 项目、任务和多对多关联 | [#67](https://github.com/wht981/work/issues/67) | — |
-| P2-G | 材料、工作位置与可选 Git 引用 | [#68](https://github.com/wht981/work/issues/68) | — |
-| P2-H | Harness 能力和 Session 路由 | [#69](https://github.com/wht981/work/issues/69) | — |
-| P2-I | 授权、单写与尝试回执 | [#70](https://github.com/wht981/work/issues/70) | — |
-| P2-J | Bot、Director 与跨环境协作 | [#71](https://github.com/wht981/work/issues/71) | — |
-| P2-K | 交付、证据与版本验收接口 | [#72](https://github.com/wht981/work/issues/72) | — |
-| P2-L | 查询、事件与权限变化同步 | [#73](https://github.com/wht981/work/issues/73) | — |
-| P2-M | 接入核心并验证八域契约 | [#74](https://github.com/wht981/work/issues/74) | — |
-| P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 |
+| 分工 | 交付 | 主工单 | 旧工作单 | 会话任务名 |
+| --- | --- | --- | --- | --- |
+| P0-A | 桌面基础 | [#6](https://github.com/wht981/work/issues/6) | — | = |
+| P0-B | 工作记录 | [#7](https://github.com/wht981/work/issues/7) | — | 工作记录与判断模型 |
+| P0-C | Codex 接入边界 | [#8](https://github.com/wht981/work/issues/8) | — | Codex 接入与能力边界 |
+| P0-D | 轮流验收体验，协调三个组件原型 | [#9](https://github.com/wht981/work/issues/9) | — | 交互体验与协调 |
+| P0-E | 参考项目与会话组织 | [#10](https://github.com/wht981/work/issues/10) | — | 参考项目与多会话机制调研 |
+| P0-F | 独立验收与失败样例 | [#11](https://github.com/wht981/work/issues/11) | — | 独立验收与失败测试 |
+| P0-G | Task · 任务 | [#23](https://github.com/wht981/work/issues/23) | — | Task 组件原型 |
+| P0-H | Project / Files · 项目与文件 | [#24](https://github.com/wht981/work/issues/24) | — | Project / Files 组件原型 |
+| P0-I | Chat / Session · 对话与会话 | [#25](https://github.com/wht981/work/issues/25) | — | Chat / Session 组件原型 |
+| P1-A | 工程骨架与本地交接 | [#13](https://github.com/wht981/work/issues/13) | 00 | = |
+| P1-B | [公共 API 契约设计 v0.1，普通会话情景评审](BACKEND-PLAN.md) | [#38](https://github.com/wht981/work/issues/38) | — | Work 公共 API 契约设计 v0.1 |
+| P1-C | 对话与消息 API 详细设计 | [#41](https://github.com/wht981/work/issues/41) | — | 对话与消息 API 设计 |
+| P1-D | Harness 与 Session API 详细设计 | [#42](https://github.com/wht981/work/issues/42) | — | Harness 与 Session API 设计 |
+| P1-E | 执行、授权与回执 API 详细设计 | [#43](https://github.com/wht981/work/issues/43) | — | 执行、授权与回执 API 设计 |
+| P1-F | 项目、任务与关联 API 详细设计 | [#44](https://github.com/wht981/work/issues/44) | — | 项目、任务与关联 API 设计 |
+| P1-G | Bot、Director 与跨环境协作 API 详细设计 | [#45](https://github.com/wht981/work/issues/45) | — | Bot、Director 与跨环境协作 API 设计 |
+| P1-H | 材料、工作位置与 Git API 详细设计 | [#46](https://github.com/wht981/work/issues/46) | — | 材料、工作位置与 Git API 设计 |
+| P1-I | 交付、证据与验收 API 详细设计 | [#47](https://github.com/wht981/work/issues/47) | — | 交付、证据与验收 API 设计 |
+| P1-J | 查询、事件与状态同步 API 详细设计 | [#48](https://github.com/wht981/work/issues/48) | — | 查询、事件与状态同步 API 设计 |
+| P1-K | 兼容契约、公共类型与错误模型 | [#63](https://github.com/wht981/work/issues/63) | — | = |
+| P1-L | 普通会话与多环境离线模拟器 | [#64](https://github.com/wht981/work/issues/64) | — | = |
+| P1-M | 事件、证据与回执故障模拟器 | [#65](https://github.com/wht981/work/issues/65) | — | = |
+| P2-A | 界面与返回现场 | [#14](https://github.com/wht981/work/issues/14) | 01 | = |
+| P2-B | 工作记录与判断 | [#15](https://github.com/wht981/work/issues/15) | 02 | = |
+| P2-C | Codex 适配与协议连接 | [#16](https://github.com/wht981/work/issues/16) | 03 | = |
+| P2-D | 统一进程池 | [#26](https://github.com/wht981/work/issues/26) | — | = |
+| P2-E | 对话、消息、草稿与接续 | [#66](https://github.com/wht981/work/issues/66) | — | = |
+| P2-F | 项目、任务和多对多关联 | [#67](https://github.com/wht981/work/issues/67) | — | = |
+| P2-G | 材料、工作位置与可选 Git 引用 | [#68](https://github.com/wht981/work/issues/68) | — | = |
+| P2-H | Harness 能力和 Session 路由 | [#69](https://github.com/wht981/work/issues/69) | — | = |
+| P2-I | 授权、单写与尝试回执 | [#70](https://github.com/wht981/work/issues/70) | — | = |
+| P2-J | Bot、Director 与跨环境协作 | [#71](https://github.com/wht981/work/issues/71) | — | = |
+| P2-K | 交付、证据与版本验收接口 | [#72](https://github.com/wht981/work/issues/72) | — | = |
+| P2-L | 查询、事件与权限变化同步 | [#73](https://github.com/wht981/work/issues/73) | — | = |
+| P2-M | 接入核心并验证八域契约 | [#74](https://github.com/wht981/work/issues/74) | — | = |
+| P2-N | 工程基础设施与架构治理 | [#89](https://github.com/wht981/work/issues/89) | — | 工程基础设施与架构治理统筹 |
+| P2-O | 统一 Lint | [#90](https://github.com/wht981/work/issues/90) | — | = |
+| P2-P | 材料模块深化 | [#91](https://github.com/wht981/work/issues/91) | — | = |
+| P2-Q | 执行派发模块深化 | [#97](https://github.com/wht981/work/issues/97) | — | = |
+| P2-R | 事件模块深化 | [#98](https://github.com/wht981/work/issues/98) | — | = |
+| P2-S | 开发会话命名 | [#100](https://github.com/wht981/work/issues/100) | — | = |
+| P2-T | 协作模块深化 | [#101](https://github.com/wht981/work/issues/101) | — | = |
+| P2-U | 交付模块深化 | [#102](https://github.com/wht981/work/issues/102) | — | = |
+| P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。
 
