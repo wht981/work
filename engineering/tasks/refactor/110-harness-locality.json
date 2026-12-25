@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/110-harness-locality",
+  "issue": 110,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "events-review-harness-110",
+  "goal": "按变化原因拆分 Harness 目录、会话绑定与路由，保持五个公开动作、权限和事务顺序",
+  "acceptance": "能力匹配与绑定冲突两轮同测，改错须失败，恢复后通过。复验代次与位置漂移、切换保留尝试、零执行和邻域回归。",
+  "scope": [
+    "core/src/harness/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ]
+}
