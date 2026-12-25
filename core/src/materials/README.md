@@ -4,13 +4,29 @@
 作为共享 Core SQLite 连接上的领域门面实现 files 域 13 个公开动作、5 类事件与
 不可变版本观测。公共请求/对象/事件类型全部复用 `handoff::api::files`，不另建第二套。
 
+## 只改 Git 预览提示
+
+从 [files 契约](../../../contracts/src/api/files.rs) 的 `PreviewGit`、`GitPlan.risks` 和 `SubmitGit` 开始。
+`Core::compose_materials_preview_git` 调用 [MaterialsDomain::preview_git](domain/git_plan/preview.rs)。
+预览先检查读取权限、仓库归属和可用状态，只用已有事实。它在本地事务中保存计划，计划五分钟后过期，不刷新 Git、不申请批准、不执行。
+
+- 改新建工作树的占用提示顺序时，只看 `create` 分支和同文件的 `creation_risks`，对照 [双占用用例](tests/git_preview.rs) 的 `create_occupied`。现行顺序为分支在前、路径在后。
+- 提示也是阻止执行的依据。[submit_blockers](domain/git_plan/submit.rs) 核对仓库修订后原序返回非空风险。预览无风险时才按当前事实重查占用，此处先查路径。只改提示顺序无需改提交复核。增删风险则要同时核对这两条路径。
+- 删除分支和移除工作树的共同判定在 [git_plan.rs](domain/git_plan.rs)。授权、尝试登记、派发和回执留在 `submit_git`。核对调用次数看 [Core 门面用例](tests/git_facade.rs)。材料版本、引用和 Git 观测仍由 [domain.rs](domain.rs) 管理。
+
+在仓库根目录使用已缓存锁定依赖的 Rust 工具链。第一条跑预览和门面，第二条跑整个材料域。
+
+```sh
+sh core/src/materials/run_tests.sh --lib preview_git
+sh core/src/materials/run_tests.sh --lib materials::
+```
+
 ## 入口与接线
 
 - `init(db)`：在同一连接/接入事务内运行 `files_*` 前缀幂等 DDL，不开第二个数据库或连接。
-  这些表未并入 `core/migrations/` 与 `user_version`，由 #74 统一核对迁移关系。
+  #74 已将表纳入 `core/migrations/004.sql`，保留幂等初始化入口。
 - `MaterialsDomain::new(db)` / `with_actor(db, actor)`（缺省权限端口一律拒绝）与
-  `with_access(db, actor, access)`：写动作各自开启一个 `Immediate` 事务，不嵌套；
-  拒绝或冲突整笔回滚，仅业务对象与修订不变。`AccessPort` 对每个动作按其合同权限
+  `with_access(db, actor, access)` 使用同一连接。提交 Git 时，尝试和请求在同一 `Immediate` 事务内登记，提交后才派发，结果另开事务写回。`AccessPort` 对每个动作按其合同权限
   （read/write/external_read/disclose/execute）先授权，返回 `accountId` 与修订；
   去重台账按全局 `requestId`/`request_key` + `actor` + `accountId` 隔离，跨主体
   同号一律 `conflict`，跨主体对象访问（来源/仓库/引用/位置/计划）拒绝且不泄露。
@@ -75,7 +91,7 @@
    历史空 `source_id` 行），记录清理条数与 `pending_cleanup`（SQLite 事务失败时整笔
    回滚，不产生部分写入）；`observe_source_state` 转 `unavailable` 也清空该来源台账结果；
    重开库后同键重放仍拒绝且不泄露。
-6. 是否把 `requestId` 补进公共契约由 #74 决定。外调返回后写回台账前再次核对
+6. 外调返回后写回台账前再次核对
    主体权限/账户、来源状态与范围；在途撤权/失权/账户切换/不可核实丢弃结果且不写回，
    避免复活已清台账；在途请求的结果保持 `result NULL`（`external=1` → 后续 `Unknown`）。
 
@@ -104,39 +120,40 @@
 - `InspectGit` 观察无变化时不递增仓库修订、不发 `GitObserved`，避免已冻结计划无谓失效；
   事件可选字段（`runId`/`worktreeId`）为空时省略而不是写 JSON null。
 
-## 测试
+## #91 的提示顺序演练
+
+对照 #74 合入版 `df0428b`。先补测试得到 `7e8cf4f`，生产逻辑未改。重构版为 `29e8f4e`。
+两个版本共读 `contracts/src/api/files.rs` 43–48、101–107。下表列出提示演练所需片段，行号对应列中的本地提交。核对 #74 接线时另读 `core/src/compose/mod.rs` 1213–1244 和权限适配器，提示排序本身无需进入适配器。
+
+| 任务 | 重构前 7e8cf4f | 重构后 29e8f4e |
+| --- | --- | --- |
+| 预览规则 | `domain.rs` 4807–4821 | `domain/git_plan/preview.rs` 68–78、182–192 |
+| 提示顺序和零派发断言 | `tests.rs` 2578–2611 | `tests/git_preview.rs` 81–114 |
+| 只读核对冻结风险的去向 | `domain.rs` 5241–5249 | `domain/git_plan/submit.rs` 280–288 |
+| 演练实际改动 | `domain.rs` 4819、`tests.rs` 2592 | `domain/git_plan/preview.rs` 189、`tests/git_preview.rs` 95 |
+
+复验时在隔离副本用同一组数据，分支 `design` 和路径 `dir-1` 都已占用。先将断言改为路径优先，运行预览测试，只有顺序断言失败。再把预览中的路径提示从追加改为插入首位，运行材料域测试。两版均通过 35 项，提交返回相同顺序的 `Blocked`，批准、派发和核对各 0 次。演练后恢复两行，交付仍为分支优先。
+
+两次演练各改实现和测试一行，跨域修改为零。复核提交行为时，重构后需多打开一个文件。好处是可以按函数名直接找到提示规则，独立运行预览用例。无需改 `Core` 调用方、`lib.rs`、公共类型、表结构或其他域。没有计量模型用量。
+
+脚本使用 #74 已注册的模块，不改共享源码。去掉过滤条件可跑整个 `records` 包。契约和主线回归另跑以下命令。
 
 ```sh
-sh core/src/materials/run_tests.sh
+node contracts/api.generate.cjs --check
+npm run test:contract
+git work quality --app
 ```
 
-脚本核对 `core/src/lib.rs` 干净后备份、临时加入 `pub mod materials;`、运行
-`sh app/cargo.sh test --locked --offline -p records`，并由 trap 在退出/中断时恢复
-原 `lib.rs`。当前模块有 34 项测试（含全部 13 个 contract 动作、F3 重放/冲突/崩溃
-与重开持久化、撤权/失权/不可核实/范围/账户切换的在途复核与缓存清除、跨主体与账户
-隔离（含 Browse/Preview 所有者与 Read 在途账户）、先鉴权后读对象/台账、同计划/批准
-换号守卫、跨来源 diff 拒绝、默认拒绝端口、换版选区保留、迟到旧版不覆盖、Git 可选
-降级与原子回滚），覆盖 200+ 条断言，仅使用内存/临时 SQLite 与纯模拟端口。
+## 尚存限制
 
-## 留给 #74 的契约/接线缺口
-
-- `InspectLocation`/`ReadMaterial`/`InspectGit` 公共契约缺 `requestId`，现由内部
-  `request_key` 适配；需要 #74 决定是否补字段并统一错误码。
-- `AccessPort`、主体账户/档案身份与来源所有者、`ScopeQuery.actor`、各端口 actor
-  字段是 #70（授权/执行）与 #67（项目）接入项；当前默认拒绝。
+- `InspectLocation`、`ReadMaterial`、`InspectGit` 仍使用内部 `request_key`，公共契约未增加 `requestId`。
 - `PreviewGit` 的 `create` 对新分支尚无本地 `Branch` 行，`branchId` 暂存调用方
   新分支标识（已有分支存 Branch id）；`fetch/pull/push` 的 `remoteId` 无 remote
   事实表核对；`deleteBranch` 未使用 `targetId`；`remove` 风险聚合未覆盖全部
   README 风险（未合并/忽略文件/活动进程/依赖引用等）；`BrowseMaterials` 契约无
-  观察时间分页字段；以上均待 #74 契约/事实接入补齐。
-- `files_*` 幂等 DDL 未并入 `core/migrations/` 与 `user_version`；`pending_cleanup`
-  当前字段保留但成功路径为空（失败整笔回滚）。
-- `files_repositories.source_id` 当前只绑定首个创建来源；多来源共享仓库需按来源关联
-  表处理（#74）。历史 `files_lookups.source_id=''` 行在 `RevokeSource` 时一并清空，
-  但旧库是否还有其它派生表需 #74 迁移核对。
-- `observe_source_state`/`observe_material_version` 是可信观测入口而非 contract 动作，
-  没有 `requestId` 幂等台账（状态同态/同序号同内容重复已幂等；跨进程去重由调用方或
-  #74 统一接入）。
+  观察时间分页字段。
+- `pending_cleanup` 目前成功路径为空，失败整笔回滚。来源清理包含 `files_lookups.source_id=''` 历史行，其他历史派生表未核实。
+- `observe_source_state` 与 `observe_material_version` 是可信观测入口，依赖状态与序号去重，没有 `requestId` 台账。跨进程并发未验证。
 
 ## #74 集成后状态（2026-12-25 补充）
 
