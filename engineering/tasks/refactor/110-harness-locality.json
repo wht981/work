@@ -1,7 +1,7 @@
 {
   "branch": "refactor/110-harness-locality",
   "issue": 110,
-  "status": "active",
+  "status": "ready",
   "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
   "owner": "events-review-harness-110",
   "goal": "按变化原因拆分 Harness 目录、会话绑定与路由，保持五个公开动作、权限和事务顺序",
@@ -11,5 +11,12 @@
   ],
   "depends": [
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
-  ]
+  ],
+  "evidence": "主线 9b99ac8 41 项。20ad901 和 e22539f 用 sh core/src/harness/run_tests.sh --lib -- harness:: chat:: compose:: dispatch:: 各 141 项通过。两次公开入口故障注入每版各 42 过 1 失败，恢复 43 过。旧代次与位置漂移拒绝，切换目标保留历史尝试。git work backend evolution 和统一 npm run lint 通过。见 core/src/harness/LOCALITY.md。",
+  "risks": "模拟端口、离线目录与 SQLite，未接真实账号或执行器。106-110-bound-thread 记录两版同 Chat 双线程错配重放均返回另一 Session，待另行修复。实现净增 195 行。",
+  "next": "在最终 HEAD 独立复跑两轮反例与相邻回归，核对入口、事务、授权顺序和恢复。真实接入前另行核对原意图与线程绑定的持久证据。",
+  "boundary": [
+    "harness=拆分 宿主能力由 mode 统一匹配，claim 只裁决凭据，写事务仍由原绑定入口独占。撤销独立性或冻结 Run 校验分别仅击中一条反例，事件插入失败回滚后原意图仍可重试。"
+  ],
+  "rollback": "需撤回时经授权按逆序回退本单代码与测试提交，并重新核对任务记录。无迁移和外部操作。"
 }
