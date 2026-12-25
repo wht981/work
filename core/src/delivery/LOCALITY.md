@@ -131,7 +131,59 @@ fn cross_task_same_target_probe() {
 }
 ```
 
-主线 0c60eb5 与重构 c4f7062 均实测任务 2 的证据列表为空，决定 dec-14 却引用任务 1 的 ev-6，状态为 accepted，期望 pending。
-#47 允许同目标同版同标准的多次判断引用同一依据。#72 的依据池按这三项匹配，不比较关联交付或任务集合。
-#102 要求保持产品行为，不在重构中决定多任务、无任务和部分重叠任务的复用范围。
-已尝试向 #72、#74、0 提交 relay，均返回“找不到目标任务”。待主规划指定归属，跨任务隔离未通过。
+**阻塞仍在。** 最初在 0c60eb5 与 c4f7062 复现。合入规范 #105 后，又在主线
+`9b99ac820e1631bc08d54ee9e9b5fd37e96cc256` 和同步提交
+`1f71cac50c57afbebb440d720fdf9d98c16a9339` 的独立副本各执行 1 项、失败 1 项。
+两版都在任务 2 的列表没有依据时，用任务 1 的 ev-6 生成了任务 2 的 dec-14 和 evt-15。
+预期拒绝并保持 pending，实际 accepted。主规划已转录为 `100-102-evidence-owner`，
+原 #72、#74、0 无在办目标的登记尝试见初次交接。#102 维持 changes-requested。
+
+在当前分支根目录运行下面的命令。将首行 HEAD 换成上述主线 SHA 可复跑基线。脚本只在临时副本追加上面的原断言，
+透传 Cargo 失败状态。当前预期复现时退出 101。检查左值、右值与决定引用，编译失败不算复现。
+
+```sh
+python3 - HEAD <<'PYTHON'
+from pathlib import Path
+import subprocess, sys, tempfile
+
+domain = Path("core/src/delivery")
+doc = (domain / "LOCALITY.md").read_text()
+probe = doc.split("```rust\n", 1)[1].split("```", 1)[0]
+sha = subprocess.check_output(["git", "rev-parse", sys.argv[1]], text=True).strip()
+print(sha, flush=True)
+with tempfile.TemporaryDirectory() as tmp:
+    data = subprocess.check_output(["git", "archive", sha])
+    subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
+    with (Path(tmp) / domain / "tests.rs").open("a") as tests:
+        tests.write("\n" + probe)
+    result = subprocess.run(["sh", str(domain / "run_tests.sh"), "--lib",
+                             "delivery::tests::cross_task_same_target_probe", "--", "--exact"],
+                            cwd=tmp, text=True, stdout=subprocess.PIPE)
+    print(result.stdout)
+    assert "running 1 test" in result.stdout
+    sys.exit(result.returncode)
+PYTHON
+```
+
+### #47 能确认的范围
+
+| 依据 | 能确认的事实与缺口 |
+| --- | --- |
+| [候选说明](../../../design/api/domains/delivery/README.md) 第 40、50–51、59、80、83、98 行 | 手选交付可以没有任务。交付固定任务集合，判断点属于一份交付。同目标、同版、同标准的多次判断可引用同一依据。按适用目标分配依据且拒绝孤立项。项目侧另核交付和任务归属。未规定两个交付的任务集合如何比较 |
+| [候选字段](../../../design/api/domains/delivery/contract.json) 第 17–36、45–48、56–60 行及 [正式类型](../../../contracts/src/api/delivery.rs) 第 19–42、72–88 行 | Delivery 有 taskIds，LinkEvidence 有 deliveryId，Evidence 对外没有交付或任务字段。RecordDecision 逐行指定交付，共享 evidenceIds。归属应从已登记事实核实，不能从提交人选择的点反推来源 |
+| [候选演练](../../../design/api/domains/delivery/check.py) 第 31–40、148–175、296–323 行 | `test_required_method_and_no_duplicate_return_by_correction` 用另一个报告的自动依据验收原点，再验证失效。另有同版异目标拒绝。Trace 没有任务集合，不能据此允许跨任务复用。61ed0f7 至 9b99ac8 该目录无变化，`python3 -B design/api/domains/delivery/check.py` 实测 16/16 |
+
+### 修复前的归属判断与 #109 决定
+
+- 读取按 [rows.rs](rows.rs) 的 `valid_evidence_of_delivery` 限定交付。决定入口 [decision.rs](decision.rs) 先校验目标点。[support.rs](support.rs) 的 `allocate` 拿到 EvidenceRow 后仅保留 evidence，随后只按目标、版本、标准分配。它丢掉了登记的 delivery_id，因而无法区分两个任务。项目端核对的是接收决定的交付和任务，无法代替这一步。
+- [#109](https://github.com/wht981/work/issues/109) 已明确首版规则。跨报告使用时，两份交付的任务集合须完全相同，忽略顺序。部分重叠、包含、不相交、空集与非空集或归属无法核实时拒绝。同一目标、版本、标准和完整任务集合下允许不同报告，不能简单要求交付 ID 一致。
+- 最小修复点是 `allocate`，在原事务内保留 EvidenceRow.delivery_id，并从登记交付核实两侧 task_ids。逐点分配依据，孤立项或必要支持不足时整批回滚。保持授权、重放顺序、冻结方法、历史决定和事件原子性。该规则由 #102 的同一写入者另作补丁，此处为修复前的证据。
+- 跨交付共享后，报告失效的影响范围仍需单独核实。`reports.rs` 先从直接报告和登记依据找交付，再在其内查引用点。跨交付引用方可能不在第一步的集合里，此处不更改传播语义。
+- 复验应包含上面的失败例、来源点和接收点同批仅给一条依据、同一交付合法引用、同版异目标、旧版及自动方法拒绝，并检查拒绝后快照、请求、事件、修订和重开结果。由原提出方对修复 SHA 独立复验。未修改 #47、契约、项目关系、装配、派发或事件消费者。
+
+### #105 边界复核
+
+`git work backend evolution` 仅列 delivery，较 9b99ac8 实现净增 160 行。14 个实现文件相对原单文件增加了显式依赖、
+独立的资格与支持条件以及统一请求事务，未新增域间依赖。保留两处独立变化的私有模块及共同事务，增长不构成新的业务入口。
+`git work backend context core/src/delivery` 现在从本域 [README](README.md) 定位
+`decision.rs#record_decision` 和 `tests.rs#frozen_method_mismatch_is_no_support`。反例核实冻结方法，不能代替上面的任务归属探针。
