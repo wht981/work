@@ -1,7 +1,8 @@
 //! Public entry points, synthetic catalogs and the Core's private in-memory database.
 use super::{err_code, facts_full, fresh, new_req, NOW};
-use crate::harness::{HarnessEvent, ReadHarness, MODE_NEW};
+use crate::harness::{HarnessEvent, MODE_NEW};
 use handoff::api::code;
+use handoff::api::harness::ReadHarness;
 
 #[test]
 fn new_requires_host_independence_even_when_catalog_advertises_it() {
