@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "ui/**/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts}",
+      "contracts/**/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts}",
+      "app/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts}"
+    ]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnreachable": "error",
+        "noUnusedImports": "warn",
+        "noUnusedVariables": "warn"
+      },
+      "suspicious": {
+        "noDuplicateObjectKeys": "error",
+        "noDuplicateCase": "error",
+        "noDuplicateElseIf": "error",
+        "noDebugger": "error",
+        "noFallthroughSwitchClause": "warn"
+      },
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "warn",
+          "options": { "maxAllowedComplexity": 25 }
+        },
+        "noExcessiveLinesPerFunction": {
+          "level": "warn",
+          "options": { "maxLines": 100 }
+        }
+      },
+      "nursery": {
+        "noExcessiveNestedBlocks": { "level": "warn", "options": { "max": 5 } }
+      }
+    }
+  }
+}

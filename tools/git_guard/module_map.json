@@ -93,14 +93,13 @@
   "core": {
     "issue": 74,
     "root": "core/src/",
-    "goal": "可信入口、事务与八域装配",
+    "goal": "可信入口、持久化与事务",
     "avoid": "界面与厂商协议",
     "keywords": [
-      "接线",
       "事务",
-      "装配",
       "迁移",
-      "旧入口"
+      "旧入口",
+      "持久化"
     ],
     "read": [
       "core/src/lib.rs#Core",
@@ -109,7 +108,8 @@
     ],
     "peers": [
       "contracts",
-      "dispatch"
+      "dispatch",
+      "compose"
     ],
     "verify": "sh app/cargo.sh test --locked --offline -p records --lib，确认所测域已注册且匹配测试非零"
   },
@@ -134,7 +134,7 @@
       "harness",
       "dispatch"
     ],
-    "verify": "旧草稿不能覆盖新修订。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "旧草稿不能覆盖新修订。sh app/cargo.sh test --locked --offline -p records --lib chat::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "project": {
     "issue": 67,
@@ -156,7 +156,7 @@
       "coordination",
       "delivery"
     ],
-    "verify": "多对多移除必须同时核对两端。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "多对多移除必须同时核对两端。sh app/cargo.sh test --locked --offline -p records --lib project::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "materials": {
     "issue": 68,
@@ -179,7 +179,7 @@
       "project",
       "dispatch"
     ],
-    "verify": "预览零执行，旧版本不能提交。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "预览零执行，旧版本不能提交。sh app/cargo.sh test --locked --offline -p records --lib materials::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "harness": {
     "issue": 69,
@@ -201,7 +201,7 @@
       "dispatch",
       "chat"
     ],
-    "verify": "换环境保留原尝试归属。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "换环境保留原尝试归属。sh app/cargo.sh test --locked --offline -p records --lib harness::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "dispatch": {
     "issue": 70,
@@ -227,7 +227,7 @@
       "codex",
       "pool"
     ],
-    "verify": "丢回执只读核对，撤权零外调。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "丢回执只读核对，撤权零外调。sh app/cargo.sh test --locked --offline -p records --lib dispatch::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "coordination": {
     "issue": 71,
@@ -248,7 +248,7 @@
       "chat",
       "dispatch"
     ],
-    "verify": "未授权不得委派。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "未授权不得委派。sh app/cargo.sh test --locked --offline -p records --lib coordination::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "delivery": {
     "issue": 72,
@@ -268,7 +268,7 @@
       "project",
       "events"
     ],
-    "verify": "旧证据不替新版本背书。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "旧证据不替新版本背书。sh app/cargo.sh test --locked --offline -p records --lib delivery::，确认测试数非零。未注册的旧树先查本域 README"
   },
   "events": {
     "issue": 73,
@@ -290,6 +290,31 @@
       "delivery",
       "dispatch"
     ],
-    "verify": "迟到事件不能复活旧状态。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+    "verify": "迟到事件不能复活旧状态。sh app/cargo.sh test --locked --offline -p records --lib events::，确认测试数非零。未注册的旧树先查本域 README"
+  },
+  "compose": {
+    "issue": 74,
+    "root": "core/src/compose/",
+    "goal": "八域接线、会话身份和跨域端口",
+    "avoid": "重写各域规则或引入第二份授权事实",
+    "keywords": [
+      "接线",
+      "装配",
+      "八域",
+      "compose",
+      "跨域端口"
+    ],
+    "read": [
+      "core/src/lib.rs#Core",
+      "core/src/compose/mod.rs#SessionPrincipal",
+      "core/src/compose/ports.rs#ChatExecAdapter"
+    ],
+    "peers": [
+      "core",
+      "chat",
+      "dispatch",
+      "harness"
+    ],
+    "verify": "sh app/cargo.sh test --locked --offline -p records --lib compose::，核对拒绝旧写权、未知不重发及零越权外调"
   }
 }

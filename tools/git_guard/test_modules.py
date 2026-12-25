@@ -55,7 +55,8 @@ class Modules(unittest.TestCase):
     def test_context(self):
         index = m.catalog()
         for query, name in [("修改审批重放判断", "codex"), ("进程空闲回收", "pool"),
-                            ("Git 预览", "materials"), ("core/src/chat/mod.rs", "chat")]:
+                            ("Git 预览", "materials"), ("八域接线", "compose"),
+                            ("core/src/compose/ports.rs", "compose"), ("core/src/chat/mod.rs", "chat")]:
             self.assertEqual(m.select(index, query), [name])
         with self.assertRaisesRegex(SystemExit, "未找到"):
             m.select(index, "安装电池")

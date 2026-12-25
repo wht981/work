@@ -5,7 +5,7 @@
   "base": "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3",
   "owner": "main-module-planning",
   "goal": "让新会话按变化定位后端模块，查验边界与规模",
-  "acceptance": "离线定位审批重放与进程回收，正反样例覆盖跨域引用、循环、规模和失效索引，Hooks 与 CI 共用入口",
+  "acceptance": "离线定位审批重放与进程回收，正反样例覆盖跨域引用、循环、规模和失效索引，Hooks 与 CI 共用入口。npm run lint 贯通现有检查、架构依赖、Clippy 和 Biome。越界与工具故障阻断，复杂度与规模提示。",
   "scope": [
     "tools/git_guard/backend.py",
     "tools/git_guard/modules.py",
@@ -15,13 +15,20 @@
     "engineering/MODULES.md",
     "AGENTS.md",
     "engineering/KIMI.md",
-    "engineering/QUALITY.md"
+    "engineering/QUALITY.md",
+    "package.json",
+    "package-lock.json",
+    "biome.json",
+    "clippy.toml",
+    "tools/git_guard/test_lint.py",
+    "tools/git_guard/lint.py",
+    "app/cargo.sh"
   ],
   "depends": [
     "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
   ],
-  "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。",
-  "evidence": "基线 4b4b08f。git work test 主线 66 项和 2 项静默检查通过，git work quality --app 含构建、类型、工作区测试与 820/340 无头场景通过。候选 backend.py --strict、quality.py、test_modules.py 10 项通过（含隔离主线同步、暂存及提交树）。审批重放、空闲回收与 Git 预览分别定位 #16、#26、#68。",
-  "risks": "Rust 静态扫描无法覆盖宏、别名及跨域语义。规模默认报告，严格模式另行阻断。#71 de84360 两处超限已发非阻塞提示。未接真实模型，未远程 CI，待独立审查。",
-  "next": "按当前提交独立复跑。获准合入后通过主线快照使用 git work backend modules 和 context；#91 等 #74 释放范围。"
+  "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。 本人要求执行统一 lint 方案，扩展 #90 至 Clippy、Biome、复杂度与依赖规则、开发依赖锁文件和现有本地/CI 检查入口，不改产品及远端保护。 仅在已选 Work 专属 Cargo 时补齐 lint 所用工具链路径，不写全局设置。",
+  "evidence": "以 df0428b 更新 #90。候选 python3 -B -m unittest discover -s tools/git_guard 79 项通过。候选 quality.py --app 与离线 git work quality --app 通过，覆盖契约、类型、507 项 Rust 测试、无头交互、构建。npm run lint 可在未指定 CARGO_HOME 与 RUSTUP_HOME 时使用 Work 专用工具链，4 组路径测试通过。Biome 2.6.12 检查 21 个文件提示 27，Clippy 0.1.100 所有目标去重提示 227，含测试。隔离样例拒绝重复键、debugger、新 never_loop、私有 store 访问。深嵌套仅警告。模拟同步后由可信快照定位 #16、#26、#68、#74，不读取任务分支工具。",
+  "risks": "14 个文件超过常规上限或原基线，默认报告，--strict 预期拒绝。Rust 静态扫描对宏、别名有限。contracts/src/api/tests.rs 两处既有 panic 循环按内容限次报告，已收口的 #63 无活跃 relay 接收方，见 QUALITY.md 的移除条件。未改产品逻辑、未连真实模型、未远程 CI 或独立审查。",
+  "next": "独立复核新 SHA。可信任务树运行 npm ci、npm run lint、npm run lint:rust -- --report 与 git work quality --app，候选导航用 python3 -B tools/git_guard/backend.py context 八域接线。待独立授权后推送。#91 可评估 Git 预览局部改动，不批量清理警告。"
 }
