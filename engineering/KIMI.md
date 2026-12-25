@@ -10,6 +10,8 @@
 
 改动时先按域复跑 `npm run lint:ui` 或 `npm run lint:rust`，交付前在可信任务树执行[统一 lint](QUALITY.md)。只汇报新增阻断、相关提示和未测范围，避免把全量日志传给每个 Worker。旧树缺新脚本时继续用主线静态检查，记录缺口。
 
+已有深模块也按[模块演化](MODULES.md)复核。派工时只给相关入口与反例，Worker 可以建议保留、拆分或合并。主责者运行 `git work backend evolution` 并在 finish 中按域记录判断。不得用 README 替代权限或契约。
+
 ## 每轮先定位自己的身份
 
 Kimi 的 UserPromptSubmit 钩子返回主线规范、待办摘要和 `WORK_KIMI_ID=kimi:…`。只使用当前聊天自己的代号，作为每次 shell 调用的环境变量。终端之间不一定继承环境。没有钩子时先运行 `git work sync`。新聊天首次可执行 `git work relay kimi-id` 生成本地代号，在同一聊天内沿用并手动查收。不得把代号提交、从其他聊天复制、在丢失后用新代号覆盖原绑定，或借用 CODEX_THREAD_ID。恢复时未能确认原身份就暂停写入。本地交接和提交都会核对绑定，缺少原身份时保留现场并暂停。主规划角色仍由已登记的 Codex 聊天承担。

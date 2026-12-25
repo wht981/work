@@ -331,6 +331,8 @@ def navigate(files, args):
         for ref in row["read"]:
             path, token, line = resolve(files, ref)
             print("  ", f"{path}:{line} {token}" if token else path)
+        import module_guides
+        module_guides.show(files, row["root"], query)
         print("  保持不变", row["avoid"])
         print("  接口或语义变化再查", "、".join(row["peers"]))
         print("  验证", row["verify"])

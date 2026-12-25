@@ -1,5 +1,13 @@
 # #74 八域接入核心与跨域接线说明（compose）
 
+## 模块边界
+
+- 稳定约束 接线层维护会话主体与共享事务，领域规则由各自模块裁决，禁止另建写入账本。
+- 当前实现 从 mod.rs 的项目读取入口核对身份和下游调用，ports.rs 适配各域能力。
+- 演化条件 若接入一个领域需要改动无关端口或重复权限判断，按域复核接线职责。
+- 入口 `mod.rs#compose_read_project`
+- 反例 `tests.rs#project_confirm_expired_replay_snapshot_conflict_blocked_and_endpoint_filters`
+
 本目录是 Epic #62 唯一集成点（工单 #74，ADR [0010](../../../engineering/decisions/0010-api-core-integration-v01.md)）的窄端口适配层与受信会话门面。八个公共 API 模块全部在 `core/src/lib.rs` 正式注册，共用 Core 的**同一个 SQLite `Connection` 与文件**，不开第二套数据库或连接。公共执行域目录是 `core/src/dispatch/`（Rust 模块 `dispatch`），原内部模块 `mod execution;`（#13 的 `Outcome`/`Core::dispatch`）保持私有路径不变。
 
 ## 1. 实际读改范围与不变的邻居

@@ -1,5 +1,13 @@
 # core/src/harness — Harness 能力协商与 Session 路由（#69）
 
+## 模块边界
+
+- 稳定约束 环境路由必须匹配当前代次和位置，本域不授予执行权限，也不管理服务进程。
+- 当前实现 解析目标先查 mod.rs 的环境和位置核验，能力由端口提供。
+- 演化条件 如果新环境导致多个入口各自解释代次，先用旧代次反例验证是否该集中解析。
+- 入口 `mod.rs#harness_resolve_target`
+- 反例 `tests.rs#resolve_rejects_old_generation_and_location_drift`
+
 实现 `design/api/domains/harness/contract.json` 的全部五个动作：ReadHarness、
 PreviewSessionRoute、RefreshHarnessCapabilities、InspectNativeSession、
 SubscribeNativeSession。公共请求/对象/事件/错误类型复用 `handoff::api`
