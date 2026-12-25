@@ -728,12 +728,12 @@ pub fn grant_insert(db: &Connection, row: &GrantRow) -> Result<()> {
 
 pub fn grant_revoke(db: &Connection, id: &str) -> Result<()> {
     db.execute(
-        "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE id=?",
+        "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE id=? AND revoked=0",
         [id],
     )?;
     if crate::ledger::table_exists(db, "dispatch_read_grant") {
         db.execute(
-            "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE id=?",
+            "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE id=? AND revoked=0",
             [id],
         )?;
     }

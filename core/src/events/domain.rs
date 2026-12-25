@@ -420,6 +420,9 @@ pub struct LinkFact {
     pub revision: i64,
     pub updated_at: String,
     pub provenance: Vec<String>,
+    /// Owning project anchors for this link (empty = unknown anchor, never a wildcard).
+    pub anchor_ids: Vec<String>,
+    pub scope_id: Option<String>,
 }
 
 /// 关联对快照结论：只有 `ConfirmedAbsent` 才表示来源确认解除；缺端/
@@ -1026,7 +1029,11 @@ fn link_key(task_id: &str, target_kind: &str, target_id: &str) -> String {
     format!("TaskLink|{task_id}|{target_kind}|{target_id}")
 }
 
-fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
+fn link_fact_row(
+    req: &LinkReadRequest,
+    fact: &LinkFact,
+    anchor: Option<String>,
+) -> DResult<RowFact> {
     if fact.task_id != req.task_id
         || fact.target_kind != req.target_kind
         || fact.target_id != req.target_id
@@ -1067,8 +1074,8 @@ fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
         audience: default_audience(),
         modes: vec!["links".to_string()],
         due_day: None,
-        anchor_id: None,
-        scope_id: None,
+        anchor_id: anchor,
+        scope_id: fact.scope_id.clone(),
     })
 }
 
@@ -1399,14 +1406,9 @@ impl<'c> EventsDomain<'c> {
         if !row.audience.iter().any(|entry| entry == &query.entry) {
             return false;
         }
-        if row
-            .anchor_id
-            .as_deref()
-            .is_some_and(|a| a != query.anchor_id.as_str())
-            || row
-                .scope_id
-                .as_deref()
-                .is_some_and(|s| s != query.scope_id.as_str())
+        // anchor_id 与 scope_id 必须显式匹配查询条件：None 绝不作为任意 anchor/scope 通配。
+        if row.anchor_id.as_deref() != Some(query.anchor_id.as_str())
+            || row.scope_id.as_deref() != Some(query.scope_id.as_str())
         {
             return false;
         }
@@ -1814,7 +1816,22 @@ impl<'c> EventsDomain<'c> {
                     min_revision: n.revision,
                 };
                 match self.snapshots.read_link_pair(&req) {
-                    PairRead::Present(fact) => vec![link_fact_row(&req, &fact)?],
+                    PairRead::Present(fact) => {
+                        if fact.anchor_ids.is_empty() {
+                            vec![link_fact_row(&req, &fact, None)?]
+                        } else {
+                            let multi = fact.anchor_ids.len() > 1;
+                            let mut out_rows = Vec::with_capacity(fact.anchor_ids.len());
+                            for anchor in &fact.anchor_ids {
+                                let mut row = link_fact_row(&req, &fact, Some(anchor.clone()))?;
+                                if multi {
+                                    row.row_id = format!("{}@{anchor}", row.row_id);
+                                }
+                                out_rows.push(row);
+                            }
+                            out_rows
+                        }
+                    }
                     PairRead::ConfirmedAbsent { revision } => {
                         if revision < n.revision {
                             return Err(reset("关联快照过期"));

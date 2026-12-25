@@ -20,9 +20,26 @@ pub(crate) fn writer_key(source: &str, account: &str, profile: &str, thread: &st
     serde_json::to_string(&(source, account, profile, thread)).unwrap_or_default()
 }
 
-/// One logical writer `(source, account, profile, thread)` must not hold a live
-/// writer claim in any of the three attempt/run ledgers at once. Extra route
-/// references (e.g. a routeId distinct from a thread name) are also checked.
+/// One logical writer `(source, account, profile)` must not hold a live writer
+/// claim in any of the three attempt/run ledgers at once across aliased thread
+/// and route identifiers.
+///
+/// Key spaces and candidate generation (single source for all three tables):
+/// - `thread` (`req.thread` / #13 `Request.thread`): logical/native thread string.
+/// - `extra_route` (`route_id` from `harness_route.id` / `chat_attempts.route_id`,
+///   or `scope.route_ref`): route identifier.
+/// - `route_ref` (`dispatch_run.route_ref` / `Lease.route_id`): execution route ref,
+///   which callers may set to either `req.thread` or `route_id`.
+///
+/// Candidate raw strings = `{thread, extra_route}` deduplicated. For JSON-tuple
+/// columns (`attempts.writer`, `chat_attempts.thread`) each raw string is wrapped
+/// as `writer_key(source, account, profile, raw)`. For bare `route_id` columns
+/// (`chat_attempts.route_id`) raw strings are compared directly AND scoped by
+/// `frozen` JSON's camelCase `sourceId`/`accountId`/`profileId` so another account's
+/// identical string never conflicts. `dispatch_run.route_ref` is compared against
+/// all raw candidates scoped by its subject columns. Only live states
+/// (`unknown`/`accepted` and `writer=1`/`writer_held=1`) block: `not_sent` and
+/// terminal rows never hold the writer.
 pub(crate) fn cross_writer_busy(
     db: &Connection,
     source: &str,
@@ -43,42 +60,75 @@ pub(crate) fn cross_writer_busy_excluding(
     extra_route: Option<&str>,
     exclude_chat_request: Option<&str>,
 ) -> rusqlite::Result<bool> {
-    let mut keys = vec![writer_key(source, account, profile, thread)];
-    if let Some(extra) = extra_route.filter(|e| !e.is_empty() && *e != thread) {
-        keys.push(writer_key(source, account, profile, extra));
+    let mut raws: Vec<String> = Vec::new();
+    if !thread.is_empty() {
+        raws.push(thread.to_string());
     }
+    if let Some(extra) = extra_route.filter(|e| !e.trim().is_empty()) {
+        if !raws.iter().any(|r| r == extra) {
+            raws.push(extra.to_string());
+        }
+    }
+    if raws.is_empty() {
+        return Ok(false);
+    }
+    let wkeys: Vec<String> = raws
+        .iter()
+        .map(|raw| writer_key(source, account, profile, raw))
+        .collect();
+
     if table_exists(db, "attempts") {
-        for key in &keys {
+        for wk in &wkeys {
             if db
                 .prepare(
                     "SELECT 1 FROM attempts WHERE writer=?1 AND state IN ('unknown','accepted')",
                 )?
-                .exists([key])?
+                .exists([wk])?
             {
                 return Ok(true);
             }
         }
     }
     if table_exists(db, "chat_attempts") {
-        for key in &keys {
+        for wk in &wkeys {
             if db
-                .prepare("SELECT 1 FROM chat_attempts WHERE thread=?1 AND writer=1 AND (?2 IS NULL OR request_id<>?2)")?
-                .exists(params![key, exclude_chat_request])?
+                .prepare(
+                    "SELECT 1 FROM chat_attempts WHERE thread=?1 AND writer=1
+                     AND state IN ('unknown','accepted') AND (?2 IS NULL OR request_id<>?2)",
+                )?
+                .exists(params![wk, exclude_chat_request])?
+            {
+                return Ok(true);
+            }
+        }
+        for raw in &raws {
+            if db
+                .prepare(
+                    "SELECT 1 FROM chat_attempts WHERE route_id=?1 AND writer=1
+                     AND state IN ('unknown','accepted')
+                     AND COALESCE(json_extract(frozen, '$.sourceId'), json_extract(frozen, '$.source_id'))=?2
+                     AND COALESCE(json_extract(frozen, '$.accountId'), json_extract(frozen, '$.account_id'))=?3
+                     AND COALESCE(json_extract(frozen, '$.profileId'), json_extract(frozen, '$.profile_id'))=?4
+                     AND (?5 IS NULL OR request_id<>?5)",
+                )?
+                .exists(params![raw, source, account, profile, exclude_chat_request])?
             {
                 return Ok(true);
             }
         }
     }
     if table_exists(db, "dispatch_run") {
-        let extra = extra_route.unwrap_or(thread);
-        if db
-            .prepare(
-                "SELECT 1 FROM dispatch_run WHERE writer_held=1 AND source_id=?1 AND account_id=?2
-                 AND profile_id=?3 AND (route_ref=?4 OR route_ref=?5)",
-            )?
-            .exists(params![source, account, profile, thread, extra])?
-        {
-            return Ok(true);
+        for raw in &raws {
+            if db
+                .prepare(
+                    "SELECT 1 FROM dispatch_run WHERE writer_held=1
+                     AND state IN ('unknown','accepted')
+                     AND source_id=?1 AND account_id=?2 AND profile_id=?3 AND route_ref=?4",
+                )?
+                .exists(params![source, account, profile, raw])?
+            {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

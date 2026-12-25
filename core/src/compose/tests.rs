@@ -34,8 +34,8 @@ use crate::events::{
     IncomingEvent, IngestOutcome, PairRead, RowFact, SnapshotReadPort, ViewAccessPort,
 };
 use crate::materials::{
-    AccessPort, MaterialsDomain, ObserveVerdict, SelectionPort, SelectionSnapshot,
-    VersionObservation, KIND_TEXT, STATE_UNAVAILABLE,
+    AccessPort, AccessRequest, AccessVerdict, MaterialsDomain, ObserveVerdict, SelectionPort,
+    SelectionSnapshot, VersionObservation, KIND_TEXT, STATE_UNAVAILABLE,
 };
 use handoff::api::harness::SessionRoute;
 
@@ -1670,6 +1670,7 @@ fn m7_context_and_revoked_read_grant_closes_subscriptions_and_nonerror_mapping()
     let acc = EventsAccessAdapter {
         db: &core.db,
         session: &session,
+        now: now_s(),
     };
     let base_reader = session.reader();
     assert!(acc.grant(&base_reader, now_s(), None).allowed);
@@ -6203,4 +6204,374 @@ fn archived_read_consistency_and_old_closed_subscription_not_revived_by_regrant(
         )
         .unwrap();
     assert_eq!(st, "closed");
+}
+
+#[test]
+fn n2_chat_link_trigger_failure_rolls_back_spend_run_and_link() {
+    let core = open_core();
+    let session = full_session();
+    let caller = session.dispatch_caller(session.source_id());
+    let g = approve_scope(
+        &core,
+        &session,
+        "sc-n2-trig",
+        "execute",
+        "route-n2-trig",
+        "target-n2-trig",
+        "v1",
+        1,
+    );
+    core.db
+        .execute_batch(
+            "CREATE TRIGGER fail_compose_attempt_link BEFORE INSERT ON compose_attempt_link
+             BEGIN SELECT RAISE(FAIL, 'injected link failure'); END;",
+        )
+        .unwrap();
+    let req = SubmitRun {
+        request_id: "n2-trig-submit".into(),
+        expected_revision: 1,
+        scope_id: "sc-n2-trig".into(),
+    };
+    let meta = crate::dispatch::ChatRunLinkMeta {
+        chat_request_id: "n2-chat-req-trig",
+        chat_id: "chat-n2-1",
+        message_id: "msg-n2-1",
+        harness_id: "H-N2",
+    };
+    let mut port = MockExecPort::default();
+    let err = core
+        .execution_submit_run_for_chat(&caller, &now_iso(), &req, &mut port, &meta)
+        .expect_err("link insert failure must fail submit");
+    assert_eq!(err.code, code::TEMPORARILY_UNAVAILABLE);
+    assert_eq!(port.acquire_calls, 0);
+    assert_eq!(port.send_calls, 0);
+    assert_eq!(
+        sql_count(
+            &core.db,
+            "SELECT count(*) FROM dispatch_run WHERE request_id='n2-trig-submit'"
+        ),
+        0
+    );
+    assert_eq!(
+        sql_count(
+            &core.db,
+            "SELECT count(*) FROM compose_attempt_link WHERE chat_request_id='n2-chat-req-trig'"
+        ),
+        0
+    );
+    let spent: Option<String> = core
+        .db
+        .query_row(
+            "SELECT spent_by FROM dispatch_grant WHERE id=?1",
+            [&g.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        spent.is_none(),
+        "grant spend must roll back with link failure"
+    );
+
+    core.db
+        .execute_batch("DROP TRIGGER fail_compose_attempt_link;")
+        .unwrap();
+    let ok = core
+        .execution_submit_run_for_chat(&caller, &now_iso(), &req, &mut port, &meta)
+        .expect("same requestId and permit succeed after trigger removed");
+    assert!(!ok.replayed);
+    assert_eq!(ok.run.chat_id.as_deref(), Some("chat-n2-1"));
+    assert_eq!(ok.run.message_id.as_deref(), Some("msg-n2-1"));
+    assert_eq!(ok.run.harness_id.as_deref(), Some("H-N2"));
+    let spent_after: Option<String> = core
+        .db
+        .query_row(
+            "SELECT spent_by FROM dispatch_grant WHERE id=?1",
+            [&g.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(spent_after.as_deref(), Some(ok.run.id.as_str()));
+    let linked_run: String = core
+        .db
+        .query_row(
+            "SELECT run_id FROM compose_attempt_link WHERE chat_request_id='n2-chat-req-trig'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked_run, ok.run.id);
+}
+
+#[test]
+fn n2_chat_link_conflicting_run_rejected_and_rolls_back() {
+    let core = open_core();
+    let session = full_session();
+    let caller = session.dispatch_caller(session.source_id());
+    let _g1 = approve_scope(
+        &core,
+        &session,
+        "sc-n2-c1",
+        "execute",
+        "route-n2-c1",
+        "target-n2-c1",
+        "v1",
+        1,
+    );
+    let g2 = approve_scope(
+        &core,
+        &session,
+        "sc-n2-c2",
+        "execute-alt",
+        "route-n2-c2",
+        "target-n2-c2",
+        "v1",
+        1,
+    );
+    let mut port = MockExecPort::default();
+    let meta1 = crate::dispatch::ChatRunLinkMeta {
+        chat_request_id: "n2-chat-conflict",
+        chat_id: "chat-n2-c1",
+        message_id: "msg-n2-c1",
+        harness_id: "H-N2-1",
+    };
+    let first = core
+        .execution_submit_run_for_chat(
+            &caller,
+            &now_iso(),
+            &SubmitRun {
+                request_id: "n2-conflict-submit-1".into(),
+                expected_revision: 1,
+                scope_id: "sc-n2-c1".into(),
+            },
+            &mut port,
+            &meta1,
+        )
+        .unwrap();
+    let meta2 = crate::dispatch::ChatRunLinkMeta {
+        chat_request_id: "n2-chat-conflict",
+        chat_id: "chat-n2-c2",
+        message_id: "msg-n2-c2",
+        harness_id: "H-N2-2",
+    };
+    let err = core
+        .execution_submit_run_for_chat(
+            &caller,
+            &now_iso(),
+            &SubmitRun {
+                request_id: "n2-conflict-submit-2".into(),
+                expected_revision: 1,
+                scope_id: "sc-n2-c2".into(),
+            },
+            &mut port,
+            &meta2,
+        )
+        .expect_err("same chatRequestId bound to a different run must conflict");
+    assert_eq!(err.code, code::REQUEST_MISMATCH);
+    assert_eq!(
+        sql_count(
+            &core.db,
+            "SELECT count(*) FROM dispatch_run WHERE request_id='n2-conflict-submit-2'"
+        ),
+        0
+    );
+    let spent2: Option<String> = core
+        .db
+        .query_row(
+            "SELECT spent_by FROM dispatch_grant WHERE id=?1",
+            [&g2.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        spent2.is_none(),
+        "second permit must not be burned on link conflict"
+    );
+    let linked_run: String = core
+        .db
+        .query_row(
+            "SELECT run_id FROM compose_attempt_link WHERE chat_request_id='n2-chat-conflict'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked_run, first.run.id);
+}
+
+#[test]
+fn n3_materials_access_scope_target_isolation_and_revoke_no_global_poison() {
+    let core = open_core();
+    let session = full_session();
+    let ga = approve_scope(
+        &core,
+        &session,
+        "sc-mat-A",
+        "execute",
+        "route-mat-A",
+        "src-A",
+        "v1",
+        1,
+    );
+    let _gb = approve_scope(
+        &core,
+        &session,
+        "sc-mat-B",
+        "execute",
+        "route-mat-B",
+        "src-B",
+        "v1",
+        1,
+    );
+    let req_for = |scope: Option<&str>, target: Option<&str>| AccessRequest {
+        actor: session.actor_id.clone(),
+        action: "inspect".into(),
+        permission: "execute".into(),
+        source_id: target.map(str::to_string),
+        scope_id: scope.map(str::to_string),
+        object_id: target.map(str::to_string),
+        destination_id: None,
+        purpose_id: None,
+    };
+    let mac = MaterialsAccessAdapter::for_core(&core, &session, now_s());
+    assert!(matches!(
+        mac.authorize(&req_for(Some("sc-mat-A"), Some("src-A"))),
+        AccessVerdict::Granted { .. }
+    ));
+    assert!(matches!(
+        mac.authorize(&req_for(Some("sc-mat-B"), Some("src-B"))),
+        AccessVerdict::Granted { .. }
+    ));
+
+    core.execution_revoke_grant(
+        &session.dispatch_caller(session.source_id()),
+        &now_iso(),
+        &handoff::api::execution::RevokeExecutionGrant {
+            request_id: "n3-revoke-a".into(),
+            expected_revision: ga.revision,
+            grant_id: ga.id.clone(),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        mac.authorize(&req_for(Some("sc-mat-A"), Some("src-A"))),
+        AccessVerdict::Revoked,
+        "revoked scope A must stay Revoked and never fall back to coarse session allow"
+    );
+    assert!(matches!(
+        mac.authorize(&req_for(Some("sc-mat-B"), Some("src-B"))),
+        AccessVerdict::Granted { .. }
+    ));
+    assert!(matches!(
+        mac.authorize(&req_for(None, Some("src-B"))),
+        AccessVerdict::Granted { .. }
+    ));
+    assert_eq!(
+        mac.authorize(&req_for(Some("route-mat-A"), Some("src-A"))),
+        AccessVerdict::Revoked,
+        "route_ref alias for scope A also matches the revoked fine-grained row"
+    );
+
+    let no_exec = session.clone().without_permission("execute");
+    let mac_no = MaterialsAccessAdapter::for_core(&core, &no_exec, now_s());
+    assert_eq!(
+        mac_no.authorize(&req_for(Some("sc-mat-C"), Some("src-C"))),
+        AccessVerdict::Denied,
+        "session without permission is always Denied even on fallback path"
+    );
+    assert!(matches!(
+        mac.authorize(&req_for(Some("sc-mat-C"), Some("src-C"))),
+        AccessVerdict::Granted { .. }
+    ));
+}
+
+#[test]
+fn n6_repeat_revoke_keeps_revision_and_envelope_helpers_preserve_contract_fields() {
+    let mut core = open_core();
+    core.harness_register_read_grant(&crate::harness::ReadGrantInput {
+        id: "rg-n6-1".into(),
+        source_id: "srcA".into(),
+        account_id: "acctA".into(),
+        profile_id: "profA".into(),
+        expires_at: exp_iso(),
+    })
+    .unwrap();
+    core.harness_revoke_read_grant("rg-n6-1").unwrap();
+    let h_rev1: i64 = core
+        .db
+        .query_row(
+            "SELECT revision FROM harness_read_grant WHERE id='rg-n6-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let d_rev1: i64 = core
+        .db
+        .query_row(
+            "SELECT revision FROM dispatch_read_grant WHERE id='rg-n6-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    core.harness_revoke_read_grant("rg-n6-1").unwrap();
+    let h_rev2: i64 = core
+        .db
+        .query_row(
+            "SELECT revision FROM harness_read_grant WHERE id='rg-n6-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let d_rev2: i64 = core
+        .db
+        .query_row(
+            "SELECT revision FROM dispatch_read_grant WHERE id='rg-n6-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        h_rev1, h_rev2,
+        "repeat revoke must not bump harness revision"
+    );
+    assert_eq!(
+        d_rev1, d_rev2,
+        "repeat revoke must not bump dispatch mirror revision"
+    );
+
+    let ck_row = crate::chat::ChatEventRow {
+        seq: 1,
+        event_id: uniq("ck-ev"),
+        kind: "CheckpointSaved".into(),
+        chat_id: "chat-n6".into(),
+        revision: 42,
+        detail: None,
+        message_id: None,
+        checkpoint_id: Some("cp-n6".into()),
+        draft_id: Some("draft-n6".into()),
+        draft_revision: Some(7),
+    };
+    let ck = chat_event_to_incoming(&ck_row, "archive-1", "acctA");
+    assert_eq!(ck.source, "chat");
+    assert_eq!(ck.kind, "CheckpointSaved");
+    assert!(ck.payload.get("revision").is_none());
+    assert_eq!(
+        ck.payload.get("draftRevision").and_then(|v| v.as_i64()),
+        Some(7)
+    );
+
+    let pc = handoff::api::coordination::ParticipantChanged {
+        event_id: uniq("pc-ev"),
+        kind: "participation".into(),
+        target_ref: "user-1@prj-n6".into(),
+        revision: 3,
+        at: now_iso(),
+    };
+    let pc_ev = crate::coordination::CoordinationEvent::ParticipantChanged(pc);
+    let pc_in = coordination_event_to_incoming(&pc_ev, "archive-1", "acctA");
+    assert_eq!(pc_in.source, "coordination");
+    assert_eq!(pc_in.kind, "ParticipantChanged");
+    assert_eq!(
+        pc_in.payload.get("kind").and_then(|v| v.as_str()),
+        Some("participation")
+    );
 }

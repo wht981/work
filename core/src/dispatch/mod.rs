@@ -225,6 +225,14 @@ pub struct RunApprovalObservation {
     pub expires_at: String,
 }
 
+/// Internal chat link metadata written atomically with grant spend and Run insert.
+pub(crate) struct ChatRunLinkMeta<'a> {
+    pub chat_request_id: &'a str,
+    pub chat_id: &'a str,
+    pub message_id: &'a str,
+    pub harness_id: &'a str,
+}
+
 /// Trusted run provenance context. Each field binds once from NULL and can
 /// never be rebound to a different value.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -1874,7 +1882,7 @@ impl<P, W> crate::Core<P, W> {
         req: &SubmitRun,
         port: &mut dyn ExecutionPort,
     ) -> Result<SubmitView, ApiError> {
-        self.execution_submit_run_impl(caller, now, req, port, None)
+        self.execution_submit_run_impl(caller, now, req, port, None, None)
     }
 
     /// Internal bridge for chat: the caller's own `chat_attempts` row was
@@ -1886,9 +1894,16 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &SubmitRun,
         port: &mut dyn ExecutionPort,
-        chat_request_id: &str,
+        meta: &ChatRunLinkMeta<'_>,
     ) -> Result<SubmitView, ApiError> {
-        self.execution_submit_run_impl(caller, now, req, port, Some(chat_request_id))
+        self.execution_submit_run_impl(
+            caller,
+            now,
+            req,
+            port,
+            Some(meta.chat_request_id),
+            Some(meta),
+        )
     }
 
     fn execution_submit_run_impl(
@@ -1898,6 +1913,7 @@ impl<P, W> crate::Core<P, W> {
         req: &SubmitRun,
         port: &mut dyn ExecutionPort,
         exclude_chat_request: Option<&str>,
+        chat_meta: Option<&ChatRunLinkMeta<'_>>,
     ) -> Result<SubmitView, ApiError> {
         let now_ms = parse_now(now)?;
         if caller.manager {
@@ -2068,10 +2084,10 @@ impl<P, W> crate::Core<P, W> {
             grant_id: grant.id.clone(),
             target_version: scope.target_version.clone(),
             origin_id: scope.origin_id.clone(),
-            message_id: None,
-            chat_id: None,
+            message_id: chat_meta.map(|m| m.message_id.to_string()),
+            chat_id: chat_meta.map(|m| m.chat_id.to_string()),
             session_id: None,
-            harness_id: None,
+            harness_id: chat_meta.map(|m| m.harness_id.to_string()),
             bot_id: None,
             parent_run_id: None,
             retry_of: None,
@@ -2088,6 +2104,30 @@ impl<P, W> crate::Core<P, W> {
             writer_held: true,
         };
         store::run_insert(&tx, &run).map_err(db_err)?;
+        if let Some(meta) = chat_meta {
+            // Same-transaction link: never overwrite a link to a different run.
+            // A conflict fails this transaction and rolls back grant spend and Run insert.
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT run_id FROM compose_attempt_link WHERE chat_request_id=?1",
+                    [meta.chat_request_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+            if let Some(existing_id) = existing {
+                if existing_id != run.id {
+                    return Err(request_mismatch());
+                }
+            } else {
+                tx.execute(
+                    "INSERT INTO compose_attempt_link(chat_request_id, run_id, grant_id, scope_id, dispatch_request_id)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![meta.chat_request_id, run.id, grant.id, scope.id, req.request_id],
+                )
+                .map_err(db_err)?;
+            }
+        }
         emit_run_changed(&tx, now, &run.id, RUN_UNKNOWN, None, 1)?;
         insert_request(
             &tx,
@@ -2350,8 +2390,14 @@ impl<P, W> crate::Core<P, W> {
             return Err(hidden());
         }
         // Independent read authority; checked before the dedup cache.
-        match store::read_grant_latest(&tx, &run.source_id, &run.account_id, &run.profile_id)
-            .map_err(db_err)?
+        match store::read_grant_effective(
+            &tx,
+            &run.source_id,
+            &run.account_id,
+            &run.profile_id,
+            now_ms,
+        )
+        .map_err(db_err)?
         {
             None => return Err(not_permitted("缺少独立的外部核对读权。")),
             Some(grant) if grant.revoked => {

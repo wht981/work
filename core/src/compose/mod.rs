@@ -41,8 +41,117 @@ use handoff::api::events::{
 pub use ports::{
     ChatExecAdapter, ChatHarnessAdapter, CoordFactsAdapter, CoordHostInputs, CoreExecutionBridge,
     DeliveryEvidenceAdapter, EventsAccessAdapter, EventsSnapshotsAdapter, MaterialsAccessAdapter,
-    MaterialsScopeAdapter, ProjectAccessAdapter, ScopeGrantFact, TargetCatalogAdapter,
+    MaterialsScopeAdapter, ProjectAccessAdapter, ProjectFactAdapter, ScopeGrantFact,
+    TargetCatalogAdapter,
 };
+
+/// Convert a stored project event to an `IncomingEvent` with verified domain
+/// source `"project"` and top-level event name (`kind`), never `payload.kind`.
+pub fn project_event_to_incoming(
+    event: &crate::project::StoredEvent,
+    archive: &str,
+    account: &str,
+) -> IncomingEvent {
+    IncomingEvent::new(
+        archive,
+        "project",
+        account,
+        event.kind.clone(),
+        event.payload.clone(),
+    )
+}
+
+/// Convert a stored chat event row to its exact contract payload and domain source `"chat"`.
+pub fn chat_event_to_incoming(
+    row: &crate::chat::ChatEventRow,
+    archive: &str,
+    account: &str,
+) -> IncomingEvent {
+    let payload = match row.kind.as_str() {
+        "CheckpointSaved" => serde_json::json!({
+            "eventId": row.event_id,
+            "chatId": row.chat_id,
+            "checkpointId": row.checkpoint_id,
+            "draftId": row.draft_id,
+            "draftRevision": row.draft_revision,
+        }),
+        "MessageSaved" => serde_json::json!({
+            "eventId": row.event_id,
+            "chatId": row.chat_id,
+            "messageId": row.message_id,
+            "revision": row.revision,
+        }),
+        _ => serde_json::json!({
+            "eventId": row.event_id,
+            "chatId": row.chat_id,
+            "revision": row.revision,
+            "change": row.detail,
+        }),
+    };
+    IncomingEvent::new(archive, "chat", account, row.kind.clone(), payload)
+}
+
+/// Convert a dispatch `ExecutionEvent` to `IncomingEvent` (`source = "execution"`).
+pub fn execution_event_to_incoming(
+    event: &crate::dispatch::ExecutionEvent,
+    archive: &str,
+    account: &str,
+) -> IncomingEvent {
+    let (kind, value) = match event {
+        crate::dispatch::ExecutionEvent::RunChanged(e) => {
+            ("RunChanged", serde_json::to_value(e).unwrap_or_default())
+        }
+        crate::dispatch::ExecutionEvent::ReceiptRecorded(e) => (
+            "ReceiptRecorded",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::dispatch::ExecutionEvent::ExecutionGrantChanged(e) => (
+            "ExecutionGrantChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::dispatch::ExecutionEvent::RunApprovalChanged(e) => (
+            "RunApprovalChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::dispatch::ExecutionEvent::RunStopChanged(e) => (
+            "RunStopChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::dispatch::ExecutionEvent::ToolReturnChanged(e) => (
+            "ToolReturnChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+    };
+    IncomingEvent::new(archive, "execution", account, kind, value)
+}
+
+/// Convert a coordination domain event enum to `IncomingEvent` (`source = "coordination"`,
+/// `kind` = contract event name, not `ParticipantChanged.payload.kind`).
+pub fn coordination_event_to_incoming(
+    event: &crate::coordination::CoordinationEvent,
+    archive: &str,
+    account: &str,
+) -> IncomingEvent {
+    let (kind, value) = match event {
+        crate::coordination::CoordinationEvent::ParticipantChanged(e) => (
+            "ParticipantChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::coordination::CoordinationEvent::DirectorChanged(e) => (
+            "DirectorChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::coordination::CoordinationEvent::CoordinationChanged(e) => (
+            "CoordinationChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+        crate::coordination::CoordinationEvent::InvitationChanged(e) => (
+            "InvitationChanged",
+            serde_json::to_value(e).unwrap_or_default(),
+        ),
+    };
+    IncomingEvent::new(archive, "coordination", account, kind, value)
+}
 
 pub use handoff::api::coordination::User;
 
@@ -827,6 +936,7 @@ impl<P, W> crate::Core<P, W> {
         let access = EventsAccessAdapter {
             db: &self.db,
             session,
+            now,
         };
         let snapshots = EventsSnapshotsAdapter {
             db: &self.db,
@@ -866,11 +976,33 @@ impl<P, W> crate::Core<P, W> {
         action: &SubscribeView,
         query: &ViewQuery,
     ) -> Result<ViewSubscription, EventsFailure> {
+        if query.id != action.query_id {
+            return Err(EventsFailure::Invalid(
+                "SubscribeView.queryId 与传入 ViewQuery.id 不一致".to_string(),
+            ));
+        }
+        // Validate caller's query matches the registered query spec before subscribing.
+        let stored: Option<String> = self
+            .db
+            .query_row(
+                "SELECT spec FROM events_queries WHERE archive=?1 AND query_id=?2",
+                params![session.archive, action.query_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| d_err(e.to_string()))?;
+        if let Some(spec_str) = stored {
+            let spec_val: serde_json::Value =
+                serde_json::from_str(&spec_str).map_err(|e| d_err(e.to_string()))?;
+            let given_val = serde_json::to_value(query).map_err(|e| d_err(e.to_string()))?;
+            if spec_val != given_val {
+                return Err(EventsFailure::Invalid(
+                    "SubscribeView 传入的查询条件与已登记查询规格不一致".to_string(),
+                ));
+            }
+        }
         self.with_events(session, now, |d| {
-            d.subscribe_view(&session.reader(), action).and_then(|sub| {
-                let _ = query;
-                Ok(sub)
-            })
+            d.subscribe_view(&session.reader(), action)
         })
     }
 
@@ -961,6 +1093,236 @@ impl<P, W> crate::Core<P, W> {
         }
         let api = DeliveryApi::new(&session.user_id);
         api.record_decision(&mut self.db, &session.delivery_access(), clock, input)
+    }
+
+    // ---- Materials (files) domain facades (session-bound AccessPort) ----
+
+    pub fn compose_materials_browse_materials(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::BrowseMaterials,
+    ) -> crate::materials::PortResult<crate::materials::BrowseView> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.browse_materials(req)
+    }
+
+    pub fn compose_materials_register_material(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::RegisterMaterial,
+        selections: &dyn crate::materials::SelectionPort,
+    ) -> crate::materials::PortResult<crate::materials::RegisterOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.register_material(req, selections)
+    }
+
+    pub fn compose_materials_select_reference(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::SelectReference,
+    ) -> crate::materials::PortResult<crate::materials::ReferenceView> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.select_reference(req)
+    }
+
+    pub fn compose_materials_remove_reference(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::RemoveReference,
+    ) -> crate::materials::PortResult<crate::materials::ReferenceView> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.remove_reference(req)
+    }
+
+    pub fn compose_materials_preview_reference(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::PreviewReference,
+    ) -> crate::materials::PortResult<crate::materials::PreviewOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.preview_reference(req)
+    }
+
+    pub fn compose_materials_revoke_source(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::RevokeSource,
+    ) -> crate::materials::PortResult<crate::materials::RevokeOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.revoke_source(req)
+    }
+
+    pub fn compose_materials_read_git(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::ReadGit,
+    ) -> crate::materials::PortResult<crate::materials::GitView> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.read_git(req)
+    }
+
+    pub fn compose_materials_preview_git(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::PreviewGit,
+    ) -> crate::materials::PortResult<handoff::api::files::GitPlan> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.preview_git(req)
+    }
+
+    pub fn compose_materials_submit_git(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::SubmitGit,
+        run: &dyn crate::materials::GitRunPort,
+    ) -> crate::materials::PortResult<crate::materials::SubmitOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.submit_git(req, run)
+    }
+
+    pub fn compose_materials_disclose_reference(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::DiscloseReference,
+        port: &dyn crate::materials::DisclosePort,
+    ) -> crate::materials::PortResult<crate::materials::DiscloseOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.disclose_reference(req, port)
+    }
+
+    pub fn compose_materials_inspect_location(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        request_key: &str,
+        req: &handoff::api::files::InspectLocation,
+        scope_grants: &[ScopeGrantFact],
+        source_port: Option<&dyn crate::materials::SourceReadPort>,
+    ) -> crate::materials::PortResult<crate::materials::LocationOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let scope = MaterialsScopeAdapter::new(session, scope_grants);
+        let project_facts = ProjectFactAdapter {
+            db: &self.db,
+            session,
+        };
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.inspect_location(request_key, req, &scope, source_port, Some(&project_facts))
+    }
+
+    pub fn compose_materials_read_material(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        request_key: &str,
+        req: &handoff::api::files::ReadMaterial,
+        scope_grants: &[ScopeGrantFact],
+        source_port: Option<&dyn crate::materials::SourceReadPort>,
+    ) -> crate::materials::PortResult<crate::materials::ReadOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let scope = MaterialsScopeAdapter::new(session, scope_grants);
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.read_material(request_key, req, &scope, source_port)
+    }
+
+    pub fn compose_materials_inspect_git(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        request_key: &str,
+        req: &handoff::api::files::InspectGit,
+        scope_grants: &[ScopeGrantFact],
+        git: Option<&dyn crate::materials::GitReadPort>,
+        run: Option<&dyn crate::materials::GitRunPort>,
+    ) -> crate::materials::PortResult<crate::materials::InspectOutcome> {
+        let access = MaterialsAccessAdapter {
+            db: &self.db,
+            session,
+            now,
+        };
+        let scope = MaterialsScopeAdapter::new(session, scope_grants);
+        let domain =
+            crate::materials::MaterialsDomain::with_access(&self.db, session.actor_id(), &access);
+        domain.inspect_git(request_key, req, &scope, git, run)
     }
 
     // ---- Generation / lifecycle seam --------------------------------------

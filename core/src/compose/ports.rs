@@ -15,7 +15,7 @@ use crate::chat::{
 };
 use crate::coordination::ActorContext;
 use crate::delivery::DeliveryApi;
-use crate::dispatch::{DispatchCaller, ExecutionPort, ReconcilePort, RunContext};
+use crate::dispatch::{DispatchCaller, ExecutionPort, ReconcilePort};
 use crate::events::{
     AccessGrant, LinkFact, LinkReadRequest, PairRead, ProjectionReadRequest, Reader, RowFact,
     RowsRead, SnapshotReadPort, SourceReadRequest, ViewAccessPort,
@@ -382,49 +382,23 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
             expected_revision: scope_rev,
             scope_id,
         };
+        let meta = crate::dispatch::ChatRunLinkMeta {
+            chat_request_id: &frozen.request_id,
+            chat_id: &frozen.chat_id,
+            message_id: &frozen.message_id,
+            harness_id: &frozen.harness_id,
+        };
         let outcome = self.core.execution_submit_run_for_chat(
             &caller,
             &chat::iso8601(self.now),
             &req,
             port,
-            &frozen.request_id,
+            &meta,
         );
         match outcome {
             Ok(view) => {
-                let link_ok = self
-                    .core
-                    .db
-                    .execute(
-                        "INSERT INTO compose_attempt_link(chat_request_id, run_id, grant_id, scope_id, dispatch_request_id)
-                         VALUES(?1, ?2, ?3, ?4, ?5)
-                         ON CONFLICT(chat_request_id) DO UPDATE SET
-                            run_id=excluded.run_id, grant_id=excluded.grant_id, scope_id=excluded.scope_id,
-                            dispatch_request_id=excluded.dispatch_request_id",
-                        params![
-                            frozen.request_id,
-                            view.run.id,
-                            view.run.grant_id,
-                            view.run.scope_id,
-                            dispatch_req_id
-                        ],
-                    )
-                    .is_ok();
-                let ctx = RunContext {
-                    chat_id: Some(frozen.chat_id.clone()),
-                    message_id: Some(frozen.message_id.clone()),
-                    harness_id: Some(frozen.harness_id.clone()),
-                    ..Default::default()
-                };
-                let bind_ok = self
-                    .core
-                    .execution_bind_run_context(&view.run.id, &ctx)
-                    .is_ok();
-                if link_ok && bind_ok {
-                    if view.run.state == crate::dispatch::RUN_NOT_SENT {
-                        DispatchResult::NotSent
-                    } else {
-                        DispatchResult::Sent
-                    }
+                if view.run.state == crate::dispatch::RUN_NOT_SENT {
+                    DispatchResult::NotSent
                 } else {
                     DispatchResult::Sent
                 }
@@ -649,6 +623,20 @@ pub struct DeliveryEvidenceAdapter<'a> {
     pub(crate) session: &'a SessionPrincipal,
 }
 
+impl<'a> DeliveryEvidenceAdapter<'a> {
+    pub fn for_core<P, W>(
+        core: &'a crate::Core<P, W>,
+        api: &'a DeliveryApi,
+        session: &'a SessionPrincipal,
+    ) -> Self {
+        Self {
+            api,
+            db: &core.db,
+            session,
+        }
+    }
+}
+
 impl DeliveryEvidencePort for DeliveryEvidenceAdapter<'_> {
     fn check_delivery(&self, query: &DeliveryQuery) -> PortOutcome<DeliveryFact> {
         if !self.session.has("read") || !self.session.has("write") {
@@ -787,6 +775,21 @@ pub struct MaterialsAccessAdapter<'a> {
     pub(crate) now: i64,
 }
 
+impl<'a> MaterialsAccessAdapter<'a> {
+    /// Public constructor usable by host crates without touching `Core.db`.
+    pub fn for_core<P, W>(
+        core: &'a crate::Core<P, W>,
+        session: &'a SessionPrincipal,
+        now: i64,
+    ) -> Self {
+        Self {
+            db: &core.db,
+            session,
+            now,
+        }
+    }
+}
+
 impl AccessPort for MaterialsAccessAdapter<'_> {
     fn authorize(&self, request: &AccessRequest) -> AccessVerdict {
         if request.actor != self.session.actor_id {
@@ -795,12 +798,16 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
         if !self.session.has(&request.permission) {
             return AccessVerdict::Denied;
         }
+        // Narrow fine-grained `dispatch_grant` rows to this request's scope/target
+        // context so scope A's grant cannot shadow scope B's explicit revocation
+        // and an unrelated scope's revoked grant cannot globally poison the subject.
         if crate::ledger::table_exists(self.db, "dispatch_grant") {
-            let rows: Vec<(i64, bool, i64)> = {
+            type GrantCtx = (i64, bool, i64, String, String, String, Option<String>);
+            let rows: Vec<GrantCtx> = {
                 let mut stmt = match self.db.prepare(
-                    "SELECT g.revision, g.revoked, g.expires_at_ms
+                    "SELECT g.revision, g.revoked, g.expires_at_ms, s.id, s.target_id, s.route_ref, s.limits_ref
                      FROM dispatch_grant g JOIN dispatch_scope s ON s.id=g.scope_id
-                     WHERE g.permission=?1 AND s.account_id=?2 AND s.profile_id=?3",
+                     WHERE g.permission=?1 AND s.account_id=?2 AND s.profile_id=?3 AND s.actor_id=?4",
                 ) {
                     Ok(s) => s,
                     Err(_) => return AccessVerdict::Unknown,
@@ -809,13 +816,18 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                     params![
                         request.permission,
                         self.session.account_id,
-                        self.session.profile_id
+                        self.session.profile_id,
+                        self.session.actor_id,
                     ],
                     |r| {
                         Ok((
                             r.get::<_, i64>(0)?,
                             r.get::<_, bool>(1)?,
                             r.get::<_, i64>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, String>(4)?,
+                            r.get::<_, String>(5)?,
+                            r.get::<_, Option<String>>(6)?,
                         ))
                     },
                 ) {
@@ -824,12 +836,33 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                 };
                 mapped.filter_map(|x| x.ok()).collect()
             };
-            if !rows.is_empty() {
+            let scope_req = request.scope_id.as_deref().filter(|s| !s.trim().is_empty());
+            let target_req = request
+                .object_id
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    request
+                        .source_id
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                });
+            let matching: Vec<&GrantCtx> = rows
+                .iter()
+                .filter(|(_, _, _, s_id, s_target, s_route, s_limits)| {
+                    let scope_ok = scope_req.is_none_or(|want| {
+                        want == s_id || want == s_route || s_limits.as_deref() == Some(want)
+                    });
+                    let target_ok = target_req.is_none_or(|want| s_target == want);
+                    scope_ok && target_ok
+                })
+                .collect();
+            if !matching.is_empty() {
                 let now_ms = now_ms_of(self.now);
-                let live: Vec<i64> = rows
+                let live: Vec<i64> = matching
                     .iter()
-                    .filter(|(_, revoked, exp)| !*revoked && *exp > now_ms)
-                    .map(|(rev, _, _)| *rev)
+                    .filter(|(_, revoked, exp, _, _, _, _)| !*revoked && *exp > now_ms)
+                    .map(|(rev, _, _, _, _, _, _)| *rev)
                     .collect();
                 if let Some(rev) = live.into_iter().max() {
                     return AccessVerdict::Granted {
@@ -837,12 +870,17 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                         revision: rev.max(1),
                     };
                 }
-                if rows.iter().any(|(_, revoked, _)| !*revoked) {
-                    return AccessVerdict::Expired;
+                if matching.iter().any(|(_, revoked, _, _, _, _, _)| *revoked) {
+                    // Explicit revocation in the matching scope/target never falls
+                    // back to a coarse session allow.
+                    return AccessVerdict::Revoked;
                 }
-                return AccessVerdict::Revoked;
+                return AccessVerdict::Expired;
             }
         }
+        // Host session permission trust boundary: when no fine-grained grant row
+        // matches the requested scope/target, fall back to the host-verified
+        // session's effective permission set (revision = session grant revision).
         AccessVerdict::Granted {
             account_id: self.session.account_id.clone(),
             revision: self.session.grant_revision.max(1),
@@ -862,6 +900,12 @@ pub struct ScopeGrantFact {
 pub struct MaterialsScopeAdapter<'a> {
     pub(crate) session: &'a SessionPrincipal,
     pub(crate) grants: &'a [ScopeGrantFact],
+}
+
+impl<'a> MaterialsScopeAdapter<'a> {
+    pub fn new(session: &'a SessionPrincipal, grants: &'a [ScopeGrantFact]) -> Self {
+        Self { session, grants }
+    }
 }
 
 impl ScopeAccessPort for MaterialsScopeAdapter<'_> {
@@ -893,23 +937,41 @@ impl ScopeAccessPort for MaterialsScopeAdapter<'_> {
 pub struct EventsAccessAdapter<'a> {
     pub(crate) db: &'a Connection,
     pub(crate) session: &'a SessionPrincipal,
+    pub(crate) now: i64,
 }
 
-impl EventsAccessAdapter<'_> {
+impl<'a> EventsAccessAdapter<'a> {
+    pub fn for_core<P, W>(
+        core: &'a crate::Core<P, W>,
+        session: &'a SessionPrincipal,
+        now: i64,
+    ) -> Self {
+        Self {
+            db: &core.db,
+            session,
+            now,
+        }
+    }
+
+    /// Strictly requires `present=1` Participation for an existing live Project;
+    /// missing/removed project or nonexistent id returns `false` (never fail-open).
     fn project_participation_present(&self, project_id: &str, user_id: &str) -> bool {
         if !crate::ledger::table_exists(self.db, "project_projects") {
-            return true;
+            return false;
         }
-        let exists: bool = self
+        let status: Option<bool> = self
             .db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM project_projects WHERE id=?1 AND removed=0)",
+                "SELECT removed FROM project_projects WHERE id=?1",
                 [project_id],
-                |r| r.get(0),
+                |r| r.get::<_, bool>(0),
             )
-            .unwrap_or(false);
-        if !exists {
-            return true;
+            .optional()
+            .ok()
+            .flatten();
+        match status {
+            Some(false) => {}
+            _ => return false,
         }
         self.db
             .query_row(
@@ -922,6 +984,70 @@ impl EventsAccessAdapter<'_> {
             .ok()
             .flatten()
             .unwrap_or(false)
+    }
+
+    /// Explicit anchor type classification: live Project -> Participation check;
+    /// live non-tombstoned Chat -> session read check; unknown/nonexistent anchor -> false.
+    fn anchor_permitted(&self, anchor: &str, user_id: &str) -> bool {
+        if anchor.trim().is_empty() {
+            return false;
+        }
+        let is_project: bool = self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM project_projects WHERE id=?1)",
+                [anchor],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if is_project {
+            return self.project_participation_present(anchor, user_id);
+        }
+        if crate::ledger::table_exists(self.db, "chat_chats") {
+            let chat_live: bool = self
+                .db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM chat_chats c WHERE c.id=?1 AND NOT EXISTS (SELECT 1 FROM chat_tombstones t WHERE t.id=c.id))",
+                    [anchor],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if chat_live {
+                return self.session.has("read");
+            }
+        }
+        // Unknown anchor (including a nonexistent project id) never grants access.
+        false
+    }
+
+    fn task_linked_projects(&self, task_id: &str) -> Vec<String> {
+        if !crate::ledger::table_exists(self.db, "project_links") {
+            return Vec::new();
+        }
+        let mut stmt = match self.db.prepare(
+            "SELECT project_id FROM project_links WHERE target_kind='Task' AND target_id=?1 AND linked=1 ORDER BY project_id",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let mapped = stmt.query_map([task_id], |r| r.get::<_, String>(0));
+        match mapped {
+            Ok(it) => it.filter_map(|x| x.ok()).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn read_grant_live(&self, account: &str) -> bool {
+        match effective_read_grant(
+            self.db,
+            None,
+            account,
+            &self.session.profile_id,
+            now_ms_of(self.now),
+        ) {
+            Some((revoked, exp_ms, _)) => !revoked && exp_ms > now_ms_of(self.now),
+            None => true,
+        }
     }
 }
 
@@ -945,10 +1071,11 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
         let context_ok = reader.account == self.session.account_id
             && reader.scope == self.session.scope
             && reader.purpose == self.session.purpose;
-        let mut allowed = context_ok && self.session.has("read");
+        let mut allowed =
+            context_ok && self.session.has("read") && self.read_grant_live(&reader.account);
         let mut revision = self.session.grant_revision;
         if allowed {
-            if let Some((revoked, exp_ms, rev)) = effective_read_grant(
+            if let Some((_, _, rev)) = effective_read_grant(
                 self.db,
                 None,
                 &reader.account,
@@ -956,13 +1083,10 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
                 now_ms_of(now),
             ) {
                 revision = rev;
-                if revoked || now_ms_of(now) >= exp_ms {
-                    allowed = false;
-                }
             }
         }
         if let Some(q) = query {
-            if !self.project_participation_present(&q.anchor_id, &self.session.user_id) {
+            if !self.anchor_permitted(&q.anchor_id, &self.session.user_id) {
                 allowed = false;
             }
         }
@@ -975,14 +1099,37 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
     }
 
     fn row_permitted(&self, reader: &Reader, _archive: &str, row: &RowFact) -> bool {
+        // Independent second gate: never rely on grant() having run or on Some(anchor).
         if reader.principal != self.session.actor_id
             || reader.account != self.session.account_id
+            || reader.scope != self.session.scope
+            || reader.purpose != self.session.purpose
             || !self.session.has("read")
+            || !self.read_grant_live(&reader.account)
         {
             return false;
         }
-        if let Some(anchor) = row.anchor_id.as_deref() {
-            if !self.project_participation_present(anchor, self.session.user_id.as_str()) {
+        if row.scope_id.as_deref() != Some(reader.scope.as_str()) {
+            return false;
+        }
+        let Some(anchor) = row.anchor_id.as_deref() else {
+            return false;
+        };
+        if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
+            return false;
+        }
+        // Cross-check underlying source object ownership against the anchor.
+        if row.source_kind == "TaskLink" || row.source_kind == "Task" {
+            let task_id = if row.source_kind == "TaskLink" {
+                row.source_id
+                    .strip_prefix("TaskLink|")
+                    .and_then(|s| s.split('|').next())
+                    .unwrap_or(row.source_id.as_str())
+            } else {
+                row.source_id.as_str()
+            };
+            let linked_projects = self.task_linked_projects(task_id);
+            if !linked_projects.iter().any(|p| p == anchor) {
                 return false;
             }
         }
@@ -1028,7 +1175,33 @@ pub struct EventsSnapshotsAdapter<'a> {
     pub(crate) session: &'a SessionPrincipal,
 }
 
+impl<'a> EventsSnapshotsAdapter<'a> {
+    pub fn for_core<P, W>(core: &'a crate::Core<P, W>, session: &'a SessionPrincipal) -> Self {
+        Self {
+            db: &core.db,
+            session,
+        }
+    }
+}
+
 impl EventsSnapshotsAdapter<'_> {
+    fn task_project_anchors(&self, task_id: &str) -> Vec<String> {
+        if !crate::ledger::table_exists(self.db, "project_links") {
+            return Vec::new();
+        }
+        let mut stmt = match self.db.prepare(
+            "SELECT project_id FROM project_links WHERE target_kind='Task' AND target_id=?1 AND linked=1 ORDER BY project_id",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let m = stmt.query_map([task_id], |r| r.get::<_, String>(0));
+        match m {
+            Ok(it) => it.filter_map(|x| x.ok()).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
     fn row_for_event(&self, req: &SourceReadRequest) -> Option<Vec<RowFact>> {
         let p = &req.payload;
         let str_field = |k: &str| p.get(k).and_then(Value::as_str);
@@ -1061,29 +1234,54 @@ impl EventsSnapshotsAdapter<'_> {
             }
             ("project", "TaskChanged") => {
                 let tid = str_field("taskId")?;
-                let (title, rev, phase, anchor): (String, i64, String, Option<String>) = self
+                let (title, rev, phase): (String, i64, String) = self
                     .db
                     .query_row(
-                        "SELECT t.title, t.revision, t.phase,
-                                (SELECT project_id FROM project_links WHERE target_kind='Task' AND target_id=t.id AND linked=1 LIMIT 1)
-                         FROM project_tasks t WHERE t.id=?1 AND t.removed=0",
+                        "SELECT title, revision, phase FROM project_tasks WHERE id=?1 AND removed=0",
                         [tid],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                     )
                     .optional()
                     .ok()
                     .flatten()?;
-                Some(vec![base_row(
-                    format!("Task:{tid}"),
-                    "Task",
-                    tid.to_string(),
-                    rev,
-                    Some(chat::iso8601(1_700_000_000 + rev)),
-                    format!("{title} ({phase})"),
-                    vec!["progress".into(), "unresolved".into()],
-                    anchor,
-                    scope,
-                )])
+                let anchors = self.task_project_anchors(tid);
+                if anchors.is_empty() {
+                    return Some(vec![base_row(
+                        format!("Task:{tid}"),
+                        "Task",
+                        tid.to_string(),
+                        rev,
+                        Some(chat::iso8601(1_700_000_000 + rev)),
+                        format!("{title} ({phase})"),
+                        vec!["progress".into(), "unresolved".into()],
+                        None,
+                        scope,
+                    )]);
+                }
+                let multi = anchors.len() > 1;
+                Some(
+                    anchors
+                        .into_iter()
+                        .map(|a| {
+                            let rid = if multi {
+                                format!("Task:{tid}@{a}")
+                            } else {
+                                format!("Task:{tid}")
+                            };
+                            base_row(
+                                rid,
+                                "Task",
+                                tid.to_string(),
+                                rev,
+                                Some(chat::iso8601(1_700_000_000 + rev)),
+                                format!("{title} ({phase})"),
+                                vec!["progress".into(), "unresolved".into()],
+                                Some(a),
+                                scope.clone(),
+                            )
+                        })
+                        .collect(),
+                )
             }
             ("project", "TaskLinkChanged") => {
                 let tid = str_field("taskId")?;
@@ -1102,12 +1300,12 @@ impl EventsSnapshotsAdapter<'_> {
                     PairRead::Present(f) => Some(vec![base_row(
                         format!("TaskLink|{tid}|{tk}|{tid2}"),
                         "TaskLink",
-                        f.task_id.clone(),
+                        format!("TaskLink|{tid}|{tk}|{tid2}"),
                         f.revision,
                         Some(f.updated_at),
                         f.mark,
-                        vec!["links".into()],
-                        None,
+                        vec!["links".to_string()],
+                        f.anchor_ids.first().cloned(),
                         scope,
                     )]),
                     _ => None,
@@ -1377,6 +1575,8 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
                     revision: rev,
                     updated_at: at,
                     provenance: vec![format!("project_task_link:{}", req.task_id)],
+                    anchor_ids: self.task_project_anchors(&req.task_id),
+                    scope_id: Some(self.session.scope.clone()),
                 }),
                 None => PairRead::Incomplete("已链接关联缺 mark".to_string()),
             }
@@ -1389,11 +1589,12 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
         if !self.session.has("read") {
             return RowsRead::Unavailable("读权不可用".to_string());
         }
+        let scope = Some(self.session.scope.clone());
         let mut rows: Vec<RowFact> = Vec::new();
         if req.query.mode == "members" {
             rows.extend(self.participation_rows(Some(&req.query.anchor_id)));
         } else {
-            // Collect current project/task facts visible in this archive scope.
+            // Project rows carry anchor_id = project id.
             if let Ok(mut stmt) = self.db.prepare(
                 "SELECT id, name, revision FROM project_projects WHERE removed=0 ORDER BY id",
             ) {
@@ -1415,15 +1616,14 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
                             item.1,
                             vec!["progress".into()],
                             Some(item.0),
-                            Some(self.session.scope.clone()),
+                            scope.clone(),
                         ));
                     }
                 }
             }
+            // Task rows fan out per linked project so only linked projects see them.
             if let Ok(mut stmt) = self.db.prepare(
-                "SELECT t.id, t.title, t.revision, t.phase,
-                        (SELECT project_id FROM project_links WHERE target_kind='Task' AND target_id=t.id AND linked=1 LIMIT 1)
-                 FROM project_tasks t WHERE t.removed=0 ORDER BY t.id",
+                "SELECT id, title, revision, phase FROM project_tasks WHERE removed=0 ORDER BY id",
             ) {
                 let mapped = stmt.query_map([], |r| {
                     Ok((
@@ -1431,38 +1631,95 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
                         r.get::<_, String>(1)?,
                         r.get::<_, i64>(2)?,
                         r.get::<_, String>(3)?,
-                        r.get::<_, Option<String>>(4)?,
                     ))
                 });
                 if let Ok(m) = mapped {
                     for item in m.flatten() {
-                        rows.push(base_row(
-                            format!("Task:{}", item.0),
-                            "Task",
-                            item.0.clone(),
-                            item.2,
-                            Some(chat::iso8601(1_700_000_000 + item.2)),
-                            format!("{} ({})", item.1, item.3),
-                            vec!["progress".into(), "unresolved".into()],
-                            item.4,
-                            Some(self.session.scope.clone()),
-                        ));
+                        let anchors = self.task_project_anchors(&item.0);
+                        if anchors.is_empty() {
+                            rows.push(base_row(
+                                format!("Task:{}", item.0),
+                                "Task",
+                                item.0.clone(),
+                                item.2,
+                                Some(chat::iso8601(1_700_000_000 + item.2)),
+                                format!("{} ({})", item.1, item.3),
+                                vec!["progress".into(), "unresolved".into()],
+                                None,
+                                scope.clone(),
+                            ));
+                        } else {
+                            let multi = anchors.len() > 1;
+                            for a in anchors {
+                                let rid = if multi {
+                                    format!("Task:{}@{a}", item.0)
+                                } else {
+                                    format!("Task:{}", item.0)
+                                };
+                                rows.push(base_row(
+                                    rid,
+                                    "Task",
+                                    item.0.clone(),
+                                    item.2,
+                                    Some(chat::iso8601(1_700_000_000 + item.2)),
+                                    format!("{} ({})", item.1, item.3),
+                                    vec!["progress".into(), "unresolved".into()],
+                                    Some(a),
+                                    scope.clone(),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            // TaskLink rows for links mode carry the owning project anchor.
+            if let Ok(mut stmt) = self.db.prepare(
+                "SELECT task_id, target_kind, target_id, mark, revision FROM project_task_links WHERE mark IS NOT NULL ORDER BY task_id, target_kind, target_id",
+            ) {
+                let mapped = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                });
+                if let Ok(m) = mapped {
+                    for item in m.flatten() {
+                        let anchors = self.task_project_anchors(&item.0);
+                        let multi = anchors.len() > 1;
+                        let base_key = format!("TaskLink|{}|{}|{}", item.0, item.1, item.2);
+                        for a in anchors {
+                            let rid = if multi {
+                                format!("{base_key}@{a}")
+                            } else {
+                                base_key.clone()
+                            };
+                            rows.push(base_row(
+                                rid,
+                                "TaskLink",
+                                format!("{base_key}"),
+                                item.4,
+                                Some(chat::iso8601(1_700_000_000 + item.4)),
+                                item.3.clone(),
+                                vec!["links".into()],
+                                Some(a),
+                                scope.clone(),
+                            ));
+                        }
                     }
                 }
             }
         }
+        // Strict binding: never let an unanchored row match an arbitrary anchor/scope.
         rows.retain(|r| {
-            r.anchor_id
-                .as_deref()
-                .is_none_or(|a| a == req.query.anchor_id.as_str())
-                && r.scope_id
-                    .as_deref()
-                    .is_none_or(|s| s == req.query.scope_id.as_str())
+            r.anchor_id.as_deref() == Some(req.query.anchor_id.as_str())
+                && r.scope_id.as_deref() == Some(req.query.scope_id.as_str())
         });
         RowsRead::Rows(rows)
     }
 }
-
 // ---------------------------------------------------------------------------
 // Coordination Facts port & Execution bridge (#71).
 // ---------------------------------------------------------------------------
@@ -1471,7 +1728,10 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
 pub struct CoordHostInputs {
     pub users: Vec<handoff::api::coordination::User>,
     pub readable_scopes: std::collections::HashSet<String>,
+    /// Host-trusted explicit container ids the session is authorized to manage (never coarse scope ids).
     pub manageable_containers: std::collections::HashSet<String>,
+    /// Host-verified `(container_kind, container_id) -> scope_ref` ownership mapping.
+    pub container_scope_bindings: std::collections::HashMap<(String, String), String>,
     pub writable_scopes: std::collections::HashSet<String>,
     pub config_drafts: std::collections::HashMap<String, crate::coordination::BotConfigDraft>,
     pub memory_drafts: std::collections::HashMap<String, crate::coordination::MemoryDraft>,
@@ -1491,6 +1751,20 @@ pub struct CoordFactsAdapter<'a> {
     pub(crate) db: &'a Connection,
     pub(crate) session: &'a SessionPrincipal,
     pub(crate) inputs: &'a CoordHostInputs,
+}
+
+impl<'a> CoordFactsAdapter<'a> {
+    pub fn for_core<P, W>(
+        core: &'a crate::Core<P, W>,
+        session: &'a SessionPrincipal,
+        inputs: &'a CoordHostInputs,
+    ) -> Self {
+        Self {
+            db: &core.db,
+            session,
+            inputs,
+        }
+    }
 }
 
 impl CoordFactsAdapter<'_> {
@@ -1535,8 +1809,8 @@ impl CoordFactsAdapter<'_> {
                 )
                 .unwrap_or(false);
         if is_project {
-            // Explicit project Participation governs project scope reads; a
-            // generic scope allowlist never overrides membership withdrawal.
+            // Project Participation (or host-granted container management) governs
+            // project scope reads; generic scope allowlists never override it.
             return self
                 .participation_present_row(&actor.user_id, scope_ref)
                 .unwrap_or(false);
@@ -1592,10 +1866,17 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
         if !self.has_perm(actor, "write") {
             return false;
         }
-        if self.in_scope(container_kind, container_id, &self.session.scope)
-            || self.inputs.manageable_containers.contains(container_id)
-        {
+        // Explicit management qualification: host-listed container id or a
+        // session explicitly bound to this exact container id (non-deleted).
+        if self.inputs.manageable_containers.contains(container_id) {
             return true;
+        }
+        if !container_id.trim().is_empty() && container_id == self.session.scope {
+            if let Some(f) = self.container_fact(container_kind, container_id) {
+                if !f.deleted {
+                    return true;
+                }
+            }
         }
         if container_kind == "Team" {
             return self
@@ -1665,10 +1946,16 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     }
 
     fn in_scope(&self, container_kind: &str, container_id: &str, scope_ref: &str) -> bool {
-        container_id == scope_ref || scope_ref == self.session.scope || {
-            let _ = container_kind;
-            false
+        // Membership-of-scope fact: only an explicit container-id match (or a
+        // host container->scope binding from container_scope_bindings). Never
+        // return a blanket true merely because scope_ref == session.scope.
+        if container_id == scope_ref {
+            return true;
         }
+        self.inputs
+            .container_scope_bindings
+            .get(&(container_kind.to_string(), container_id.to_string()))
+            .is_some_and(|bound_scope| bound_scope == scope_ref)
     }
 
     fn container_fact(
@@ -2165,5 +2452,66 @@ impl<P, W> crate::coordination::ExecutionCoordinationPort for CoreExecutionBridg
                 tool_return: v.tool_return,
                 queried: v.queried,
             })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Materials ProjectFactPort backed by real project/link rows (N4).
+// ---------------------------------------------------------------------------
+
+pub struct ProjectFactAdapter<'a> {
+    pub(crate) db: &'a Connection,
+    pub(crate) session: &'a SessionPrincipal,
+}
+
+impl<'a> ProjectFactAdapter<'a> {
+    pub fn for_core<P, W>(core: &'a crate::Core<P, W>, session: &'a SessionPrincipal) -> Self {
+        Self {
+            db: &core.db,
+            session,
+        }
+    }
+}
+
+impl crate::materials::ProjectFactPort for ProjectFactAdapter<'_> {
+    fn check_source(
+        &self,
+        actor: &str,
+        project_id: &str,
+        source_id: &str,
+    ) -> crate::materials::ProjectVerdict {
+        use crate::materials::ProjectVerdict;
+        if actor != self.session.actor_id || !self.session.has("read") {
+            return ProjectVerdict::Unknown;
+        }
+        let proj: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT revision FROM project_projects WHERE id=?1 AND removed=0",
+                [project_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let Some(proj_rev) = proj else {
+            return ProjectVerdict::Unknown;
+        };
+        let linked: Option<bool> = self
+            .db
+            .query_row(
+                "SELECT linked FROM project_links WHERE project_id=?1 AND target_kind='Source' AND target_id=?2",
+                params![project_id, source_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        match linked {
+            Some(true) => ProjectVerdict::Linked {
+                revision: proj_rev.max(1),
+            },
+            _ => ProjectVerdict::NotLinked,
+        }
     }
 }

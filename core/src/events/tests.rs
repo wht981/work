@@ -264,6 +264,26 @@ impl Rig {
     }
 }
 
+fn with_test_anchor_scope(mut r: RowFact) -> RowFact {
+    r.anchor_id = Some("anchor".to_string());
+    r.scope_id = Some("design".to_string());
+    r
+}
+
+fn with_test_link_scope(l: LinkFact) -> LinkFact {
+    with_test_link_fields(l)
+}
+
+fn with_test_link_fields(mut l: LinkFact) -> LinkFact {
+    if l.anchor_ids.is_empty() {
+        l.anchor_ids = vec!["anchor".to_string()];
+    }
+    if l.scope_id.is_none() {
+        l.scope_id = Some("design".to_string());
+    }
+    l
+}
+
 fn query(id: &str, mode: &str, limit: i64) -> ViewQuery {
     ViewQuery {
         id: id.to_string(),
@@ -299,7 +319,7 @@ fn run_event(account: &str, event_id: &str, revision: i64, at: &str) -> Incoming
 }
 
 fn task_row(rev: i64, updated: &str, summary: &str) -> RowFact {
-    RowFact::new("Task:t1", "Task", "t1", rev, updated, summary)
+    with_test_anchor_scope(RowFact::new("Task:t1", "Task", "t1", rev, updated, summary))
 }
 
 fn ingest_one(rig: &mut Rig, event: &IncomingEvent, row: RowFact) -> IngestOutcome {
@@ -553,13 +573,27 @@ fn dedup_key_separates_accounts_sources_and_archives() {
     ingest_one(
         &mut rig,
         &ev_a,
-        RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:01Z", "A"),
+        with_test_anchor_scope(RowFact::new(
+            "Task:a",
+            "Task",
+            "a",
+            1,
+            "2026-12-25T00:00:01Z",
+            "A",
+        )),
     );
     // 不同账户同 eventId 各自独立，且快照内容不同也不会冲突。
     let out = ingest_one(
         &mut rig,
         &ev_b,
-        RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "B"),
+        with_test_anchor_scope(RowFact::new(
+            "Task:b",
+            "Task",
+            "b",
+            1,
+            "2026-12-25T00:00:02Z",
+            "B",
+        )),
     );
     assert!(matches!(out, IngestOutcome::Applied { .. }));
     assert_eq!(rig.table_count("events_seen"), 2);
@@ -578,14 +612,14 @@ fn dedup_key_separates_accounts_sources_and_archives() {
         "delivery",
         "acct-a",
         "same",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Delivery:d1",
             "Delivery",
             "d1",
             1,
             "2026-12-25T00:00:03Z",
             "交付",
-        )],
+        ))],
     );
     assert!(matches!(
         rig.ingest(vec![ev_source]).unwrap()[0],
@@ -604,14 +638,14 @@ fn dedup_key_separates_accounts_sources_and_archives() {
         "project",
         "acct-a",
         "same",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:t1",
             "Task",
             "t1",
             1,
             "2026-12-25T00:00:04Z",
             "异档案",
-        )],
+        ))],
     );
     assert!(matches!(
         rig.ingest(vec![ev_other_archive]).unwrap()[0],
@@ -693,23 +727,31 @@ fn private_only_edit_does_not_move_visible_row_or_revision() {
 #[test]
 fn link_batch_missing_snapshot_resets_whole_batch_without_partial_writes() {
     let mut rig = Rig::new();
-    let left = |rev| LinkFact {
-        task_id: "T".into(),
-        target_kind: "Chat".into(),
-        target_id: "a".into(),
-        mark: "assigned".into(),
-        revision: rev,
-        updated_at: "2026-12-25T00:00:01Z".into(),
-        provenance: vec!["TaskLink".into()],
+    let left = |rev| {
+        with_test_link_scope(LinkFact {
+            task_id: "T".into(),
+            target_kind: "Chat".into(),
+            target_id: "a".into(),
+            mark: "assigned".into(),
+            revision: rev,
+            updated_at: "2026-12-25T00:00:01Z".into(),
+            provenance: vec!["TaskLink".into()],
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })
     };
-    let right = |rev| LinkFact {
-        task_id: "T".into(),
-        target_kind: "Chat".into(),
-        target_id: "b".into(),
-        mark: "related".into(),
-        revision: rev,
-        updated_at: "2026-12-25T00:00:01Z".into(),
-        provenance: vec!["TaskLink".into()],
+    let right = |rev| {
+        with_test_link_scope(LinkFact {
+            task_id: "T".into(),
+            target_kind: "Chat".into(),
+            target_id: "b".into(),
+            mark: "related".into(),
+            revision: rev,
+            updated_at: "2026-12-25T00:00:01Z".into(),
+            provenance: vec!["TaskLink".into()],
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })
     };
     rig.snap
         .set_link("T", "Chat", "a", PairRead::Present(left(1)));
@@ -780,14 +822,18 @@ fn link_batch_missing_snapshot_resets_whole_batch_without_partial_writes() {
 #[test]
 fn link_notice_missing_mark_or_linked_never_infers_unbind_and_shared_change_id_not_merged() {
     let mut rig = Rig::new();
-    let link = |kind_target: &str, mark: &str, rev| LinkFact {
-        task_id: "T".into(),
-        target_kind: "Chat".into(),
-        target_id: kind_target.into(),
-        mark: mark.into(),
-        revision: rev,
-        updated_at: "2026-12-25T00:00:01Z".into(),
-        provenance: vec![],
+    let link = |kind_target: &str, mark: &str, rev| {
+        with_test_link_scope(LinkFact {
+            task_id: "T".into(),
+            target_kind: "Chat".into(),
+            target_id: kind_target.into(),
+            mark: mark.into(),
+            revision: rev,
+            updated_at: "2026-12-25T00:00:01Z".into(),
+            provenance: vec![],
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })
     };
     rig.snap.set_link(
         "T",
@@ -878,7 +924,7 @@ fn link_notice_missing_mark_or_linked_never_infers_unbind_and_shared_change_id_n
 #[test]
 fn link_pair_stale_wrong_or_incomplete_snapshot_resets_without_touching_rows() {
     let mut rig = Rig::new();
-    let fact = LinkFact {
+    let fact = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "a".into(),
@@ -886,7 +932,9 @@ fn link_pair_stale_wrong_or_incomplete_snapshot_resets_without_touching_rows() {
         revision: 2,
         updated_at: "2026-12-25T00:00:02Z".into(),
         provenance: vec![],
-    };
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
     rig.snap
         .set_link("T", "Chat", "a", PairRead::Present(fact.clone()));
     let e1 = IncomingEvent::new(
@@ -920,7 +968,7 @@ fn link_pair_stale_wrong_or_incomplete_snapshot_resets_without_touching_rows() {
         "T",
         "Chat",
         "a",
-        PairRead::Present(LinkFact {
+        PairRead::Present(with_test_link_scope(LinkFact {
             task_id: "T".into(),
             target_kind: "Chat".into(),
             target_id: "other".into(),
@@ -928,7 +976,9 @@ fn link_pair_stale_wrong_or_incomplete_snapshot_resets_without_touching_rows() {
             revision: 3,
             updated_at: "x".into(),
             provenance: vec![],
-        }),
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })),
     );
     assert_failure(rig.ingest(vec![e2.clone()]), "reset");
     rig.snap
@@ -942,7 +992,7 @@ fn link_pair_stale_wrong_or_incomplete_snapshot_resets_without_touching_rows() {
 #[test]
 fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
     let mut rig = Rig::new();
-    let left = LinkFact {
+    let left = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "a".into(),
@@ -950,8 +1000,10 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
         revision: 1,
         updated_at: "t1".into(),
         provenance: vec![],
-    };
-    let right = LinkFact {
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
+    let right = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "b".into(),
@@ -959,7 +1011,9 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
         revision: 1,
         updated_at: "t1".into(),
         provenance: vec![],
-    };
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
     rig.snap.set_link("T", "Chat", "a", PairRead::Present(left));
     rig.snap
         .set_link("T", "Chat", "b", PairRead::Present(right));
@@ -975,7 +1029,7 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
     rig.ingest(vec![seed("a", 1, "a1"), seed("b", 1, "b1")])
         .unwrap();
     // b 端先以 revision 2 应用一次。
-    let right_new = LinkFact {
+    let right_new = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "b".into(),
@@ -983,13 +1037,15 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
         revision: 2,
         updated_at: "t2".into(),
         provenance: vec![],
-    };
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
     rig.snap
         .set_link("T", "Chat", "b", PairRead::Present(right_new.clone()));
     rig.ingest(vec![IncomingEvent::new(ARCHIVE, "project", "local", "TaskLinkChanged", json!({"eventId": "b2", "revision": 2, "taskId": "T", "targetKind": "Chat", "targetId": "b", "changeId": "move", "at": "2026-12-25T00:00:02Z"}))]).unwrap();
     // 再次提交两端：原事件重放不受来源快照变化影响（指纹只含事件不可变内容）；
     // a2 正常应用、b2 判定 Replayed，不误隔离。
-    let left_new = LinkFact {
+    let left_new = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "a".into(),
@@ -997,14 +1053,16 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
         revision: 2,
         updated_at: "t2".into(),
         provenance: vec![],
-    };
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
     rig.snap
         .set_link("T", "Chat", "a", PairRead::Present(left_new));
     rig.snap.set_link(
         "T",
         "Chat",
         "b",
-        PairRead::Present(LinkFact {
+        PairRead::Present(with_test_link_scope(LinkFact {
             task_id: "T".into(),
             target_kind: "Chat".into(),
             target_id: "b".into(),
@@ -1012,7 +1070,9 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
             revision: 2,
             updated_at: "t2".into(),
             provenance: vec![],
-        }),
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })),
     );
     let a2 = IncomingEvent::new(
         ARCHIVE,
@@ -1110,9 +1170,30 @@ fn query_validation_rejects_illegal_conditions() {
 fn query_orders_by_updated_desc_then_row_id_and_filters_entry_permission() {
     let mut rig = Rig::new();
     let rows = vec![
-        RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "同时间 B"),
-        RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:02Z", "同时间 A"),
-        RowFact::new("Task:c", "Task", "c", 1, "2026-12-25T00:00:05Z", "最新 C"),
+        with_test_anchor_scope(RowFact::new(
+            "Task:b",
+            "Task",
+            "b",
+            1,
+            "2026-12-25T00:00:02Z",
+            "同时间 B",
+        )),
+        with_test_anchor_scope(RowFact::new(
+            "Task:a",
+            "Task",
+            "a",
+            1,
+            "2026-12-25T00:00:02Z",
+            "同时间 A",
+        )),
+        with_test_anchor_scope(RowFact::new(
+            "Task:c",
+            "Task",
+            "c",
+            1,
+            "2026-12-25T00:00:05Z",
+            "最新 C",
+        )),
     ];
     rig.snap.set_rows(ARCHIVE, "project", "local", "seed", rows);
     rig.ingest(vec![task_event("local", "seed", 1)]).unwrap();
@@ -1130,8 +1211,15 @@ fn query_orders_by_updated_desc_then_row_id_and_filters_entry_permission() {
     q_chat.entry = "Chat".into();
     rig.access.hidden.clear();
     // 不满足 audience 的行不出现。
-    let hidden_entry = RowFact::new("Task:h", "Task", "h", 1, "2026-12-25T00:00:09Z", "仅 Chat")
-        .with_audience(&["Chat"]);
+    let hidden_entry = with_test_anchor_scope(RowFact::new(
+        "Task:h",
+        "Task",
+        "h",
+        1,
+        "2026-12-25T00:00:09Z",
+        "仅 Chat",
+    ))
+    .with_audience(&["Chat"]);
     rig.snap
         .set_rows(ARCHIVE, "project", "local", "e-h", vec![hidden_entry]);
     rig.ingest(vec![task_event("local", "e-h", 1)]).unwrap();
@@ -1182,17 +1270,31 @@ fn search_hidden_summary_never_matches_and_private_text_not_leaked() {
 #[test]
 fn query_modes_today_links_unresolved_progress_members_filter_sources() {
     let mut rig = Rig::new();
-    let mut task = RowFact::new("Task:due", "Task", "due", 1, "2026-12-25T00:00:01Z", "待办");
+    let mut task = with_test_anchor_scope(RowFact::new(
+        "Task:due",
+        "Task",
+        "due",
+        1,
+        "2026-12-25T00:00:01Z",
+        "待办",
+    ));
     task.due_day = Some("2026-12-25".into());
-    let run = RowFact::new("Run:r1", "Run", "r1", 1, "2026-12-25T00:00:02Z", "未核清");
-    let member = RowFact::new(
+    let run = with_test_anchor_scope(RowFact::new(
+        "Run:r1",
+        "Run",
+        "r1",
+        1,
+        "2026-12-25T00:00:02Z",
+        "未核清",
+    ));
+    let member = with_test_anchor_scope(RowFact::new(
         "Membership:m1",
         "Membership",
         "m1",
         1,
         "2026-12-25T00:00:03Z",
         "参与",
-    );
+    ));
     rig.snap
         .set_rows(ARCHIVE, "project", "local", "rows", vec![task, run, member]);
     rig.ingest(vec![task_event("local", "rows", 1)]).unwrap();
@@ -1226,14 +1328,14 @@ fn paging_snapshot_ties_and_gap_before_subscribe() {
         "project",
         "local",
         "d",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Decision:d",
             "Task",
             "d",
             1,
             "2026-12-25T00:00:01Z",
             "决定",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "d", 1)]).unwrap();
     rig.snap.set_rows(
@@ -1241,14 +1343,14 @@ fn paging_snapshot_ties_and_gap_before_subscribe() {
         "project",
         "local",
         "u",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:u",
             "Task",
             "u",
             1,
             "2026-12-25T00:00:02Z",
             "待核",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "u", 1)]).unwrap();
     let q = query("q1", "progress", 1);
@@ -1264,14 +1366,14 @@ fn paging_snapshot_ties_and_gap_before_subscribe() {
         "project",
         "local",
         "late",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Delivery:late",
             "Task",
             "late",
             1,
             "2026-12-25T00:00:09Z",
             "迟到 B",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "late", 1)]).unwrap();
     let second = rig.query(&q, Some(&page_cursor)).unwrap();
@@ -1300,8 +1402,22 @@ fn cursor_binding_rejects_wrong_query_limit_reader_and_kind() {
         "local",
         "d",
         vec![
-            RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:01Z", "A"),
-            RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "B"),
+            with_test_anchor_scope(RowFact::new(
+                "Task:a",
+                "Task",
+                "a",
+                1,
+                "2026-12-25T00:00:01Z",
+                "A",
+            )),
+            with_test_anchor_scope(RowFact::new(
+                "Task:b",
+                "Task",
+                "b",
+                1,
+                "2026-12-25T00:00:02Z",
+                "B",
+            )),
         ],
     );
     rig.ingest(vec![task_event("local", "d", 1)]).unwrap();
@@ -1403,8 +1519,22 @@ fn read_view_changes_returns_full_txn_and_replays_same_batch() {
         "local",
         "batch",
         vec![
-            RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:01Z", "A"),
-            RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "B"),
+            with_test_anchor_scope(RowFact::new(
+                "Task:a",
+                "Task",
+                "a",
+                1,
+                "2026-12-25T00:00:01Z",
+                "A",
+            )),
+            with_test_anchor_scope(RowFact::new(
+                "Task:b",
+                "Task",
+                "b",
+                1,
+                "2026-12-25T00:00:02Z",
+                "B",
+            )),
         ],
     );
     rig.ingest(vec![task_event("local", "batch", 1)]).unwrap();
@@ -1433,14 +1563,14 @@ fn read_view_changes_returns_full_txn_and_replays_same_batch() {
         "project",
         "local",
         "one",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:c",
             "Task",
             "c",
             1,
             "2026-12-25T00:00:03Z",
             "C",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "one", 1)]).unwrap();
     rig.snap.set_rows(
@@ -1448,14 +1578,14 @@ fn read_view_changes_returns_full_txn_and_replays_same_batch() {
         "project",
         "local",
         "two",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:d",
             "Task",
             "d",
             1,
             "2026-12-25T00:00:04Z",
             "D",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "two", 1)]).unwrap();
     let multi = rig.read(&sub.id, &next).unwrap();
@@ -1476,14 +1606,14 @@ fn cursor_from_another_subscription_is_reset_and_filtered_removal_emits_remove()
         "project",
         "local",
         "seed",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:t1",
             "Task",
             "t1",
             1,
             "2026-12-25T00:00:01Z",
             "关键任务",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "seed", 1)]).unwrap();
     let mut q = query("q1", "search", 10);
@@ -1498,14 +1628,14 @@ fn cursor_from_another_subscription_is_reset_and_filtered_removal_emits_remove()
         "project",
         "local",
         "upd",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:t1",
             "Task",
             "t1",
             2,
             "2026-12-25T00:00:02Z",
             "无关内容",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "upd", 2)]).unwrap();
     let batch = rig.read(&sub1.id, &cursor).unwrap();
@@ -1591,14 +1721,14 @@ fn disconnect_pauses_and_resumes_from_last_persisted_cursor() {
         "project",
         "local",
         "d1",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:d1",
             "Task",
             "d1",
             1,
             "2026-12-25T00:00:01Z",
             "D1",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "d1", 1)]).unwrap();
     let first = rig.read(&sub.id, &cursor).unwrap();
@@ -1613,14 +1743,14 @@ fn disconnect_pauses_and_resumes_from_last_persisted_cursor() {
         "project",
         "local",
         "d2",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:d2",
             "Task",
             "d2",
             1,
             "2026-12-25T00:00:02Z",
             "D2",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "d2", 1)]).unwrap();
     // 重连保持同一订阅句柄，重放旧批相同，再补读后续。
@@ -1669,14 +1799,14 @@ fn revocation_blocks_everything_and_zero_snapshot_reads() {
         "project",
         "local",
         "p2",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:p2",
             "Task",
             "p2",
             1,
             "2026-12-25T00:00:03Z",
             "P2",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "p2", 1)]).unwrap();
     let first_page = rig.query(&q_pages, None).unwrap();
@@ -1849,14 +1979,14 @@ fn rebuild_atomically_switches_projection_and_closes_query_subscriptions() {
         "project",
         "local",
         "seed",
-        vec![RowFact::new(
+        vec![with_test_anchor_scope(RowFact::new(
             "Task:old",
             "Task",
             "old",
             1,
             "2026-12-25T00:00:01Z",
             "旧视图",
-        )],
+        ))],
     );
     rig.ingest(vec![task_event("local", "seed", 1)]).unwrap();
     let q1 = query("q1", "progress", 10);
@@ -1869,22 +1999,22 @@ fn rebuild_atomically_switches_projection_and_closes_query_subscriptions() {
 
     // 影子构建：完整新快照在事务内一次性切换；旧视图不能半构建可见。
     rig.snap.projection = RowsRead::Rows(vec![
-        RowFact::new(
+        with_test_anchor_scope(RowFact::new(
             "Task:new-a",
             "Task",
             "new-a",
             2,
             "2026-12-25T00:00:05Z",
             "新 A",
-        ),
-        RowFact::new(
+        )),
+        with_test_anchor_scope(RowFact::new(
             "Task:new-b",
             "Task",
             "new-b",
             2,
             "2026-12-25T00:00:04Z",
             "新 B",
-        ),
+        )),
     ]);
     let calls_before = rig.snap.projection_calls.get();
     let fresh = rig.rebuild("q1").unwrap();
@@ -1940,14 +2070,14 @@ fn rebuild_failure_keeps_old_view_and_old_handles_working() {
     let batch = rig.read(&sub.id, &cursor).unwrap();
     assert!(batch.changes.is_empty());
     // 快照不完整也保旧。
-    rig.snap.projection = RowsRead::Rows(vec![RowFact::new(
+    rig.snap.projection = RowsRead::Rows(vec![with_test_anchor_scope(RowFact::new(
         "",
         "Task",
         "x",
         1,
         "2026-12-25T00:00:01Z",
         "坏行",
-    )]);
+    ))]);
     assert_failure(rig.rebuild("q1"), "reset");
     assert_eq!(rig.query(&q, None).unwrap().rows.len(), 1);
     // 重建未登记查询统一 denied（不区分「无此 query」与「无权」）。
@@ -2052,14 +2182,18 @@ fn hidden_row_update_does_not_emit_remove_or_upsert_that_leaks_existence() {
 #[test]
 fn link_transfer_two_ends_same_txn_delivered_together_after_authorization() {
     let mut rig = Rig::new();
-    let link = |target: &str, mark: &str, rev| LinkFact {
-        task_id: "T".into(),
-        target_kind: "Chat".into(),
-        target_id: target.into(),
-        mark: mark.into(),
-        revision: rev,
-        updated_at: "2026-12-25T00:00:01Z".into(),
-        provenance: vec![],
+    let link = |target: &str, mark: &str, rev| {
+        with_test_link_scope(LinkFact {
+            task_id: "T".into(),
+            target_kind: "Chat".into(),
+            target_id: target.into(),
+            mark: mark.into(),
+            revision: rev,
+            updated_at: "2026-12-25T00:00:01Z".into(),
+            provenance: vec![],
+            anchor_ids: Vec::new(),
+            scope_id: None,
+        })
     };
     rig.snap.set_link(
         "T",
@@ -2195,30 +2329,30 @@ fn read_with_expired_cursor_while_subscription_still_live_resets() {
 fn b1_page_continuation_filters_rows_hidden_after_snapshot() {
     let mut rig = Rig::new();
     let rows = vec![
-        RowFact::new(
+        with_test_anchor_scope(RowFact::new(
             "Task:r1",
             "Task",
             "r1",
             1,
             "2026-12-25T00:00:03Z",
             "R1 正文",
-        ),
-        RowFact::new(
+        )),
+        with_test_anchor_scope(RowFact::new(
             "Task:r2",
             "Task",
             "r2",
             1,
             "2026-12-25T00:00:02Z",
             "R2 正文",
-        ),
-        RowFact::new(
+        )),
+        with_test_anchor_scope(RowFact::new(
             "Task:r3",
             "Task",
             "r3",
             1,
             "2026-12-25T00:00:01Z",
             "R3 正文",
-        ),
+        )),
     ];
     rig.snap.set_rows(ARCHIVE, "project", "local", "seed", rows);
     rig.ingest(vec![task_event("local", "seed", 1)]).unwrap();
@@ -2255,7 +2389,14 @@ fn b1_cached_batch_replay_filters_rows_hidden_after_batch_formed() {
     ingest_one(
         &mut rig,
         &task_event("local", "seed", 1),
-        RowFact::new("Task:a", "Task", "a", 1, "2026-12-25T00:00:01Z", "A 旧值"),
+        with_test_anchor_scope(RowFact::new(
+            "Task:a",
+            "Task",
+            "a",
+            1,
+            "2026-12-25T00:00:01Z",
+            "A 旧值",
+        )),
     );
     let q = query("q1", "progress", 10);
     let cursor = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
@@ -2266,15 +2407,22 @@ fn b1_cached_batch_replay_filters_rows_hidden_after_batch_formed() {
         "local",
         "upd",
         vec![
-            RowFact::new(
+            with_test_anchor_scope(RowFact::new(
                 "Task:a",
                 "Task",
                 "a",
                 2,
                 "2026-12-25T00:00:02Z",
                 "A 秘密新值",
-            ),
-            RowFact::new("Task:b", "Task", "b", 1, "2026-12-25T00:00:02Z", "B 可见值"),
+            )),
+            with_test_anchor_scope(RowFact::new(
+                "Task:b",
+                "Task",
+                "b",
+                1,
+                "2026-12-25T00:00:02Z",
+                "B 可见值",
+            )),
         ],
     );
     rig.ingest(vec![task_event("local", "upd", 2)]).unwrap();
@@ -2419,14 +2567,14 @@ fn b3_rebuild_is_query_scoped_and_does_not_touch_other_queries_or_readers() {
         )
         .unwrap();
 
-    rig.snap.projection = RowsRead::Rows(vec![RowFact::new(
+    rig.snap.projection = RowsRead::Rows(vec![with_test_anchor_scope(RowFact::new(
         "Task:new",
         "Task",
         "new",
         2,
         "2026-12-25T00:00:05Z",
         "仅 q1 重建行",
-    )]);
+    ))]);
     let rebuilt = rig.rebuild("q1").unwrap();
     assert_eq!(rebuilt.page.row_ids, vec!["Task:new"]);
     // q1 旧订阅关闭/旧游标 reset；q1 新快照见重建行。
@@ -2477,14 +2625,14 @@ fn b3_rebuild_is_query_scoped_and_does_not_touch_other_queries_or_readers() {
     let fresh1 = rig.query(&q1, None).unwrap();
     let fresh_cursor1 = fresh1.page.change_cursor_id.clone().unwrap();
     let fresh_sub1 = rig.subscribe("q1", &fresh_cursor1, "s1-fresh").unwrap();
-    rig.snap.projection = RowsRead::Rows(vec![RowFact::new(
+    rig.snap.projection = RowsRead::Rows(vec![with_test_anchor_scope(RowFact::new(
         "Task:new2",
         "Task",
         "new2",
         3,
         "2026-12-25T00:00:06Z",
         "二次重建",
-    )]);
+    ))]);
     let rebuilt2 = rig.rebuild("q1").unwrap();
     assert_eq!(rebuilt2.page.row_ids, vec!["Task:new2"]);
     assert_eq!(
@@ -2618,7 +2766,7 @@ fn n1_cross_subscription_cursor_cannot_open_new_subscription() {
 #[test]
 fn n2_link_timestamp_missing_stays_none_and_empty_link_time_rejected() {
     let mut rig = Rig::new();
-    let link = LinkFact {
+    let link = with_test_link_scope(LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
         target_id: "a".into(),
@@ -2626,7 +2774,9 @@ fn n2_link_timestamp_missing_stays_none_and_empty_link_time_rejected() {
         revision: 1,
         updated_at: "2026-12-25T00:00:01Z".into(),
         provenance: vec![],
-    };
+        anchor_ids: Vec::new(),
+        scope_id: None,
+    });
     rig.snap
         .set_link("T", "Chat", "a", PairRead::Present(link.clone()));
     let seed = IncomingEvent::new(
@@ -2679,24 +2829,24 @@ fn n2_link_timestamp_missing_stays_none_and_empty_link_time_rejected() {
 #[test]
 fn n3_today_requires_day_match_even_with_today_mode_tag() {
     let mut rig = Rig::new();
-    let mut wrong = RowFact::new(
+    let mut wrong = with_test_anchor_scope(RowFact::new(
         "Task:wrong",
         "Task",
         "wrong",
         1,
         "2026-12-25T00:00:01Z",
         "错日",
-    )
+    ))
     .with_modes(&["today"]);
     wrong.due_day = Some("2026-12-24".into());
-    let mut right = RowFact::new(
+    let mut right = with_test_anchor_scope(RowFact::new(
         "Task:right",
         "Task",
         "right",
         1,
         "2026-12-25T00:00:02Z",
         "当日",
-    );
+    ));
     right.due_day = Some("2026-12-25".into());
     rig.snap
         .set_rows(ARCHIVE, "project", "local", "rows", vec![wrong, right]);
@@ -3317,7 +3467,14 @@ fn view_visible_enforces_row_anchor_and_scope_bindings() {
     let mut domain = EventsDomain::new(&rig.db, &rig.access, &rig.snap);
     domain.set_now(100);
     let reader = Reader::new(ARCHIVE, "u", "local", "s", "p");
-    let mut row = RowFact::new("rA", "Task", "tA", 1, "2026-12-25T00:00:00Z", "A");
+    let mut row = with_test_anchor_scope(RowFact::new(
+        "rA",
+        "Task",
+        "tA",
+        1,
+        "2026-12-25T00:00:00Z",
+        "A",
+    ));
     row.anchor_id = Some("anchor-pA".into());
     row.scope_id = Some("scope-A".into());
     let mut q = query("qA", "progress", 10);

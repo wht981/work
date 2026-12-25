@@ -198,3 +198,8 @@ sh core/src/dispatch/run_tests.sh
 - **统一读权**：`execution_register_read_grant`/`execution_revoke_read_grant`（及新增按主体全撤 `execution_revoke_read_grants_for_subject`）同事务镜像维护 `dispatch_read_grant` 和 `harness_read_grant`；`ReconcileRun`/`ReconcileToolReturn` 用 `store::read_grant_effective`（有效未撤回未过期行优先，无有效行再回退最新行区分 withdrawn/expired）。
 - **安全与非阻塞修复**：`execution_link_run_origin` 补 `retry_of` 同来源/账户/档案校验、已冻结不同 `retry_of` 禁改（同值幂等、`None` 保留原值）与父链/重试链防环；新增 `RunContext` 与 `execution_bind_run_context` 让 `chatId/messageId/sessionId/harnessId/botId/deliveryIds` 从 NULL 一次性绑定（不可二次改绑，不改 Run `state`/`revision`）；`ExecutionPort` 租约在闭包后统一释放，authority check 返回 `Err` 时租约也必释放一次；`manager=true` 在 `decide_grant`/`submit_run` 入口显式拒绝；`execution_set_target_version` 同步更新存在的旧 `tasks.current_version`，`target_version` 回退查询前判断 `tasks` 表是否存在；共享预算池 `execution_set_budget_pool`/`execution_bind_scope_pool` 支持兄弟 scope 共用额度并在同一事务原子扣减（ZeroSend 不退还次数）。
 - 内部事务与 receiver 改为共享 `&Connection`/`&self`（事务用 safe `Transaction::new_unchecked`），使适配器可在不借用 `&mut Core` 的情况下以安全 Rust 调用。`RunContext` 绑定与 `RequestExecutionApproval` 去重顺序提示：部分动作前置状态检查早于去重，超时重试应先重读状态（见 `compose/README.md`）。
+
+## #74 集成后核对与读权/桥接补充（R1）
+
+- `execution_reconcile_run` 读许可选权改用 `store::read_grant_effective`（与 `execution_reconcile_tool_return` 及 harness `grant_effective` 一致），已撤回长 TTL 旧行不再遮蔽有效新许可；按主体撤读权后核对返回 `authorization_withdrawn` 且 `ReconcilePort.lookup` 0 次。
+- chat 桥接提交 `execution_submit_run_for_chat` 在登记 `dispatch_run` 与核销 `dispatch_grant` 的同一事务内写入 `chat_id/message_id/harness_id` 并插入 `compose_attempt_link`：已有不同 `run_id` 返回 `request_mismatch` 整体回滚，link 写入 SQL 失败同样整笔回滚（许可 `spent_by` 不变、0 Run、0 外调），不再提交后补写或失败静默返回 `Sent`。
