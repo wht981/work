@@ -2243,6 +2243,12 @@
         "name": "closed"
       },
       {
+        "domain": "events",
+        "kind": "lifecycle",
+        "meaning": "连接中断暂停，重连后从最后游标补读，不是错误",
+        "name": "paused"
+      },
+      {
         "domain": "project",
         "kind": "waiting",
         "meaning": "依据缺口，展示可见缺口，不派工",

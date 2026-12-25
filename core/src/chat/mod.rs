@@ -4,11 +4,11 @@
 //! CreateChat、ChangeChat、SelectChatTarget、SaveMessage、CorrectMessageTarget、
 //! SaveCheckpoint、RelocateCheckpoint。公共输入动作与实体记录复用
 //! `handoff::api::chat`（契约唯一源，ADR 0009）；动作的组合结果视图与
-//! 窄端口封装是本模块本地类型，待 #74 收口进契约。
+//! 窄端口封装与身份类型保留为模块本地类型，由 #74 在 `crate::compose` 适配层映射。
 //!
 //! 边界（对照 engineering/API-IMPLEMENTATION.md 与任务书）：
-//! - 持久化复用同一 Core SQLite 连接；`Chat::new` 在事务内执行幂等 DDL
-//!   （`store::SCHEMA`），供 #74 核对合并进 `core/migrations/`。
+//! - 持久化复用同一 Core SQLite 连接（共享借用 `&Connection`）；19 张 `chat_*` 表已并入
+//!   `core/migrations/004.sql`（`user_version=4`），`Chat::new` 仍执行幂等 DDL 兼容独立使用。
 //! - 执行派发与许可核销归 #70。本模块只通过窄端口 [`ChatExecutionPort`]
 //!   提交已冻结的尝试、核对原尝试；路由/目标/许可/目录门控全部在调用端口
 //!   之前完成，任一前置失败零外调。
@@ -17,8 +17,8 @@
 //! - 最小内容留存未决项未扩大：只保存契约已有的草稿、接续点、最小引用与
 //!   状态；Unknown 绝不自动重发，不擅自人工接管。
 //!
-//! 本目录测试由 `run_tests.sh` 临时把 `pub mod chat;` 挂入 `core/src/lib.rs`
-//! 后运行；正式注册与接线归 #74。
+//! 本模块已在 `core/src/lib.rs` 正式注册；`run_tests.sh` 检测到注册后直接运行测试。
+//! 许可核销与 Run 登记通过 `compose` 适配器汇入 `dispatch` 单一权威账本。
 mod actions;
 mod send;
 mod store;
@@ -29,7 +29,7 @@ mod scenario_tests;
 mod tests;
 
 use handoff::api::{code, ApiError};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 pub use actions::{
@@ -288,15 +288,15 @@ pub enum SendVerdict {
     Attempt(AttemptState),
 }
 
-/// chat 域核心服务。借用 Core 的同一 SQLite 连接，构造时幂等建表。
+/// chat 域核心服务。共享借用 Core 的同一 SQLite 连接（可与其他只读/共享端口共存）。
 pub struct Chat<'a, H: ChatHarnessPort, E: ChatExecutionPort> {
-    pub(crate) db: &'a mut Connection,
+    pub(crate) db: &'a Connection,
     pub(crate) harness: H,
     pub(crate) exec: E,
 }
 
 impl<'a, H: ChatHarnessPort, E: ChatExecutionPort> Chat<'a, H, E> {
-    pub fn new(db: &'a mut Connection, harness: H, exec: E) -> anyhow::Result<Self> {
+    pub fn new(db: &'a Connection, harness: H, exec: E) -> anyhow::Result<Self> {
         store::init(db)?;
         Ok(Self { db, harness, exec })
     }
@@ -321,6 +321,10 @@ pub(crate) fn err(
     allowed: &[&str],
 ) -> ApiError {
     ApiError::new(code, reason, scope, allowed)
+}
+
+pub(crate) fn begin_immediate(db: &Connection) -> ChatResult<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(persist_err)
 }
 
 pub(crate) fn persist_err(e: impl std::fmt::Display) -> ApiError {
@@ -418,7 +422,7 @@ pub fn iso8601(secs: i64) -> String {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 456) / 153;
+    let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if mo <= 2 { y + 1 } else { y };

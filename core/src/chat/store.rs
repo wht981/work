@@ -171,8 +171,8 @@ CREATE TABLE IF NOT EXISTS chat_ids(name TEXT PRIMARY KEY, value INTEGER NOT NUL
 ";
 
 /// 模块初始化：单事务内幂等建表。重复执行零变化。
-pub(crate) fn init(db: &mut Connection) -> anyhow::Result<()> {
-    let tx = db.transaction()?;
+pub(crate) fn init(db: &Connection) -> anyhow::Result<()> {
+    let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)?;
     tx.execute_batch(SCHEMA)?;
     tx.commit()?;
     Ok(())

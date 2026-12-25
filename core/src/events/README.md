@@ -169,3 +169,13 @@ sh core/src/events/run_tests.sh
   与保留期。
 - **未测边界**：多进程并发、真实跨域数据库接线、真实时间时钟与时区库、
   跨事务背压、真实外部来源/UI；本模块测试使用合成端口与内存 SQLite。
+
+## #74 集成后状态（2026-12-25 补充，覆盖第 145 节给 #74 的待办）
+
+- 15 张 `events_*` 表已并入 `core/migrations/004.sql`（连同 1 个显式索引），模块正式根注册；窄端口在 `crate::compose` 接到各权威域只读重读（含 `read_link_pair` 精确三元组重读与 4 个 coordination 事件 `source="coordination"`、`kind` 取事件名而非 `payload.kind`）。
+- **去重指纹**：`immutable_fingerprint` 只含事件自身不可变归一化内容（`kind`/`eventId`/声明版本/时间戳/载荷），不再混入重读到的当前来源快照；来源前进后重放原事件返回 `Replayed`，同 `eventId` 异载荷仍 `same-event-different-content` 隔离。隔离指纹仍是非密码学 32-hex 哈希，不存载荷正文。
+- **`CheckpointSaved`**：`normalize_event` 对该类型使用契约字段 `draftRevision` 归一化版本，原契约 JSON（无 `revision`）可直接 `Applied`，不塞契约外字段。
+- **行级权限与范围裁剪**：`ViewAccessPort::row_permitted` 默认改为 `false`（`AllowAllAccess` 显式覆写为 `true`）；`RowFact` 新增可选 `anchor_id`/`scope_id`（`#[serde(default)]`），`view_visible` **严格**要求 `row.anchor_id == Some(query.anchorId)` 且 `row.scope_id == Some(query.scopeId)`——`None` 绝不作为任意 anchor/scope 通配（无项目归属的 Task 行或 `anchor_id=None` 的行不会混入具体项目视图）。`LinkFact` 新增 `anchor_ids`/`scope_id`，TaskLink 每个归属 anchor 的投影 `row_id` **恒定**为 `TaskLink|task|kind|target@anchor`（单锚点也带后缀），`query_view`/`RebuildView` 均经过 `row_permitted` 与 `view_visible` 双重过滤；`compose` 适配器还在 `row_permitted` 中反查 `project_links` 核对行所属项目并对不存在项目/未知 anchor fail-closed。撤读许可会使 `ViewAccessPort` 适配器返回 `allowed=false` 并由 #73 `precheck_*` 关闭匹配订阅；重新授权新许可也不会复活旧 `closed` 订阅；撤销 Participation 会拒绝该 `anchorId` 查询并关闭其订阅/过滤行。
+- **候选映射（第 145 节待办已收口）**：`paused` 已登记进 #63 `nonErrorCandidates`（`kind: "lifecycle"`）。`clarify` 未设独立 `Failure` 变体（歧义由上游 `invalid`/`target_mismatch` 表达，不属 nonError）；`ForeignArchive` 映射 canonical `invalid`、`TargetMissing` 映射 `target_missing`，均有测试核对。`F9 read/read` 分类维持 ADR 0009 `documented` 解释；`today` 的 `due_day` 预计算与本地日界职责不变。
+
+- **TaskLink 多锚点生命周期（R2 F-R2-1）**：解绑（`ConfirmedAbsent`）或锚点收缩/任务无项目归属（目标锚点集为空）时，在过 `eventId` 去重后于同一 ingest 事务内按 `source_id == base` 找出 `events_projection`/`events_current` 中属于该链接的全部现存键，对所有不在目标键集合的旧键逐键生成带原 `row_id`/`anchor_id`/`scope_id` 的 `deleted=true` 墓碑（`updated_at` 取事件时间戳），从投影删除、写 `events_log` 发 `remove`（`row_id` 为客户端已知行键、`value_id=None`）并在 `events_current` 留墓碑防旧修订复活；重放同 `eventId` 返回 `Replayed` 不重复清理。`ViewAccessPort` 新增带默认实现的 `row_permitted_for_removal`（默认等于 `row_permitted`），`change_for_log` 只对删除日志的 `old_fact` 调用它，使已解绑链接的已授权订阅者仍能收到 `remove`（活行查询仍由 `row_permitted` 拦截 `mark IS NULL` 残留）。

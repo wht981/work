@@ -35,3 +35,10 @@ sh core/src/harness/run_tests.sh
 
 脚本临时在 `core/src/lib.rs` 挂载 `pub mod harness;` 运行 `cargo test -p records`，
 无论成败都由 trap 恢复 lib.rs 原始字节；进入时发现 lib.rs 有未提交改动会直接退出。
+
+## #74 集成后状态（2026-12-25 补充）
+
+- 12 张 `harness_*` 表已并入 `core/migrations/004.sql`，模块已在根 `lib.rs` 注册，`run_tests.sh` 直接运行全 crate 测试。
+- 读许可与 #70 统一：`harness_register_read_grant`/`harness_revoke_read_grant`（及新增的 `harness_revoke_read_grants_for_subject` 按 `(source,account,profile)` 全撤）与 dispatch 的同名/对应接口在同一事务内同步维护 `harness_read_grant` 与 `dispatch_read_grant` 两表；`require_grant` 使用 `store::grant_effective`（先取未撤回未过期的有效许可，无有效许可才回退最新行区分 `withdrawn`/`expired`），避免撤权/过期长 TTL 旧行遮蔽仍有效的新许可；`grant_revoke` 只更新 `revoked=0` 行，同一许可重复撤权不会空涨 `harness_read_grant` 或 `dispatch_read_grant` 的 `revision`（首次撤权仍两表同步 +1）。
+- 代次与绑定：`harness_advance_generation(port=None)` 会推进代次、停止订阅并把本地 `handle` 清空为 `NULL`，但**不会**向原生侧发 `unsubscribe`（之后补传 `port` 也不会补发已清除的句柄）——因此只应在原生连接已终止/不可达或明确本地清理时使用；原生仍存活时必须传 `Some(port)`。代次同步推进 dispatch 路由代次可用 `Core::compose_advance_harness_generation`。
+- `harness_bind_session` 核对回报的 `run_id` 必须与 `harness_register_intent` 冻结的 `intent.run_id`（若有）一致（含 `bound` 状态重放），不一致返回错误且不改变 `pending` 意图状态。`ChatPin`/`ChatTargetPin` 新增 `From<&handoff::api::chat::Chat>`/`From<&handoff::api::chat::ChatTarget>`，可直接从 #66 契约记录构造，并经 `compose_resolve_chat_route` 走 `harness_resolve_target` 核对。

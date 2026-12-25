@@ -87,6 +87,7 @@ core 内部判定名（Denied、Conflict、Revoked、Expired、Stale、Busy、No
 | --- | --- | --- |
 | `events.reset` | `lifecycle` | 游标过期、快照丢失或无法证明连续，触发重建，不是错误 |
 | `events.closed` | `lifecycle` | 订阅终态，旧句柄不能重开 |
+| `events.paused` | `lifecycle` | 连接中断暂停，重连后从最后游标补读，不是错误 |
 | `project.basis` | `waiting` | 依据缺口，展示可见缺口，不派工 |
 | `project.paused` | `waiting` | 暂停，等待条件满足 |
 | `project.blocked` | `waiting` | 等待条件，不替人判断 |

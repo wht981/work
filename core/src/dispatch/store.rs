@@ -167,6 +167,14 @@ CREATE TABLE IF NOT EXISTS dispatch_scope_limit(
   scope_id TEXT PRIMARY KEY,
   remaining INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dispatch_budget_pool(
+  pool_id TEXT PRIMARY KEY,
+  remaining INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dispatch_scope_pool(
+  scope_id TEXT PRIMARY KEY,
+  pool_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS dispatch_waiting_call(
   call_id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL,
@@ -1106,6 +1114,31 @@ pub fn read_grant_latest(
         .optional()?)
 }
 
+/// Effective external read grant: prefer a live unrevoked/unexpired row so a
+/// revoked or expired long-TTL row cannot shadow a valid shorter-TTL grant;
+/// fall back to latest row only when no live grant exists.
+pub fn read_grant_effective(
+    db: &Connection,
+    source: &str,
+    account: &str,
+    profile: &str,
+    now_ms: i64,
+) -> Result<Option<ReadGrantRow>> {
+    let live: Option<ReadGrantRow> = db
+        .query_row(
+            &format!(
+                "SELECT {READ_GRANT_COLS} FROM dispatch_read_grant WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0 AND expires_at_ms>? ORDER BY expires_at_ms DESC, rowid DESC LIMIT 1"
+            ),
+            params![source, account, profile, now_ms],
+            read_grant_row,
+        )
+        .optional()?;
+    if live.is_some() {
+        return Ok(live);
+    }
+    read_grant_latest(db, source, account, profile)
+}
+
 pub fn read_grant(db: &Connection, id: &str) -> Result<Option<ReadGrantRow>> {
     Ok(db
         .query_row(
@@ -1130,14 +1163,55 @@ pub fn read_grant_insert(db: &Connection, row: &ReadGrantRow) -> Result<()> {
             row.revision,
         ],
     )?;
+    if crate::ledger::table_exists(db, "harness_read_grant") {
+        db.execute(
+            "INSERT INTO harness_read_grant VALUES(?,?,?,?,?,?,?,?)",
+            params![
+                row.id,
+                row.source_id,
+                row.account_id,
+                row.profile_id,
+                row.expires_at,
+                row.expires_at_ms,
+                row.revoked,
+                row.revision,
+            ],
+        )?;
+    }
     Ok(())
 }
 
 pub fn read_grant_revoke(db: &Connection, id: &str) -> Result<bool> {
-    Ok(db.execute(
+    let changed = db.execute(
         "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE id=? AND revoked=0",
         [id],
-    )? == 1)
+    )?;
+    if crate::ledger::table_exists(db, "harness_read_grant") {
+        db.execute(
+            "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE id=? AND revoked=0",
+            [id],
+        )?;
+    }
+    Ok(changed == 1)
+}
+
+pub fn read_grant_revoke_subject(
+    db: &Connection,
+    source: &str,
+    account: &str,
+    profile: &str,
+) -> Result<usize> {
+    let changed = db.execute(
+        "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0",
+        params![source, account, profile],
+    )?;
+    if crate::ledger::table_exists(db, "harness_read_grant") {
+        db.execute(
+            "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0",
+            params![source, account, profile],
+        )?;
+    }
+    Ok(changed)
 }
 
 pub fn generation(db: &Connection, route_ref: &str) -> Result<Option<i64>> {
@@ -1178,13 +1252,16 @@ pub fn target_version(db: &Connection, target_id: &str) -> Result<Option<String>
     if direct.is_some() {
         return Ok(direct);
     }
-    Ok(db
-        .query_row(
-            "SELECT current_version FROM tasks WHERE id=?",
-            [target_id],
-            |r| r.get(0),
-        )
-        .optional()?)
+    if crate::ledger::table_exists(db, "tasks") {
+        return Ok(db
+            .query_row(
+                "SELECT current_version FROM tasks WHERE id=?",
+                [target_id],
+                |r| r.get(0),
+            )
+            .optional()?);
+    }
+    Ok(None)
 }
 
 pub fn target_set(db: &Connection, target_id: &str, version: &str) -> Result<()> {
@@ -1192,6 +1269,12 @@ pub fn target_set(db: &Connection, target_id: &str, version: &str) -> Result<()>
         "INSERT INTO dispatch_target VALUES(?,?) ON CONFLICT(target_id) DO UPDATE SET current_version=excluded.current_version",
         params![target_id, version],
     )?;
+    if crate::ledger::table_exists(db, "tasks") {
+        db.execute(
+            "UPDATE tasks SET current_version=?2 WHERE id=?1",
+            params![target_id, version],
+        )?;
+    }
     Ok(())
 }
 

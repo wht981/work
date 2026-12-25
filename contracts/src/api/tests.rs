@@ -840,6 +840,7 @@ const README_CANDIDATES: &[(&str, &str, &str)] = &[
     ("events", "unsupported", "code:unsupported_version"),
     ("events", "reset", "non_error"),
     ("events", "closed", "non_error"),
+    ("events", "paused", "non_error"),
 ];
 
 /// Source tables named by errorMapping.coverage, transcribed independently

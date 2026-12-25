@@ -43,6 +43,7 @@ struct AccessState {
 }
 #[derive(Clone)]
 struct TestAccess(Rc<RefCell<AccessState>>);
+#[allow(dead_code)]
 impl TestAccess {
     fn allow_all() -> Self {
         Self(Rc::new(RefCell::new(AccessState {
@@ -134,6 +135,7 @@ struct ScopeInner {
 }
 #[derive(Clone)]
 struct TestScope(Rc<RefCell<ScopeInner>>);
+#[allow(dead_code)]
 impl TestScope {
     fn granted(host: &str, root: &str, dir: Option<&str>) -> Self {
         Self(Rc::new(RefCell::new(ScopeInner {
@@ -198,6 +200,7 @@ struct SourceState {
 }
 #[derive(Clone)]
 struct SourceMock(Rc<RefCell<SourceState>>);
+#[allow(dead_code)]
 impl SourceMock {
     fn new() -> Self {
         Self(Rc::new(RefCell::new(SourceState {
@@ -2172,7 +2175,7 @@ fn git_optional_degradation_inspect_read_and_branch_move() {
     let db = open_db();
     let access = TestAccess::allow_all();
     let domain = MaterialsDomain::with_access(&db, "local", &access);
-    let (scope, _source_mock, source_id, location) = setup_git(&db);
+    let (scope, _source_mock, _source_id, location) = setup_git(&db);
     assert_eq!(location.repository_id.as_deref(), Some("repo-1"));
     assert_eq!(location.worktree_id.as_deref(), Some("wt-1"));
 
@@ -3149,7 +3152,7 @@ fn f3_lookup_and_facts_persist_across_reopen() {
             snapshot("sel-1", "obj-1", "C", Some("甲😀乙")),
         );
         let access = TestAccess::allow_all();
-        let domain = MaterialsDomain::with_access(&db, "local", &access);
+        let _domain = MaterialsDomain::with_access(&db, "local", &access);
         let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
         let mock = SourceMock::new();
         let location = inspect_plain(&db, &scope, &mock, &out.source.id, 1, "persist-key");

@@ -12,7 +12,7 @@ use super::{
     GrantState, IncomingReceipt, ReceiptKind,
 };
 use handoff::api::code;
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,11 +272,15 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             &req.thread,
         ))
         .map_err(persist_err)?;
-        let busy: bool = self
-            .db
-            .prepare("SELECT 1 FROM chat_attempts WHERE thread=? AND writer=1")
-            .and_then(|mut s| s.exists([&writer_key]))
-            .map_err(persist_err)?;
+        let busy = crate::ledger::cross_writer_busy(
+            self.db,
+            &route.source_id,
+            &route.account_id,
+            &route.profile_id,
+            &req.thread,
+            Some(&route_id),
+        )
+        .map_err(persist_err)?;
         if busy {
             return Err(err(
                 code::WRITE_LOCK_HELD,
@@ -359,10 +363,24 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
             Some(GrantState::Fresh) => {}
         }
         // 先持久登记尝试（同事务核销许可），崩溃后恢复只能查原尝试。
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
+        if crate::ledger::cross_writer_busy(
+            &tx,
+            &route.source_id,
+            &route.account_id,
+            &route.profile_id,
+            &req.thread,
+            Some(&route_id),
+        )
+        .map_err(persist_err)?
+        {
+            return Err(err(
+                code::WRITE_LOCK_HELD,
+                "目标线程写权已被其他执行账本占用。",
+                Some(ACTION.to_string()),
+                &["等待或另选目标", "不重发"],
+            ));
+        }
         if !self.harness.spend_grant(&tx, &key) {
             return Err(persist_err("许可核销与尝试登记未同事务完成"));
         }
@@ -420,10 +438,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         if receipt.evidence_id.is_empty() {
             return Ok(ReceiptVerdict::NoEvidence);
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         let seen: bool = tx
             .prepare("SELECT 1 FROM chat_receipts WHERE source_id=? AND evidence_id=?")
             .and_then(|mut s| s.exists(params![receipt.source_id, receipt.evidence_id]))
@@ -519,9 +534,26 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         need_external_read(auth)?;
         non_empty(request_id, "requestId", ACTION)?;
         non_empty(query_id, "queryId", ACTION)?;
-        let (state, _, _) = self
-            .attempt_state(request_id)?
+        let (state_raw, owner_principal): (String, String) = self
+            .db
+            .query_row(
+                "SELECT state,principal FROM chat_attempts WHERE request_id=?",
+                [request_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(persist_err)?
             .ok_or_else(|| super::actions::missing_target(ACTION, "requestId"))?;
+        // R2: 核对原尝试所属主体（含 actor/account/profile），跨主体不得核对或应用回执。
+        if owner_principal != principal_key(auth) {
+            return Err(err(
+                code::REQUEST_MISMATCH,
+                "原尝试不属于当前调用主体，拒绝跨主体核对。",
+                Some(ACTION.to_string()),
+                &["使用原提交主体", "不泄露他人尝试"],
+            ));
+        }
+        let state = AttemptState::parse(&state_raw).ok_or_else(|| persist_err("未知尝试状态"))?;
         if state != AttemptState::Unknown {
             return Ok(ReconcileResult {
                 state,
@@ -635,10 +667,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.harness.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -704,9 +733,12 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
                 if message.reference_ids != reference_ids {
                     diffs.push("referenceIds");
                 }
+                // R3: 同一 requestId 的同一入站冲突重试不重复留痕。
                 tx.execute(
                     "INSERT INTO chat_inbound_conflicts(chat_id,source_ref,existing_message_id,request_id,detail,created_at)
-                     VALUES(?,?,?,?,?,?)",
+                     SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (
+                         SELECT 1 FROM chat_inbound_conflicts WHERE request_id=?4 AND chat_id=?1 AND source_ref=?2
+                     )",
                     params![
                         chat.id,
                         source_ref,

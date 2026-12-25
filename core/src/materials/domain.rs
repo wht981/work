@@ -1283,6 +1283,13 @@ fn ensure_repository(
 ) -> PortResult<Repository> {
     if let Some(repo) = fetch_repository(tx, id)? {
         require_repository_owner(tx, id, owner_actor, owner_account)?;
+        if store::non_empty(source_id) {
+            tx.execute(
+                "INSERT OR IGNORE INTO files_repository_sources(repo_id, source_id) VALUES(?1, ?2)",
+                params![id, source_id],
+            )
+            .map_err(db_err)?;
+        }
         return Ok(repo);
     }
     tx.execute(
@@ -1291,6 +1298,13 @@ fn ensure_repository(
         params![id, host_id, root_id, owner_actor, owner_account, source_id],
     )
     .map_err(db_err)?;
+    if store::non_empty(source_id) {
+        tx.execute(
+            "INSERT OR IGNORE INTO files_repository_sources(repo_id, source_id) VALUES(?1, ?2)",
+            params![id, source_id],
+        )
+        .map_err(db_err)?;
+    }
     Ok(Repository {
         id: id.to_string(),
         host_id: host_id.to_string(),
@@ -2840,7 +2854,7 @@ impl<'a> MaterialsDomain<'a> {
             // 暂时不可核实时不保留来源派生 F3 结果，恢复 available 后旧键也不回放旧正文/位置。
             tx.execute(
                 "UPDATE files_lookups SET result=NULL
-                 WHERE source_id=?1 AND result IS NOT NULL",
+                 WHERE (source_id=?1 OR source_id='') AND result IS NOT NULL",
                 [&source.id],
             )
             .map_err(db_err)?;
@@ -2917,7 +2931,25 @@ impl<'a> MaterialsDomain<'a> {
 
     // ---- 事件读取 ----------------------------------------------------
 
+    /// 受信内部事件读取缝（供同核心投影管线在已鉴权后读取）。外部/门面调用
+    /// 使用 [`Self::events_authorized`] 先过 AccessPort 的 read 门控。
     pub fn events(&self) -> PortResult<Vec<StoredEvent>> {
+        events(self.db)
+    }
+
+    /// 经 AccessPort 授权 `read` 后读取材料事件；无权或跨账户主体拒绝。
+    pub fn events_authorized(&self) -> PortResult<Vec<StoredEvent>> {
+        authorize_access(
+            self.access,
+            &self.actor,
+            "ReadMaterialEvents",
+            "read",
+            None,
+            None,
+            None,
+            None,
+            None,
+        )?;
         events(self.db)
     }
 }

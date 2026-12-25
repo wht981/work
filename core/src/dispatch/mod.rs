@@ -40,7 +40,7 @@ pub use port::{
     ReconcilePort, ReconcileRequest, ReturnAck, ReturnProof, ReturnReconcileRequest, SendAck,
     SendRequest, StartAck, StartRequest, StopAck, StopRequest, ToolReturnRequest,
 };
-use rusqlite::{Transaction, TransactionBehavior};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use time::parse_rfc3339_millis;
 
@@ -223,6 +223,27 @@ pub struct RunApprovalObservation {
     pub native_approval_id: String,
     pub scope_id: String,
     pub expires_at: String,
+}
+
+/// Internal chat link metadata written atomically with grant spend and Run insert.
+pub(crate) struct ChatRunLinkMeta<'a> {
+    pub chat_request_id: &'a str,
+    pub chat_id: &'a str,
+    pub message_id: &'a str,
+    pub harness_id: &'a str,
+}
+
+/// Trusted run provenance context. Each field binds once from NULL and can
+/// never be rebound to a different value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunContext {
+    pub chat_id: Option<String>,
+    pub message_id: Option<String>,
+    pub session_id: Option<String>,
+    pub harness_id: Option<String>,
+    pub bot_id: Option<String>,
+    pub delivery_ids: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -806,9 +827,8 @@ fn emit_return_changed(
     )
 }
 
-fn begin(db: &mut rusqlite::Connection) -> Result<Transaction<'_>, ApiError> {
-    db.transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(db_err)
+fn begin(db: &rusqlite::Connection) -> Result<Transaction<'_>, ApiError> {
+    Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(db_err)
 }
 
 /// Apply one trusted receipt observation inside the caller's transaction.
@@ -983,7 +1003,7 @@ impl<P, W> crate::Core<P, W> {
     /// Freeze one immutable execution scope preview. Trusted wiring (#66/#68/#69)
     /// supplies the verified actor, target version, content and route refs.
     pub fn execution_freeze_scope(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         scope: &ExecutionScope,
         generation: i64,
@@ -1017,7 +1037,7 @@ impl<P, W> crate::Core<P, W> {
         {
             return Err(hidden());
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if store::scope(&tx, &scope.id).map_err(db_err)?.is_some() {
             return Err(invalid("范围预览不可变；调整范围请生成新的 scopeId。"));
@@ -1057,14 +1077,14 @@ impl<P, W> crate::Core<P, W> {
     /// Trusted seam: update the current version of an execution target. #74
     /// wires chat message revisions, material versions and deliveries here.
     pub fn execution_set_target_version(
-        &mut self,
+        &self,
         target_id: &str,
         version: &str,
     ) -> Result<(), ApiError> {
         if target_id.trim().is_empty() || version.trim().is_empty() {
             return Err(invalid("目标标识与版本必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         store::target_set(&tx, target_id, version).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
@@ -1075,7 +1095,7 @@ impl<P, W> crate::Core<P, W> {
     /// an already registered run. No public action accepts parentRunId or
     /// retryOf; forged origins from page text never enter the facts.
     pub fn execution_link_run_origin(
-        &mut self,
+        &self,
         child_run_id: &str,
         parent_run_id: &str,
         retry_of: Option<&str>,
@@ -1086,7 +1106,7 @@ impl<P, W> crate::Core<P, W> {
         if child_run_id == parent_run_id {
             return Err(target_mismatch("尝试不能作为自己的直接来源。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let child = store::run(&tx, child_run_id)
             .map_err(db_err)?
@@ -1100,12 +1120,27 @@ impl<P, W> crate::Core<P, W> {
         {
             return Err(target_mismatch("来源尝试必须属于同一来源、账户与档案。"));
         }
-        if let Some(retry) = retry_of {
-            if retry == child_run_id {
-                return Err(target_mismatch("重试出处不能指向自身。"));
+        let effective_retry = match retry_of {
+            Some(retry) => {
+                if retry == child_run_id {
+                    return Err(target_mismatch("重试出处不能指向自身。"));
+                }
+                let r = store::run(&tx, retry)
+                    .map_err(db_err)?
+                    .ok_or_else(|| target_mismatch("重试出处不存在。"))?;
+                if r.source_id != child.source_id
+                    || r.account_id != child.account_id
+                    || r.profile_id != child.profile_id
+                {
+                    return Err(target_mismatch("重试出处必须属于同一来源、账户与档案。"));
+                }
+                Some(retry.to_string())
             }
-            if store::run(&tx, retry).map_err(db_err)?.is_none() {
-                return Err(target_mismatch("重试出处不存在。"));
+            None => child.retry_of.clone(),
+        };
+        if let Some(existing) = child.retry_of.as_deref() {
+            if effective_retry.as_deref() != Some(existing) {
+                return Err(target_mismatch("已冻结的重试出处不可改写。"));
             }
         }
         if let Some(existing) = child.parent_run_id.as_deref() {
@@ -1113,28 +1148,142 @@ impl<P, W> crate::Core<P, W> {
                 return Err(target_mismatch("子尝试已绑定另一个直接来源。"));
             }
         }
-        store::run_link_origin(&tx, child_run_id, parent_run_id, retry_of).map_err(db_err)?;
+        // Cycle checks on both parent and retry chains.
+        let mut cursor = Some(parent_run_id.to_string());
+        for _ in 0..10_000 {
+            let Some(id) = cursor else { break };
+            if id == child_run_id {
+                return Err(target_mismatch("父子来源链成环，拒绝绑定。"));
+            }
+            let next = store::run(&tx, &id)
+                .map_err(db_err)?
+                .and_then(|r| r.parent_run_id);
+            cursor = next;
+        }
+        if let Some(retry) = effective_retry.as_deref() {
+            let mut cursor = Some(retry.to_string());
+            for _ in 0..10_000 {
+                let Some(id) = cursor else { break };
+                if id == child_run_id {
+                    return Err(target_mismatch("重试出处链成环，拒绝绑定。"));
+                }
+                let next = store::run(&tx, &id)
+                    .map_err(db_err)?
+                    .and_then(|r| r.retry_of);
+                cursor = next;
+            }
+        }
+        if child.parent_run_id.as_deref() == Some(parent_run_id)
+            && child.retry_of == effective_retry
+        {
+            tx.commit().map_err(db_err)?;
+            return Ok(());
+        }
+        store::run_link_origin(&tx, child_run_id, parent_run_id, effective_retry.as_deref())
+            .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
 
+    /// Trusted seam (#74): bind NULL provenance fields once from verified
+    /// chat/harness facts. Never rebinds a populated field to another value.
+    pub fn execution_bind_run_context(
+        &self,
+        run_id: &str,
+        context: &RunContext,
+    ) -> Result<Run, ApiError> {
+        for value in [
+            &context.chat_id,
+            &context.message_id,
+            &context.session_id,
+            &context.harness_id,
+            &context.bot_id,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if value.trim().is_empty() {
+                return Err(invalid("Run 上下文标识必须非空。"));
+            }
+        }
+        if context
+            .delivery_ids
+            .as_ref()
+            .is_some_and(|ids| ids.iter().any(|id| id.trim().is_empty()))
+        {
+            return Err(invalid("Run deliveryIds 必须为非空引用。"));
+        }
+        let tx = begin(&self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        let run = store::run(&tx, run_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        fn merge(
+            field: &str,
+            current: &Option<String>,
+            incoming: &Option<String>,
+        ) -> Result<Option<String>, ApiError> {
+            match (current.as_deref(), incoming.as_deref()) {
+                (Some(old), Some(new)) if old != new => Err(target_mismatch(format!(
+                    "Run {field} 已绑定其他来源，不可二次改绑。"
+                ))),
+                (Some(old), _) => Ok(Some(old.to_string())),
+                (None, Some(new)) => Ok(Some(new.to_string())),
+                (None, None) => Ok(None),
+            }
+        }
+        let chat_id = merge("chatId", &run.chat_id, &context.chat_id)?;
+        let message_id = merge("messageId", &run.message_id, &context.message_id)?;
+        let session_id = merge("sessionId", &run.session_id, &context.session_id)?;
+        let harness_id = merge("harnessId", &run.harness_id, &context.harness_id)?;
+        let bot_id = merge("botId", &run.bot_id, &context.bot_id)?;
+        let delivery_ids = match (&run.delivery_ids, &context.delivery_ids) {
+            (Some(old), Some(new)) if old != new => {
+                return Err(target_mismatch(
+                    "Run deliveryIds 已绑定其他来源，不可二次改绑。",
+                ));
+            }
+            (Some(old), _) => Some(old.clone()),
+            (None, Some(new)) => Some(new.clone()),
+            (None, None) => None,
+        };
+        tx.execute(
+            "UPDATE dispatch_run SET chat_id=?2, message_id=?3, session_id=?4, harness_id=?5, bot_id=?6, delivery_ids=?7 WHERE id=?1",
+            rusqlite::params![
+                run_id,
+                chat_id,
+                message_id,
+                session_id,
+                harness_id,
+                bot_id,
+                delivery_ids.as_ref().map(|v| serde_json::to_string(v)).transpose().map_err(db_err)?,
+            ],
+        )
+        .map_err(db_err)?;
+        let updated = store::run(&tx, run_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        tx.commit().map_err(db_err)?;
+        Ok(run_to_public(&updated))
+    }
+
     pub fn execution_register_route_generation(
-        &mut self,
+        &self,
         route_ref: &str,
         generation: i64,
     ) -> Result<(), ApiError> {
         if route_ref.trim().is_empty() || generation < 1 {
             return Err(invalid("路由引用与代次非法。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         store::generation_set(&tx, route_ref, generation).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
 
-    pub fn execution_advance_route_generation(&mut self, route_ref: &str) -> Result<i64, ApiError> {
-        let tx = begin(&mut self.db)?;
+    pub fn execution_advance_route_generation(&self, route_ref: &str) -> Result<i64, ApiError> {
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let next = store::generation_advance(&tx, route_ref).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
@@ -1144,7 +1293,7 @@ impl<P, W> crate::Core<P, W> {
     /// Trusted seam: register one independent read authority for external
     /// reconciliation. It never grants send rights.
     pub fn execution_register_read_grant(
-        &mut self,
+        &self,
         id: &str,
         source_id: &str,
         account_id: &str,
@@ -1160,7 +1309,7 @@ impl<P, W> crate::Core<P, W> {
         }
         let expires_at_ms = parse_rfc3339_millis(expires_at)
             .ok_or_else(|| invalid("读权有效期必须是合法 RFC3339 时间戳。"))?;
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if store::read_grant(&tx, id).map_err(db_err)?.is_some() {
             return Err(invalid("读权标识已存在。"));
@@ -1183,26 +1332,112 @@ impl<P, W> crate::Core<P, W> {
         Ok(())
     }
 
-    pub fn execution_revoke_read_grant(&mut self, id: &str) -> Result<bool, ApiError> {
-        let tx = begin(&mut self.db)?;
+    pub fn execution_revoke_read_grant(&self, id: &str) -> Result<bool, ApiError> {
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let changed = store::read_grant_revoke(&tx, id).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(changed)
     }
 
+    /// Revoke every read grant for one `(source, account, profile)` subject in
+    /// both read-grant tables atomically. Distinct from per-id revoke.
+    pub fn execution_revoke_read_grants_for_subject(
+        &self,
+        source_id: &str,
+        account_id: &str,
+        profile_id: &str,
+    ) -> Result<usize, ApiError> {
+        if source_id.trim().is_empty()
+            || account_id.trim().is_empty()
+            || profile_id.trim().is_empty()
+        {
+            return Err(invalid("读权主体标识必须非空。"));
+        }
+        let tx = begin(&self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        let n = store::read_grant_revoke_subject(&tx, source_id, account_id, profile_id)
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(n)
+    }
+
+    /// Atomic single-use grant spend on a caller-owned transaction. Never
+    /// opens a second connection; commits or rolls back with the caller's tx.
+    pub fn execution_spend_grant_in_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        grant_id: &str,
+        expected_revision: i64,
+        run_id: &str,
+    ) -> Result<(), ApiError> {
+        if store::grant_spend(tx, grant_id, expected_revision, run_id).map_err(db_err)? {
+            Ok(())
+        } else {
+            Err(spent_err())
+        }
+    }
+
     /// Trusted seam: optional remaining budget units for one scope. Absence
     /// means the wiring does not meter this scope; presence is enforced
     /// atomically with the single send registration.
+    /// Trusted seam: set a shared budget pool's remaining attempts. Multiple
+    /// scopes bound to one pool share this single counter.
+    pub fn execution_set_budget_pool(&self, pool_id: &str, remaining: i64) -> Result<(), ApiError> {
+        if pool_id.trim().is_empty() || remaining < 0 {
+            return Err(invalid("共享额度池标识非空且剩余次数非负。"));
+        }
+        let tx = begin(&self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO dispatch_budget_pool VALUES(?1, ?2) ON CONFLICT(pool_id) DO UPDATE SET remaining=excluded.remaining",
+            rusqlite::params![pool_id, remaining],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Bind a scope to a shared budget pool (or unbind with None pool_id).
+    pub fn execution_bind_scope_pool(
+        &self,
+        scope_id: &str,
+        pool_id: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let tx = begin(&self.db)?;
+        store::ensure(&tx).map_err(db_err)?;
+        if store::scope(&tx, scope_id).map_err(db_err)?.is_none() {
+            return Err(hidden());
+        }
+        match pool_id {
+            Some(pid) if !pid.trim().is_empty() => {
+                tx.execute(
+                    "INSERT INTO dispatch_scope_pool VALUES(?1, ?2) ON CONFLICT(scope_id) DO UPDATE SET pool_id=excluded.pool_id",
+                    rusqlite::params![scope_id, pid],
+                )
+                .map_err(db_err)?;
+            }
+            _ => {
+                tx.execute(
+                    "DELETE FROM dispatch_scope_pool WHERE scope_id=?1",
+                    [scope_id],
+                )
+                .map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
     pub fn execution_set_scope_limit(
-        &mut self,
+        &self,
         scope_id: &str,
         remaining: i64,
     ) -> Result<(), ApiError> {
         if remaining < 0 {
             return Err(invalid("剩余限额不能为负。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if store::scope(&tx, scope_id).map_err(db_err)?.is_none() {
             return Err(hidden());
@@ -1347,14 +1582,14 @@ impl<P, W> crate::Core<P, W> {
 
     /// RequestExecutionApproval (write/write).
     pub fn execution_request_approval(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &RequestExecutionApproval,
     ) -> Result<ApprovalRequestView, ApiError> {
         let now_ms = parse_now(now)?;
         require_perm(caller, "write")?;
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let scope = store::scope(&tx, &req.scope_id)
             .map_err(db_err)?
@@ -1425,17 +1660,20 @@ impl<P, W> crate::Core<P, W> {
     /// DecideExecutionGrant (approve/approve). Only the actor can decide;
     /// denial never spends or applies, approval issues one single-purpose grant.
     pub fn execution_decide_grant(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &DecideExecutionGrant,
     ) -> Result<GrantDecisionView, ApiError> {
         let now_ms = parse_now(now)?;
+        if caller.manager {
+            return Err(not_permitted("manager 不能代他人批准许可。"));
+        }
         require_perm(caller, "approve")?;
         if req.decision != DECISION_ALLOW && req.decision != DECISION_DENY {
             return Err(invalid("decision 只能是 allow 或 deny。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let scope = store::scope(&tx, &req.scope_id)
             .map_err(db_err)?
@@ -1559,14 +1797,14 @@ impl<P, W> crate::Core<P, W> {
     /// RevokeExecutionGrant (write/write). The actor or an authorized manager
     /// may revoke; spent facts are preserved and the revision increments.
     pub fn execution_revoke_grant(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &RevokeExecutionGrant,
     ) -> Result<GrantRevokeView, ApiError> {
         let _now_ms = parse_now(now)?;
         require_perm(caller, "write")?;
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let grant = store::grant(&tx, &req.grant_id)
             .map_err(db_err)?
@@ -1638,18 +1876,54 @@ impl<P, W> crate::Core<P, W> {
     /// SubmitRun (dispatch/execute). Persist grant spend, writer lock, request
     /// ledger and run (unknown) in one transaction before any external call.
     pub fn execution_submit_run(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &SubmitRun,
         port: &mut dyn ExecutionPort,
     ) -> Result<SubmitView, ApiError> {
+        self.execution_submit_run_impl(caller, now, req, port, None, None)
+    }
+
+    /// Internal bridge for chat: the caller's own `chat_attempts` row was
+    /// already committed atomically by chat, so exclude ONLY that chat request
+    /// from the cross-ledger check (all other chat/dispatch/#13 writers block).
+    pub(crate) fn execution_submit_run_for_chat(
+        &self,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &SubmitRun,
+        port: &mut dyn ExecutionPort,
+        meta: &ChatRunLinkMeta<'_>,
+    ) -> Result<SubmitView, ApiError> {
+        self.execution_submit_run_impl(
+            caller,
+            now,
+            req,
+            port,
+            Some(meta.chat_request_id),
+            Some(meta),
+        )
+    }
+
+    fn execution_submit_run_impl(
+        &self,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &SubmitRun,
+        port: &mut dyn ExecutionPort,
+        exclude_chat_request: Option<&str>,
+        chat_meta: Option<&ChatRunLinkMeta<'_>>,
+    ) -> Result<SubmitView, ApiError> {
         let now_ms = parse_now(now)?;
+        if caller.manager {
+            return Err(not_permitted("manager 不能代他人执行提交。"));
+        }
         require_perm(caller, "execute")?;
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let scope = store::scope(&tx, &req.scope_id)
             .map_err(db_err)?
@@ -1720,7 +1994,27 @@ impl<P, W> crate::Core<P, W> {
         if grant.spent_by.is_some() {
             return Err(spent_err());
         }
-        if let Some(remaining) = store::scope_limit(&tx, &scope.id).map_err(db_err)? {
+        let pool_id: Option<String> = tx
+            .query_row(
+                "SELECT pool_id FROM dispatch_scope_pool WHERE scope_id=?1",
+                [&scope.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        if let Some(pid) = pool_id.as_deref() {
+            let rem: Option<i64> = tx
+                .query_row(
+                    "SELECT remaining FROM dispatch_budget_pool WHERE pool_id=?1",
+                    [pid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+            if rem.unwrap_or(0) <= 0 {
+                return Err(not_permitted("超出已批准共享限额。"));
+            }
+        } else if let Some(remaining) = store::scope_limit(&tx, &scope.id).map_err(db_err)? {
             if remaining <= 0 {
                 return Err(not_permitted("超出已批准限额。"));
             }
@@ -1747,11 +2041,33 @@ impl<P, W> crate::Core<P, W> {
         {
             return Err(busy());
         }
-        let run_id = store::next_id(&tx, "run", "run").map_err(db_err)?;
-        if !store::grant_spend(&tx, &grant.id, grant.revision, &run_id).map_err(db_err)? {
-            return Err(spent_err());
+        if crate::ledger::cross_writer_busy_excluding(
+            &tx,
+            &scope.source_id,
+            &scope.account_id,
+            &scope.profile_id,
+            &scope.route_ref,
+            None,
+            exclude_chat_request,
+        )
+        .map_err(db_err)?
+        {
+            return Err(busy());
         }
-        if store::scope_limit(&tx, &scope.id)
+        let run_id = store::next_id(&tx, "run", "run").map_err(db_err)?;
+        self.execution_spend_grant_in_tx(&tx, &grant.id, grant.revision, &run_id)?;
+        if let Some(pid) = pool_id.as_deref() {
+            if tx
+                .execute(
+                    "UPDATE dispatch_budget_pool SET remaining=remaining-1 WHERE pool_id=?1 AND remaining>=1",
+                    rusqlite::params![pid],
+                )
+                .map_err(db_err)?
+                != 1
+            {
+                return Err(not_permitted("超出已批准共享限额。"));
+            }
+        } else if store::scope_limit(&tx, &scope.id)
             .map_err(db_err)?
             .is_some()
             && !store::scope_limit_decrement(&tx, &scope.id, 1).map_err(db_err)?
@@ -1768,10 +2084,10 @@ impl<P, W> crate::Core<P, W> {
             grant_id: grant.id.clone(),
             target_version: scope.target_version.clone(),
             origin_id: scope.origin_id.clone(),
-            message_id: None,
-            chat_id: None,
+            message_id: chat_meta.map(|m| m.message_id.to_string()),
+            chat_id: chat_meta.map(|m| m.chat_id.to_string()),
             session_id: None,
-            harness_id: None,
+            harness_id: chat_meta.map(|m| m.harness_id.to_string()),
             bot_id: None,
             parent_run_id: None,
             retry_of: None,
@@ -1788,6 +2104,30 @@ impl<P, W> crate::Core<P, W> {
             writer_held: true,
         };
         store::run_insert(&tx, &run).map_err(db_err)?;
+        if let Some(meta) = chat_meta {
+            // Same-transaction link: never overwrite a link to a different run.
+            // A conflict fails this transaction and rolls back grant spend and Run insert.
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT run_id FROM compose_attempt_link WHERE chat_request_id=?1",
+                    [meta.chat_request_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+            if let Some(existing_id) = existing {
+                if existing_id != run.id {
+                    return Err(request_mismatch());
+                }
+            } else {
+                tx.execute(
+                    "INSERT INTO compose_attempt_link(chat_request_id, run_id, grant_id, scope_id, dispatch_request_id)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![meta.chat_request_id, run.id, grant.id, scope.id, req.request_id],
+                )
+                .map_err(db_err)?;
+            }
+        }
         emit_run_changed(&tx, now, &run.id, RUN_UNKNOWN, None, 1)?;
         insert_request(
             &tx,
@@ -1819,72 +2159,73 @@ impl<P, W> crate::Core<P, W> {
         let Some(lease) = port.acquire(&acquire) else {
             return self.finish_not_sent(&run.id, now, "acquire-failed");
         };
-        // Re-check authority, target, generation and writer after the lease
-        // request (acquire cannot have started anything, so loss here is a
-        // trusted zero-send proof).
-        if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
-            port.release(&lease);
-            return self.finish_not_sent(&run.id, now, "authority-lost-before-send");
+        enum LeaseOutcome {
+            NotSent(String),
+            KeepUnknown,
+            DoneSend(SendAck),
         }
-        match port.start(
-            &lease,
-            &StartRequest {
-                run_id: run.id.clone(),
-                route_ref: scope.route_ref.clone(),
-                generation: scope.generation,
-                amount: 1,
-            },
-        ) {
-            StartAck::Started => {}
-            StartAck::ZeroSend(reason) => {
-                port.release(&lease);
-                let reason = if reason.trim().is_empty() {
-                    "start-refused".to_string()
-                } else {
-                    reason
-                };
-                return self.finish_not_sent(&run.id, now, &reason);
+        let lease_result: Result<LeaseOutcome, ApiError> = (|| {
+            if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
+                return Ok(LeaseOutcome::NotSent(
+                    "authority-lost-before-send".to_string(),
+                ));
             }
-        }
-        // Re-check again after start before the single send. `Started` may
-        // already have produced an effect and is not zero-send evidence, so
-        // authority lost here keeps the run unknown and the writer held; it
-        // is never retried automatically and never sent.
-        if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
-            port.release(&lease);
-            let current = store::run(&self.db, &run.id)
-                .map_err(db_err)?
-                .ok_or_else(|| unavailable("尝试记录丢失。"))?;
-            return Ok(SubmitView {
-                run: run_to_public(&current),
-                replayed: false,
-            });
-        }
-        let ack = port.send(
-            &lease,
-            &SendRequest {
-                run_id: run.id.clone(),
-                route_ref: scope.route_ref.clone(),
-                generation: scope.generation,
-                target_id: scope.target_id.clone(),
-                target_version: scope.target_version.clone(),
-                content_ref: scope.content_ref.clone(),
-            },
-        );
+            match port.start(
+                &lease,
+                &StartRequest {
+                    run_id: run.id.clone(),
+                    route_ref: scope.route_ref.clone(),
+                    generation: scope.generation,
+                    amount: 1,
+                },
+            ) {
+                StartAck::Started => {}
+                StartAck::ZeroSend(reason) => {
+                    let reason = if reason.trim().is_empty() {
+                        "start-refused".to_string()
+                    } else {
+                        reason
+                    };
+                    return Ok(LeaseOutcome::NotSent(reason));
+                }
+            }
+            // Loss of authority after `Started` keeps the run unknown and never
+            // sends; the lease is still always released below.
+            if !self.execution_send_authority_holds(&run.id, &scope.id, &grant.id, now_ms)? {
+                return Ok(LeaseOutcome::KeepUnknown);
+            }
+            Ok(LeaseOutcome::DoneSend(port.send(
+                &lease,
+                &SendRequest {
+                    run_id: run.id.clone(),
+                    route_ref: scope.route_ref.clone(),
+                    generation: scope.generation,
+                    target_id: scope.target_id.clone(),
+                    target_version: scope.target_version.clone(),
+                    content_ref: scope.content_ref.clone(),
+                },
+            )))
+        })();
         port.release(&lease);
-        match ack {
-            SendAck::Unknown => {}
-            SendAck::ZeroSend(reason) => {
-                let reason = if reason.trim().is_empty() {
-                    "send-refused-zero-send".to_string()
-                } else {
-                    reason
-                };
+        match lease_result? {
+            LeaseOutcome::NotSent(reason) => {
                 return self.finish_not_sent(&run.id, now, &reason);
             }
-            SendAck::Observed(obs) => {
-                self.execution_observe_receipt(now, &obs)?;
-            }
+            LeaseOutcome::KeepUnknown => {}
+            LeaseOutcome::DoneSend(ack) => match ack {
+                SendAck::Unknown => {}
+                SendAck::ZeroSend(reason) => {
+                    let reason = if reason.trim().is_empty() {
+                        "send-refused-zero-send".to_string()
+                    } else {
+                        reason
+                    };
+                    return self.finish_not_sent(&run.id, now, &reason);
+                }
+                SendAck::Observed(obs) => {
+                    self.execution_observe_receipt(now, &obs)?;
+                }
+            },
         }
         let current = store::run(&self.db, &run.id)
             .map_err(db_err)?
@@ -1899,13 +2240,13 @@ impl<P, W> crate::Core<P, W> {
     /// after start, right before the single send. Loss of grant, scope,
     /// target, connection generation or the logical writer fails closed.
     fn execution_send_authority_holds(
-        &mut self,
+        &self,
         run_id: &str,
         scope_id: &str,
         grant_id: &str,
         now_ms: i64,
     ) -> Result<bool, ApiError> {
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let Some(current_run) = store::run(&tx, run_id).map_err(db_err)? else {
             tx.commit().map_err(db_err)?;
@@ -1941,12 +2282,12 @@ impl<P, W> crate::Core<P, W> {
     }
 
     fn finish_not_sent(
-        &mut self,
+        &self,
         run_id: &str,
         now: &str,
         reason: &str,
     ) -> Result<SubmitView, ApiError> {
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let Some(run) = store::run(&tx, run_id).map_err(db_err)? else {
             return Err(unavailable("尝试记录丢失。"));
@@ -2013,12 +2354,12 @@ impl<P, W> crate::Core<P, W> {
     /// Trusted adapter seam: record one receipt observation. Mismatched or
     /// stale proofs are isolated without touching local state.
     pub fn execution_observe_receipt(
-        &mut self,
+        &self,
         now: &str,
         obs: &ReceiptObservation,
     ) -> Result<ReceiptOutcome, ApiError> {
         let _ = parse_now(now)?;
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let outcome = apply_observation(&tx, now, obs)?;
         tx.commit().map_err(db_err)?;
@@ -2028,7 +2369,7 @@ impl<P, W> crate::Core<P, W> {
     /// ReconcileRun (query/external_read). One registered Q can cause at most
     /// one external lookup; revoked/expired/no-path/ownership failures zero it.
     pub fn execution_reconcile_run(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &ReconcileRun,
@@ -2040,7 +2381,7 @@ impl<P, W> crate::Core<P, W> {
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let run = store::run(&tx, &req.run_id)
             .map_err(db_err)?
@@ -2049,8 +2390,14 @@ impl<P, W> crate::Core<P, W> {
             return Err(hidden());
         }
         // Independent read authority; checked before the dedup cache.
-        match store::read_grant_latest(&tx, &run.source_id, &run.account_id, &run.profile_id)
-            .map_err(db_err)?
+        match store::read_grant_effective(
+            &tx,
+            &run.source_id,
+            &run.account_id,
+            &run.profile_id,
+            now_ms,
+        )
+        .map_err(db_err)?
         {
             None => return Err(not_permitted("缺少独立的外部核对读权。")),
             Some(grant) if grant.revoked => {
@@ -2163,7 +2510,7 @@ impl<P, W> crate::Core<P, W> {
 
         let observation = port.lookup(&lookup);
 
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if let Some(obs) = observation {
             let _ = apply_observation(&tx, now, &obs)?;
@@ -2183,7 +2530,7 @@ impl<P, W> crate::Core<P, W> {
 
     /// Trusted adapter seam: record one pending native run approval.
     pub fn execution_record_run_approval(
-        &mut self,
+        &self,
         now: &str,
         obs: &RunApprovalObservation,
     ) -> Result<RunApproval, ApiError> {
@@ -2201,7 +2548,7 @@ impl<P, W> crate::Core<P, W> {
         if passed(now_ms, expires_at_ms) {
             return Err(expired("审批请求已过有效期。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let run = store::run(&tx, &obs.run_id)
             .map_err(db_err)?
@@ -2257,7 +2604,7 @@ impl<P, W> crate::Core<P, W> {
     /// Trusted seam: the native side resolved an approval before the user's
     /// answer arrived. Records the resolved key; replays never answer again.
     pub fn execution_resolve_approval_externally(
-        &mut self,
+        &self,
         now: &str,
         approval_id: &str,
         decision: &str,
@@ -2266,7 +2613,7 @@ impl<P, W> crate::Core<P, W> {
         if decision != DECISION_ALLOW && decision != DECISION_DENY {
             return Err(invalid("decision 只能是 allow 或 deny。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let approval = store::approval(&tx, approval_id)
             .map_err(db_err)?
@@ -2304,7 +2651,7 @@ impl<P, W> crate::Core<P, W> {
     /// approval; resolved, expired, withdrawn or old-generation answers are
     /// refused with zero external call and no state change.
     pub fn execution_answer_approval(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &AnswerRunApproval,
@@ -2315,7 +2662,7 @@ impl<P, W> crate::Core<P, W> {
         if req.decision != DECISION_ALLOW && req.decision != DECISION_DENY {
             return Err(invalid("decision 只能是 allow 或 deny。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let approval = store::approval(&tx, &req.approval_id)
             .map_err(db_err)?
@@ -2418,7 +2765,7 @@ impl<P, W> crate::Core<P, W> {
             decision: req.decision.clone(),
         });
 
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let current = store::approval(&tx, &approval.id)
             .map_err(db_err)?
@@ -2486,7 +2833,7 @@ impl<P, W> crate::Core<P, W> {
     /// StopRun (dispatch/execute). Records the stop intent after registering
     /// the request, then sends at most once over the exact frozen route.
     pub fn execution_stop_run(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &StopRun,
@@ -2497,7 +2844,7 @@ impl<P, W> crate::Core<P, W> {
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let run = store::run(&tx, &req.run_id)
             .map_err(db_err)?
@@ -2567,7 +2914,7 @@ impl<P, W> crate::Core<P, W> {
             route_id: stop.route_id.clone(),
             generation: stop.generation,
         });
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         match ack {
             StopAck::Confirmed { effects_ref } => {
@@ -2597,7 +2944,7 @@ impl<P, W> crate::Core<P, W> {
     /// ReconcileToolReturn (query/external_read). Uses only the dedicated
     /// side-effect-free return path; a Run receipt never substitutes for it.
     pub fn execution_reconcile_tool_return(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &ReconcileToolReturn,
@@ -2609,7 +2956,7 @@ impl<P, W> crate::Core<P, W> {
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let ret = store::tool_return(&tx, &req.return_id)
             .map_err(db_err)?
@@ -2620,11 +2967,12 @@ impl<P, W> crate::Core<P, W> {
         if !visible_run(caller, &waiting) {
             return Err(hidden());
         }
-        match store::read_grant_latest(
+        match store::read_grant_effective(
             &tx,
             &waiting.source_id,
             &waiting.account_id,
             &waiting.profile_id,
+            now_ms,
         )
         .map_err(db_err)?
         {
@@ -2733,7 +3081,7 @@ impl<P, W> crate::Core<P, W> {
 
         let proof = port.lookup_return(&lookup);
 
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let current = store::tool_return(&tx, &ret.id)
             .map_err(db_err)?
@@ -2780,7 +3128,7 @@ impl<P, W> crate::Core<P, W> {
 
     /// Trusted seam: record one waiting tool call owned by the waiting run.
     pub fn execution_record_waiting_call(
-        &mut self,
+        &self,
         call_id: &str,
         run_id: &str,
         route_id: &str,
@@ -2789,7 +3137,7 @@ impl<P, W> crate::Core<P, W> {
         if call_id.trim().is_empty() || run_id.trim().is_empty() || route_id.trim().is_empty() {
             return Err(invalid("等待调用的标识必须非空。"));
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let run = store::run(&tx, run_id)
             .map_err(db_err)?
@@ -2833,7 +3181,7 @@ impl<P, W> crate::Core<P, W> {
     /// before the single external send; unknown remains unknown and no replay
     /// or new request can resend.
     pub fn execution_return_tool_result(
-        &mut self,
+        &self,
         caller: &DispatchCaller,
         now: &str,
         req: &ReturnToolResult,
@@ -2855,7 +3203,7 @@ impl<P, W> crate::Core<P, W> {
                 return Err(invalid(format!("{label} 必须非空。")));
             }
         }
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let waiting = store::run(&tx, &req.run_id)
             .map_err(db_err)?
@@ -2990,7 +3338,7 @@ impl<P, W> crate::Core<P, W> {
             account_id: row.account_id.clone(),
             profile_id: row.profile_id.clone(),
         });
-        let tx = begin(&mut self.db)?;
+        let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         if let ReturnAck::Received(proof) = ack {
             // Re-read inside the transaction: if another path already moved

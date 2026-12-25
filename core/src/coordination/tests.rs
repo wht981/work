@@ -7700,3 +7700,6 @@ fn t57_nr21_followup_tool_origin_missing_origin_run_mapping_fail_closed() {
         .len();
     assert_eq!(before, after);
 }
+
+#[path = "core_bridge_tests.rs"]
+mod core_bridge_tests;

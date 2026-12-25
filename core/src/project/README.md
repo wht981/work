@@ -73,3 +73,9 @@ None，接入层按等待状态展示，不作为错误。
   子任务与被依赖项，关系失效逐对给事件。
 - PreviewRemoval 契约分类 read/read 但会登记预览行：与 events 域
   `events-read-mutates` 同类，状态变化限于视图派生，不写业务事实。
+
+## #74 集成后状态（2026-12-25 补充）
+
+- 12 张表全部以 `project_` 前缀命名：原 7 张无前缀表改为 `project_projects`、`project_tasks`、`project_goals`、`project_task_goals`、`project_task_dependencies`、`project_task_links`、`project_task_link_history`，不再与 `002.sql` 的 `projects`/`tasks` 撞名。新 `Project.id` 为 `prj-N`、`Task.id` 为 `task-N`，初始不导入 `002.sql` 旧种子行；ID/交付关联口径见 `compose/README.md` 第 2 节。DDL 已并入 `core/migrations/004.sql`，模块已正式根注册。
+- 窄端口接线：`DeliveryEvidencePort` → `compose::DeliveryEvidenceAdapter`（调 `DeliveryApi` 不开事务只读 helper，在 project 写事务内可用）；`TargetCatalogPort` → `chat_chats`（含墓碑过滤）与 `files_sources`；`EndpointAccessPort` → 当前会话权限绑定的 `ProjectAccessAdapter`（不共享可变 actor 槽）。
+- 非阻塞修复与口径固定：`ConfirmRemoval` 预览过期/归属核对移入 `self.write` 的 `requestId` 去重**之后**（同号重放在预览过期后仍返回首次结果，新请求号报 `conflict`）；`read_project` 的关联列表与 `PreviewRemoval`/快照 `references` 按 `EndpointAccessPort.visible` 过滤；撤写权限后 `SetTaskLink` 同号重放因权限检查先于去重而拒绝。归档未包含且显式按 id 精查时：`read_project` 返回 `Failure::Denied`（不提供存在性细节），`read_task` 返回空列表 `Ok(vec![])`——两者均不泄露被过滤内容，口径已用测试固定。
