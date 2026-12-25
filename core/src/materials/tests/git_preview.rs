@@ -1,4 +1,7 @@
-use super::*;
+use super::git_fixture::{git_observation, preview, setup_git, GitMock, RunMock};
+use super::{open_db, TestAccess};
+use crate::materials::{Failure, InspectOutcome, MaterialsDomain, SubmitOutcome};
+use handoff::api::files::{InspectGit, PreviewGit, SubmitGit};
 
 #[test]
 fn preview_git_risks_and_frozen_plan() {

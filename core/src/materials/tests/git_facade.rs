@@ -1,5 +1,14 @@
 //! 经 #74 的公开门面与实际权限适配器，只替换外部 IO 端口。
-use super::*;
+use super::fixtures::SourceMock;
+use super::git_fixture::{git_observation, worktree_fact, GitMock, RunMock};
+use super::{dir_fact, snapshot, Selections};
+use crate::materials::{
+    Failure, InspectOutcome, InspectReply, LocationOutcome, RunReply, SubmitOutcome,
+};
+use handoff::api::files::{
+    GitPlan, InspectGit, InspectLocation, PreviewGit, RegisterMaterial, SubmitGit,
+};
+
 use crate::compose::{ScopeGrantFact, SessionPrincipal};
 
 const NOW: i64 = 1_798_156_800;

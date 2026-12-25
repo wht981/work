@@ -41,23 +41,30 @@
 //! 或需重选（target_mismatch）。`missing`/`relocate`/`blocked`/
 //! `returned` 等是业务结果词汇，放在各 Outcome 枚举里，不是线上错误码。
 mod domain;
+mod ports;
 mod store;
 #[cfg(test)]
 mod tests;
+mod views;
 
 pub use domain::{
-    events, init, AccessPort, AccessRequest, AccessVerdict, ApprovalVerdict, BranchFact,
-    BrowseEntry, BrowseView, Candidate, CommitFact, ContentDiff, DenyAllAccess, DenyAllScope,
-    DenyAllSelections, DirFact, DiscloseOutcome, DisclosePort, DiscloseReply, DiscloseRequest,
-    DiscloseVerdict, Excerpt, GitObservation, GitObservationView, GitObserveRequest, GitReadPort,
-    GitRunPort, GitView, InspectOutcome, InspectReply, InspectRequest, LocationOutcome,
-    MaterialsDomain, NoSelections, ObserveVerdict, PortResult, PreviewOutcome, ProjectFactPort,
-    ProjectVerdict, ReadContent, ReadOutcome, ReadReply, ReadRequest, ReferenceView,
-    RegisterOutcome, RevokeOutcome, RunReply, RunState, ScopeAccessPort, ScopeQuery, ScopeVerdict,
-    SelectionPort, SelectionSnapshot, SourceReadPort, StaleNotice, StoredEvent, SubmitOutcome,
-    VersionObservation, WorktreeFact, DIRECTION_BACKWARD, DIRECTION_FORWARD, KIND_BINARY,
+    events, init, MaterialsDomain, PortResult, DIRECTION_BACKWARD, DIRECTION_FORWARD, KIND_BINARY,
     KIND_TEXT, STATE_AVAILABLE, STATE_REMOVED, STATE_REVOKED, STATE_SELECTED, STATE_UNAVAILABLE,
     STATE_VERIFIED,
+};
+pub use ports::{
+    AccessPort, AccessRequest, AccessVerdict, ApprovalVerdict, BranchFact, CommitFact,
+    DenyAllAccess, DenyAllScope, DenyAllSelections, DirFact, DisclosePort, DiscloseReply,
+    DiscloseRequest, DiscloseVerdict, GitObservation, GitObserveRequest, GitReadPort, GitRunPort,
+    InspectReply, InspectRequest, NoSelections, ProjectFactPort, ProjectVerdict, ReadReply,
+    ReadRequest, RunReply, ScopeAccessPort, ScopeQuery, ScopeVerdict, SelectionPort,
+    SourceReadPort, WorktreeFact,
+};
+pub use views::{
+    BrowseEntry, BrowseView, Candidate, ContentDiff, DiscloseOutcome, Excerpt, GitObservationView,
+    GitView, InspectOutcome, LocationOutcome, ObserveVerdict, PreviewOutcome, ReadContent,
+    ReadOutcome, ReferenceView, RegisterOutcome, RevokeOutcome, RunState, SelectionSnapshot,
+    StaleNotice, StoredEvent, SubmitOutcome, VersionObservation,
 };
 
 use handoff::api::{self, ApiError};

@@ -1,13 +1,17 @@
 //! SubmitGit 在同一事务内复核、去重并登记尝试，提交后才派发。
-use super::super::{
-    authorize_access, begin, check_id, check_revision, db_err, decode_result, emit_event,
-    encode_result, fetch_branch, fetch_repository, fetch_worktree, frozen_value, load_request,
-    parse_json_list, peek_request_actor, request_identity_check, require_repository_active,
-    require_repository_owner, ApprovalVerdict, GitRunPort, MaterialsDomain, PortResult, RunReply,
-    SubmitOutcome,
+use super::super::access::{require_repository_active, require_repository_owner, AccessTarget};
+use super::super::events::emit_event;
+use super::super::git_read::{fetch_branch, fetch_repository, fetch_worktree, parse_json_list};
+use super::super::requests::{
+    decode_result, encode_result, frozen_value, load_request, peek_request_actor,
+    request_identity_check,
 };
+use super::super::{begin, check_id, check_revision, db_err};
 use super::{dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists};
-use crate::materials::{conflict, stale, store, Failure};
+use crate::materials::{
+    conflict, stale, store, ApprovalVerdict, Failure, GitRunPort, MaterialsDomain, PortResult,
+    RunReply, SubmitOutcome,
+};
 use handoff::api::files::{GitPlan, SubmitGit};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
@@ -19,16 +23,14 @@ impl MaterialsDomain<'_> {
         let approval_id = check_id(&req.approval_id, "approvalId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let frozen = frozen_value(req)?;
-        let account_id = authorize_access(
-            self.access,
-            &self.actor,
+        let account_id = self.authorize(
             "SubmitGit",
             "execute",
-            None,
-            None,
-            Some(&plan_id),
-            None,
-            Some(&approval_id),
+            AccessTarget {
+                object_id: Some(&plan_id),
+                purpose_id: Some(&approval_id),
+                ..Default::default()
+            },
         )?;
         if let Some(actor) = peek_request_actor(self.db, &request_id)? {
             if actor != self.actor {

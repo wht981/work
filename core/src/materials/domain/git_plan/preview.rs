@@ -1,10 +1,9 @@
 //! PreviewGit 只根据已授权的本地事实冻结计划，不申请执行或刷新 Git。
-use super::super::{
-    authorize_access, begin, check_id, db_err, fetch_repository, fetch_worktree,
-    require_repository_active, require_repository_owner, MaterialsDomain, PortResult, WorktreeRow,
-};
+use super::super::access::{require_repository_active, require_repository_owner, AccessTarget};
+use super::super::git_read::{fetch_repository, fetch_worktree, WorktreeRow};
+use super::super::{begin, check_id, db_err};
 use super::{dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists};
-use crate::materials::{invalid, stale, store, Failure};
+use crate::materials::{invalid, stale, store, Failure, MaterialsDomain, PortResult};
 use handoff::api::files::{Commit, GitPlan, PreviewGit};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -31,16 +30,13 @@ impl MaterialsDomain<'_> {
         ) {
             return invalid("未知 Git 操作意图");
         }
-        let account_id = authorize_access(
-            self.access,
-            &self.actor,
+        let account_id = self.authorize(
             "PreviewGit",
             "read",
-            None,
-            None,
-            Some(&repository_id),
-            None,
-            None,
+            AccessTarget {
+                object_id: Some(&repository_id),
+                ..Default::default()
+            },
         )?;
         let repo = fetch_repository(self.db, &repository_id)?
             .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
