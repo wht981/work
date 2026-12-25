@@ -4,7 +4,16 @@
 复用 `handoff::api::events`（ADR 0009），不另建第二套公共类型。本模块提供
 核心后端的投影、回放和订阅同步接口。#74 已接入核心，桌面命令不在本域维护。
 
-修改规则从 [#98 职责、变化演练和复核入口](LOCALITY.md) 开始。
+## 模块边界
+
+- 稳定约束 摄入失败不留下局部投影和去重记录，也不替读者推进游标。补读失败保留上次进度。重放缓存前重新核权。
+- 当前实现 [摄入与去重](domain/ingest/README.md)按到达顺序判断事件。[订阅补读](domain/subscription/README.md)按可见事务交付。[查询重建](domain/query/README.md)只切换本查询的快照。
+- 演化条件 若修改重复事件返回值需要调整订阅过期规则，先检查是否把事件身份与读者进度混用。若首屏和重放可见性不同，先核对共用的行权限判断。
+- 入口 `domain.rs#ingest_events`
+- 反例 `tests/atomicity.rs#failed_second_seen_write_and_failed_progress_roll_back_then_retry_once`
+
+从仓库根运行 `sh core/src/events/run_tests.sh --lib events::tests::atomicity::`。
+核对去重写入中断、补读中断和原位置重试。两项规则的改前改后对照见 [#98 演练记录](LOCALITY.md)。
 
 ## 覆盖的 contract actions
 
@@ -13,7 +22,7 @@
 | 动作 | 方法 | 说明 |
 | --- | --- | --- |
 | QueryView | `query_view(reader, action, query)` | 首次登记 `ViewQuery`（同 `queryId` 不可变条件，换条件 `conflict`），返回 `ViewPage` + 完整 `ViewRow`；非末页只给 `pageCursorId`，末页给 `changeCursorId`。按 `updatedAt` 降序、稳定行键升序。分页快照存原始行并在每次续页按**当前** `view_visible`/`row_permitted` 逐行过滤。 |
-| SubscribeView | `subscribe_view(reader, action)` | `requestId` 幂等：同主体同请求号同冻结输入返回原有效订阅，同号异参 `conflict`，已关闭 `closed`。只接受 QueryView 签发的 change 游标（页游标或另一订阅的进度游标 `reset`）。 |
+| SubscribeView | `subscribe_view(reader, action)` | `requestId` 幂等：同主体同请求号同冻结输入返回原有效订阅，同号异参 `conflict`，已关闭 `closed`。新建时只接受查询或重建返回的初始 change 游标（页游标或另一订阅的进度游标 `reset`）。 |
 | ReadViewChanges | `read_view_changes(reader, action)` | 从订阅进度游标补读一个完整可见事务（不拆同事务多行），`more` 指示该截点还有可见变化；空批不推进游标。同一游标重放返回已形成的相同批次；重放缓存前按**当前**权限逐项过滤，隐藏对象不再返回旧行/正文。 |
 | CancelView | `cancel_view(reader, action)` | 释放本人订阅与待发批次；重复、未知或他人句柄同样无内容；失去内容权时仍允许清理自己的句柄；身份无法验证时 `denied`。 |
 | RebuildView | `rebuild_view(reader, action)` | 先完整鉴权再取快照，影子构建完成后同一 SQLite 事务只替换**本查询拥有的快照**、递增该查询代次并关闭该查询旧订阅；不覆盖其他查询/读者的共享档案投影。失败保旧视图与旧句柄。 |
@@ -31,7 +40,7 @@
 事务处理：
 
 - `SubscribeView` 使用 `(principal, requestId)` 幂等键，重放不重复建订阅；
-- 投影、日志、游标、订阅与去重台账全部在同一 SQLite 事务提交；
+- 每次摄入在一笔 SQLite 事务中写投影、日志和去重台账。开订阅原子登记句柄、起点与请求，后续每次补读把新游标、批次缓存和进度一起提交。
 - `RebuildView` 在影子快照完整后才原子切换本查询快照并关闭该查询旧订阅；
 - 这些状态仅限视图派生，不改写任何权威业务域表。
 
@@ -50,7 +59,7 @@
   2. **撤权/过期（整体拒绝）**：身份已核实但 `allowed=false` 或
      `now>=expires_at`（等于期限即失效）时，`QueryView`、`RebuildView`、
      `SubscribeView`、`ReadViewChanges`、`pause_view`、`resume_view` 全部
-     走 `precheck_reader`：按主体匹配上下文关闭其未结 live 订阅
+     走 `precheck_reader`：按主体匹配上下文关闭其未结订阅（含暂停状态）
      （一次性迁移 `closed`）并返回 `Denied`，快照端口调用增量为 0；其他
      主体订阅不受影响。
   3. **查询级范围拒绝**：`grant(None)` 允许但 `grant(Some(query))` 拒绝时，
@@ -72,7 +81,7 @@
 ## 语义要点
 
 - **四元组去重与冲突隔离**：去重键 `(archive, source, account, eventId)`；
-  不可变内容同时包含归一化事件（载荷、来源时间戳等）与来源重读快照。同
+  指纹只取归一化事件的不可变内容。快照仍须重读，来源后来发生的变化不进入原事件指纹。同
   四元组同内容重放 `Replayed` 且不推进修订/日志；异内容隔离为
   `same-event-different-content`，同修订异内容隔离为
   `same-revision-different-content`。去重/隔离台账**只存 128-bit 十六进制

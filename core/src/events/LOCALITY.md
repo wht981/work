@@ -40,9 +40,9 @@
 - 改后必读 `domain/cursor.rs` 的 Target/Usage、issue 的用途映射与 resolve → check_lifetime，调用点为 `domain/subscription/changes.rs` 235–253、277–283。实改仅 check_lifetime 过期分支，条件为 `self.kind == "change" && self.owner_subscription.is_some()`。调用方选用 Open、Read 或 CachedNext，不再自行验证 owner 或查进度表，也无需构造分页偏移和空快照参数。批次缓存格式和日志解码不参与到期判断。
 - 前后均只有第 22 行断言失败，实际 Closed，预期 Reset("游标已过期")。初始游标、订阅本身到期、暂停和权限拒绝用例仍通过。
 
-两轮各次均为 60 通过、1 失败，撤回后 61 通过。随后加入真实关库重开用例，合计 62 项。
+两轮各次均为 60 通过、1 失败，撤回后 61 通过。随后加入真实关库重开用例，重构提交共 62 项。
 原先两处返回值同在 domain.rs 的不同片段，无直接重叠行。现在两处实改文件无交集，不需改入口、契约、SQL 或对方测试。涉及原子性仍须复核对应提交点。
-按 Rust 物理行分别统计，含 mod.rs 和 store.rs 的实现从 3632 行变为 3609 行，测试从原始 3507 行变为 3800 行。
+按 Rust 物理行分别统计，含 mod.rs 和 store.rs 的实现从 3632 行变为 3609 行，测试从原始 3507 行变为重构提交的 3800 行。
 最长实现 391 行，最长测试文件 398 行。重建、订阅、补读的长函数保留完整事务顺序。未测量模型用量。
 
 ## 独立复核
@@ -61,6 +61,17 @@ CARGO_NET_OFFLINE=true npm_config_offline=true git work quality --app
 [故障测试](tests/atomicity.rs) 在第二次写 events_seen 前通过 SQLite 临时触发器中止。检查七张表无残留、游标及序号未动，原订阅读空，再投两条同事务交付。
 第二次在已写缓存、尚未写进度时中止，检查游标、序号、缓存和进度回到动作前，再读得到相同两条且只推进一次。
 [断线测试](tests/subscriptions.rs) 另用独占临时 SQLite 文件，关闭连接再打开，拒绝跨读者补读，隐藏已缓存的行，从原进度取得后续修订。
+
+## 同步 #105 后的复核
+
+同步基线 `9b99ac820e1631bc08d54ee9e9b5fd37e96cc256`。从 [模块边界](README.md) 查摄入、订阅和重建反例。
+`git work backend evolution` 对整个域提示新增 11 个公开声明。逐项核对为 Batch 的 2 个方法、Ledger 的 6 个方法及 Delta 和 Projection 的 3 个方法。
+这些类型只在私有模块内可见。子目录报告中的 rebuild_view 和 read_view_changes 是原方法移入新路径，与全域计数不能相加。域根导出和跨域依赖保持不变。
+
+新增第 63 项 `failed_next_progress_preserves_prior_batch_and_committed_dedup`，在首次补读已经成功、第二次摄入也已提交的条件下，让第二笔进度 INSERT 的 AFTER 触发器中止。
+核对旧批次仍能从起点重放，新事件仍可查询，两次摄入均判为已重放。移除触发器后，从旧批次的下一游标只补到新修订，重复补读结果相同。
+测试提交 `05916a4` 后，按同一口径统计，Events 实现仍为 3609 行，测试为 3853 行。
+相邻装配验证用 `sh app/cargo.sh test --locked --offline -p records --lib compose::` 覆盖来源前进后重放、读权撤销、关联墓碑和行级权限。
 
 本次未修改权威域、接线、五个动作契约、表结构、迁移或检查规则。只验证合成数据，不覆盖多写入者、掉电、外部来源、真实账户、模型或派发。
 授权后可按独立实现提交回退到行为锁定版本，无数据迁移。独立审查、本人验收和合入另行进行。
