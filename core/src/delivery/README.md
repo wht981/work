@@ -2,15 +2,15 @@
 
 ## 模块边界
 
-- 稳定约束 本人决定须核对交付、判断点修订、目标现版和标准。旧版依据不能支持新版决定，批内任一点被拒时整笔回滚。
-- 当前实现 record_decision 先核对本人身份，事务内由 eligibility 检查交付和报告，support 分配依据，decision::apply 写入决定、点状态和事件。任务不相交时仍可能误用同目标依据，见下方阻塞。
+- 稳定约束 本人决定须核对交付、判断点修订、目标现版和标准。旧版依据不能支持新版决定，任务集合不同不能复用依据，批内任一点被拒时整笔回滚。
+- 当前实现 record_decision 先核对本人身份，事务内由 eligibility 检查交付和报告，support 从已登记的双方交付核实任务集合并分配依据，decision::apply 写入决定、点状态和事件。
 - 演化条件 改变跨交付复用规则前，先用同目标、同版、同标准而任务不相交的例子核对证据列表、决定与报告失效传播。保留项目方的任务完成判断和现有写入事务。
 - 入口 `decision.rs#record_decision`
 - 反例 `tests.rs#frozen_method_mismatch_is_no_support`
 
-**#102 暂缓放行。** 上述反例验证指定自动测试时，人工试用会被拒绝，补齐自动测试后可以验收。
-[跨任务隔离探针](LOCALITY.md#未通过的跨任务隔离探针) 单独复现任务 2 仍能借任务 1 的依据通过，
-与 #102 的隔离要求冲突。处理记录为 `100-102-evidence-owner`。
+上述反例验证指定自动测试时，人工试用会被拒绝，补齐自动测试后可以验收。
+[跨任务隔离探针](LOCALITY.md#跨任务隔离探针) 对照 #109 修复前后的同目标复用行为。
+独立复验记录见 `100-102-evidence-owner`。
 
 [候选设计 #47](../../../design/api/domains/delivery/README.md) 定义六个动作与七类对象。
 [正式类型](../../../contracts/src/api/delivery.rs) 来自 `handoff::api::delivery`，错误沿用
@@ -63,12 +63,12 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
 
 守卫（拒绝均零写入，整批回滚）：
 
-- `accept`/`adopt` 需要匹配目标、版本、标准的可查依据；`accept` 另需正向（`pass`）依据。空依据或
+- `accept`/`adopt` 需要匹配目标、版本、标准和任务集合的可查依据；`accept` 另需正向（`pass`）依据。空依据或
   无正向依据 → `NoSupport`。
 - 建点时按 `(targetId, criterion)` 从受信标准目录冻结验证方法（`register_criterion_method`，对
   应 check.py 报告的 `requiredMethod`）；`accept` 时依据集合中混入任何方法不等于冻结方法（或
   无正向方法）的依据 → `NoSupport`，整批零写入。本人试用不能满足要求自动测试的标准。
-- 存在同目标同版同标准的相反（`fail`）依据时，`accept` 必须有非空理由说明取舍 →
+- 该判断点所属交付存在同目标同版同标准的相反（`fail`）依据时，`accept` 必须有非空理由说明取舍 →
   否则 `ExplainDisagreement`。
 - `return` 必须有非空非纯空白理由；`resume` 理由必须为空。
 - 终态拒绝新 requestId 的普通决定；同一 requestId 同负载重放幂等返回原结果，异负载
@@ -86,8 +86,11 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
   必须改变结论或依据；已退回不能再次退回；历史链（`Decision.supersedesId`）保留可查。
 - 依据纠正（`LinkEvidence.supersedesId` + 非空理由）只修正关联，被取代依据退出有效集，原链保
   留。
-- 批量 `RecordDecision`：各数组等长配对、点不重复、整批一种标准；共享依据池按目标分配，孤立依
-  据 `WrongEvidence`；任一行失败整批不落账。
+- 批量 `RecordDecision`：各数组等长配对、点不重复、整批一种标准；共享池中的每条依据至少要匹配一个点。
+  按目标、版本、标准和完整任务集合分配。孤立依据返回 `WrongEvidence`，任一行失败整批不落账。
+- #109 允许跨报告复用。两份登记交付的任务 ID 按集合比较，忽略顺序，两边都明确为空也相等。
+  部分重叠、真包含、不相交、仅一边为空均不匹配。来源交付缺失、任务记录损坏或含空白 ID 时返回
+  `temporarily_unavailable`。未提供依据的操作仍按原有资格与状态校验。
 
 ## 读取、分页游标与快照
 
@@ -115,10 +118,10 @@ canonical 码。
 | `Unsupported` | `invalid` | 不可支持的存储状态 |
 | `Clarify` | `target_mismatch` | 现版未知、版本不唯一、批内混合标准、跨组拆分 |
 | `SourceConflict` | `target_mismatch` | 同键异内容（报告、产物版本、标准方法、来源断言矛盾） |
-| `WrongEvidence` | `revision_mismatch` | 依据错版/异目标/异标准、孤立依据、被取代依据 |
+| `WrongEvidence` | `revision_mismatch` | 依据错版/异目标/异标准/异任务集合、孤立依据、被取代依据 |
 | `Stale` | `revision_mismatch` | 目标现版已变、行内交付/目标/版本与点不符 |
 | `RevisionConflict` | `revision_mismatch` | expectedRevision 与当前修订不一致 |
-| `Unavailable` | `temporarily_unavailable` | 引用不存在的记录、来源缺失或撤回 |
+| `Unavailable` | `temporarily_unavailable` | 引用不存在的记录、来源缺失或撤回、任务归属无法核实 |
 | `Denied` | `not_permitted` | 非本人决定、缺读/写权限 |
 | `Expired` | `authorization_expired` | 授权过期 |
 | `Revoked` | `authorization_withdrawn` | 授权或来源撤回 |
@@ -145,10 +148,11 @@ canonical 码。
 
 ## 运行测试
 
-在仓库根运行，当前脚本走正式注册的 records 测试，不改写 lib.rs。第一条只跑上面的反例，第二条覆盖本域。
+在仓库根运行，当前脚本走正式注册的 records 测试，不改写 lib.rs。第一条只跑上面的反例，第二条覆盖 #109，第三条覆盖本域。
 
 ```sh
 sh app/cargo.sh test --locked --offline -p records --lib delivery::tests::frozen_method_mismatch_is_no_support -- --exact
+sh core/src/delivery/run_tests.sh --lib delivery::tests::scope::
 sh core/src/delivery/run_tests.sh --lib delivery::
 ```
 

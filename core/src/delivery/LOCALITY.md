@@ -1,7 +1,7 @@
 # 交付模块变更演练 · #102
 
-在仓库根运行 `sh core/src/delivery/run_tests.sh --lib delivery::`。应有 45 项通过。
-另有一项**未通过**的同目标跨任务隔离探针，见文末。请先单独判断这项存量行为，不能据绿色套件认定已隔离。
+在仓库根运行 `sh core/src/delivery/run_tests.sh --lib delivery::`。重构对照两版各 45 项，#109 修复后 52 项。
+[跨任务隔离探针](#跨任务隔离探针) 单独执行。文末列出原失败、本人决定、修复范围和复验方法。
 
 | 对照点 | 提交 | 范围 |
 | --- | --- | --- |
@@ -99,9 +99,9 @@ PYTHON
 - 另在两份 git archive 临时副本做双向重开。两版分别用相同 Tick 和模拟来源登记 input 的 B、C，均关联 trial/pass，验收 B、暂缓 C，最后标 B 报告 missing。双方交换数据库，用原请求号和原入参重放登记、关联、决定、失效共 7 次。初次各外查 2 次，互开各 0 次，B 历史验收与缺失标记并存，C 仍暂缓。逐表按 rowid 排序对比四份结果，11 张 dapi 表内容相同，含 7 个请求、2 个决定、12 条事件。临时探针只在副本中使用。
 - 统一检查通过 `git work backend`、`npm run lint`、`git work test`（94 项和 2 项静默运行测试）、`git work quality`、离线 `git work quality --app`（含契约、类型、工作区测试、无头 Web 和构建）。另跑 `sh app/cargo.sh test --locked --offline --workspace`，515 项通过。`npm run lint:rust -- --report` 在本域只报告 read.rs 的既有嵌套和取余写法，保留原筛选和游标行为。
 - 对照两版公开及 crate 可见函数签名、建表文本和中文错误字串无变化。原 mod.rs 2927 行，现最长实现 read.rs 376 行，域内无超过 500 或 800 行实现。read_snapshot_hash 超过 100 行，保留连续的有序快照计算以免游标漂移。原测试文件仍超过 500 行，新增五项独立放 tests/locality.rs。
-- 只测本地合成数据、文件 SQLite 关闭重开与模拟来源。未测掉电、多进程争写、真实来源或模型、原生桌面交互。未变更迁移。获准后可单独反向提交 c4f7062 回到行为对照版。
+- 只测本地合成数据、文件 SQLite 关闭重开与模拟来源。未测掉电、多进程争写、真实来源或模型、原生桌面交互。未变更迁移。重构时可反向提交 c4f7062 回到行为对照版。加入 #109 后的回退顺序见文末。
 
-## 未通过的跨任务隔离探针
+## 跨任务隔离探针
 
 在独立副本把以下测试追加到 `core/src/delivery/tests.rs`，运行
 `sh core/src/delivery/run_tests.sh --lib cross_task_same_target_probe`。
@@ -131,15 +131,15 @@ fn cross_task_same_target_probe() {
 }
 ```
 
-**阻塞仍在。** 最初在 0c60eb5 与 c4f7062 复现。合入规范 #105 后，又在主线
+**修复前记录。** 最初在 0c60eb5 与 c4f7062 复现。合入规范 #105 后，又在主线
 `9b99ac820e1631bc08d54ee9e9b5fd37e96cc256` 和同步提交
 `1f71cac50c57afbebb440d720fdf9d98c16a9339` 的独立副本各执行 1 项、失败 1 项。
 两版都在任务 2 的列表没有依据时，用任务 1 的 ev-6 生成了任务 2 的 dec-14 和 evt-15。
 预期拒绝并保持 pending，实际 accepted。主规划已转录为 `100-102-evidence-owner`，
-原 #72、#74、0 无在办目标的登记尝试见初次交接。#102 维持 changes-requested。
+原 #72、#74、0 无在办目标的登记尝试见初次交接。复验前 #102 维持 changes-requested。
 
 在当前分支根目录运行下面的命令。将首行 HEAD 换成上述主线 SHA 可复跑基线。脚本只在临时副本追加上面的原断言，
-透传 Cargo 失败状态。当前预期复现时退出 101。检查左值、右值与决定引用，编译失败不算复现。
+透传 Cargo 失败状态。修复前复现时退出 101，修复后应通过并退出 0。检查左值、右值与决定引用，编译失败不算复现。
 
 ```sh
 python3 - HEAD <<'PYTHON'
@@ -183,7 +183,17 @@ PYTHON
 
 ### #105 边界复核
 
-`git work backend evolution` 仅列 delivery，较 9b99ac8 实现净增 160 行。14 个实现文件相对原单文件增加了显式依赖、
+`git work backend evolution` 仅列 delivery，较 9b99ac8 重构净增 160 行，#109 在 support.rs 再增 32 行，合计 192 行。14 个实现文件相对原单文件增加了显式依赖、
 独立的资格与支持条件以及统一请求事务，未新增域间依赖。保留两处独立变化的私有模块及共同事务，增长不构成新的业务入口。
 `git work backend context core/src/delivery` 现在从本域 [README](README.md) 定位
 `decision.rs#record_decision` 和 `tests.rs#frozen_method_mismatch_is_no_support`。反例核实冻结方法，不能代替上面的任务归属探针。
+
+## #109 独立补丁及复验
+
+- 按本人确认的规则，在 `bc3f9c83153c33b967440ed4f852a3bab44a7707` 上只加五项探针，四败一过。补充混合池两种次序和损坏的任务记录后共六败一过。唯一通过的是同集跨报告复用。
+- `c25ca89926a9ff0d95e330c1981c04ca2fa5878f` 只改 [support.rs](support.rs)、[tests/scope.rs](tests/scope.rs) 和 tests.rs 的模块声明。在原事务中保留登记关联，分配时按交付 ID 各读取一次任务集合。源报告、取代和点资格仍由原检查处理。无依据时跳过集合查询。不修改关联、失效传播、项目端验收、旧请求重放、历史决定、公共类型或表结构。
+- `sh core/src/delivery/run_tests.sh --lib delivery::tests::scope::` 七项通过。两边同为空、同单项、同多项逆序均可复用。仅一边为空、真包含两种方向、部分重叠、不相交均拒绝。悬空交付、任务 JSON 为 null 或损坏、空白 ID 均拒绝，不能回退为空集。
+- 不同任务的两个点只给一个适用依据，另一点缺少支持，整批拒绝。补齐各自依据后仅分配给匹配的点。单点混入异任务依据，两种次序均拒绝。比较公开快照、SQLite total_changes 与模拟外调次数，均无变化，移除异任务依据后原请求号可成功重试。
+- `sh core/src/delivery/run_tests.sh --lib -- delivery:: compose:: project:: events::` 通过 178 项，依次为 52、28、40、58。包括原两种故障注入、重开、重放和旧版、过期、重复拒绝。未测边界同上，跨交付失效传播不在本次规则调整范围内。
+- 临时副本在原探针调用 decide 前后额外打印点状态与修订、模拟来源调用次数和 SQLite total_changes 增量。bc3f9c8 上 pending 1 变 accepted 2，调用 1 → 1，增量 6。c25ca89 上 pending 1 不变，调用 1 → 1，增量 0。一次调用来自关联，决定没有外查。
+- 回退须单独获准。先反向提交 c25ca89 可撤回 #109 规则，并会恢复错误复用和阻塞。若还需撤回重构，再反向提交 c4f7062。均不清理历史记录或改写已提交的决定。原提出方按最新完整 SHA 复验，结果见 `git work relay show 100-102-evidence-owner`。
