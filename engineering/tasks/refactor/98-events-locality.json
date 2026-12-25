@@ -1,7 +1,7 @@
 {
   "branch": "refactor/98-events-locality",
   "issue": 98,
-  "status": "active",
+  "status": "ready",
   "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
   "owner": "events-locality-b6e4",
   "goal": "按规则变化分离 Events 摄入、投影、订阅游标和重建，保持权限与事务",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
-  ]
+  ],
+  "evidence": "行为锁定 896f3a7d3ac12c6e6bb2ca01f3cb0db886166b90，重构 24d11744295f04c49a9cba1d28dde1360e845900。core/src/events/LOCALITY.md 记录两个版本相同 61 例的两组实验，各改错一次均仅对应断言失败，撤回后全过。原 58 测试函数体逐字相同。新增同批重放、过期缓存进度、第二笔去重及进度写入中止、临时 SQLite 关库重开。sh core/src/events/run_tests.sh --lib events:: 62/62，通过撤权、跨读者/订阅拒绝、恢复及回滚。临时文件已清理。旧规范 git work test 仅 #96 失败，隔离复验 3a892bc 已 relay pass。新规范 0c60eb51e8a769b5481ed5a1ab46d211cd392ecd 下 doctor、backend、git work test（94 项及静默运行时）、quality 通过。CARGO_NET_OFFLINE=true npm_config_offline=true git work quality --app 完整通过，含 npm run lint、typecheck、契约、Rust 514 项、无头页面与 build。未改门禁、契约、接线或表。",
+  "risks": "仅合成快照和权限端口，单写入者。未测多进程并发、掉电、真实来源/账户、模型、外部派发和可见桌面。本域无超过 500 行实现，保留重建、订阅和补读事务顺序，其他域存量规模提示未改。未推送、未独立审查或本人验收。",
+  "next": "按最终 SHA 从 core/src/events/LOCALITY.md 复核两个改错实验、触发器回滚与跨读者断线恢复，另核授权顺序和相邻回归。由集成会话在获准后处理后续送审。",
+  "rollback": "获准后独立回退 24d11744295f04c49a9cba1d28dde1360e845900，保留行为锁定提交 896f3a7，无表结构变更。"
 }
