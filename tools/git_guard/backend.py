@@ -9,13 +9,14 @@ import sys
 
 from guard import exists, git, require
 import modules
+import module_guides
 
 # Production dependency direction. The desktop may assemble real ports later.
 EDGES = {"app": {"core", "contracts", "adapters/codex", "runtime/process-pool"},
          "core": {"contracts"}, "contracts": set(), "adapters/codex": {"contracts"},
          "runtime/process-pool": {"contracts"}}
 PORTS = {"adapters/codex", "runtime/process-pool"}
-ROOTS = (modules.MAP, modules.BUDGET, "Cargo.toml", "ui", "app", "core", "contracts", "adapters", "runtime")
+ROOTS = (module_guides.INDEX, modules.MAP, modules.BUDGET, "Cargo.toml", "ui", "app", "core", "contracts", "adapters", "runtime")
 DATABASE = {"rusqlite", "sqlite", "libsqlite3-sys", "sqlx", "diesel", "sea-orm", "tauri-plugin-sql"}
 COMMANDS = {"read", "save", "select_report", "finish"}
 
@@ -133,6 +134,8 @@ def inspect_files(files):
 
 
 def relevant(path):
+    if module_guides.relevant(path):
+        return True
     if path in (modules.MAP, modules.BUDGET, "Cargo.toml", "contracts/desktop.schema.json", "app/tauri.conf.json"):
         return True
     if path.startswith("ui/"):
@@ -156,7 +159,7 @@ def selected_sources(ref, roots, include, navigation=False):
                 f = Path(p)
                 require(not any(x.is_symlink() for x in (f, *f.parents)), f"禁止产品源码链接 {p}")
                 if f.is_file():
-                    files[p] = "" if p.endswith(".md") else f.read_text(encoding="utf-8")
+                    files[p] = "" if not include(p) else f.read_text(encoding="utf-8")
     else:
         entries = (git("ls-tree", "-rz", ref, "--", *roots) if ref else
                    git("ls-files", "--stage", "-z", "--", *roots))
@@ -194,13 +197,17 @@ def check(ref=None, *, strict=False, details=False):
                     "禁止删除模块索引与规模基线")
     inspect_files(files)
     modules.audit(files, strict, details)
+    module_guides.audit(files, ref)
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args and args[0] in ("modules", "context"):
+    if args and args[0] == "evolution":
+        import evolution
+        evolution.main(args[1:])
+    elif args and args[0] in ("modules", "context"):
         modules.navigate(sources(navigation=True), args)
     else:
-        require(set(args) <= {"--strict", "--report"}, "用 git work backend [modules | context 查询 | --report | --strict]")
+        require(set(args) <= {"--strict", "--report"}, "用 git work backend [modules | evolution | context 查询 | --report | --strict]")
         check(strict="--strict" in args, details="--report" in args)
         print("后端静态检查通过")

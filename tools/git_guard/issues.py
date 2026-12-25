@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from urllib.parse import quote
 
@@ -138,6 +139,9 @@ def verify_pr(pr, task):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["title"]:
+        from thread_titles import main
+        sys.exit(main(sys.argv[2:], live))
     parser = argparse.ArgumentParser()
     parser.add_argument("issue", type=int)
     parser.add_argument("state", nargs="?", choices=sorted(STATES | {"claim"}))
