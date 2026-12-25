@@ -1,7 +1,7 @@
 {
   "branch": "refactor/111-project-locality",
   "issue": 111,
-  "status": "active",
+  "status": "ready",
   "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
   "owner": "project-locality-111",
   "goal": "按任务关联与依赖的变化分离项目领域规则，不改变交付及参与端口",
@@ -11,5 +11,11 @@
   ],
   "depends": [
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "evidence": "见 core/src/project/LOCALITY.md。46156f8 和 9139a46 均项目 43、相邻 132、库 408 通过。两项改错各仅对应测试失败，恢复全过。backend、evolution、npm run lint、git work test（108+2）通过。",
+  "risks": "仅本地 SQLite、端口模拟和装配测试。净增 144 行含显式依赖和关联建模，保留原阶段嵌套提示。未验真实身份、多进程竞争与断电。",
+  "next": "按候选 HEAD 独立复核两次变化及参与、验收回归，检查 CI，保持草稿，合入另需授权。",
+  "boundary": [
+    "project=拆分 端点修订与前置图独立演化，前者失效重建、后者旧前置解除由两项不同反例拒绝，双端与回执失败均回滚。"
   ]
 }

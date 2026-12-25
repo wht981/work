@@ -23,6 +23,8 @@
 
 所有命令沿用 [命令提交约定](domain/README.md)，由 journal.rs 提供单一写事务和请求去重。[records.rs](domain/records.rs) 只处理项目和任务行。关系修订属于端点对，依赖变更核对两个任务的修订，二者不能互换。
 
+改动前后从哪里读、怎样注入故障及回退，见[两次变化演练](LOCALITY.md)。
+
 ## 覆盖
 
 实现 `contract.json` 全部 14 个动作：ReadProject、CreateProject、
