@@ -2,7 +2,7 @@
 
 主线 `5f1db5ce6f592893fe123ab5365fbcaa49618b23` 的 31 项测试通过。
 对照版本 `f19db02673eef2c69fb90dfa9036acb1c8915f78` 只补本任务记录和四项测试，
-实现仍是主线。下文的改后版本指含本文件的提交。所有路径相对 `core/src/dispatch/`。
+实现仍是主线。改后实现为 `47c4062`，原交接为 `3904743`。同步 `9b99ac8` 后只更新本域导航和交接，Rust 实现及测试未变。所有路径相对 `core/src/dispatch/`。
 
 ## 复跑
 
@@ -10,6 +10,8 @@
 
 ```sh
 git work backend context dispatch
+git work backend context core/src/dispatch/store/runs.rs
+git work backend evolution
 sh app/cargo.sh test --locked --offline -p records --lib deadline_boundary
 sh app/cargo.sh test --locked --offline -p records --lib missing_receipt_reopens
 sh app/cargo.sh test --locked --offline -p records --lib dispatch::
@@ -29,6 +31,10 @@ npm_config_offline=true CARGO_NET_OFFLINE=true git work quality --app
 | 本次拆分 | 25 / 5424 / 340 | 14 / 4217 / 494 |
 
 拆分增加了显式导入、阶段结果类型和模块声明。仍有六个实现函数超过 100 行，集中在授权决定、登记、回执转换、停止和两条工具路径，核对时保留每笔事务的完整次序。原有大枚举告警在未改动的端口上，五个长场景的复杂度告警保留原断言。下面以实际变更对照依赖。
+
+### 以 9b99ac8 为基线复核演化提示
+
+`git work backend evolution` 报告全域实现净增 288 行。单看新增的 `store/` 子目录，工具另报 1168 行和 68 个公开声明。原 `store.rs` 从 1367 行缩至 231 行，与子目录合计 1399 行，存储实现净增 32 行，已包含在 288 行内。按工具的声明名称与出现次数对照，原文件的 70 项与拆分后保留的 2 项加子目录的 68 项完全相同。`mod store` 仍是私有模块，没有向其他域开放这些表操作。
 
 ## 两次单点改错
 
@@ -57,11 +63,16 @@ npm_config_offline=true CARGO_NET_OFFLINE=true git work quality --app
 
 存储沿用同一 Core 连接。私有 `store/` 按许可、尝试和回执、控制记录、读权和版本、请求和事件拆分。未改表、索引、迁移、端口、对外方法或共享接线。整组实现可通过反向提交回到对照版本，无数据迁移。测试不接真实账户、模型、厂商、进程池或网络，未模拟断电与跨进程并发。
 
-## 已有的错配边界，需另行确认
+## 已有的定向回执错配，真实接入前另单修复
 
-主线和本次实现都在核对时按观测中的 run_id 查冻结事实。若适配器错返了另一条**存在且完整匹配**的 Run 的回执，查询目标保持 unknown，但另一条 Run 会入账。已有的错配测试使用不存在的 other-run，不能证明此情形被隔离。以下临时探针在两版均得到 B 的回执数 1，期望隔离时为 0。#97 保持原行为，尚未把它改成强制过滤。接入真实适配器前应确认独立观察和定向查询各自的入账边界。
+协作记录 `100-97-receipt-owner` 的 v3 同意将此缺陷与行为保持重构分开。两条路径均按观测所报的 run_id 查冻结事实。已有的错配测试使用不存在的 other-run，不能证明两个真实存在的 Run 之间能隔离。
 
-在隔离副本的 `tests.rs` 末尾追加以下用例，运行 `sh app/cargo.sh test --locked --offline -p records --lib foreign_existing_observation_probe`。独立探针不计入上述通过数。
+| 定向操作 | 端口错返 | 当前结果 | 独立缺陷的验收条件 |
+| --- | --- | --- | --- |
+| `reconcile.rs` 核对 A | B 的完整受理回执 | A 仍未知，B 入账 1 条 | B 新增 0 条，不补发 A |
+| `send.rs` 发送 B | A 的完整受理回执 | B 仍未知，A 入账 1 条 | A 新增 0 条，不补发 B |
+
+后续修复需同时复验正常匹配回执与独立观察。此处仅保留复现证据。在隔离副本的 `tests.rs` 末尾追加以下两例，运行 `sh app/cargo.sh test --locked --offline -p records --lib foreign_existing_`。两项预期隔离的断言在当前版本均失败，独立探针不计入上述通过数。
 
 ```rust
 #[test]
@@ -78,5 +89,20 @@ fn foreign_existing_observation_probe() {
     let q = reconcile_req("query-a", a.revision, &a.id);
     assert_eq!(core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap().run, a);
     assert_eq!(core.execution_receipts(&b.id).unwrap().len(), 0);
+}
+
+#[test]
+fn foreign_existing_send_probe() {
+    let mut core = Core::memory().unwrap();
+    let (c, a) = unknown_with_read(&mut core);
+    granted_scope(&mut core, &c, "s2", "review", "route-2");
+    let mut port = MockExec::ready();
+    port.send_ack = Some(SendAck::Observed(obs_for(&a, "evt", KIND_ACCEPTED)));
+    let req = submit_req("s2", "send-b");
+    let b = core.execution_submit_run(&c, NOW, &req, &mut port).unwrap();
+    assert_eq!(b.run.state, RUN_UNKNOWN);
+    assert!(core.execution_submit_run(&c, NOW, &req, &mut port).unwrap().replayed);
+    assert_eq!(port.send_calls, 1);
+    assert_eq!(core.execution_receipts(&a.id).unwrap().len(), 0);
 }
 ```

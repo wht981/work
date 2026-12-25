@@ -1,11 +1,21 @@
 # core/src/dispatch · 授权、单写与尝试回执（#70 / P2-I）
 
+## 模块边界
+
+- 稳定约束 核销许可、扣减额度、占用写权、登记尝试和关联请求必须一起提交或回滚。已发但缺回执时保留写权，不自动重发。
+- 当前实现 Core 经 `register_attempt` 登记后才调用执行端口。主动核对先查独立读权，重放只读本地，只有已登记的新查询才可按原尝试调用只读端口一次。
+- 演化条件 若新增回执来源会改变授权核销或写权释放，先核对定向响应和独立观察的归属，再复验事务回滚与审批未决时的互斥。厂商协议和进程回收仍由相邻模块负责。
+- 入口 `reconcile.rs#execution_reconcile_run`
+- 反例 `tests/reconcile.rs#reconcile_run_at_most_once_per_q_and_replay`
+
+从 [#97 变化演练](LOCALITY.md) 查审批到期、缺回执的前后对照和两项仍待解决的定向错配。写权释放见[存储层说明](store/README.md)。
+
 设计依据 #43（`design/api/domains/execution/README.md`、`contract.json`、
 `test_execution.py`、`rehearsal.py`），公共类型复用
 `handoff::api::execution` 与 `handoff::api::ApiError`（ADR 0009），不另建
 第二套公共类型，不改 `contracts/`。
 
-先看 [#97 变化演练和故障复核](LOCALITY.md)。审批到期从 `approval.rs` 的
+审批到期从 `approval.rs` 的
 `check_pending` 进入，缺回执核对从 `reconcile.rs` 的 `needs_lookup` 进入。
 提交路径为 `mod.rs` → `submit.rs`（同一事务借给 `authority.rs`）→
 `send.rs`（只接收新登记结果）。公共方法仍在 Core 上。
@@ -31,6 +41,7 @@
 ## 运行测试
 
 ```sh
+sh app/cargo.sh test --locked --offline -p records --lib reconcile_run_at_most_once_per_q_and_replay
 sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 ```
 
@@ -118,8 +129,10 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
   nativeObjectId 非空；observedAt 为合法时间戳；kind 合法；若携带
   `runRevision` 必须等于当前 Run 修订（旧/未来修订拒绝）。
 - 同事件同内容忽略（内容比较含 runId、targetVersion、kind、evidenceId、
-  observedAt、nativeRunId，F4）；同事件不同内容或归属冲突隔离；错配一律
-  `recorded=false` 且零写入（记录/事件/修订不变），拒绝原因区分重复与冲突。
+  observedAt、nativeRunId，F4）；同事件不同内容或与所报 Run 冻结事实冲突时，
+  `recorded=false` 且不写回执、事件或修订。
+- 已知限制 `100-97-receipt-owner`。发送或核对返回另一条已存在 Run 的完整回执时，
+  当前按回执所报的 Run 入账，缺少与本次请求目标的比对。真实接入前须另单修复。
 - 状态机：`unknown → not_sent|accepted|succeeded|failed|interrupted`；
   `accepted → progress（状态不变，修订+1）|succeeded|failed|interrupted`；
   `not_sent` 与终态不可覆盖；已受理不重复受理/回退；`not_sent` 后受理隔离。
