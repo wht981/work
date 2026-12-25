@@ -18,6 +18,16 @@ def verify(pr, task):
         matches = re.findall(rf"^Review-{name}:[ \t]*(.+?)\s*$", body, re.M)
         require(len(matches) == 1, f"PR 需提供一行 Review-{name}，参见 engineering/REVIEW.md")
         fields[name] = matches[0].strip()
+    if task.get("boundary"):
+        reviews = re.findall(r"^Review-Boundary:[ \t]*([^\r\n]+)", body, re.M)
+        expected = {item.partition("=")[0] for item in task["boundary"]}
+        found = set()
+        for entry in reviews:
+            domain, _, reason = entry.partition("=")
+            require(domain not in found and len(reason.strip()) >= 8 and "<" not in reason
+                    and entry.strip() not in task["boundary"], "每域需一条独立边界复验，不能照抄作者")
+            found.add(domain)
+        require(found == expected, "请按变更域补齐 Review-Boundary，参见 engineering/REVIEW.md")
     require(fields["Head"] == head, "独立审查必须指向当前 PR HEAD")
     require(fields["Result"] == "pass", "独立审查尚未通过")
     require(fields["By"].casefold() != task["owner"].casefold() and

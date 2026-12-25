@@ -23,6 +23,10 @@ git add -- engineering/tasks/feature/42-compose-draft.json
 - owner 是实际会话的稳定称呼。仅在交接确认后更换，写明前任和接手点。归属保护防误操作，不能代替访问控制。陈旧或中断的占用先查分支、工作树、本人授权与未提交文件，不能直接删除别人的记录解锁。
 - 修改 AGENTS、CI、Git 检查及治理文档需专门的 chore、ci 或 integration 分支，start 增加 `--authorization '授权来源与边界'`。公共接口变更由集成会话先交付兼容版本。使用既有接口的功能线只写自己模块。
 
+## 核心领域交付
+
+先执行 `git work backend evolution`。修改核心领域生产实现时，给原 finish 命令逐域追加 `--boundary 'chat=保留 草稿校验仍在原入口，版本冲突测试拒绝旧写'`。等号后选保留、拆分、合并、重划、登记债务之一，给出理由和可复验反例。重复 finish 需按当前变化重新填写。子模块在所属域的一行里写明即可。以[模块演化](MODULES.md)为准。
+
 ## 交接
 
 活跃状态允许分步提交。提前暂停时在任务 JSON 写清 evidence、risks、next，保留 active，给出复现命令和未提交文件。独立接手先执行 `git log -5 --oneline`、检查当前差异、核对任务记录与最新验收意见，复跑关键样例。准备交付时运行下列命令，再暂存任务 JSON 和交付物。
