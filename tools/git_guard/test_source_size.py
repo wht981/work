@@ -57,6 +57,28 @@ class SourceSize(unittest.TestCase):
         files["core/src/lib.rs"] += '\n#[path = "boundary.rs"] mod live;'
         self.assertEqual(size.classify(files)["core/src/boundary.rs"], "实现")
 
+    def test_inline_module_paths_and_cfg_inheritance(self):
+        path = "core/src/data/body.rs"
+        root = "core/src/lib.rs"
+        alias = '#[cfg(test)] #[path = "data/body.rs"] mod test_only;'
+        for code, expected in (
+                (alias + " pub mod data { pub mod body; }", "实现"),
+                (alias + ' mod data { #[path = "body.rs"] mod alt; }', "实现"),
+                (alias + ' mod data { fn f() { if true {} } mod body; }', "实现"),
+                ("#[cfg(test)] mod data { mod body; }", "测试"),
+                ('#[path = "data/body.rs"] #[cfg(test)] mod alt;', "测试"),
+                ('#[cfg(test)] mod data { mod unrelated {} mod body; }', "测试"),
+                ('#[cfg(test)] mod helper {} pub mod data { mod body; }', "实现")):
+            with self.subTest(code=code):
+                files = {root: code, path: "// 851\n" * 851}
+                labels = size.classify(files)
+                self.assertEqual(labels[path], expected)
+                self.assertEqual(bool(size.violations({}, size.measure(files), labels)), expected == "实现")
+        files = {"core/src/outer.rs": "mod data { mod inner { mod body; } }",
+                 "core/src/lib.rs": '#[cfg(test)] #[path = "outer/data/inner/body.rs"] mod t; mod outer;',
+                 "core/src/outer/data/inner/body.rs": "pub fn x() {}"}
+        self.assertEqual(size.classify(files)["core/src/outer/data/inner/body.rs"], "实现")
+
     def test_inline_tests(self):
         src = 'fn run() {}\n#[cfg(test)]\nmod tests {\n}\nfn after() {}\n'
         self.assertEqual(size.measure({"app/main.rs": src, "ui/x.js": src}),

@@ -74,36 +74,58 @@ def budget_change(base, candidate):
         require(type(limit) is int and 800 < limit <= base.get(path, 800), f"禁止新增或扩大规模基线 {path}")
 
 
+def external_modules(file, code):
+    """Yield ordinary external mod files, resolving enclosing inline modules."""
+    if not re.search(r"\bmod\s+\w+\s*;", code):
+        return
+    directory = file.parent if file.name in ("mod.rs", "lib.rs", "main.rs") else file.with_suffix("")
+    # Top-level #[path] is relative to the source file. Inside inline modules
+    # it follows the module directory. Regular blocks inherit both unchanged.
+    stack = [(directory, file.parent, False)]
+    text = clean(code)
+    for item in ITEM.finditer(text):
+        if item[0] == "{":
+            stack.append(stack[-1])
+        elif item[0] == "}":
+            if len(stack) > 1:
+                stack.pop()
+        elif item["name"]:
+            root, path_base, test = stack[-1]
+            prefix = text[:item.start()].rstrip()
+            override = None
+            while prefix.endswith("]"):
+                attr = re.search(r"#\[([^\[\]]*)\]$", prefix)
+                if not attr:
+                    break
+                if re.fullmatch(r"\s*cfg\s*\(\s*test\s*\)\s*", attr[1]):
+                    test = True
+                elif re.fullmatch(r"\s*path\s*=\s*", attr[1]):
+                    raw = code[attr.start():attr.end()]
+                    literal = re.fullmatch(r'#\[\s*path\s*=\s*"([^"\\]+)"\s*\]', raw)
+                    if literal:
+                        override = path_base / literal[1]
+                prefix = prefix[:attr.start()].rstrip()
+            child = root / item["name"]
+            if item["body"] == "{":
+                stack.append((override or child, override or child, test))
+            elif override:
+                yield override, test
+            else:
+                yield child.with_suffix(".rs"), test
+                yield child / "mod.rs", test
+
+
 def rust_tests(files):
     """Prove test-only registration. An unconditional production edge wins."""
     rust = {p for p in files if p.endswith(".rs")}
     parents = {}
     for path in rust:
-        file = Path(path)
-        directory = file.parent if file.name in ("mod.rs", "lib.rs", "main.rs") else file.with_suffix("")
-        code = files[path]
-        if not re.search(r"\bmod\s+\w+\s*;", code):
-            continue
-        text = clean(code)
-        for item in ITEM.finditer(text):
-            if item["body"] != ";":
-                continue
-            prefix = text[:item.start()].rstrip()
-            attr = re.search(r"#\[\s*path\s*=\s*\]$", prefix)
-            if attr:
-                literal = re.fullmatch(r'#\[\s*path\s*=\s*"([^"\\]+)"\s*\]', code[attr.start():attr.end()])
-                if not literal:
-                    continue
-                targets = [file.parent / literal[1]]
-                prefix = prefix[:attr.start()].rstrip()
-            else:
-                targets = [directory / (item["name"] + ".rs"), directory / item["name"] / "mod.rs"]
-            for target in targets:
-                child = posixpath.normpath(target.as_posix())
-                if child in rust:
-                    deps = parents.setdefault(child, set())
-                    if not prefix.endswith("#[cfg(test)]"):
-                        deps.add(path)
+        for target, test in external_modules(Path(path), files[path]):
+            child = posixpath.normpath(target.as_posix())
+            if child in rust:
+                deps = parents.setdefault(child, set())
+                if not test:
+                    deps.add(path)
     # Cargo integration tests are standalone targets unless a library imports them.
     tests = {p for p in rust if "/tests/" in p and "/src/" not in p and p not in parents}
     while True:
