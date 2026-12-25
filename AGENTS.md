@@ -6,6 +6,8 @@
 
 Kimi Code 聊天先读 [Kimi 入口](engineering/KIMI.md)，沿用本聊天的 WORK_KIMI_ID。API 实现按[分工与依赖](engineering/API-IMPLEMENTATION.md)领取，设计工单不重复领取。
 
+创建或复用开发聊天先按[会话命名](engineering/STAGES.md#开发会话命名)运行 `git work issues title 工单号 --live`，独立审查加 `--review`。创建后按 ID 回读，用 `--check` 核对。返工沿用原聊天。汇总时用 `--audit` 查偏差。宿主无权限只报告。
+
 ## 先定位
 
 运行 `git status --short --branch`、`git worktree list`、`git rev-parse HEAD`。只读咨询和独立审查不改工作树，审查按 [REVIEW](engineering/REVIEW.md) 绑定实际提交。产品语义见 [共同用语](design/CONTEXT.md)。
