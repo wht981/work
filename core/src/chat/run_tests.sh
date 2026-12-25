@@ -1,39 +1,21 @@
 #!/bin/sh
-# core/src/chat 独立可复跑测试入口（#66）。
-# CI 不加载未注册模块：本脚本临时把 `pub mod chat;` 挂入 core/src/lib.rs，
-# 运行 records crate 的真实编译与测试，无论成败都用 trap 逐字节恢复
-# lib.rs。若 lib.rs 已有非预期改动则报错退出，绝不覆盖。
+# 模块独立测试入口。模块已正式注册在 core/src/lib.rs 时直接运行真实测试，
+# 不临时改写 lib.rs；未注册的旧分支/隔离副本才在临时副本挂载测试。
 set -eu
-cd "$(dirname "$0")/../../.."
-LIB=core/src/lib.rs
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+LIB="$ROOT/core/src/lib.rs"
 MARKER='pub mod chat;'
 
-if ! git diff --exit-code -- "$LIB" >/dev/null 2>&1; then
-  echo "run_tests.sh: $LIB 已有未暂存改动，拒绝覆盖" >&2
-  exit 1
-fi
-if ! git diff --cached --exit-code -- "$LIB" >/dev/null 2>&1; then
-  echo "run_tests.sh: $LIB 已有暂存改动，拒绝覆盖" >&2
-  exit 1
+if grep -qF "$MARKER" "$LIB"; then
+    cd "$ROOT"
+    exec sh app/cargo.sh test --locked --offline -p records "$@"
 fi
 
-BACKUP="$(mktemp "${TMPDIR:-/tmp}/work-chat-lib.XXXXXX")"
-cp "$LIB" "$BACKUP"
-restore() {
-  cp "$BACKUP" "$LIB"
-  rm -f "$BACKUP"
-}
-trap restore EXIT INT TERM
-
-printf '\n%s\n' "$MARKER" >> "$LIB"
-set +e
-sh app/cargo.sh test --locked --offline -p records
-CODE=$?
-set -e
-restore
-trap - EXIT INT TERM
-if ! git diff --exit-code -- "$LIB" >/dev/null 2>&1; then
-  echo "run_tests.sh: $LIB 恢复后仍有差异" >&2
-  exit 1
-fi
-exit $CODE
+TMP_S=$(mktemp -d "${TMPDIR:-/tmp}/work-chat-tests.XXXXXX")
+trap 'rm -rf "$TMP_S"' EXIT INT TERM
+mkdir -p "$TMP_S/src"
+git -C "$ROOT" ls-files -z -c -o --exclude-standard | tar -C "$ROOT" --null -T - -cf - | tar -C "$TMP_S/src" -xf -
+printf '\n%s\n' "$MARKER" >> "$TMP_S/src/core/src/lib.rs"
+cd "$TMP_S/src"
+exec sh app/cargo.sh test --locked --offline -p records "$@"

@@ -150,3 +150,11 @@ sh core/src/delivery/run_tests.sh
 - 分页快照采用“页间有写入即失效、从头重读”的一致读策略（README:78），未实现跨页固定快照隔离；
   `includeHistory` 随交付页展开完整历史，不单独分页（开关已绑定游标）。
 - 跨进程并发写只依赖 SQLite 单写事务，未做多进程压力复验。
+
+## #74 集成后边界对齐（2026-12-25 补充，明确上文边界）
+
+- 模块已在 `core/src/lib.rs` 注册，11 张 `dapi_*` 表已并入 `core/migrations/004.sql`，`init` 保持幂等兼容。
+- `DeliveryApi` 新增 `pub(crate)` 只读 helper（`evidence_delivery`/`evidence_points_for_criterion`/`evidence_decision_by_id`），接收当前 `&Connection`、只执行 `SELECT`、**不新开事务**，供 `project::DeliveryEvidencePort` 在 project 写事务内调用（避免 `read_deliveries` 的 `unchecked_transaction` 嵌套失败）。`check_acceptance` 核对未替代、`version`、`task_ids`、标准全覆盖与当前有效决定；`adopt`（`adopted` 仍开放）不算验收，`action='accept'` 且点状态为 `accepted` 才算 `accepted=true`。
+- **被替代交付（`supersededId` 指向它）上的写动作统一 fail-closed**：`RecordDecision`、`LinkEvidence`（新 `requestId`）和 `RegroupDecisionPoints` 一律按 `Closed` 拒绝并映射为线上 `invalid`、零写入、不制造第二结论；被替代前已提交的同 `requestId` 同内容重放因去重在状态检查之前，仍返回首次结果。`MarkReportUnavailable` 是报告来源级事实操作（`missing`/`withdrawn` 来源撤回真实发生时应记录，保留历史决定），允许 `missing ↔ withdrawn` 切换、同态重复为幂等无修订推进；它会推进仍引用该报告交付的修订并保留历史决定，被替代交付的历史决定不改写。
+- `Closed` 统一归 `invalid`（已在 #63 映射外按本文第 106 行语义归并，`events.paused` 与本域无关）。同内容新 `requestId` 的幂等判断包含 `supersedesId`；若内容曾是被纠正替代的旧依据，`LinkEvidence` 按 `CorrectionRequired`/`WrongEvidence` 拒绝（其中 `WrongEvidence` 代码函数映射 canonical `revision_mismatch`，`CorrectionRequired` 与 `Closed` 映射 `invalid`，`Clarify` 由代码函数 `clarify` 固定映射 canonical `target_mismatch`）。
+- `PointView.superseded` 仍为本地视图字段（非公共 `DecisionPoint` 字段）；分页游标 `dc1...` 为 FNV 自校验非认证 MAC，页间本域写入会使游标失效需从头重读（限制不变）。

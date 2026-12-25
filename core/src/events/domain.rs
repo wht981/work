@@ -207,7 +207,7 @@ pub trait ViewAccessPort {
     fn grant(&self, reader: &Reader, now: i64, query: Option<&ViewQuery>) -> AccessGrant;
 
     fn row_permitted(&self, _reader: &Reader, _archive: &str, _row: &RowFact) -> bool {
-        true
+        false
     }
 }
 
@@ -220,6 +220,10 @@ pub struct AllowAllAccess {
 impl ViewAccessPort for AllowAllAccess {
     fn grant(&self, _reader: &Reader, _now: i64, _query: Option<&ViewQuery>) -> AccessGrant {
         AccessGrant::allowed(self.revision, self.expires_at)
+    }
+
+    fn row_permitted(&self, _reader: &Reader, _archive: &str, _row: &RowFact) -> bool {
+        true
     }
 }
 
@@ -249,6 +253,12 @@ pub struct RowFact {
     pub modes: Vec<String>,
     #[serde(default)]
     pub due_day: Option<String>,
+    /// 可选锚点绑定；存在时 `view_visible` 强制与 `ViewQuery.anchor_id` 相等。
+    #[serde(default)]
+    pub anchor_id: Option<String>,
+    /// 可选范围绑定；存在时 `view_visible` 强制与 `ViewQuery.scope_id` 相等。
+    #[serde(default)]
+    pub scope_id: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -291,6 +301,8 @@ impl RowFact {
             audience: default_audience(),
             modes: vec![],
             due_day: None,
+            anchor_id: None,
+            scope_id: None,
         }
     }
 
@@ -548,12 +560,18 @@ pub(crate) fn normalize_event(event: &IncomingEvent) -> DResult<NormalizedEnvelo
     if !store::non_empty(id_value) {
         return Err(Failure::Unsupported("事件身份为空".to_string()));
     }
-    let revision = event
-        .payload
-        .get("revision")
-        .and_then(Value::as_i64)
-        .filter(|r| *r >= 0)
-        .ok_or_else(|| Failure::Unsupported("事件缺少合法 revision".to_string()))?;
+    let revision = if event.kind == "CheckpointSaved" {
+        // CheckpointSaved 契约字段为 draftRevision，不往契约外塞 revision。
+        event
+            .payload
+            .get("draftRevision")
+            .or_else(|| event.payload.get("revision"))
+    } else {
+        event.payload.get("revision")
+    }
+    .and_then(Value::as_i64)
+    .filter(|r| *r >= 0)
+    .ok_or_else(|| Failure::Unsupported("事件缺少合法 revision/draftRevision".to_string()))?;
     let timestamp = match timestamp_field {
         None => None,
         Some(field) => match event.payload.get(field) {
@@ -1049,6 +1067,8 @@ fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact) -> DResult<RowFact> {
         audience: default_audience(),
         modes: vec!["links".to_string()],
         due_day: None,
+        anchor_id: None,
+        scope_id: None,
     })
 }
 
@@ -1071,6 +1091,8 @@ fn link_absent_row(req: &LinkReadRequest, revision: i64, updated_at: Option<Stri
         audience: default_audience(),
         modes: vec!["links".to_string()],
         due_day: None,
+        anchor_id: None,
+        scope_id: None,
     }
 }
 
@@ -1364,7 +1386,7 @@ impl<'c> EventsDomain<'c> {
         Ok(generation)
     }
 
-    fn view_visible(
+    pub(crate) fn view_visible(
         &self,
         reader: &Reader,
         archive: &str,
@@ -1375,6 +1397,17 @@ impl<'c> EventsDomain<'c> {
             return false;
         }
         if !row.audience.iter().any(|entry| entry == &query.entry) {
+            return false;
+        }
+        if row
+            .anchor_id
+            .as_deref()
+            .is_some_and(|a| a != query.anchor_id.as_str())
+            || row
+                .scope_id
+                .as_deref()
+                .is_some_and(|s| s != query.scope_id.as_str())
+        {
             return false;
         }
         // 权限过滤先于搜索/匹配/计数，隐藏对象不泄露存在性。
@@ -1761,8 +1794,8 @@ impl<'c> EventsDomain<'c> {
                 n.account.clone(),
                 n.event_id.clone(),
             );
-            // 获准快照重读（先于任何写入）。同一事件身份的内容校验还包含
-            // 来源重读快照：同号载荷但来源修订/事实不同也属不可变内容差异。
+            // 获准快照重读（先于任何写入）。去重指纹只取事件自身不可变载荷
+            // 与声明修订：来源快照随后前进不改变已发生事件的不可变内容。
             let facts: Vec<RowFact> = if n.kind == "TaskLinkChanged" {
                 // 事件缺 linked/mark 绝不推断解绑；只用于定位与版本核对。
                 let task_id = require_str(&n.payload, "taskId")?;
@@ -1838,10 +1871,7 @@ impl<'c> EventsDomain<'c> {
                 }
             };
 
-            let snapshot_content = serde_json::to_string(&facts)
-                .map_err(|e| Failure::Unavailable(format!("快照内容序列化失败：{e}")))?;
-            let immutable_fingerprint =
-                content_fingerprint(&format!("{}\n{}", n.content, snapshot_content));
+            let immutable_fingerprint = content_fingerprint(&n.content);
 
             if !seen_cache.contains_key(&seen_key) {
                 let existing: Option<String> = db

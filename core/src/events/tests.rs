@@ -987,7 +987,8 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
     rig.snap
         .set_link("T", "Chat", "b", PairRead::Present(right_new.clone()));
     rig.ingest(vec![IncomingEvent::new(ARCHIVE, "project", "local", "TaskLinkChanged", json!({"eventId": "b2", "revision": 2, "taskId": "T", "targetKind": "Chat", "targetId": "b", "changeId": "move", "at": "2026-12-25T00:00:02Z"}))]).unwrap();
-    // 再次提交两端：b 同号不同内容冲突，整批回滚 a 端。
+    // 再次提交两端：原事件重放不受来源快照变化影响（指纹只含事件不可变内容）；
+    // a2 正常应用、b2 判定 Replayed，不误隔离。
     let left_new = LinkFact {
         task_id: "T".into(),
         target_kind: "Chat".into(),
@@ -1027,22 +1028,34 @@ fn link_batch_conflict_rolls_back_other_end_and_keeps_quarantine() {
         "TaskLinkChanged",
         json!({"eventId": "b2", "revision": 2, "taskId": "T", "targetKind": "Chat", "targetId": "b", "changeId": "move", "at": "2026-12-25T00:00:02Z"}),
     );
-    assert_failure(rig.ingest(vec![a2, b2]), "conflict");
+    let out = rig.ingest(vec![a2, b2.clone()]).unwrap();
+    assert!(matches!(out[0], IngestOutcome::Applied { .. }));
+    assert_eq!(out[1], IngestOutcome::Replayed);
     let q = query("links", "links", 10);
     let rows = rig.query(&q, None).unwrap().rows;
     assert_eq!(
         rows.iter().find(|r| r.id.contains("|a")).unwrap().summary,
-        "assigned"
+        "related"
     );
     assert_eq!(
         rows.iter().find(|r| r.id.contains("|b")).unwrap().summary,
         "assigned"
     );
-    assert!(rig
+    assert!(!rig
         .quarantine_entries()
         .unwrap()
         .iter()
         .any(|q| q.reason == "same-event-different-content"));
+    // 同 eventId 异载荷仍判 same-event-different-content 隔离。
+    let mut forged = b2.clone();
+    forged.payload["changeId"] = json!("forged-change");
+    let out = rig.ingest(vec![forged]).unwrap();
+    assert_eq!(
+        out,
+        vec![IngestOutcome::Quarantined {
+            reason: "same-event-different-content".into()
+        }]
+    );
 }
 
 #[test]
@@ -3296,4 +3309,25 @@ fn f2_queryview_and_rebuild_use_precheck_and_close_only_matching_principal_subs(
         rig2.subscription_state(&so2.id).unwrap().as_deref(),
         Some("live")
     );
+}
+
+#[test]
+fn view_visible_enforces_row_anchor_and_scope_bindings() {
+    let rig = Rig::new();
+    let mut domain = EventsDomain::new(&rig.db, &rig.access, &rig.snap);
+    domain.set_now(100);
+    let reader = Reader::new(ARCHIVE, "u", "local", "s", "p");
+    let mut row = RowFact::new("rA", "Task", "tA", 1, "2026-12-25T00:00:00Z", "A");
+    row.anchor_id = Some("anchor-pA".into());
+    row.scope_id = Some("scope-A".into());
+    let mut q = query("qA", "progress", 10);
+    q.anchor_id = "anchor-pA".into();
+    q.scope_id = "scope-A".into();
+    assert!(domain.view_visible(&reader, ARCHIVE, &q, &row));
+    let mut q_cross_anchor = q.clone();
+    q_cross_anchor.anchor_id = "anchor-ONLY-pB".into();
+    assert!(!domain.view_visible(&reader, ARCHIVE, &q_cross_anchor, &row));
+    let mut q_cross_scope = q.clone();
+    q_cross_scope.scope_id = "scope-OTHER".into();
+    assert!(!domain.view_visible(&reader, ARCHIVE, &q_cross_scope, &row));
 }

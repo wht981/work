@@ -137,3 +137,9 @@ sh core/src/materials/run_tests.sh
 - `observe_source_state`/`observe_material_version` 是可信观测入口而非 contract 动作，
   没有 `requestId` 幂等台账（状态同态/同序号同内容重复已幂等；跨进程去重由调用方或
   #74 统一接入）。
+
+## #74 集成后状态（2026-12-25 补充）
+
+- `files_*` 表现有 **17** 张（新增多来源关联表 `files_repository_sources(repo_id, source_id)`），全部并入 `core/migrations/004.sql`，模块已根注册。`ensure_repository` 在既有同主仓库上追加来源关联且保留主 `source_id`（首个来源）不变；跨主体共用仓库仍被 `require_repository_owner` 拒绝。
+- 权限接线：`compose::MaterialsAccessAdapter` 实现 `AccessPort`（校验 `AccessRequest.actor == 会话 actor_id`、会话当前有效权限，并核对可匹配的 `dispatch_grant` 真实修订/撤回/过期状态），`MaterialsScopeAdapter` 实现 `ScopeAccessPort`（按宿主提供的已核实 `ScopeGrantFact` 核对 `scope/host/root/directory`）。默认 `MaterialsDomain::new`/`with_actor` 仍为 `DenyAllAccess`/`DenyAllScope` fail-closed。
+- 非阻塞项：`observe_source_state` 同状态重复调用不推进修订、不发新 `SourceChanged` 事件；`observe_material_version` 同序号同内容返回 `Duplicate`（契约无 `requestId` 的限制仍以内部状态/序号幂等缓解）；来源转 `unavailable` 与 `RevokeSource` 都会同时清空该来源和 `source_id=''` 历史行的 `files_lookups` 缓存结果；新增 `events_authorized()` 先经 `AccessPort` 的 `read` 授权再读事件，`events()` 仅为受信内部缝供已鉴权核心管线使用。

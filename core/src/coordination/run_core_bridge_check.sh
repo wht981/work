@@ -1,7 +1,8 @@
 #!/bin/sh
-# #71 真实 #70 Core 纯 safe Rust 桥接验证：在 /tmp 隔离副本同时挂载
-# `pub mod coordination;` 与 `pub mod dispatch;`，追加 core_bridge_tests.rs，
-# 前台执行真实 cargo test。绝不修改作者工作树 lib.rs；退出码取真实 cargo 退出码。
+# #71 真实 #70 Core 纯 safe Rust 桥接验证：正式注册后直接在当前工作树运行
+# cargo test（桥接用例已作为 coordination::tests::core_bridge_tests 编译），
+# 并在 /tmp 隔离副本执行外部 crate 三段式公开签名正向/反向编译检查。
+# 未注册的旧分支在临时副本挂载模块后执行同一检查，绝不改写作者工作树。
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -15,12 +16,12 @@ mkdir -p "$TMP/src"
 git -C "$ROOT" ls-files -z -c -o --exclude-standard | tar -C "$ROOT" --null -T - -cf - | tar -C "$TMP/src" -xf -
 
 LIB="$TMP/src/core/src/lib.rs"
-if grep -q 'pub mod coordination;' "$LIB" || grep -q 'pub mod dispatch;' "$LIB"; then
-    echo "run_core_bridge_check.sh: 原 lib.rs 已含目标模块，退出。" >&2
-    exit 1
+if ! grep -q 'pub mod coordination;' "$LIB"; then
+    printf '\npub mod coordination;\n' >> "$LIB"
 fi
-printf '\npub mod coordination;\npub mod dispatch;\n' >> "$LIB"
-cat "$ROOT/core/src/coordination/core_bridge_tests.rs" >> "$TMP/src/core/src/coordination/tests.rs"
+if ! grep -q 'pub mod dispatch;' "$LIB"; then
+    printf '\npub mod dispatch;\n' >> "$LIB"
+fi
 
 cd "$TMP/src"
 set +e
@@ -33,19 +34,18 @@ if grep -E '^warning: (unused|field|variable|struct|method|function|constant|typ
     echo "run_core_bridge_check.sh: 存在编译 warning。" >&2
     exit 1
 fi
-
-grep -E '^error' "$TMP/test.log" && exit 1
-
-RAN=$(grep -c '^test coordination::tests::real_core_safe_bridge_' "$TMP/test.log" || true)
-echo "真实 Core safe Rust 桥接测试函数数: $RAN"
 if [ "$CODE" -ne 0 ]; then
     exit "$CODE"
 fi
-if [ "$RAN" -lt 6 ]; then
-    echo "真实 Core 桥接测试数不足 6（实际 $RAN）。" >&2
+if ! grep -q 'test result: ok' "$TMP/test.log" || grep -q 'test result: FAILED' "$TMP/test.log"; then
     exit 1
 fi
-if ! grep -q 'test result: ok' "$TMP/test.log" || grep -q 'test result: FAILED' "$TMP/test.log"; then
+
+RAN=$(grep -c 'real_core_safe_bridge_' "$TMP/test.log" || true)
+RAN_OK=$(grep '^test .*real_core_safe_bridge_.* ok$' "$TMP/test.log" | wc -l | tr -d ' ')
+echo "真实 Core safe Rust 桥接测试通过函数数: $RAN_OK (匹配行 $RAN)"
+if [ "$RAN_OK" -lt 6 ]; then
+    echo "真实 Core 桥接测试数不足 6（实际 $RAN_OK）。" >&2
     exit 1
 fi
 echo "safe-rust real-Core bridge check PASSED"

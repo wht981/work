@@ -190,3 +190,11 @@ sh core/src/dispatch/run_tests.sh
 - 契约缺口（action/decision/kind 枚举、ReturnToolResult 无 scopeId、
   ExecutionScope 无 source/generation、真实目标版本来源）留待 #74 与设计
   补齐，本模块未改 `contracts/` 或 `design/`。
+
+## #74 集成后接线与补强（2026-12-25 补充）
+
+- 模块以 `pub mod dispatch;` 正式根注册（原 #13 `mod execution;` 保持私有路径与 `Outcome` 导出不变）；17 张 `dispatch_*` 表（15 张原有 + 共享额度池 `dispatch_budget_pool`/`dispatch_scope_pool`）已并入 `core/migrations/004.sql`（含 `dispatch_receipt` 第 12 列 `native_run_id` 与原列序）。
+- **单一许可与跨账本写权**：`execution_submit_run` 仍是唯一执行提交权威入口，内部单事务核销 `dispatch_grant`、写 `dispatch_run`/`dispatch_request`；新增 `pub fn execution_spend_grant_in_tx(&self, tx: &Transaction, grant_id, expected_revision, run_id)` 供调用方事务内原子核销（不开第二连接），模块自身提交路径也复用它。`SubmitRun` 写权判定除原有 `writer_by_route`/`writer_by_action` 外，接入 `crate::ledger` 联合检查 #13 `attempts` 与 `chat_attempts` 活写权（chat 内部桥显式排除其自身已提交的那一行 `chat_attempts`）；#13 `Core::dispatch` 与 chat `send_message` 同样调用该联合检查，三账本不再各自为政。`execution` 旧 #13 入口保留兼容但不再能与其他账本双发同一写者。
+- **统一读权**：`execution_register_read_grant`/`execution_revoke_read_grant`（及新增按主体全撤 `execution_revoke_read_grants_for_subject`）同事务镜像维护 `dispatch_read_grant` 和 `harness_read_grant`；`ReconcileRun`/`ReconcileToolReturn` 用 `store::read_grant_effective`（有效未撤回未过期行优先，无有效行再回退最新行区分 withdrawn/expired）。
+- **安全与非阻塞修复**：`execution_link_run_origin` 补 `retry_of` 同来源/账户/档案校验、已冻结不同 `retry_of` 禁改（同值幂等、`None` 保留原值）与父链/重试链防环；新增 `RunContext` 与 `execution_bind_run_context` 让 `chatId/messageId/sessionId/harnessId/botId/deliveryIds` 从 NULL 一次性绑定（不可二次改绑，不改 Run `state`/`revision`）；`ExecutionPort` 租约在闭包后统一释放，authority check 返回 `Err` 时租约也必释放一次；`manager=true` 在 `decide_grant`/`submit_run` 入口显式拒绝；`execution_set_target_version` 同步更新存在的旧 `tasks.current_version`，`target_version` 回退查询前判断 `tasks` 表是否存在；共享预算池 `execution_set_budget_pool`/`execution_bind_scope_pool` 支持兄弟 scope 共用额度并在同一事务原子扣减（ZeroSend 不退还次数）。
+- 内部事务与 receiver 改为共享 `&Connection`/`&self`（事务用 safe `Transaction::new_unchecked`），使适配器可在不借用 `&mut Core` 的情况下以安全 Rust 调用。`RunContext` 绑定与 `RequestExecutionApproval` 去重顺序提示：部分动作前置状态检查早于去重，超时重试应先重读状态（见 `compose/README.md`）。

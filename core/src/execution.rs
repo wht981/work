@@ -111,10 +111,9 @@ impl<P: Pool, W: handoff::Connection> crate::Core<P, W> {
             return Ok(Outcome::Stale);
         }
         let writer = serde_json::to_string(&(&r.source, &r.account, &r.profile, &r.thread))?;
-        if tx
-            .prepare("SELECT 1 FROM attempts WHERE writer=? AND state IN ('unknown','accepted')")?
-            .exists([&writer])?
-        {
+        if crate::ledger::cross_writer_busy(
+            &tx, &r.source, &r.account, &r.profile, &r.thread, None,
+        )? {
             return Ok(Outcome::Busy);
         }
         ensure!(

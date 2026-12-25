@@ -3,6 +3,7 @@
 // Pure safe Rust: bridge holds `&mut crate::Core` only inside short inner blocks
 // between `precheck` borrows of `core.db` and `commit` borrows of `core.db`.
 
+use super::*;
 use crate::dispatch::{
     AcquireRequest, AnswerAck, ApprovalAnswerRequest, DispatchCaller, ExecutionPort, Lease,
     ReceiptObservation, ReconcilePort, ReconcileRequest, ReturnAck, ReturnProof,

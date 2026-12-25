@@ -652,11 +652,27 @@ pub fn grant_latest(
 ) -> Result<Option<GrantRow>> {
     Ok(db
         .query_row(
-            &format!("SELECT {GRANT_COLS} FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? ORDER BY expires_at_ms DESC LIMIT 1"),
+            &format!("SELECT {GRANT_COLS} FROM harness_read_grant WHERE source_id=? AND account_id=? AND profile_id=? ORDER BY expires_at_ms DESC, rowid DESC LIMIT 1"),
             params![source, account, profile],
             grant_row,
         )
         .optional()?)
+}
+
+/// Effective grant for external checks: a live unrevoked/unexpired grant wins
+/// over any revoked or expired row; only when no live grant exists do we fall
+/// back to the latest grant to distinguish withdrawn from expired.
+pub fn grant_effective(
+    db: &Connection,
+    source: &str,
+    account: &str,
+    profile: &str,
+    now_ms: i64,
+) -> Result<Option<GrantRow>> {
+    if let Some(live) = grant_for(db, source, account, profile, now_ms)? {
+        return Ok(Some(live));
+    }
+    grant_latest(db, source, account, profile)
 }
 
 /// The earliest expiry among live grants for one key: the conservative
@@ -692,6 +708,21 @@ pub fn grant_insert(db: &Connection, row: &GrantRow) -> Result<()> {
             row.revision
         ],
     )?;
+    if crate::ledger::table_exists(db, "dispatch_read_grant") {
+        db.execute(
+            "INSERT INTO dispatch_read_grant VALUES(?,?,?,?,?,?,?,?)",
+            params![
+                row.id,
+                row.source_id,
+                row.account_id,
+                row.profile_id,
+                row.expires_at,
+                row.expires_at_ms,
+                row.revoked,
+                row.revision
+            ],
+        )?;
+    }
     Ok(())
 }
 
@@ -700,7 +731,32 @@ pub fn grant_revoke(db: &Connection, id: &str) -> Result<()> {
         "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE id=?",
         [id],
     )?;
+    if crate::ledger::table_exists(db, "dispatch_read_grant") {
+        db.execute(
+            "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE id=?",
+            [id],
+        )?;
+    }
     Ok(())
+}
+
+pub fn grant_revoke_subject(
+    db: &Connection,
+    source: &str,
+    account: &str,
+    profile: &str,
+) -> Result<usize> {
+    let changed = db.execute(
+        "UPDATE harness_read_grant SET revoked=1, revision=revision+1 WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0",
+        params![source, account, profile],
+    )?;
+    if crate::ledger::table_exists(db, "dispatch_read_grant") {
+        db.execute(
+            "UPDATE dispatch_read_grant SET revoked=1, revision=revision+1 WHERE source_id=? AND account_id=? AND profile_id=? AND revoked=0",
+            params![source, account, profile],
+        )?;
+    }
+    Ok(changed)
 }
 
 #[derive(Clone, Debug, PartialEq)]

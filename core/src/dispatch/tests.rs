@@ -3113,7 +3113,7 @@ fn persistence_reopen_keeps_dedup_receipts_and_events() {
             .unwrap();
     }
     {
-        let mut core = Core::open(&path).unwrap();
+        let core = Core::open(&path).unwrap();
         let c = caller();
         // Replayed submit after reopen: zero external calls.
         let mut port = MockExec::ready();

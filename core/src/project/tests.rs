@@ -47,6 +47,7 @@ impl TargetCatalogPort for MockCatalog {
     }
 }
 
+#[allow(dead_code)]
 enum PortFail {
     Unsupported,
     Unavailable,
@@ -316,14 +317,14 @@ impl Rig {
         for table in [
             "project_meta",
             "project_requests",
-            "projects",
+            "project_projects",
             "project_links",
-            "goals",
-            "tasks",
-            "task_goals",
-            "task_dependencies",
-            "task_links",
-            "task_link_history",
+            "project_goals",
+            "project_tasks",
+            "project_task_goals",
+            "project_task_dependencies",
+            "project_task_links",
+            "project_task_link_history",
             "project_events",
             "project_previews",
         ] {
@@ -373,9 +374,9 @@ fn init_idempotent() {
     let count: i64 = db
         .query_row(
             "SELECT count(*) FROM sqlite_master WHERE name IN (
-                'project_meta','project_requests','projects','project_links',
-                'goals','tasks','task_goals','task_dependencies','task_links',
-                'task_link_history','project_events','project_previews')",
+                'project_meta','project_requests','project_projects','project_links',
+                'project_goals','project_tasks','project_task_goals','project_task_dependencies','project_task_links',
+                'project_task_link_history','project_events','project_previews')",
             [],
             |r| r.get(0),
         )
@@ -1949,7 +1950,7 @@ fn task_link_unknown_mark_unsupported() {
         .unwrap();
     rig.db
         .execute(
-            "UPDATE task_links SET mark = 'future' WHERE task_id = ?1",
+            "UPDATE project_task_links SET mark = 'future' WHERE task_id = ?1",
             [&task.id],
         )
         .unwrap();

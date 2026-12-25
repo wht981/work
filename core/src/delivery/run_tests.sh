@@ -1,29 +1,21 @@
 #!/bin/sh
-# 独立复跑 core/src/delivery/ 的单元测试：临时把 `pub mod delivery;` 挂到
-# core/src/lib.rs，编译运行 records crate 的本模块测试，退出前逐字节恢复
-# lib.rs。集成方（#74）负责正式根注册；本脚本不改动任何其他文件。
+# 模块独立测试入口。模块已正式注册在 core/src/lib.rs 时直接运行真实测试，
+# 不临时改写 lib.rs；未注册的旧分支/隔离副本才在临时副本挂载测试。
 set -eu
-cd "$(git rev-parse --show-toplevel)"
-LIB=core/src/lib.rs
-if ! git diff --exit-code -- "$LIB" >/dev/null; then
-  echo "run_tests.sh: $LIB 不干净，拒绝运行" >&2
-  exit 1
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+LIB="$ROOT/core/src/lib.rs"
+MARKER='pub mod delivery;'
+
+if grep -qF "$MARKER" "$LIB"; then
+    cd "$ROOT"
+    exec sh app/cargo.sh test --locked --offline -p records "$@"
 fi
-BACKUP=$(mktemp)
-cp "$LIB" "$BACKUP"
-restore() {
-  cp "$BACKUP" "$LIB"
-  rm -f "$BACKUP"
-}
-trap restore EXIT
-trap 'restore; exit 130' INT
-trap 'restore; exit 143' TERM
-printf '\npub mod delivery;\n' >> "$LIB"
-set +e
-sh app/cargo.sh test --locked --offline -p records
-CODE=$?
-set -e
-restore
-trap - EXIT INT TERM
-git diff --exit-code -- "$LIB"
-exit "$CODE"
+
+TMP_S=$(mktemp -d "${TMPDIR:-/tmp}/work-delivery-tests.XXXXXX")
+trap 'rm -rf "$TMP_S"' EXIT INT TERM
+mkdir -p "$TMP_S/src"
+git -C "$ROOT" ls-files -z -c -o --exclude-standard | tar -C "$ROOT" --null -T - -cf - | tar -C "$TMP_S/src" -xf -
+printf '\n%s\n' "$MARKER" >> "$TMP_S/src/core/src/lib.rs"
+cd "$TMP_S/src"
+exec sh app/cargo.sh test --locked --offline -p records "$@"

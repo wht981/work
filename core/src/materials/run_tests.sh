@@ -1,25 +1,21 @@
 #!/bin/sh
-# 子目录独立可复跑测试入口：临时在 core/src/lib.rs 注册模块，跑完必恢复。
+# 模块独立测试入口。模块已正式注册在 core/src/lib.rs 时直接运行真实测试，
+# 不临时改写 lib.rs；未注册的旧分支/隔离副本才在临时副本挂载测试。
 set -eu
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-ROOT=$(CDPATH= cd -- "$DIR/../../.." && pwd)
-LIB="$ROOT/core/src/lib.rs"
 
-if ! git -C "$ROOT" diff --quiet HEAD -- core/src/lib.rs; then
-  echo "core/src/lib.rs 与 HEAD 不一致，拒绝覆盖" >&2
-  exit 2
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+LIB="$ROOT/core/src/lib.rs"
+MARKER='pub mod materials;'
+
+if grep -qF "$MARKER" "$LIB"; then
+    cd "$ROOT"
+    exec sh app/cargo.sh test --locked --offline -p records "$@"
 fi
 
-BACKUP=$(mktemp)
-cp "$LIB" "$BACKUP"
-restore() {
-  cp "$BACKUP" "$LIB"
-  rm -f "$BACKUP"
-}
-trap restore EXIT INT TERM
-
-printf '\npub mod materials;\n' >> "$LIB"
-cd "$ROOT"
-STATUS=0
-sh app/cargo.sh test --locked --offline -p records "$@" || STATUS=$?
-exit "$STATUS"
+TMP_S=$(mktemp -d "${TMPDIR:-/tmp}/work-materials-tests.XXXXXX")
+trap 'rm -rf "$TMP_S"' EXIT INT TERM
+mkdir -p "$TMP_S/src"
+git -C "$ROOT" ls-files -z -c -o --exclude-standard | tar -C "$ROOT" --null -T - -cf - | tar -C "$TMP_S/src" -xf -
+printf '\n%s\n' "$MARKER" >> "$TMP_S/src/core/src/lib.rs"
+cd "$TMP_S/src"
+exec sh app/cargo.sh test --locked --offline -p records "$@"

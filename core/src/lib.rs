@@ -1,7 +1,17 @@
 //! The embedded core owns all persistence. A desktop without execution ports
 //! can only read and edit the local handoff.
+pub mod chat;
+pub mod compose;
+pub mod coordination;
+pub mod delivery;
+pub mod dispatch;
+pub mod events;
 mod execution;
+pub mod harness;
 mod judgment;
+pub(crate) mod ledger;
+pub mod materials;
+pub mod project;
 mod reports;
 mod storage;
 use anyhow::Result;

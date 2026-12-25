@@ -169,3 +169,11 @@ sh core/src/events/run_tests.sh
   与保留期。
 - **未测边界**：多进程并发、真实跨域数据库接线、真实时间时钟与时区库、
   跨事务背压、真实外部来源/UI；本模块测试使用合成端口与内存 SQLite。
+
+## #74 集成后状态（2026-12-25 补充，覆盖第 145 节给 #74 的待办）
+
+- 15 张 `events_*` 表已并入 `core/migrations/004.sql`（连同 1 个显式索引），模块正式根注册；窄端口在 `crate::compose` 接到各权威域只读重读（含 `read_link_pair` 精确三元组重读与 4 个 coordination 事件 `source="coordination"`、`kind` 取事件名而非 `payload.kind`）。
+- **去重指纹**：`immutable_fingerprint` 只含事件自身不可变归一化内容（`kind`/`eventId`/声明版本/时间戳/载荷），不再混入重读到的当前来源快照；来源前进后重放原事件返回 `Replayed`，同 `eventId` 异载荷仍 `same-event-different-content` 隔离。隔离指纹仍是非密码学 32-hex 哈希，不存载荷正文。
+- **`CheckpointSaved`**：`normalize_event` 对该类型使用契约字段 `draftRevision` 归一化版本，原契约 JSON（无 `revision`）可直接 `Applied`，不塞契约外字段。
+- **行级权限与范围裁剪**：`ViewAccessPort::row_permitted` 默认改为 `false`（`AllowAllAccess` 显式覆写为 `true`）；`RowFact` 新增可选 `anchor_id`/`scope_id`（`#[serde(default)]`），`view_visible` 在字段存在时强制与 `ViewQuery.anchorId`/`scopeId` 相等，`query_view`/重建快照均经过 `row_permitted` 与 `view_visible` 双重过滤。撤读许可会使 `ViewAccessPort` 适配器返回 `allowed=false` 并由 #73 `precheck_*` 关闭匹配订阅；重新授权新许可也不会复活旧 `closed` 订阅；撤销 Participation 会拒绝该 `anchorId` 查询并关闭其订阅/过滤行。
+- **候选映射（第 145 节待办已收口）**：`paused` 已登记进 #63 `nonErrorCandidates`（`kind: "lifecycle"`）。`clarify` 未设独立 `Failure` 变体（歧义由上游 `invalid`/`target_mismatch` 表达，不属 nonError）；`ForeignArchive` 映射 canonical `invalid`、`TargetMissing` 映射 `target_missing`，均有测试核对。`F9 read/read` 分类维持 ADR 0009 `documented` 解释；`today` 的 `due_day` 预计算与本地日界职责不变。
