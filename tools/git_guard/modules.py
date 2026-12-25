@@ -1,6 +1,5 @@
 """Read-only Rust navigation and architecture checks. Never load code from an inspected tree."""
 import json
-from itertools import chain as concat
 from pathlib import Path
 import re
 import sys
@@ -10,7 +9,7 @@ from guard import require
 TOOLS = "tools/git_guard/"
 MAP = TOOLS + "module_map.json"
 BUDGET = TOOLS + "module_budget.json"
-PRIVATE = {"domain", "store", "storage", "time", "port", "actions", "send", "tests"}
+
 
 
 def policy(path):
@@ -84,52 +83,83 @@ def overruns(files, limits):
             if (n := size(code)) > limits.get(p, 800)]
 
 
-def imports(text):
-    # Expand nested use groups so crate::{chat::A, dispatch::{...}} is visible.
-    for item in re.finditer(r"\buse\s+((?:crate|super)\s*::[^;]+);", text):
-        stack, path = [], []
-        for token in re.findall(r"\w+|[{},]", re.sub(r"\bas\s+\w+", "", item[1]) + ","):
-            if token == "{":
-                stack.append(path)
-                path = []
-            elif token in ",}":
-                if path:
-                    yield sum(stack, []) + path
-                path = []
-                if token == "}" and stack:
-                    stack.pop()
-            else:
-                path.append(token)
+def expand_imports(group):
+    # Expand outer and nested groups, preserving the base of each leaf.
+    stack, path = [], []
+    for token in re.findall(r"\w+|[{},]", re.sub(r"\bas\s+\w+", "", group) + ","):
+        if token == "{":
+            stack.append(path)
+            path = []
+        elif token in ",}":
+            if path:
+                yield sum(stack, []) + path
+            path = []
+            if token == "}" and stack:
+                stack.pop()
+        else:
+            path.append(token)
+
+
+# A module changes the meaning of super. A function, impl or block does not.
+ITEM = re.compile(r"(?P<vis>\bpub(?:\s*\([^()]*\))?\s*)?\bmod\s+(?P<name>\w+)\s*(?P<body>[;{])"
+                  r"|\buse\s+(?P<group>[^;]+);"
+                  r"|(?P<direct>\b(?:crate|super)(?:\s*::\s*\w+)+)|[{}]")
+
+
+def scan(text, level):
+    private, refs, test_children = set(), [], set()
+    stack = []
+    for item in ITEM.finditer(text):
+        if item["name"]:
+            if not stack and (item["vis"] or "").strip() != "pub":
+                private.add(item["name"])
+            if not stack and item["body"] == ";" and text[:item.start()].rstrip().endswith("#[cfg(test)]"):
+                test_children.add(item["name"])
+            if item["body"] == "{":
+                stack.append(True)
+                level += 1
+        elif item[0] == "{":
+            stack.append(False)
+        elif item[0] == "}":
+            if stack and stack.pop():
+                level -= 1
+        else:
+            paths = (expand_imports(item["group"]) if item["group"] else
+                     [re.split(r"\s*::\s*", item["direct"])])
+            for names in paths:
+                if names[0] == "crate":
+                    refs.append(names[1:])
+                elif names[0] == "super" and names[:level] == ["super"] * level:
+                    refs.append(names[level:])
+    return private, refs, test_children
+
+
+def domain_names(files):
+    return {p.split("/")[2] for p in files if re.fullmatch(r"core/src/\w+/mod\.rs", p)}
 
 
 def dependencies(files):
-    domains = {p.split("/")[2] for p in files if re.match(r"core/src/\w+/mod\.rs$", p)}
+    domains = domain_names(files)
     edges = {d: set() for d in domains}
-    internals = {name: PRIVATE | set(re.findall(r"(?m)^\s*mod\s+(\w+)",
-                 clean(files[f"core/src/{name}/mod.rs"]))) for name in domains}
-    errors = set()
+    scanned = {}
     for path, code in files.items():
-        part = path.split("/")
-        if not path.startswith("core/src/") or not path.endswith(".rs"):
-            continue
-        source = part[2]
-        text = clean(code)
-        direct = (re.split(r"\s*::\s*", hit[0]) for hit in
-                  re.finditer(r"\b(?:crate|super)(?:\s*::\s*\w+)+", text))
-        for names in concat(direct, imports(text)):
-            levels = 0
-            if names[0] == "crate":
-                levels = 1
-            else:
-                while levels < len(names) and names[levels] == "super":
-                    levels += 1
-                if levels != len(part) - 3 + int(part[-1] != "mod.rs"):
-                    continue
-            chain = names[levels:]
+        if path.startswith("core/src/") and path.endswith(".rs"):
+            part = path.split("/")
+            depth = len(part) - 3 + int(part[-1] not in ("lib.rs", "mod.rs"))
+            scanned[path] = scan(clean(code), depth)
+    internals = {d: scanned[f"core/src/{d}/mod.rs"][0] for d in domains}
+    errors = set()
+    for path, (_, refs, _) in scanned.items():
+        source = path.split("/")[2]
+        # A cfg(test) facade test may call back into composition. It must
+        # still respect visibility. Never exempt a file by name alone.
+        child = path.split("/")[3].removesuffix(".rs") if source in domains else ""
+        test_only = source in domains and child in scanned[f"core/src/{source}/mod.rs"][2]
+        for chain in refs:
             if not chain or chain[0] not in domains or chain[0] == source:
                 continue
             target = chain[0]
-            if source in edges:
+            if source in edges and not test_only:
                 edges[source].add(target)
             if len(chain) > 1 and chain[1] in internals[target]:
                 errors.add(f"{path} 访问 {target} 私有实现 {chain[1]}，请走公开入口")
@@ -149,7 +179,29 @@ def dependencies(files):
     return edges
 
 
-def validate(index, files, selected=None):
+def resolve(files, ref):
+    # Only navigate to declarations. File alternatives are for code moves
+    # across independently deployed branches. Demand exactly one definition.
+    paths, _, anchor = ref.partition("#")
+    if not anchor:
+        require(paths in files, f"索引已失效 {ref}")
+        return paths, "", None
+    kind, sep, token = anchor.partition(":")
+    if not sep:
+        kind, token = "fn", anchor
+    require(kind in ("fn", "struct") and re.fullmatch(r"\w+", token), f"索引锚点非法 {ref}")
+    prefix = r"\bfn\s+" if kind == "fn" else r"(?:\bstruct\s+|\brecord!\s*\(\s*)"
+    pattern = re.compile(prefix + re.escape(token) + r"\b")
+    hits = []
+    for path in paths.split("|"):
+        if path in files:
+            for match in pattern.finditer(clean(files[path])):
+                hits.append((path, token, files[path].count("\n", 0, match.start()) + 1))
+    require(len(hits) == 1, f"索引已失效或声明不唯一 {ref}")
+    return hits[0]
+
+
+def validate(index, files, selected=None, *, complete=False):
     require(isinstance(index, dict) and index, "模块索引为空")
     roots = set()
     for name, info in index.items():
@@ -166,12 +218,13 @@ def validate(index, files, selected=None):
         if selected is not None and name not in selected:
             continue
         if not any(p.startswith(root) for p in files):
-            continue  # A synced policy may be ahead of the task tree.
+            require(not complete, f"索引没有实际目录 {root}")
+            continue  # A synced policy may be ahead of an older task tree.
         for ref in info["read"]:
-            path, _, token = ref.partition("#")
-            require(path in files and (not token or re.search(r"\b" + re.escape(token) + r"\b",
-                                                              clean(files[path]))),
-                    f"{name} 索引已失效 {ref}")
+            resolve(files, ref)
+    if complete:
+        for domain in sorted(domain_names(files)):
+            require(f"core/src/{domain}/" in roots, f"缺少领域索引 {domain}")
 
 
 def select(index, query):
@@ -198,6 +251,10 @@ def navigate(files, args):
         path = query.removeprefix("./")
         require(path in files or any(p.startswith(path.rstrip("/") + "/") for p in files), "未找到该路径")
     names = index if args[0] == "modules" else select(index, query)
+    if "/" in query:
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[:2] == ["core", "src"] and parts[2] in domain_names(files):
+            require(index[names[0]]["root"] == f"core/src/{parts[2]}/", f"缺少领域索引 {parts[2]}")
     validate(index, files, set() if args[0] == "modules" else names)
     for name in names:
         row = index[name]
@@ -206,12 +263,8 @@ def navigate(files, args):
         if args[0] == "modules" or not active:
             continue
         for ref in row["read"]:
-            path, _, token = ref.partition("#")
-            if token:
-                hit = re.search(r"\b" + re.escape(token) + r"\b", clean(files[path]))
-                print("  ", path + ":" + str(files[path].count("\n", 0, hit.start()) + 1), token)
-            else:
-                print("  ", path)
+            path, token, line = resolve(files, ref)
+            print("  ", f"{path}:{line} {token}" if token else path)
         print("  保持不变", row["avoid"])
         print("  接口或语义变化再查", "、".join(row["peers"]))
         print("  验证", row["verify"])
@@ -223,7 +276,11 @@ def audit(files, strict=False, details=False):
     require((MAP in files) == (BUDGET in files), "缺少配套索引或规模基线")
     if MAP in files:
         candidate = catalog(files[MAP])
-        validate(candidate, files)
+        # Tool-only policy fixtures contain the catalog but no product.
+        product = "Cargo.toml" in files or any(p.endswith(".rs") for p in files)
+        validate(candidate, files, complete=product)
+        if not product:
+            require(candidate == index, "无产品的快照不能增加索引")
         for name, row in index.items():
             if any(p.startswith(row["root"]) for p in files):
                 require(name in candidate and candidate[name]["root"] == row["root"],

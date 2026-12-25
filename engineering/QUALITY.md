@@ -27,7 +27,7 @@ git work quality
 | `npm run lint:ui` | [Biome](../biome.json) 解析失败、重复键、重复分支、不可达代码、debugger 等 | 未用导入或变量、switch 贯穿、认知复杂度超过 25、函数超过 100 行或嵌套超过 5 层 |
 | `npm run lint:rust` | 工作区所有目标的编译错误、Clippy 错误、未知规则、工具失败 | [Clippy](../clippy.toml) 常规警告、认知复杂度阈值 25、嵌套阈值 5，含测试。用 `npm run lint:rust -- --report` 查位置 |
 
-macOS 上 Rust 检查会先构建静态页面供 Tauri 编译，无需打开窗口。Biome 仅读取 ui 与 contracts 下的脚本和 app 根脚本，跳过生成的桌面产物。发现警告先核对本次改动与测试，不机械拆散事务或增加空转发。复杂度分数依工具而异，不能用于横向排名。
+Rust 检查同时要求 Cargo 正常退出，并且最后收到唯一一条成功的 `build-finished` 记录。空输出、截断、解析失败或失败终态都会阻断。macOS 上 Rust 检查会先构建静态页面供 Tauri 编译，无需打开窗口。Biome 仅读取 ui 与 contracts 下的脚本和 app 根脚本，跳过生成的桌面产物。发现警告先核对本次改动与测试，不机械拆散事务或增加空转发。复杂度分数依工具而异，不能用于横向排名。
 
 主线 df0428b 的 `contracts/src/api/tests.rs` 有两处在第一个差异立即 panic 的循环。[Rust 入口](../tools/git_guard/lint.py)只将该文件中两段已知循环按内容各匹配一次并显示警告。新增、复制或改写的 `clippy::never_loop` 仍失败。后续维护契约测试时改用 `if let Some(...) = ...next()` 保持首个差异报错，并在同一受审变更中移除对应例外和更新测试。
 

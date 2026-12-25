@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from guard import git, require
+from guard import exists, git, require
 import modules
 
 # Production dependency direction. The desktop may assemble real ports later.
@@ -138,21 +138,21 @@ def relevant(path):
     if path.startswith("ui/"):
         return bool(re.search(r"\.(?:[jt]sx?|mjs|html)$", path))
     return (path.startswith(("app/", "core/", "contracts/", "adapters/", "runtime/")) and
-            (path.endswith("/Cargo.toml") or (path.endswith(".rs") and "/tests/" not in path)))
+            (path.endswith("/Cargo.toml") or (path.endswith(".rs") and ("/tests/" not in path or path.startswith("core/src/")))))
 
 
-def sources(ref=None):
+def sources(ref=None, *, navigation=False):
     # None = working tree, empty = index, SHA = immutable tree.
     if ref is None:
         paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *ROOTS)
         files = {}
         for raw in paths.split(b"\0"):
             p = raw.decode()
-            if relevant(p):
+            if relevant(p) or (navigation and p.endswith(".md")):
                 f = Path(p)
                 require(not any(x.is_symlink() for x in (f, *f.parents)), f"禁止产品源码链接 {p}")
                 if f.is_file():
-                    files[p] = f.read_text(encoding="utf-8")
+                    files[p] = "" if p.endswith(".md") else f.read_text(encoding="utf-8")
     else:
         entries = (git("ls-tree", "-rz", ref, "--", *ROOTS) if ref else
                    git("ls-files", "--stage", "-z", "--", *ROOTS))
@@ -179,6 +179,13 @@ def sources(ref=None):
 
 def check(ref=None, *, strict=False, details=False):
     files = sources(ref)
+    if modules.MAP not in files and modules.BUDGET not in files:
+        # Policy snapshots can inspect trees predating the first index. Only
+        # those histories may omit both files. HEAD covers the index and disk.
+        commit = ref or "HEAD"
+        if exists(commit + "^{commit}"):
+            require(not git("log", "-1", "--format=%H", commit, "--", modules.MAP, modules.BUDGET),
+                    "禁止删除模块索引与规模基线")
     inspect_files(files)
     modules.audit(files, strict, details)
 
@@ -186,7 +193,7 @@ def check(ref=None, *, strict=False, details=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0] in ("modules", "context"):
-        modules.navigate(sources(), args)
+        modules.navigate(sources(navigation=True), args)
     else:
         require(set(args) <= {"--strict", "--report"}, "用 git work backend [modules | context 查询 | --report | --strict]")
         check(strict="--strict" in args, details="--report" in args)

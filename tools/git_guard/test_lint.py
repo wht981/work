@@ -16,11 +16,25 @@ def diagnostic(code, source, line=1, path="contracts/src/api/tests.rs", level="w
 
 
 class Lint(unittest.TestCase):
-    def check_stream(self, *lines):
+    def check_stream(self, *lines, finish=True):
+        if finish:
+            lines += (json.dumps({"reason":"build-finished", "success": True}),)
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(out):
             ok = lint.report(lines, False)
         return ok, out.getvalue()
+
+    def test_require_terminal_success(self):
+        good = '{"reason":"build-finished","success":true}'
+        bad = '{"reason":"build-finished","success":false}'
+        partial = '{"reason":"compiler-artifact"}'
+        for seq in [(), (partial,), (bad,), (good, bad), (bad, good), (good, good),
+                    (good, partial), ('{"reason":"build-finished","success":1}',)]:
+            with self.subTest(seq=seq):
+                ok, output = self.check_stream(*seq, finish=False)
+                self.assertFalse(ok)
+                self.assertNotIn("提示 0 处", output)
+        self.assertTrue(self.check_stream(partial, good, finish=False)[0])
 
     def test_existing_tests_only(self):
         code = "clippy::never_loop"

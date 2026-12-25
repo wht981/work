@@ -143,3 +143,81 @@ class Modules(unittest.TestCase):
         self.assertIn("pool #26", fixture.git("work", "backend", "context", "空闲回收"))
         fixture.git("work", "backend", "context", "未知位置", error="未找到")
         fixture.git("work", "backend", "--strict")
+
+    def test_visibility_not_spelling(self):
+        self.files["core/src/dispatch/mod.rs"] = (
+            "pub fn send(){} pub mod port {} pub(crate) mod ledger90 {} "
+            "pub(in crate) mod shared; mod private;")
+        self.files["core/src/chat/mod.rs"] = "use crate::dispatch::{send, port::A};"
+        self.assertEqual(m.dependencies(self.files)["chat"], {"dispatch"})
+        for name in ("ledger90", "shared", "private"):
+            self.files["core/src/chat/mod.rs"] = "use {crate::{dispatch::" + name + "::X}};"
+            with self.assertRaisesRegex(SystemExit, "私有"):
+                m.dependencies(self.files)
+
+    def test_inline_module_depth(self):
+        self.files["core/src/dispatch/mod.rs"] = "use crate::chat::X;"
+        for code in ["pub mod probe { pub use super::super::dispatch::X; }",
+                     "mod a {mod b {fn f(){super::super::super::dispatch::X();}}}",
+                     "use {crate::{dispatch::X}};"]:
+            self.files["core/src/chat/mod.rs"] = code
+            with self.assertRaisesRegex(SystemExit, "循环"):
+                m.dependencies(self.files)
+        self.files["core/src/chat/mod.rs"] = "mod probe { use super::dispatch::X; }"
+        self.assertEqual(m.dependencies(self.files)["chat"], set())
+
+    def test_declared_anchor_and_move(self):
+        ref = "a/old.rs|a/new.rs#preview_git"
+        files = {"a/old.rs": "fn f() { proto::preview_git(); }"}
+        with self.assertRaisesRegex(SystemExit, "索引"):
+            m.resolve(files, ref)
+        for path in ("a/new.rs", "a/old.rs"):
+            candidate = {**files, path: "// fn preview_git()\npub fn preview_git() {}"}
+            self.assertEqual(m.resolve(candidate, ref), (path, "preview_git", 2))
+        with self.assertRaisesRegex(SystemExit, "索引"):
+            m.resolve({"a/old.rs": "struct preview_git;"}, ref)
+
+    def test_require_real_domain_index(self):
+        row = dict(m.catalog()["chat"], root="core/src/chat/", read=["core/src/chat/mod.rs"], peers=[])
+        files = {"core/src/chat/mod.rs": ""}
+        m.validate({"chat": row}, files, complete=True)
+        with self.assertRaisesRegex(SystemExit, "growth"):
+            m.validate({"chat": row}, {**files, "core/src/growth/mod.rs": ""}, complete=True)
+        ghost = dict(row, root="core/src/ghost/", read=["core/src/ghost/mod.rs"])
+        with self.assertRaisesRegex(SystemExit, "ghost"):
+            m.validate({"chat": row, "ghost": ghost}, files, complete=True)
+
+    def test_metadata_removal_in_snapshots(self):
+        from test_guard import GitPolicy
+        fixture = GitPolicy()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        fixture.git("work", "sync")
+        fixture.git("switch", "-qc", "chore/998-check-index")
+        fixture.git("rm", "-q", m.MAP, m.BUDGET)
+        fixture.git("work", "backend", error="禁止删除模块索引")
+        old = Path.cwd()
+        try:
+            os.chdir(fixture.repo)
+            with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
+                backend.check("")
+            tree = fixture.git("write-tree").strip()
+            commit = fixture.git("commit-tree", tree, "-p", "HEAD", "-m", "deletion probe").strip()
+            with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
+                backend.check(commit)
+        finally:
+            os.chdir(old)
+
+    def test_only_cfg_test_reverse_edges_are_not_production(self):
+        self.files["core/src/dispatch/mod.rs"] = "mod store; use crate::chat::X;"
+        self.files["core/src/chat/mod.rs"] = "#[cfg(test)]\nmod tests;"
+        probe = "core/src/chat/tests/facade.rs"
+        self.files[probe] = "use crate::dispatch::Grant;"
+        self.assertEqual(m.dependencies(self.files)["chat"], set())
+        self.files["core/src/chat/mod.rs"] = "mod tests;"
+        with self.assertRaisesRegex(SystemExit, "循环"):
+            m.dependencies(self.files)
+        self.files["core/src/chat/mod.rs"] = "#[cfg(test)]\nmod tests;"
+        self.files[probe] = "use crate::dispatch::store::Db;"
+        with self.assertRaisesRegex(SystemExit, "私有"):
+            m.dependencies(self.files)

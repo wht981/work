@@ -21,8 +21,18 @@ def report(lines, details):
     remaining = KNOWN.copy()
     seen, warnings = set(), Counter()
     ok = True
+    finished = False
     for raw in lines:
         record = json.loads(raw)
+        if finished:
+            print("Clippy 终态后仍有输出", file=sys.stderr)
+            ok = False
+        if record["reason"] == "build-finished":
+            finished = True
+            if record.get("success") is not True:
+                print("Clippy 未报告构建成功", file=sys.stderr)
+                ok = False
+            continue
         if record["reason"] != "compiler-message":
             continue
         msg = record["message"]
@@ -50,6 +60,11 @@ def report(lines, details):
             warnings[code] += 1
             if details or legacy:
                 print(f"{location} [{code}] {msg['message']}")
+    if not finished:
+        print("Clippy 缺少 build-finished，检查未完成", file=sys.stderr)
+        return False
+    if not ok:
+        return False
     print(f"Rust 提示 {sum(warnings.values())} 处。", " ".join(
         f"{k.removeprefix('clippy::')}={v}" for k, v in warnings.most_common()))
     if warnings and not details:

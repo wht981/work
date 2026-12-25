@@ -16,7 +16,7 @@
       "adapters/codex/src/lib.rs",
       "adapters/codex/src/wire.rs#resolved_replay_and_same_process_reconnection_are_fenced",
       "adapters/codex/src/session.rs#answer_approval",
-      "contracts/src/lib.rs#Route"
+      "contracts/src/lib.rs#struct:Route"
     ],
     "peers": [
       "dispatch",
@@ -41,7 +41,7 @@
       "runtime/process-pool/src/policy.rs",
       "runtime/process-pool/src/pool.rs#idle_decision",
       "runtime/process-pool/src/pool.rs#release_b_keeps_a",
-      "contracts/src/lib.rs#Lease"
+      "contracts/src/lib.rs#struct:Lease"
     ],
     "peers": [
       "codex",
@@ -102,7 +102,7 @@
       "持久化"
     ],
     "read": [
-      "core/src/lib.rs#Core",
+      "core/src/lib.rs#struct:Core",
       "core/src/storage.rs",
       "core/src/execution.rs"
     ],
@@ -172,7 +172,7 @@
     ],
     "read": [
       "core/src/materials/mod.rs",
-      "core/src/materials/domain.rs#preview_git",
+      "core/src/materials/domain.rs|core/src/materials/domain/git_plan/preview.rs#preview_git",
       "contracts/src/api/files.rs"
     ],
     "peers": [
@@ -305,9 +305,9 @@
       "跨域端口"
     ],
     "read": [
-      "core/src/lib.rs#Core",
-      "core/src/compose/mod.rs#SessionPrincipal",
-      "core/src/compose/ports.rs#ChatExecAdapter"
+      "core/src/lib.rs#struct:Core",
+      "core/src/compose/mod.rs#struct:SessionPrincipal",
+      "core/src/compose/ports.rs#struct:ChatExecAdapter"
     ],
     "peers": [
       "core",

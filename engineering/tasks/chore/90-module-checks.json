@@ -28,7 +28,7 @@
     "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
   ],
   "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。 本人要求执行统一 lint 方案，扩展 #90 至 Clippy、Biome、复杂度与依赖规则、开发依赖锁文件和现有本地/CI 检查入口，不改产品及远端保护。 仅在已选 Work 专属 Cargo 时补齐 lint 所用工具链路径，不写全局设置。",
-  "evidence": "以 df0428b 更新 #90。候选 python3 -B -m unittest discover -s tools/git_guard 79 项通过。候选 quality.py --app 与离线 git work quality --app 通过，覆盖契约、类型、507 项 Rust 测试、无头交互、构建。npm run lint 可在未指定 CARGO_HOME 与 RUSTUP_HOME 时使用 Work 专用工具链，4 组路径测试通过。Biome 2.6.12 检查 21 个文件提示 27，Clippy 0.1.100 所有目标去重提示 227，含测试。隔离样例拒绝重复键、debugger、新 never_loop、私有 store 访问。深嵌套仅警告。模拟同步后由可信快照定位 #16、#26、#68、#74，不读取任务分支工具。",
-  "risks": "14 个文件超过常规上限或原基线，默认报告，--strict 预期拒绝。Rust 静态扫描对宏、别名有限。contracts/src/api/tests.rs 两处既有 panic 循环按内容限次报告，已收口的 #63 无活跃 relay 接收方，见 QUALITY.md 的移除条件。未改产品逻辑、未连真实模型、未远程 CI 或独立审查。",
-  "next": "独立复核新 SHA。可信任务树运行 npm ci、npm run lint、npm run lint:rust -- --report 与 git work quality --app，候选导航用 python3 -B tools/git_guard/backend.py context 八域接线。待独立授权后推送。#91 可评估 Git 预览局部改动，不批量清理警告。"
+  "evidence": "基线 df0428b，按 c081f5d 的 B1 至 B4 复现后修复，16 项 test_modules 与 4 项 test_lint 通过。工作区与暂存检查通过。模拟主线 df0428b 与 #91 55e6f7e，保留同一索引，两树 audit 通过，Git 预览分别定位 domain.rs:4752 和 domain/git_plan/preview.rs:14，改名只留调用均被拒。隔离缓存离线应用 lint、类型及 507 项 Rust 测试通过。Work 专用缓存按锁文件校验 229 个归档，离线 metadata 通过。",
+  "risks": "静态检查有边界，二次别名、宏及非标准路径仍须人工复核。仅域根显式 cfg(test) 外置模块排除生产循环，依然检查跨域私有引用。14 项存量规模超限只报告，strict 预期失败。未跑远程 CI、真实账户或外部客户端，独立复验需绑定新 SHA。",
+  "next": "请原独立审查会话复验本次 HEAD 的 B1 至 B4 与 README 导航，另组合 #91 的 55e6f7e。复跑 python3 -B -m unittest discover -s tools/git_guard、npm run lint、git work quality --app 和两版 range，未获授权不推送。"
 }
