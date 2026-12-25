@@ -1,0 +1,22 @@
+{
+  "branch": "chore/106-stage-table",
+  "issue": 106,
+  "status": "ready",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "main-stage-table-106",
+  "goal": "登记模块演化与本批八项分工，支持阶段编号 Z 后连续编号 AA",
+  "acceptance": "保留历史标题，旧表可读，越过 Z 后仍拒绝跳号、重复和错误阶段角色，逐项在线对照",
+  "scope": [
+    "engineering/STAGES.md",
+    "tools/git_guard/thread_titles.py",
+    "tools/git_guard/test_thread_titles.py"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "authorization": "本人本轮明确授权分工表维护建单并经检查推送草稿，限分工文档、编号解析与对应测试，无合入及主线保护变更。",
+  "evidence": "基线 9b99ac8。新增连续编号用例在旧解析器报 P2-AA，候选命名 6 项及完整 109 项通过。git work test 108+2、两版 quality 通过。44 条原分工逐条不变，新增 9 条逐项通过候选 title --live 校验，Z 后接 AA，跳号、重复和错误格式拒绝。",
+  "risks": "仅规划和标题规则。分工不表示放行真实接入，#107、#108 仍待原目录释放。未测合入后的共享入口和定时巡检。",
+  "next": "推送同名分支并提交草稿，按当前 HEAD 复核旧表、新角色、连续编号和跨域安排，不自动合入。",
+  "rollback": "若编号不兼容，停止创建新标题，保留原分工和现有任务，由集成方按授权一并回退表和解析器。"
+}
