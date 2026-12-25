@@ -1,3 +1,5 @@
+mod seams;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use handoff::api::chat::{ChangeChat, CreateChat, ReadChat, SaveMessage, SelectChatTarget};

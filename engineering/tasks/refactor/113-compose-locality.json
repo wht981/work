@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/113-compose-locality",
+  "issue": 113,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "compose-locality-113",
+  "goal": "把八域接线中的身份与端口映射分开，保持可信会话入口",
+  "acceptance": "两次独立变化证明拒绝越权和错配，保持事务、重放与跨域唯一写入者，核对相邻回归",
+  "scope": [
+    "core/src/compose/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ]
+}
