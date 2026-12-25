@@ -1,7 +1,7 @@
 {
   "branch": "refactor/97-dispatch-locality",
   "issue": 97,
-  "status": "active",
+  "status": "ready",
   "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
   "owner": "dispatch-97-cd83",
   "goal": "按变化原因封装授权核销、派发、回执、审批、定向停止与工具回传",
@@ -11,5 +11,9 @@
   ],
   "depends": [
     "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
-  ]
+  ],
+  "evidence": "基线 5f1db5ce6f592893fe123ab5365fbcaa49618b23，测试对照 f19db02673eef2c69fb90dfa9036acb1c8915f78，重构 47c40628f8f4e56e1b71cec5a09f5f3e7fbc68f5。见 core/src/dispatch/LOCALITY.md。原有 31 项测试体保留，新增到期边界、失联重开、停一留一、普通及 Chat 请求末段故障回滚。两版分别改错原生审批到期、unknown 核对条件，实测答复 1 应为 0、查询 0 应为 1，均已撤回。sh app/cargo.sh test --locked --offline -p records --lib dispatch:: 35/35，compose:: 28/28。git work backend、git work quality、npm run lint、离线 git work quality --app 通过，含类型、契约、工作区 Rust 514 项、无头页面与构建。旧规范 #96 单例复现，97-96-fixture-dir 已独立签回，旧版重复全套中止。共享规范 0c60eb51e8a769b5481ed5a1ab46d211cd392ecd 下 doctor、git work test 94+2 通过。未合并主线。",
+  "risks": "额外跨 Run 探针在基线及重构版均失败，核对 A 时端口错返另一条存在且完整匹配 B 的回执，A 不变但 B 入账 1 条，隔离预期为 0。已留可复现代码，按 #97 保持行为，真实接入前应单独明确边界。git work relay report 74 及 0 均报找不到目标任务，需主规划确定接收方。已有端口大枚举与五个测试复杂度提示，未降断言。未测真实厂商、账户、模型、进程派发、跨进程并发、掉电和原生桌面。无独立审查或本人验收。",
+  "next": "按 core/src/dispatch/LOCALITY.md 对照 f19db02 和交付 HEAD，重跑两个过滤器、事务注入、dispatch:: 与 compose::。另核对文末错配探针，建议另案约束定向核对结果。仅本地送审，待独立审查和后续授权。",
+  "rollback": "仅在授权后反向提交 47c40628f8f4e56e1b71cec5a09f5f3e7fbc68f5 恢复测试对照版，保留四项回归，无数据迁移。"
 }
