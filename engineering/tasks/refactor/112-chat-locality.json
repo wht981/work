@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/112-chat-locality",
+  "issue": 112,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "chat-112-locality",
+  "goal": "拆分对话发送冻结、请求登记、迟到回执与草稿动作，保留单写与原尝试归属",
+  "acceptance": "同一公开入口两版故障演练，验证草稿修订与切换、跨目标回执隔离、失联不重发和相邻回归",
+  "scope": [
+    "core/src/chat/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ]
+}
