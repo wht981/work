@@ -1,3 +1,5 @@
+mod git_facade;
+
 use super::domain::{fetch_version_row, VersionRow};
 use super::*;
 use handoff::api::files::*;
@@ -405,6 +407,7 @@ struct RunState {
     verdict: ApprovalVerdict,
     submit: PortResult<RunReply>,
     reconcile: PortResult<RunReply>,
+    approvals: usize,
     submits: usize,
     reconciles: usize,
     on_reconcile: Option<Rc<dyn Fn()>>,
@@ -420,6 +423,7 @@ impl RunMock {
                 receipt: Some("rcpt-1".into()),
             }),
             reconcile: Ok(RunReply::Unknown { run_id: None }),
+            approvals: 0,
             submits: 0,
             reconciles: 0,
             on_reconcile: None,
@@ -437,6 +441,10 @@ impl RunMock {
     fn set_on_reconcile(&self, cb: Rc<dyn Fn()>) {
         self.0.borrow_mut().on_reconcile = Some(cb);
     }
+    fn call_counts(&self) -> (usize, usize, usize) {
+        let state = self.0.borrow();
+        (state.approvals, state.submits, state.reconciles)
+    }
     fn submits(&self) -> usize {
         self.0.borrow().submits
     }
@@ -446,7 +454,9 @@ impl RunMock {
 }
 impl GitRunPort for RunMock {
     fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
-        self.0.borrow().verdict.clone()
+        let mut state = self.0.borrow_mut();
+        state.approvals += 1;
+        state.verdict.clone()
     }
     fn submit(
         &self,
@@ -2581,6 +2591,24 @@ fn preview_git_risks_and_frozen_plan() {
         create_occupied.risks,
         vec!["occupied_branch".to_string(), "occupied_path".to_string()]
     );
+    // 提示会随计划冻结。执行端必须原序返回，不能申请批准或派发。
+    let run = RunMock::new();
+    assert_eq!(
+        domain.submit_git(
+            &SubmitGit {
+                request_id: "sub-occupied-both".into(),
+                plan_id: create_occupied.id,
+                expected_revision: create_occupied.revision,
+                approval_id: "app-occupied-both".into(),
+            },
+            &run,
+        ),
+        Ok(SubmitOutcome::Blocked {
+            reasons: create_occupied.risks
+        })
+    );
+    assert_eq!(run.call_counts(), (0, 0, 0));
+    assert_eq!(git_mock.calls(), 1);
     // 缺基准提交或分支参数拒绝；未知操作拒绝。
     assert!(matches!(
         domain.preview_git(&PreviewGit {

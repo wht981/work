@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/91-materials-locality",
+  "issue": 91,
+  "status": "active",
+  "base": "df0428b0a1e6e1d9234852ed494727987e99610e",
+  "owner": "codex-91-materials",
+  "goal": "让 Git 预览提示可在材料域独立修改与复验，保持公共行为",
+  "acceptance": "公开入口验证无 Git、拒绝、版本、失效引用、预览零执行、重复与未知不重发，前后演练同一提示规则并复跑全量与契约。",
+  "scope": [
+    "core/src/materials/"
+  ],
+  "depends": [
+    "df0428b0a1e6e1d9234852ed494727987e99610e"
+  ]
+}
