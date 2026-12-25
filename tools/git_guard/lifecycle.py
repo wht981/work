@@ -11,7 +11,7 @@ import api_domains as api
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
+POLICY = ("engineering/MODULES.md", "engineering/modules/", "engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
           "engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
@@ -157,6 +157,8 @@ def validate(branch, base, head, changes):
     dependencies(data, base, head)
     require(not exists(f"{base}:{record(branch)}"), "此任务已合入，请用新分支领取后续工作")
     enforce(data, changes, True)
+    from evolution import enforce as check_boundaries
+    check_boundaries(data, value("merge-base", base, head), head)
     # A test or ADR added and then removed cannot satisfy a delivery requirement.
     final_paths = git("diff", "--no-renames", "--name-only", "--diff-filter=ACMT", "-z",
                       value("merge-base", base, head), head).split(b"\0")
@@ -189,6 +191,7 @@ def main():
     finish = sub.add_parser("finish")
     for name in ("evidence", "risks", "next"):
         finish.add_argument("--" + name, required=True)
+    finish.add_argument("--boundary", action="append", help="每个变更域一次，例如 'chat=保留 草稿版本仍由同一入口处理，重放测试通过'")
     for name in ("rollback", "migration-test", "compatibility"):
         finish.add_argument("--" + name)
     args = vars(parser.parse_args())
@@ -213,6 +216,7 @@ def main():
             require(path.is_file(), "先领取任务")
             data = decode(path.read_bytes())
             data["status"] = "ready"
+            data.pop("boundary", None)
             if fixed_branch(branch) in api.BRANCHES:
                 api.check(required=api.BRANCHES[fixed_branch(branch)], peers=True)
         data.update({k: v for k, v in args.items() if v is not None})
@@ -225,6 +229,9 @@ def main():
         else:
             from relay import check_writer
             check_writer(data)
+            from evolution import enforce as check_boundaries
+            upstream = "origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
+            check_boundaries(data, value("merge-base", upstream, "HEAD"), None)
         if cmd == "start" and not offline:
             claim(data["issue"])
         save(path, data)
