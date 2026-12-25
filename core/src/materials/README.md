@@ -1,5 +1,13 @@
 # 材料、工作位置与可选 Git 引用（#68 / P2-G）
 
+## 模块边界
+
+- 稳定约束 材料模块维护引用和 Git 计划。预览不执行，提交必须重新核对授权与目标。
+- 当前实现 从 [Git 计划](domain/git_plan/README.md) 查预览、风险和提交入口。仓库位置规则与提交权限分别处理。
+- 演化条件 若增加风险需要在预览和提交复制判断，先比较冻结与实时规则，再决定提取共用判断还是分别保留。
+- 入口 `domain/git_plan/preview.rs#preview_git`
+- 反例 `tests/git_preview.rs#preview_git_risks_and_frozen_plan`
+
 依据 `design/api/domains/files/contract.json` 与 `design/api/domains/files/README.md`，
 作为共享 Core SQLite 连接上的领域门面实现 files 域 13 个公开动作、5 类事件与
 不可变版本观测。公共请求/对象/事件类型全部复用 `handoff::api::files`，不另建第二套。

@@ -1,5 +1,13 @@
 # core/src/chat — 对话、消息、草稿与接续（Issue #66）
 
+## 模块边界
+
+- 稳定约束 草稿和接续位置归 Chat，消息提交复用既有写权，环境切换不改变原尝试。
+- 当前实现 打开草稿从 actions.rs 开始，保存前核对版本，调用方无需访问存储表。
+- 演化条件 如保存或恢复分别解释草稿版本，比较两处失败路径，优先统一版本判断。
+- 入口 `actions.rs#open_draft`
+- 反例 `tests.rs#draft_id_stable_and_required_for_save`
+
 chat 域核心后端模块，覆盖 `design/api/domains/chat/contract.json` 全部 8 个
 动作：ReadChat（list/targets/messages/detail/checkpoints/restore/impact 七
 视图）、CreateChat（含分叉）、ChangeChat（archive/restore/delete）、
@@ -153,13 +161,8 @@ requestId 账本含 principal、`chat_attempts` 含 principal、`chat_events`
 sh core/src/chat/run_tests.sh
 ```
 
-脚本备份 `core/src/lib.rs`（mktemp + trap 恢复），临时挂载
-`pub mod chat;`，跑 `sh app/cargo.sh test --locked --offline -p records`，
-结束逐字节恢复并核对 `git diff --exit-code core/src/lib.rs` 为空。chat
-模块 39 个测试（单元 26 + 十情景/A→B→A 13），另与
-`tools/api-fixtures/chat/scenarios.py --check` 的十情景计数对照
-（ready/unknown/not-sent/revoked/expired/accepted 及 A→B→A 的草稿与
-回执归属）。
+当前模块已在核心注册。脚本直接执行测试，不修改 lib.rs。仅未注册的历史树使用临时副本。
+同时对照 `tools/api-fixtures/chat/scenarios.py --check` 的十个情景。
 
 ## #74 集成后状态（2026-12-25 补充，覆盖上文“留给 #74”描述）
 
