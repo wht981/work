@@ -16,6 +16,8 @@ Kimi Code 聊天先读 [Kimi 入口](engineering/KIMI.md)，沿用本聊天的 W
 
 改动或审查产品 UI、IPC、Rust、契约或依赖时，先读主线[后端开发计划](engineering/BACKEND-PLAN.md)及[架构](engineering/ARCHITECTURE.md)，在任务树运行 `git work backend`。行为仍须按版本复验。
 
+后端任务先用 `git work backend context "关键词或仓库相对路径"` 定位，查全表用 `git work backend modules`。跨域或架构任务按[模块设计与变化演练](engineering/MODULES.md)补全领域假设、唯一写入者、应不变的邻居与失败测试。小改只核对相关部分。导航不授予写权限。
+
 P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划](engineering/API-DESIGN.md)。在任务树运行 `git work api`，交接前用 `git work api --peers` 对照本机其他提交，汇总定稿另加 `--complete`。缺席领域标待对照。候选清单不授权产品接入。
 
 ## 汇总项目进展

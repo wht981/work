@@ -1,0 +1,295 @@
+{
+  "codex": {
+    "issue": 16,
+    "root": "adapters/codex/",
+    "goal": "协议握手、审批归属与连接换代",
+    "avoid": "进程回收策略和业务授权",
+    "keywords": [
+      "codex",
+      "审批",
+      "重放",
+      "重连",
+      "原生协议",
+      "interrupt"
+    ],
+    "read": [
+      "adapters/codex/src/lib.rs",
+      "adapters/codex/src/wire.rs#resolved_replay_and_same_process_reconnection_are_fenced",
+      "adapters/codex/src/session.rs#answer_approval",
+      "contracts/src/lib.rs#Route"
+    ],
+    "peers": [
+      "dispatch",
+      "pool"
+    ],
+    "verify": "sh app/cargo.sh test --locked --offline -p mock-codex --lib，旧连接不得答复新请求"
+  },
+  "pool": {
+    "issue": 26,
+    "root": "runtime/process-pool/",
+    "goal": "实例兼容、租约、退出与空闲回收",
+    "avoid": "审批归属和业务重发",
+    "keywords": [
+      "进程",
+      "租约",
+      "回收",
+      "共享服务",
+      "空闲",
+      "pool"
+    ],
+    "read": [
+      "runtime/process-pool/src/policy.rs",
+      "runtime/process-pool/src/pool.rs#idle_decision",
+      "runtime/process-pool/src/pool.rs#release_b_keeps_a",
+      "contracts/src/lib.rs#Lease"
+    ],
+    "peers": [
+      "codex",
+      "dispatch"
+    ],
+    "verify": "sh app/cargo.sh test --locked --offline -p mock-pool --lib，释放 B 保留 A，待审批阻止回收"
+  },
+  "app": {
+    "issue": 17,
+    "root": "app/",
+    "goal": "桌面生命周期和命令转换",
+    "avoid": "SQL、业务派发与进程句柄",
+    "keywords": [
+      "桌面",
+      "tauri",
+      "ipc"
+    ],
+    "read": [
+      "app/src/mac.rs",
+      "contracts/src/ipc.rs"
+    ],
+    "peers": [
+      "core",
+      "contracts"
+    ],
+    "verify": "git work backend，手选报告不启动执行器，静态检查之外另验零调用"
+  },
+  "contracts": {
+    "issue": 63,
+    "root": "contracts/",
+    "goal": "兼容类型与能力协商",
+    "avoid": "产品执行和数据库写入",
+    "keywords": [
+      "公共契约",
+      "能力协商",
+      "兼容类型",
+      "contracts"
+    ],
+    "read": [
+      "contracts/src/lib.rs",
+      "contracts/src/api/mod.rs#negotiate"
+    ],
+    "peers": [
+      "core",
+      "app"
+    ],
+    "verify": "检查协商降级，使用 sh app/cargo.sh test --locked --offline -p handoff --lib"
+  },
+  "core": {
+    "issue": 74,
+    "root": "core/src/",
+    "goal": "可信入口、事务与八域装配",
+    "avoid": "界面与厂商协议",
+    "keywords": [
+      "接线",
+      "事务",
+      "装配",
+      "迁移",
+      "旧入口"
+    ],
+    "read": [
+      "core/src/lib.rs#Core",
+      "core/src/storage.rs",
+      "core/src/execution.rs"
+    ],
+    "peers": [
+      "contracts",
+      "dispatch"
+    ],
+    "verify": "sh app/cargo.sh test --locked --offline -p records --lib，确认所测域已注册且匹配测试非零"
+  },
+  "chat": {
+    "issue": 66,
+    "root": "core/src/chat/",
+    "goal": "对话、消息、接续点与草稿",
+    "avoid": "授权核销与写权决策",
+    "keywords": [
+      "对话",
+      "草稿",
+      "消息",
+      "接续",
+      "chat"
+    ],
+    "read": [
+      "core/src/chat/mod.rs",
+      "core/src/chat/actions.rs#open_draft",
+      "contracts/src/api/chat.rs"
+    ],
+    "peers": [
+      "harness",
+      "dispatch"
+    ],
+    "verify": "旧草稿不能覆盖新修订。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "project": {
+    "issue": 67,
+    "root": "core/src/project/",
+    "goal": "项目、任务关系与依赖",
+    "avoid": "参与身份和交付验收",
+    "keywords": [
+      "任务关联",
+      "任务依赖",
+      "项目",
+      "project"
+    ],
+    "read": [
+      "core/src/project/mod.rs",
+      "core/src/project/domain.rs#set_task_link",
+      "contracts/src/api/project.rs"
+    ],
+    "peers": [
+      "coordination",
+      "delivery"
+    ],
+    "verify": "多对多移除必须同时核对两端。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "materials": {
+    "issue": 68,
+    "root": "core/src/materials/",
+    "goal": "材料引用、版本与 Git 预览",
+    "avoid": "执行放行与聊天状态",
+    "keywords": [
+      "材料",
+      "git",
+      "引用",
+      "预览",
+      "选段"
+    ],
+    "read": [
+      "core/src/materials/mod.rs",
+      "core/src/materials/domain.rs#preview_git",
+      "contracts/src/api/files.rs"
+    ],
+    "peers": [
+      "project",
+      "dispatch"
+    ],
+    "verify": "预览零执行，旧版本不能提交。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "harness": {
+    "issue": 69,
+    "root": "core/src/harness/",
+    "goal": "能力目录和 Session 路由",
+    "avoid": "进程分配和实际执行",
+    "keywords": [
+      "harness",
+      "会话路由",
+      "执行环境",
+      "session"
+    ],
+    "read": [
+      "core/src/harness/mod.rs#harness_bind_session",
+      "core/src/harness/port.rs",
+      "contracts/src/api/harness.rs"
+    ],
+    "peers": [
+      "dispatch",
+      "chat"
+    ],
+    "verify": "换环境保留原尝试归属。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "dispatch": {
+    "issue": 70,
+    "root": "core/src/dispatch/",
+    "goal": "授权、单写、尝试和回执",
+    "avoid": "厂商协议与进程生命周期",
+    "keywords": [
+      "授权",
+      "尝试",
+      "回执",
+      "单写",
+      "派发",
+      "核销"
+    ],
+    "read": [
+      "core/src/dispatch/mod.rs#execution_submit_run",
+      "core/src/dispatch/port.rs",
+      "contracts/src/api/execution.rs"
+    ],
+    "peers": [
+      "chat",
+      "harness",
+      "codex",
+      "pool"
+    ],
+    "verify": "丢回执只读核对，撤权零外调。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "coordination": {
+    "issue": 71,
+    "root": "core/src/coordination/",
+    "goal": "Bot、Director 和跨环境协作",
+    "avoid": "许可批准与实际发送",
+    "keywords": [
+      "协作",
+      "bot",
+      "director"
+    ],
+    "read": [
+      "core/src/coordination/mod.rs",
+      "contracts/src/api/coordination.rs"
+    ],
+    "peers": [
+      "project",
+      "chat",
+      "dispatch"
+    ],
+    "verify": "未授权不得委派。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "delivery": {
+    "issue": 72,
+    "root": "core/src/delivery/",
+    "goal": "交付归属、证据和版本判断",
+    "avoid": "执行与项目关系",
+    "keywords": [
+      "交付",
+      "证据",
+      "验收"
+    ],
+    "read": [
+      "core/src/delivery/mod.rs#link_evidence",
+      "contracts/src/api/delivery.rs"
+    ],
+    "peers": [
+      "project",
+      "events"
+    ],
+    "verify": "旧证据不替新版本背书。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  },
+  "events": {
+    "issue": 73,
+    "root": "core/src/events/",
+    "goal": "事件入账、查询和同步",
+    "avoid": "各域的写入判断",
+    "keywords": [
+      "事件",
+      "同步",
+      "订阅",
+      "游标"
+    ],
+    "read": [
+      "core/src/events/mod.rs",
+      "core/src/events/domain.rs#ingest_events",
+      "contracts/src/api/events.rs"
+    ],
+    "peers": [
+      "delivery",
+      "dispatch"
+    ],
+    "verify": "迟到事件不能复活旧状态。先查本域 README.md 的测试入口，未正式注册时仅在所属隔离任务树运行临时挂载脚本"
+  }
+}

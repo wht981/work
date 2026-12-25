@@ -8,13 +8,14 @@ import subprocess
 import sys
 
 from guard import git, require
+import modules
 
 # Production dependency direction. The desktop may assemble real ports later.
 EDGES = {"app": {"core", "contracts", "adapters/codex", "runtime/process-pool"},
          "core": {"contracts"}, "contracts": set(), "adapters/codex": {"contracts"},
          "runtime/process-pool": {"contracts"}}
 PORTS = {"adapters/codex", "runtime/process-pool"}
-ROOTS = ("Cargo.toml", "ui", "app", "core", "contracts", "adapters", "runtime")
+ROOTS = (modules.MAP, modules.BUDGET, "Cargo.toml", "ui", "app", "core", "contracts", "adapters", "runtime")
 DATABASE = {"rusqlite", "sqlite", "libsqlite3-sys", "sqlx", "diesel", "sea-orm", "tauri-plugin-sql"}
 COMMANDS = {"read", "save", "select_report", "finish"}
 
@@ -132,7 +133,7 @@ def inspect_files(files):
 
 
 def relevant(path):
-    if path in ("Cargo.toml", "contracts/desktop.schema.json", "app/tauri.conf.json"):
+    if path in (modules.MAP, modules.BUDGET, "Cargo.toml", "contracts/desktop.schema.json", "app/tauri.conf.json"):
         return True
     if path.startswith("ui/"):
         return bool(re.search(r"\.(?:[jt]sx?|mjs|html)$", path))
@@ -140,7 +141,7 @@ def relevant(path):
             (path.endswith("/Cargo.toml") or (path.endswith(".rs") and "/tests/" not in path)))
 
 
-def check(ref=None):
+def sources(ref=None):
     # None = working tree, empty = index, SHA = immutable tree.
     if ref is None:
         paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *ROOTS)
@@ -173,10 +174,20 @@ def check(ref=None):
                 require(actual == oid and kind == b"blob", f"无法读取 {p}")
                 offset = end + 2 + int(size)
                 files[p] = batch[end + 1:offset - 1].decode()
+    return files
+
+
+def check(ref=None, *, strict=False, details=False):
+    files = sources(ref)
     inspect_files(files)
+    modules.audit(files, strict, details)
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 1, "用 git work backend 检查当前工作树")
-    check()
-    print("后端静态检查通过")
+    args = sys.argv[1:]
+    if args and args[0] in ("modules", "context"):
+        modules.navigate(sources(), args)
+    else:
+        require(set(args) <= {"--strict", "--report"}, "用 git work backend [modules | context 查询 | --report | --strict]")
+        check(strict="--strict" in args, details="--report" in args)
+        print("后端静态检查通过")
