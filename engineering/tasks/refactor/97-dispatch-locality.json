@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/97-dispatch-locality",
+  "issue": 97,
+  "status": "active",
+  "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
+  "owner": "dispatch-97-cd83",
+  "goal": "按变化原因封装授权核销、派发、回执、审批、定向停止与工具回传",
+  "acceptance": "以过期批准、缺回执两项对照演练证明依赖收窄；合成测试验证事务回滚、写权、重启重放和停一留一，保留契约和端口",
+  "scope": [
+    "core/src/dispatch/"
+  ],
+  "depends": [
+    "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
+  ]
+}

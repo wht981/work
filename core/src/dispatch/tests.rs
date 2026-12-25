@@ -3877,3 +3877,187 @@ fn external_approval_resolution_validates_clock_and_link_origin_seam() {
     assert_eq!(stored_t2.parent_run_id.as_deref(), Some(t1.id.as_str()));
     assert_eq!(stored_t2.retry_of.as_deref(), Some(t1.id.as_str()));
 }
+
+#[test]
+fn deadline_boundary_rejects_only_the_expired_native_approval() {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let run = accepted_setup(&mut core, &c, "s1", "route-1");
+    let deadline = "2026-12-25T00:05:00Z";
+    let approval = core
+        .execution_record_run_approval(
+            NOW,
+            &RunApprovalObservation {
+                run_id: run.id,
+                route_id: "route-1".into(),
+                generation: 1,
+                item_id: "item".into(),
+                native_approval_id: "native".into(),
+                scope_id: "s1".into(),
+                expires_at: deadline.into(),
+            },
+        )
+        .unwrap();
+    let req = AnswerRunApproval {
+        request_id: "boundary".into(),
+        expected_revision: approval.revision,
+        approval_id: approval.id,
+        decision: DECISION_ALLOW.into(),
+    };
+    let before = core.execution_events().unwrap();
+    let mut port = MockExec::ready();
+    let result = core.execution_answer_approval(&c, deadline, &req, &mut port);
+    assert_eq!(port.answer_calls, 0);
+    assert_eq!(result.unwrap_err().code, code::AUTHORIZATION_EXPIRED);
+    assert_eq!(before, core.execution_events().unwrap());
+    assert!(store::request(&core.db, &req.request_id).unwrap().is_none());
+}
+
+#[test]
+fn missing_receipt_reopens_with_one_lookup_per_query_and_no_second_send() {
+    let path = temp_dispatch_db("lost");
+    let c = caller();
+    let req = submit_req("s1", "once");
+    let mut port = MockExec::ready();
+    let mut rec = MockRec {
+        capable: true,
+        ..Default::default()
+    };
+    let run = {
+        let mut core = Core::open(&path).unwrap();
+        granted_scope(&mut core, &c, "s1", "edit", "route-1");
+        core.execution_register_read_grant("rg", "srcA", "acct", "prof", EXP)
+            .unwrap();
+        let run = core
+            .execution_submit_run(&c, NOW, &req, &mut port)
+            .unwrap()
+            .run;
+        assert_eq!(run.state, RUN_UNKNOWN);
+        let q = reconcile_req("q", run.revision, &run.id);
+        let missing = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+        assert_eq!(rec.lookup_calls, 1);
+        assert!(missing.queried);
+        assert_eq!(missing.run, run);
+        run
+    };
+    {
+        let core = Core::open(&path).unwrap();
+        rec.lookup_result = Some(obs_for(&run, "accept", KIND_ACCEPTED));
+        let replay = core.execution_submit_run(&c, NOW, &req, &mut port).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.run, run);
+        let q = reconcile_req("q", run.revision, &run.id);
+        let local = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+        assert!(local.replayed && !local.queried);
+        assert_eq!(local.run, run);
+        assert_eq!(rec.lookup_calls, 1);
+        let fresh = reconcile_req("fresh", run.revision, &run.id);
+        let found = core
+            .execution_reconcile_run(&c, NOW, &fresh, &mut rec)
+            .unwrap();
+        assert_eq!(found.run.state, RUN_ACCEPTED);
+        assert_eq!(rec.lookup_calls, 2);
+        assert_eq!(
+            (
+                port.acquire_calls,
+                port.start_calls,
+                port.send_calls,
+                port.release_calls
+            ),
+            (1, 1, 1, 1)
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn stop_preserves_a_second_active_run_and_its_writer() {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let a = accepted_setup(&mut core, &c, "s1", "route-1");
+    granted_scope(&mut core, &c, "s2", "review", "route-2");
+    let mut port = MockExec::ready();
+    port.send_accept = true;
+    let b = core
+        .execution_submit_run(&c, NOW, &submit_req("s2", "b"), &mut port)
+        .unwrap()
+        .run;
+    assert_eq!(b.state, RUN_ACCEPTED);
+    let before = store::run(&core.db, &b.id).unwrap().unwrap();
+    assert!(before.writer_held);
+    port.stop_ack = Some(StopAck::Confirmed { effects_ref: None });
+    let req = StopRun {
+        request_id: "stop-a".into(),
+        expected_revision: a.revision,
+        run_id: a.id.clone(),
+    };
+    core.execution_stop_run(&c, NOW, &req, &mut port).unwrap();
+    assert_eq!(port.stop_calls, 1);
+    assert_eq!(port.stops[0].run_id, a.id);
+    assert_eq!(port.stops[0].route_id, "route-1");
+    assert_eq!(store::run(&core.db, &b.id).unwrap().unwrap(), before);
+    assert!(store::stop_for_run(&core.db, &b.id).unwrap().is_none());
+}
+
+#[test]
+fn late_request_failure_rolls_back_the_entire_registration() {
+    for chat in [false, true] {
+        let mut core = Core::memory().unwrap();
+        let c = caller();
+        let grant = granted_scope(&mut core, &c, "s1", "edit", "route-1");
+        core.execution_set_budget_pool("pool", 1).unwrap();
+        core.execution_bind_scope_pool("s1", Some("pool")).unwrap();
+        let before = core.execution_events().unwrap();
+        let original = store::grant(&core.db, &grant.id).unwrap().unwrap();
+        let req = submit_req("s1", "fail-late");
+        let meta = ChatRunLinkMeta {
+            chat_request_id: "chat-q",
+            chat_id: "chat",
+            message_id: "msg",
+            harness_id: "h",
+        };
+        let submit = |port: &mut MockExec| {
+            if chat {
+                core.execution_submit_run_for_chat(&c, NOW, &req, port, &meta)
+            } else {
+                core.execution_submit_run(&c, NOW, &req, port)
+            }
+        };
+        let mut port = MockExec::ready();
+        core.db
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_registration AFTER INSERT ON dispatch_request
+            WHEN NEW.action='SubmitRun' AND EXISTS(SELECT 1 FROM dispatch_run WHERE writer_held=1)
+            BEGIN SELECT RAISE(ABORT,'late request fault'); END;",
+            )
+            .unwrap();
+        let err = submit(&mut port).unwrap_err();
+        assert_eq!(err.code, code::TEMPORARILY_UNAVAILABLE);
+        assert!(err.reason.contains("late request fault"));
+        assert_eq!(port.external_calls(), 0);
+        assert_eq!(
+            store::grant(&core.db, &grant.id).unwrap().unwrap(),
+            original
+        );
+        assert_eq!(core.execution_events().unwrap(), before);
+        assert!(store::request(&core.db, &req.request_id).unwrap().is_none());
+        let facts = || {
+            core.db.query_row("SELECT (SELECT count(*) FROM dispatch_run),
+            (SELECT count(*) FROM compose_attempt_link), remaining FROM dispatch_budget_pool WHERE pool_id='pool'",
+            [],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?))).unwrap()
+        };
+        assert_eq!(facts(), (0, 0, 1));
+        core.db
+            .execute_batch("DROP TRIGGER fail_registration")
+            .unwrap();
+        let run = submit(&mut port).unwrap().run;
+        assert_eq!(facts(), (1, i64::from(chat), 0));
+        assert_eq!(
+            store::grant(&core.db, &grant.id).unwrap().unwrap().spent_by,
+            Some(run.id.clone())
+        );
+        assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+        assert!(submit(&mut port).unwrap().replayed);
+        assert_eq!(port.send_calls, 1);
+    }
+}
