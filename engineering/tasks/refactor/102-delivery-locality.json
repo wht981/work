@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/102-delivery-locality",
+  "issue": 102,
+  "status": "active",
+  "base": "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd",
+  "owner": "delivery-102-8a9f",
+  "goal": "按变化原因隔离交付、依据、报告失效与决定，保留权限、格式和事务",
+  "acceptance": "公开入口两版同测，分别改错证据版本和报告失效决定条件并撤回，验证跨任务、过期、重复、注入失败和重开，记录依赖与相邻回归",
+  "scope": [
+    "core/src/delivery/"
+  ],
+  "depends": [
+    "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd"
+  ]
+}

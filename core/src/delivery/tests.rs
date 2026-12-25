@@ -1,11 +1,17 @@
 //! Substantive coverage of the delivery domain: every contract action, the
 //! full decision-point state machine, corrections, evidence binding across
 //! target/version/criterion/method, idempotent replay and batch atomicity.
-use super::*;
-use handoff::api::delivery::{
-    LinkEvidence, MarkReportUnavailable, ReadDeliveries, RecordDecision, RegisterDelivery,
-    RegroupDecisionPoints,
+mod locality;
+
+use super::{
+    Access, Clock, DeliveryApi, DeliveryEvent, DeliverySnapshot, EvidenceClaim, EvidenceSource,
+    Grant, LinkEvidenceOutcome, RecordDecisionOutcome, RegisterDeliveryOutcome,
 };
+use handoff::api::delivery::{
+    DecisionPoint, Delivery, LinkEvidence, MarkReportUnavailable, ReadDeliveries, RecordDecision,
+    RegisterDelivery, RegroupDecisionPoints, Report,
+};
+use handoff::api::{code, ApiError};
 use rusqlite::Connection;
 use std::cell::{Cell, RefCell};
 
@@ -50,7 +56,10 @@ struct Fx {
 }
 
 fn fx() -> Fx {
-    let mut db = Connection::open_in_memory().unwrap();
+    fixture(Connection::open_in_memory().unwrap())
+}
+
+fn fixture(mut db: Connection) -> Fx {
     DeliveryApi::init(&mut db).unwrap();
     Fx {
         db,
