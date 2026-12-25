@@ -1,4 +1,4 @@
-use super::{query, task_event, task_row, Failure, IngestOutcome, Rig, ARCHIVE};
+use super::{assert_failure, query, task_event, task_row, Failure, IngestOutcome, Rig, ARCHIVE};
 
 fn cursor_state(rig: &Rig) -> (i64, i64, i64, i64) {
     (
@@ -13,6 +13,20 @@ fn cursor_state(rig: &Rig) -> (i64, i64, i64, i64) {
             )
             .unwrap(),
     )
+}
+
+fn assert_no_partial_ingest(rig: &Rig) {
+    for table in [
+        "events_seen",
+        "events_txns",
+        "events_current",
+        "events_projection",
+        "events_query_snapshots",
+        "events_log",
+        "events_quarantine",
+    ] {
+        assert_eq!(rig.table_count(table), 0, "{table}");
+    }
 }
 
 #[test]
@@ -42,17 +56,7 @@ fn failed_second_seen_write_and_failed_progress_roll_back_then_retry_once() {
     assert!(
         matches!(rig.ingest(events.clone()), Err(Failure::Unavailable(s)) if s.contains("stop_seen"))
     );
-    for table in [
-        "events_seen",
-        "events_txns",
-        "events_current",
-        "events_projection",
-        "events_query_snapshots",
-        "events_log",
-        "events_quarantine",
-    ] {
-        assert_eq!(rig.table_count(table), 0, "{table}");
-    }
+    assert_no_partial_ingest(&rig);
     let empty = rig.read(&sub.id, &start).unwrap();
     assert!(empty.changes.is_empty());
     assert_eq!(empty.batch.next_cursor_id, start);
@@ -92,4 +96,46 @@ fn failed_second_seen_write_and_failed_progress_roll_back_then_retry_once() {
         cursor_state(&rig),
         (initial.0 + 1, initial.1 + 1, 1, initial.3 + 1)
     );
+}
+
+#[test]
+fn generic_batch_snapshot_failure_rolls_back_projection_cursor_and_dedupe() {
+    let mut rig = Rig::new();
+    let q = query("q1", "progress", 10);
+    let before = rig.query(&q, None).unwrap();
+    let before_cursor = before.page.change_cursor_id.unwrap();
+    let sub = rig.subscribe("q1", &before_cursor, "open").unwrap();
+    // 同批第一条有完整快照，第二条快照缺失：整批失败，不写投影/日志/去重。
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "good",
+        vec![task_row(1, "2026-12-25T00:00:01Z", "好")],
+    );
+    rig.snap
+        .set_rows(ARCHIVE, "project", "local", "bad", vec![]);
+    let good = task_event("local", "good", 1);
+    let bad = task_event("local", "bad", 1);
+    assert_failure(rig.ingest(vec![good, bad]), "reset");
+    assert_eq!(rig.log_count(), 0);
+    assert_eq!(rig.projection_ids().len(), 0);
+    assert_eq!(rig.table_count("events_seen"), 0);
+    assert_eq!(rig.table_count("events_quarantine"), 0);
+    assert!(rig.query(&q, None).unwrap().rows.is_empty());
+    // 上方订阅游标未被推进；重试成功后只交付成功事件。
+    let empty = rig.read(&sub.id, &before_cursor).unwrap();
+    assert!(empty.changes.is_empty());
+    rig.snap.set_rows(
+        ARCHIVE,
+        "project",
+        "local",
+        "good",
+        vec![task_row(1, "2026-12-25T00:00:01Z", "好")],
+    );
+    let out = rig.ingest(vec![task_event("local", "good", 1)]).unwrap();
+    assert!(matches!(out[0], IngestOutcome::Applied { .. }));
+    let batch = rig.read(&sub.id, &before_cursor).unwrap();
+    assert_eq!(batch.changes.len(), 1);
+    assert_eq!(batch.rows[0].summary, "好");
 }
