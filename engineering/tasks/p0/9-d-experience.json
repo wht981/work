@@ -10,7 +10,7 @@
     "engineering/p0/D/"
   ],
   "depends": [],
-  "evidence": "D31 workspace/same-chat.html。chat.unknown 同一 Chat A1→B2→A3，乱序、错配、重复及失效目录，发 1 查 2。无头 1240/320 验证新草稿和反向选区、焦点与滚动。D30 十情景三档、协作检查及自测、设计快照、backend、quality 文档、api --peers 8/8、test 59+2 通过。见 engineering/p0/D/HANDOFF.md。",
-  "risks": "独立合成变体，D30 工作台未接真实异步目录与回执。未测网络、授权实接、重启恢复或系统输入法。",
-  "next": "由 #38 按 38-9-same-chat-route 对实际提交独立复验，主会话汇总。"
+  "evidence": "D32 workspace/motion.html，交互与动效候选、契约模板与 T11 来源快照。无头 Chrome 1200/320/390 连续两轮验证中断、双 Esc、选区与滚动。设计来源核对及 19 项自测通过。D31 与原双方案入口保留，详见 HANDOFF.md。",
+  "risks": "390 宽一次延迟提醒等待超时，隔离与两轮复跑未再现。合成数据，未测真实触控、读屏、系统输入法、派发或生产 UI。",
+  "next": "本人试用 D32 标准、轻快和无动效，先判断速度，再评估悬停时机。确认后再在其他组件复验。"
 }
