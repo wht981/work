@@ -59,3 +59,40 @@ sh core/src/coordination/run_core_bridge_check.sh
 - 同树过滤回归通过，coordination 68、dispatch 31、compose 28、project 40、chat 39。桥接脚本隔离副本中 7 项真实 Core 桥接和外部签名正例通过，私有字段构造按预期报 3 个 E0451，换请求报 2 个 E0061。脚本退出清理副本。完整检查见 [任务记录](../../../engineering/tasks/refactor/101-coordination-locality.json)。
 - 单写模拟未覆盖真实账户、模型、原生通道、多写者竞争、断电及可见桌面。保留 #71 的重放边界，同号本地命中仍复核主体和读权，不再走派发披露审批。独立审查与本人验收待办。
 - 如获回退授权，可反向提交 `2333ae9` 保留行为测试，恢复文档对照说明。无需迁移或清空账本，保留原请求号、交还状态与核对记录，未知不重发。
+
+## 同步主线后的边界复核
+
+`805866a09d2458043a10e562e8a012e0f85097d3` 将 `origin/main` 的 `9b99ac820e1631bc08d54ee9e9b5fd37e96cc256` 合入原交付 `7d93268227cfd072c31f398af78c37ff6bd4685a`。本轮只补导航和证据。上面两次演练的 Rust 片段仍可按原行号复核。
+
+从根目录运行 `git work backend evolution`。相对新主线，协作域的 31 个实现文件合计净增 384 行。按物理行比较，导入及模块声明首行多 150 行，空行多 45 行，行注释多 8 行，其余多 181 行，包含多行导入的续行、共享判断与独立视图入口。没有新增域间依赖或公开契约。子目录的 387 行视图来自原 `read_coordination` 的分支拆分，已计入域总量。视图只负责筛选和补齐页面，不负责登记参与。交还目标只核对身份，事务和重试仍归原入口。
+
+| 从仓库根传给 `git work backend context` 的路径 | 决策和相邻复验 |
+| --- | --- |
+| `core/src/coordination/domain/participation.rs` | [参与资格](README.md)由登记和读取共用。t09 另验停用后旧角色快照和提议不能恢复执行。 |
+| `core/src/coordination/domain/views/participants.rs` | [视图](domain/views/README.md)隐藏已删除容器并报告缺口。t05 验证读取不会提前清理关系，旧预览被拒。 |
+| `core/src/coordination/domain/returns/target.rs` | [首次交还](domain/returns/README.md)拒绝只差版本的结果。核对镜像的存量反例单独保留如下。 |
+
+## 存量反例
+
+`100-101-return-version` 在 `64ba451` 和 `7d93268` 的临时副本均复现。仅用模拟核对端口。保持 returnId、runId、callId 不变，端口把版本 D 的 received 返回给版本 C 的请求。[核对计划](domain/reconcile.rs)只验三键，[镜像更新](domain/returns.rs)只推进状态与修订。镜像里保留的是版本 C，因此重放时即使比较五个字段也无法识别状态来自 D。
+
+在临时副本的 `tests.rs` 内复制 t56 为 `t56_version_probe`，保留原错 ID 的拒绝断言，单独将副本中从「正常路径」注释到函数结束前的部分换成下列代码。原 t56 保持不变。
+
+```rust
+assert_eq!((tr.version.as_str(), tr.state.as_str(), tr.revision), ("C", "unknown", 1));
+wrong_bridge.forged = ToolReturn {
+    version: "D".into(),
+    state: "received".into(),
+    revision: tr.revision + 1,
+    ..tr.clone()
+};
+let out = qplan.run_bridge(&a, NOW, &mut wrong_bridge).unwrap();
+dom.reconcile_tool_return_commit(&env.db, &a, NOW, &qplan, &out).unwrap();
+let replay = d.return_to_origin(&a, NOW, &p.steps[0].id, &return_req("f8c-ret"), &mut exec).unwrap();
+assert!(replay.replayed);
+assert_eq!(exec.external_sends.get(), 1);
+let got = replay.tool_return;
+assert_eq!((got.version.as_str(), got.state.as_str(), got.revision), ("C", "unknown", 1));
+```
+
+在副本根运行 `sh app/cargo.sh test --locked --offline -p records --lib coordination::tests::t56_`。原测试通过，探针末行实际为 `("C", "received", 2)`，累计发送一次。该失败独立于上面的 68 项常规回归。按 #101 原范围保留，真实接入前须另单复核完整归属、错版零写和合法核对。

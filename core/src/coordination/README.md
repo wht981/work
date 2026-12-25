@@ -1,5 +1,17 @@
 # core/src/coordination · Bot、Director 与跨环境协作（#71 / P2-J）
 
+## 模块边界
+
+- 稳定约束 协作域独占参与关系写入。停用 Bot 仍可登记参与，旧角色和提议不能恢复执行。派发域独占许可核销和实际发送，失联未知不重发。
+- 当前实现 [参与入口](domain/participation.rs)在重放前检查管理权，和[参与者视图](domain/views/README.md)共用资格判断。工具结果另按[交还目标](domain/returns/README.md)核对。
+- 演化条件 若调整停用资格需要同时改视图和写入口，先查是否重复判断。若要改变结果核对字段，分别验证首次交还和后续核对，保留派发端写权。
+- 入口 `domain/participation.rs#set_participation`
+- 反例 `locality_tests.rs#disabled_bot_remains_eligible_for_membership_only`
+
+从仓库根运行 `sh core/src/coordination/run_tests.sh --lib disabled_bot_remains_eligible_for_membership_only`。断言停用后仍能登记、读取和重放，撤回管理权后同号重放被拒。再运行 `--lib t09_bot_disable` 验证旧提议失效。两次改错和存量错版问题见 [LOCALITY.md](LOCALITY.md)。
+
+## 契约来源
+
 设计依据 #45（`design/api/domains/coordination/README.md`、`contract.json`、`check.py`）及
 `design/api/v0.1/` 的 COORDINATION、MESSAGING、OBJECTS、LIFECYCLE、CAPABILITIES、
 COMPATIBILITY。公共类型全部复用 `handoff::api::coordination`、`handoff::api::execution`
