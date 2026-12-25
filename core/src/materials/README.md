@@ -12,7 +12,7 @@
 
 - 改新建工作树的占用提示顺序时，只看 `create` 分支和同文件的 `creation_risks`，对照 [双占用用例](tests/git_preview.rs) 的 `create_occupied`。现行顺序为分支在前、路径在后。
 - 提示也是阻止执行的依据。[submit_blockers](domain/git_plan/submit.rs) 核对仓库修订后原序返回非空风险。预览无风险时才按当前事实重查占用，此处先查路径。只改提示顺序无需改提交复核。增删风险则要同时核对这两条路径。
-- 删除分支和移除工作树的共同判定在 [git_plan.rs](domain/git_plan.rs)。授权、尝试登记、派发和回执留在 `submit_git`。核对调用次数看 [Core 门面用例](tests/git_facade.rs)。材料版本、引用和 Git 观测仍由 [domain.rs](domain.rs) 管理。
+- 删除分支和移除工作树的共同判定在 [git_plan.rs](domain/git_plan.rs)。授权、尝试登记、派发和回执留在 `submit_git`。核对调用次数看 [Core 门面用例](tests/git_facade.rs)。核对未知尝试时，[Run 替身](tests/git_fixture.rs) 同时记录传入的原 Run 标识和调用次数。
 
 在仓库根目录使用已缓存锁定依赖的 Rust 工具链。第一条跑预览和门面，第二条跑整个材料域。
 
@@ -20,6 +20,20 @@
 sh core/src/materials/run_tests.sh --lib preview_git
 sh core/src/materials/run_tests.sh --lib materials::
 ```
+
+## 按职责定位
+
+[domain.rs](domain.rs) 保留门面构造、连接和通用校验。各动作在下表对应的模块直接实现。公开端口与返回类型由 [mod.rs](mod.rs) 从 [ports.rs](ports.rs) 和 [views.rs](views.rs) 导出。
+
+| 要核对的行为 | 实现与边界 | 先跑的测试 |
+| --- | --- | --- |
+| 手选材料和不可变版本 | [登记](domain/register.rs) 在一个事务内核实来源、登记材料和请求。[版本](domain/versions.rs) 决定重复、冲突、缺口和历史版本能否前移指针。[浏览](domain/browse.rs) 只比较同一材料的已留存版本。 | [登记](tests/register.rs)、[版本](tests/versions.rs)、[浏览](tests/browse.rs) |
+| 引用与撤回 | [选区](domain/selection.rs) 校验 UTF-16 端点和方向。[引用](domain/references.rs) 绑定版本，[来源](domain/source.rs) 处理撤回与清理，[披露](domain/disclose.rs) 单独核对交付许可。 | [引用](tests/references.rs)、[来源](tests/source.rs)、[披露](tests/disclose.rs) |
+| 授权与重放 | [访问](domain/access.rs) 按具名目标授权。[请求](domain/requests.rs) 核对主体、账户、动作和冻结输入。[外读](domain/lookup.rs) 在权限和范围复核后才回放，认领在写事务内重读，标记已外调但无结果时返回 Unknown。 | [授权](tests/authorization.rs)、[归属](tests/ownership.rs)、[重放](tests/replay.rs) |
+| 位置和读取 | [位置](domain/location.rs) 先拒绝越界候选，再核实主机返回的真实路径。位置、检出、事件与成功结果同事务提交。[读取](domain/read.rs) 另核对在途撤权和版本漂移。 | [位置](tests/location.rs)、[位置在途](tests/location_inflight.rs)、[读取在途](tests/read_inflight.rs) |
+| 可选 Git | [只读快照](domain/git_read.rs) 不刷新仓库。[核实](domain/git_inspect.rs) 只在观察检出与核对原 Run 之间二选一。[观测](domain/git_observation.rs) 复核修订后与[检出事实](domain/checkout.rs) 同事务落库。 | [无 Git 与核对](tests/git_inspect.rs)、[在途](tests/git_inflight.rs)、[提交](tests/git_submit.rs) |
+
+共用记录读取见 [catalog.rs](domain/catalog.rs)，事件封装见 [events.rs](domain/events.rs)，幂等建表见 [store.rs](store.rs)。事务与重开后的事实核对见 [持久化测试](tests/persistence.rs)。
 
 ## 入口与接线
 
@@ -135,6 +149,35 @@ sh core/src/materials/run_tests.sh --lib materials::
 复验时在隔离副本用同一组数据，分支 `design` 和路径 `dir-1` 都已占用。先将断言改为路径优先，运行预览测试，只有顺序断言失败。再把预览中的路径提示从追加改为插入首位，运行材料域测试。两版均通过 35 项，提交返回相同顺序的 `Blocked`，批准、派发和核对各 0 次。演练后恢复两行，交付仍为分支优先。
 
 两次演练各改实现和测试一行，跨域修改为零。复核提交行为时，重构后需多打开一个文件。好处是可以按函数名直接找到提示规则，独立运行预览用例。无需改 `Core` 调用方、`lib.rs`、公共类型、表结构或其他域。没有计量模型用量。
+
+## #91 的位置与版本差异演练
+
+在 `55e6f7e` 上先补测试得到 `2952fb0`，原实现通过 37 项。下表列出两次变更所需的规则、调用位置、断言和实际编辑行。共同入口是 [files 契约](../../../contracts/src/api/files.rs) 84–87 的 InspectLocation 和 68–70 的 BrowseMaterials。行号按各列提交计算。
+
+| 范围 | 拆分前 2952fb0 | 拆分后 1f8a19c |
+| --- | --- | --- |
+| 候选片段及外读前的拒绝点 | `domain.rs` 1182–1198、3222–3244、3304–3314 | [location.rs](domain/location.rs) 30–46、82–104、157–169 |
+| 允许、拒绝、重放次数 | `tests.rs` 4839–4878 | [位置测试](tests/location.rs) 329–368 |
+| 实际编辑 | `domain.rs` 1197、`tests.rs` 4850 | `domain/location.rs` 45、`tests/location.rs` 340 |
+| 差异算法和结果映射 | `domain.rs` 1708–1741、1957–1981 | [browse.rs](domain/browse.rs) 10–43、215–239 |
+| 阈值前、相等和超过 | `tests.rs` 4881–4924 | [浏览测试](tests/browse.rs) 109–152 |
+| 实际编辑 | `domain.rs` 1714、`tests.rs` 4886 | `domain/browse.rs` 16、`tests/browse.rs` 114 |
+
+两版分别用合成数据演练。每个场景先只改预期，单测失败，再改一行实现，单测通过，最后还原两行。
+
+- 临时拒绝完整的 `.private` 路径片段，保留 `.private-copy`。同键查两次，拒绝时主机调用为零，允许时首次返回 Unknown，重放不再调用。无需改真实路径归属、主机端口、位置写入或 Git 逻辑。交付版允许这两个片段。
+- 临时让字符数乘积等于 4,000,000 时提前切换到前后缀估算。首尾改变的两份 2,000 字正文，新增与删除各从 2 变为 2,000。1,999 和 2,001 字结果不变。无需改版本登记、选区、授权或持久化。交付版只在超过阈值时切换。
+- 两项变更拆分前都触及同一对大文件，拆分后各改一对互不重叠的文件。每项仍修改两行。生产 Rust 合计从 5,953 行到 6,089 行，`domain.rs` 从 4,764 行到 105 行。建议后续优先拆分规则和测试能独立验证的职责，保留同一事务内必须一起核对的写入。没有计量 token。
+
+独立复验可以在仓库根目录运行以下命令。
+
+```sh
+sh core/src/materials/run_tests.sh --lib candidate_segments_before_external_read
+sh core/src/materials/run_tests.sh --lib browse_diff_budget_boundary
+sh core/src/materials/run_tests.sh --lib preview_git_through_core
+```
+
+临时将传给 `reconcile` 的原 Run 标识换为 `wrong-run` 时，门面用例准确报告与 `run-u` 不符。演练已还原，原 Run 核对仍走只读端口。
 
 脚本使用 #74 已注册的模块，不改共享源码。去掉过滤条件可跑整个 `records` 包。契约和主线回归另跑以下命令。
 
