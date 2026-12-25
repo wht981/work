@@ -5,7 +5,7 @@
   "base": "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3",
   "owner": "main-module-planning",
   "goal": "让新会话按变化定位后端模块，查验边界与规模",
-  "acceptance": "离线定位审批重放与进程回收，正反样例覆盖跨域引用、循环、规模和失效索引，Hooks 与 CI 共用入口。npm run lint 贯通现有检查、架构依赖、Clippy 和 Biome。越界与工具故障阻断，复杂度与规模提示。",
+  "acceptance": "离线定位审批重放与进程回收，正反样例覆盖跨域引用、循环、规模和失效索引，Hooks 与 CI 共用入口。npm run lint 贯通现有检查、架构依赖、Clippy 和 Biome。越界与工具故障阻断，复杂度与规模提示。 全仓分类统计，500 行提示，新增超过 800 或存量超长继续增长须拆分或由规范维护者单独复核例外。以变化演练核实解耦。",
   "scope": [
     "tools/git_guard/backend.py",
     "tools/git_guard/modules.py",
@@ -22,13 +22,17 @@
     "clippy.toml",
     "tools/git_guard/test_lint.py",
     "tools/git_guard/lint.py",
-    "app/cargo.sh"
+    "app/cargo.sh",
+    "tools/git_guard/guard.py",
+    "tools/git_guard/source_size.py",
+    "tools/git_guard/test_source_size.py",
+    "tools/git_guard/test_guard.py"
   ],
   "depends": [
     "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
   ],
-  "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。 本人要求执行统一 lint 方案，扩展 #90 至 Clippy、Biome、复杂度与依赖规则、开发依赖锁文件和现有本地/CI 检查入口，不改产品及远端保护。 仅在已选 Work 专属 Cargo 时补齐 lint 所用工具链路径，不写全局设置。",
-  "evidence": "基线 df0428b，按 c081f5d 的 B1 至 B4 复现后修复，16 项 test_modules 与 4 项 test_lint 通过。工作区与暂存检查通过。模拟主线 df0428b 与 #91 55e6f7e，保留同一索引，两树 audit 通过，Git 预览分别定位 domain.rs:4752 和 domain/git_plan/preview.rs:14，改名只留调用均被拒。隔离缓存离线应用 lint、类型及 507 项 Rust 测试通过。Work 专用缓存按锁文件校验 229 个归档，离线 metadata 通过。",
-  "risks": "静态检查有边界，二次别名、宏及非标准路径仍须人工复核。仅域根显式 cfg(test) 外置模块排除生产循环，依然检查跨域私有引用。14 项存量规模超限只报告，strict 预期失败。未跑远程 CI、真实账户或外部客户端，独立复验需绑定新 SHA。",
-  "next": "请原独立审查会话复验本次 HEAD 的 B1 至 B4 与 README 导航，另组合 #91 的 55e6f7e。复跑 python3 -B -m unittest discover -s tools/git_guard、npm run lint、git work quality --app 和两版 range，未获授权不推送。"
+  "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。 本人要求执行统一 lint 方案，扩展 #90 至 Clippy、Biome、复杂度与依赖规则、开发依赖锁文件和现有本地/CI 检查入口，不改产品及远端保护。 仅在已选 Work 专属 Cargo 时补齐 lint 所用工具链路径，不写全局设置。 本人确认执行从材料试点推广的验收，沿用 #90 增加项目源码规模分组、增量检查和职责复验，不动远端保护。",
+  "evidence": "df0428b 基线，git work test 66+2 项、候选 unittest 91 项和 git work quality --app 全通过，含 507 项 Rust 测试、lint、类型、无头交互与构建。真实临时 Git 钩子拒绝 801 行暂存文件且允许 800，另验存量增长、降额、改名、快照和符号链接。主线 21 个实现超 500，15 个超 800。#91 55e6f7e 可按候选索引唯一定位 Git 预览。离线 metadata 234 包。",
+  "risks": "按路径与后缀分类，复杂 Rust 宏、伪装测试、运行时依赖及行为要人工复核。存量规模仍待分域改造。#91 新版独立交付，不能沿用旧 SHA 评审。未跑远端 CI 或本人验收。",
+  "next": "按实际提交复核 guard range、lint:size、分类与旧分支兼容。原会话独立复验新版本和 #91 最终 SHA 的索引；合入后其他工作树才能随主线更新。"
 }

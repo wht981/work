@@ -142,27 +142,33 @@ def relevant(path):
 
 
 def sources(ref=None, *, navigation=False):
+    return selected_sources(ref, ROOTS, relevant, navigation)
+
+
+def selected_sources(ref, roots, include, navigation=False):
     # None = working tree, empty = index, SHA = immutable tree.
     if ref is None:
-        paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *ROOTS)
+        paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots)
         files = {}
         for raw in paths.split(b"\0"):
             p = raw.decode()
-            if relevant(p) or (navigation and p.endswith(".md")):
+            if include(p) or (navigation and p.endswith(".md")):
                 f = Path(p)
                 require(not any(x.is_symlink() for x in (f, *f.parents)), f"禁止产品源码链接 {p}")
                 if f.is_file():
                     files[p] = "" if p.endswith(".md") else f.read_text(encoding="utf-8")
     else:
-        entries = (git("ls-tree", "-rz", ref, "--", *ROOTS) if ref else
-                   git("ls-files", "--stage", "-z", "--", *ROOTS))
+        entries = (git("ls-tree", "-rz", ref, "--", *roots) if ref else
+                   git("ls-files", "--stage", "-z", "--", *roots))
         blobs = {}
         for row in filter(None, entries.split(b"\0")):
             meta, path = row.split(b"\t", 1)
             p = path.decode()
             mode, middle, last = meta.split()
+            if not roots and not include(p):
+                continue
             require(mode in (b"100644", b"100755"), f"产品目录禁止符号链接或子模块 {p}")
-            if relevant(p):
+            if include(p):
                 blobs[p] = last if ref else middle
         files = {}
         if blobs:

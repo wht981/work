@@ -2,8 +2,9 @@
   "name": "work-handoff",
   "private": true,
   "scripts": {
-    "lint": "npm run lint:arch && npm run lint:base && npm run lint:ui && npm run lint:rust",
+    "lint": "npm run lint:arch && npm run lint:size && npm run lint:base && npm run lint:ui && npm run lint:rust",
     "lint:arch": "python3 -B tools/git_guard/backend.py",
+    "lint:size": "python3 -B tools/git_guard/source_size.py",
     "lint:base": "npm run contract:check && sh app/cargo.sh fmt --all --check && for file in contracts/*.cjs ui/*.js ui/*.cjs app/*.cjs app/probe.js; do node --check \"$file\" || exit 1; done",
     "lint:ui": "biome lint --reporter=concise --max-diagnostics=none ui contracts app",
     "lint:rust": "python3 -B tools/git_guard/lint.py",
