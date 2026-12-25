@@ -471,7 +471,8 @@ fn rc_link_safe(
         };
         lplan.apply_bridge(&mut bridge).unwrap();
     }
-    dom.link_step_run_commit(&core.db, RC_NOW, &lplan).unwrap();
+    dom.link_step_run_commit(&core.db, &parts.actor, RC_NOW, &lplan)
+        .unwrap();
 }
 
 #[test]
@@ -641,12 +642,10 @@ fn real_core_safe_bridge_f4_return_unknown_reconcile_received_then_replay_fresh(
             exec_p: &mut exec_p,
             rec_p: &mut rec_p,
         };
-        rplan
-            .run_bridge(&parts.actor, RC_NOW, &parts.ret_req, &mut bridge)
-            .unwrap()
+        rplan.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
     };
     let v1 = dom
-        .return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &rplan, &parts.ret_req, &tr)
+        .return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &rplan, &tr)
         .unwrap();
     assert_eq!(v1.tool_return.state, "unknown");
     assert_eq!(exec_p.return_calls, 1);
@@ -686,12 +685,10 @@ fn real_core_safe_bridge_f4_return_unknown_reconcile_received_then_replay_fresh(
             exec_p: &mut exec_p,
             rec_p: &mut rec_p,
         };
-        qplan
-            .run_bridge(&parts.actor, RC_NOW, &qreq, &mut bridge)
-            .unwrap()
+        qplan.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
     };
     let rv = dom
-        .reconcile_tool_return_commit(&core.db, &parts.actor, RC_NOW, &qplan, &qreq, &qout)
+        .reconcile_tool_return_commit(&core.db, &parts.actor, RC_NOW, &qplan, &qout)
         .unwrap();
     assert!(rv.queried);
     assert_eq!(rv.tool_return.state, "received");
@@ -871,12 +868,10 @@ fn real_core_safe_bridge_local_commit_fail_then_retry_uses_70_dedup_no_resend() 
             exec_p: &mut exec_p,
             rec_p: &mut rec_p,
         };
-        rplan
-            .run_bridge(&parts.actor, RC_NOW, &parts.ret_req, &mut bridge)
-            .unwrap()
+        rplan.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
     };
     assert_eq!(
-        dom.return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &rplan, &parts.ret_req, &tr1)
+        dom.return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &rplan, &tr1)
             .unwrap_err()
             .code,
         code::TEMPORARILY_UNAVAILABLE
@@ -911,7 +906,7 @@ fn real_core_safe_bridge_local_commit_fail_then_retry_uses_70_dedup_no_resend() 
             rec_p: &mut rec_p,
         };
         rplan2
-            .run_bridge(&parts.actor, RC_NOW, &parts.ret_req, &mut bridge)
+            .run_bridge(&parts.actor, RC_NOW, &mut bridge)
             .unwrap()
     };
     assert_eq!(tr2.id, tr1.id);
@@ -920,14 +915,7 @@ fn real_core_safe_bridge_local_commit_fail_then_retry_uses_70_dedup_no_resend() 
         "重试由 #70 去重，外部交还计数始终为 1"
     );
     let v2 = dom
-        .return_to_origin_commit(
-            &core.db,
-            &parts.actor,
-            RC_NOW,
-            &rplan2,
-            &parts.ret_req,
-            &tr2,
-        )
+        .return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &rplan2, &tr2)
         .unwrap();
     assert_eq!(v2.tool_return.state, "received");
     assert_eq!(
@@ -937,4 +925,219 @@ fn real_core_safe_bridge_local_commit_fail_then_retry_uses_70_dedup_no_resend() 
             .state,
         "received"
     );
+}
+
+#[test]
+fn real_core_safe_bridge_f8_return_ready_frozen_req_and_commit_consistency() {
+    let env = Env::new();
+    let mut core = crate::Core::memory().unwrap();
+    let parts = rc_new_parts(&env, &mut core);
+    let dom = CoordinationDomain::new(&env.facts);
+    rc_link_safe(&dom, &mut core, &parts, &parts.t2.id);
+
+    let ready = match dom
+        .return_to_origin_precheck(
+            &core.db,
+            &parts.actor,
+            RC_NOW,
+            &parts.step_id,
+            &parts.ret_req,
+        )
+        .unwrap()
+    {
+        ReturnOriginPlan::Ready(r) => r,
+        ReturnOriginPlan::Replay(_) => panic!("not replay"),
+    };
+
+    // 换 principal 主体调 run_bridge：真实 #70 桥接零调用
+    let mut other_actor = parts.actor.clone();
+    other_actor.account_id = "other-acct".into();
+    let mut exec_p = RcExecPort {
+        return_calls: 0,
+        return_ack: None,
+        send_accept: false,
+    };
+    let mut rec_p = RcRecPort {
+        return_capable: false,
+        return_proof: None,
+        return_calls: 0,
+    };
+    {
+        let mut bridge = RcCoreBridge {
+            core: &mut core,
+            dc: parts.dc.clone(),
+            exec_p: &mut exec_p,
+            rec_p: &mut rec_p,
+        };
+        assert_eq!(
+            ready
+                .run_bridge(&other_actor, RC_NOW, &mut bridge)
+                .unwrap_err()
+                .code,
+            code::NOT_PERMITTED
+        );
+    }
+    assert_eq!(exec_p.return_calls, 0);
+
+    // 伪造五元组不符的 tool_return 直接交 commit：写库前拒绝、去重台账无残留
+    let bad_tr = ToolReturn {
+        id: "bad-tr".into(),
+        run_id: parts.ret_req.run_id.clone(),
+        call_id: parts.ret_req.call_id.clone(),
+        review_run_id: parts.ret_req.review_run_id.clone(),
+        delivery_id: "other-delivery".into(),
+        version: "D".into(),
+        route_id: "route-1".into(),
+        revision: 1,
+        state: "received".into(),
+    };
+    assert_eq!(
+        dom.return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &ready, &bad_tr)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert!(super::store::request(&core.db, "rc-ret-req")
+        .unwrap()
+        .is_none());
+
+    // 正常三段式 -> 原参数 precheck Replay，commit 二次调用幂等
+    let tr = {
+        let mut bridge = RcCoreBridge {
+            core: &mut core,
+            dc: parts.dc.clone(),
+            exec_p: &mut exec_p,
+            rec_p: &mut rec_p,
+        };
+        ready.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
+    };
+    let c1 = dom
+        .return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &ready, &tr)
+        .unwrap();
+    let c2 = dom
+        .return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &ready, &tr)
+        .unwrap();
+    assert!(!c1.replayed && c2.replayed);
+    assert_eq!(exec_p.return_calls, 1);
+    assert!(matches!(
+        dom.return_to_origin_precheck(
+            &core.db,
+            &parts.actor,
+            RC_NOW,
+            &parts.step_id,
+            &parts.ret_req
+        )
+        .unwrap(),
+        ReturnOriginPlan::Replay(_)
+    ));
+}
+
+#[test]
+fn real_core_safe_bridge_f8_link_commit_integrity_and_reconcile_principal() {
+    let env = Env::new();
+    let mut core = crate::Core::memory().unwrap();
+    let parts = rc_new_parts(&env, &mut core);
+    let dom = CoordinationDomain::new(&env.facts);
+
+    // 内部构造 proposal_id 不匹配步骤的计划 commit -> 拒绝且 step_run 0 行
+    rc_link_safe(&dom, &mut core, &parts, &parts.t2.id);
+    let wrong_prop_plan = LinkStepRunPlan {
+        proposal_id: "nonexistent-prop".into(),
+        step_id: parts.step_id.clone(),
+        child_run_id: "run-orphan-link".into(),
+        parent_run_id: Some(parts.t1.id.clone()),
+        already_linked: false,
+        principal_key: principal_key(&parts.actor),
+    };
+    assert_eq!(
+        dom.link_step_run_commit(&core.db, &parts.actor, RC_NOW, &wrong_prop_plan)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert!(super::store::step_run(&core.db, "run-orphan-link")
+        .unwrap()
+        .is_none());
+
+    // 真实交还后做 reconcile 三段式：换主体 run_bridge 零调用，换目标 commit 拒绝
+    let mut exec_p = RcExecPort {
+        return_calls: 0,
+        return_ack: None,
+        send_accept: false,
+    };
+    let mut rec_p = RcRecPort {
+        return_capable: true,
+        return_proof: None,
+        return_calls: 0,
+    };
+    let ret_tr = {
+        let plan = match dom
+            .return_to_origin_precheck(
+                &core.db,
+                &parts.actor,
+                RC_NOW,
+                &parts.step_id,
+                &parts.ret_req,
+            )
+            .unwrap()
+        {
+            ReturnOriginPlan::Ready(r) => r,
+            _ => unreachable!(),
+        };
+        let t = {
+            let mut bridge = RcCoreBridge {
+                core: &mut core,
+                dc: parts.dc.clone(),
+                exec_p: &mut exec_p,
+                rec_p: &mut rec_p,
+            };
+            plan.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
+        };
+        dom.return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &plan, &t)
+            .unwrap()
+            .tool_return
+    };
+    core.execution_register_read_grant("rg-f8", "srcA", "acct", "prof", RC_EXP)
+        .unwrap();
+    let qreq = ReconcileToolReturn {
+        request_id: "q-f8-1".into(),
+        return_id: ret_tr.id.clone(),
+        expected_revision: ret_tr.revision,
+    };
+    let qplan = match dom
+        .reconcile_tool_return_precheck(&core.db, &parts.actor, RC_NOW, &qreq)
+        .unwrap()
+    {
+        ReconcileReturnPlan::Query(q) => q,
+        _ => unreachable!(),
+    };
+    let mut other_actor = parts.actor.clone();
+    other_actor.account_id = "other-acct".into();
+    {
+        let mut bridge = RcCoreBridge {
+            core: &mut core,
+            dc: parts.dc.clone(),
+            exec_p: &mut exec_p,
+            rec_p: &mut rec_p,
+        };
+        assert!(qplan.run_bridge(&other_actor, RC_NOW, &mut bridge).is_err());
+    }
+    assert_eq!(rec_p.return_calls, 0, "换主体 reconcile 桥接零调用零查询");
+
+    let outcome = {
+        let mut bridge = RcCoreBridge {
+            core: &mut core,
+            dc: parts.dc.clone(),
+            exec_p: &mut exec_p,
+            rec_p: &mut rec_p,
+        };
+        qplan.run_bridge(&parts.actor, RC_NOW, &mut bridge).unwrap()
+    };
+    dom.reconcile_tool_return_commit(&core.db, &parts.actor, RC_NOW, &qplan, &outcome)
+        .unwrap();
+    assert!(matches!(
+        dom.reconcile_tool_return_precheck(&core.db, &parts.actor, RC_NOW, &qreq)
+            .unwrap(),
+        ReconcileReturnPlan::Replay(_)
+    ));
 }

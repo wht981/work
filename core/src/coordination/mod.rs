@@ -24,7 +24,7 @@ use handoff::api::coordination::{
     Director, DirectorChanged, DirectorInvitation, InvitationChanged, ParticipantChanged,
     Participation, Team,
 };
-use handoff::api::execution::ToolReturn;
+use handoff::api::execution::{ReconcileToolReturn, ReturnToolResult, ToolReturn};
 use handoff::api::ApiError;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -376,18 +376,48 @@ pub(crate) fn db_err(e: impl std::fmt::Display) -> ApiError {
 /// on `&mut Core` in safe Rust, then pass the plan to `link_step_run_commit`.
 #[derive(Clone, Debug)]
 pub struct LinkStepRunPlan {
-    pub proposal_id: String,
-    pub step_id: String,
-    pub child_run_id: String,
-    pub parent_run_id: Option<String>,
-    pub already_linked: bool,
+    proposal_id: String,
+    step_id: String,
+    child_run_id: String,
+    parent_run_id: Option<String>,
+    already_linked: bool,
+    principal_key: String,
+}
+
+impl LinkStepRunPlan {
+    pub fn proposal_id(&self) -> &str {
+        &self.proposal_id
+    }
+    pub fn step_id(&self) -> &str {
+        &self.step_id
+    }
+    pub fn child_run_id(&self) -> &str {
+        &self.child_run_id
+    }
+    pub fn parent_run_id(&self) -> Option<&str> {
+        self.parent_run_id.as_deref()
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct ReturnOriginReady {
-    pub(crate) step_id: String,
-    pub(crate) proposal_id: String,
-    pub(crate) params: String,
+    step_id: String,
+    proposal_id: String,
+    params: String,
+    req: ReturnToolResult,
+    principal_key: String,
+}
+
+impl ReturnOriginReady {
+    pub fn request_id(&self) -> &str {
+        &self.req.request_id
+    }
+    pub fn proposal_id(&self) -> &str {
+        &self.proposal_id
+    }
+    pub fn step_id(&self) -> &str {
+        &self.step_id
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -398,9 +428,20 @@ pub enum ReturnOriginPlan {
 
 #[derive(Clone, Debug)]
 pub struct ReconcileReturnQueryPlan {
-    pub(crate) run_id: String,
-    pub(crate) call_id: String,
-    pub(crate) params: String,
+    run_id: String,
+    call_id: String,
+    params: String,
+    req: ReconcileToolReturn,
+    principal_key: String,
+}
+
+impl ReconcileReturnQueryPlan {
+    pub fn request_id(&self) -> &str {
+        &self.req.request_id
+    }
+    pub fn return_id(&self) -> &str {
+        &self.req.return_id
+    }
 }
 
 #[derive(Clone, Debug)]

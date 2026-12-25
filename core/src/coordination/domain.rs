@@ -55,7 +55,7 @@ fn dedup_ids(items: &[String], field: &str) -> CoordResult<Vec<String>> {
     Ok(out)
 }
 
-fn principal_key(actor: &ActorContext) -> String {
+pub(crate) fn principal_key(actor: &ActorContext) -> String {
     format!(
         "{}|{}|{}|{}|{}",
         actor.source_id, actor.account_id, actor.profile_id, actor.actor_kind, actor.user_id
@@ -3184,9 +3184,31 @@ impl<'f> CoordinationDomain<'f> {
 
 struct BotRowWrap(store::BotRow);
 
+fn tool_return_matches_req(tr: &ToolReturn, req: &ReturnToolResult) -> bool {
+    tr.run_id == req.run_id
+        && tr.call_id == req.call_id
+        && tr.review_run_id == req.review_run_id
+        && tr.delivery_id == req.delivery_id
+        && tr.version == req.version
+}
+
+fn check_plan_actor(
+    actor: &ActorContext,
+    expected_principal: &str,
+    permission: &str,
+) -> CoordResult<()> {
+    if !actor.verified || principal_key(actor) != expected_principal || !actor.has(permission) {
+        return Err(not_permitted(
+            "当前主体或有效权限与三段式预检冻结主体不一致。",
+        ));
+    }
+    Ok(())
+}
+
 impl LinkStepRunPlan {
     /// Execute the #70 bridge on this owned plan (no `Connection` reference).
-    /// Safe to call with a bridge holding `&mut Core` between precheck and commit.
+    /// Uses only frozen fields validated during precheck; already-linked plans
+    /// short-circuit without touching the bridge.
     pub fn apply_bridge(&self, exec: &mut dyn ExecutionCoordinationPort) -> CoordResult<()> {
         if self.already_linked {
             return Ok(());
@@ -3203,13 +3225,13 @@ impl ReturnOriginReady {
         &self,
         actor: &ActorContext,
         now: &str,
-        req: &ReturnToolResult,
         exec: &mut dyn ExecutionCoordinationPort,
     ) -> CoordResult<ToolReturn> {
-        let tool_return = exec.return_tool_result(actor, now, req)?;
-        if tool_return.run_id != req.run_id || tool_return.call_id != req.call_id {
+        check_plan_actor(actor, &self.principal_key, "read")?;
+        let tool_return = exec.return_tool_result(actor, now, &self.req)?;
+        if !tool_return_matches_req(&tool_return, &self.req) {
             return Err(clarify(
-                "交还端口返回的原 Run/调用与请求不符，不登记本地关联。",
+                "交还端口返回的五元组与预检冻结请求不一致，不登记本地关联。",
             ));
         }
         Ok(tool_return)
@@ -3221,15 +3243,15 @@ impl ReconcileReturnQueryPlan {
         &self,
         actor: &ActorContext,
         now: &str,
-        req: &ReconcileToolReturn,
         exec: &mut dyn ExecutionCoordinationPort,
     ) -> CoordResult<ReturnReconcileOutcome> {
-        let outcome = exec.reconcile_tool_return(actor, now, req)?;
-        if outcome.tool_return.id != req.return_id
+        check_plan_actor(actor, &self.principal_key, "read")?;
+        let outcome = exec.reconcile_tool_return(actor, now, &self.req)?;
+        if outcome.tool_return.id != self.req.return_id
             || outcome.tool_return.run_id != self.run_id
             || outcome.tool_return.call_id != self.call_id
         {
-            return Err(clarify("核对端口返回的交还目标与本地冻结记录不符。"));
+            return Err(clarify("核对端口返回的交还目标与计划冻结目标不符。"));
         }
         Ok(outcome)
     }
@@ -3301,6 +3323,7 @@ impl<'f> CoordinationDomain<'f> {
                     child_run_id: child_run_id.to_string(),
                     parent_run_id: existing.parent_run_id,
                     already_linked: true,
+                    principal_key: principal_key(actor),
                 });
             }
             return Err(conflict(
@@ -3380,17 +3403,35 @@ impl<'f> CoordinationDomain<'f> {
             child_run_id: child_run_id.to_string(),
             parent_run_id,
             already_linked: false,
+            principal_key: principal_key(actor),
         })
     }
 
     pub fn link_step_run_commit(
         &self,
         db: &Connection,
+        actor: &ActorContext,
         now: &str,
         plan: &LinkStepRunPlan,
     ) -> CoordResult<StepRunLinkView> {
         now_millis(now)?;
+        self.require_actor(actor, "write")?;
+        if principal_key(actor) != plan.principal_key {
+            return Err(not_permitted("提交主体与关联预检冻结主体不一致。"));
+        }
         let tx = self.begin_tx(db)?;
+        let step = store::step(&tx, &plan.step_id)
+            .map_err(db_err)?
+            .ok_or_else(|| clarify("commit 步骤不存在，拒绝写入步骤-Run 关联。"))?;
+        if step.step.proposal_id != plan.proposal_id
+            || store::proposal(&tx, &plan.proposal_id)
+                .map_err(db_err)?
+                .is_none()
+        {
+            return Err(clarify(
+                "步骤与计划 proposal_id 不匹配或提议不存在，整笔回滚。",
+            ));
+        }
         if let Some(existing) = store::step_run(&tx, &plan.child_run_id).map_err(db_err)? {
             if existing.proposal_id != plan.proposal_id
                 || existing.step_id != plan.step_id
@@ -3441,7 +3482,7 @@ impl<'f> CoordinationDomain<'f> {
         let plan =
             self.link_step_run_precheck(db, actor, now, proposal_id, step_id, child_run_id, exec)?;
         plan.apply_bridge(exec)?;
-        self.link_step_run_commit(db, now, &plan)
+        self.link_step_run_commit(db, actor, now, &plan)
     }
 
     pub fn return_to_origin_precheck(
@@ -3542,6 +3583,8 @@ impl<'f> CoordinationDomain<'f> {
             step_id: step_id.to_string(),
             proposal_id: prop.prop.id,
             params,
+            req: req.clone(),
+            principal_key: principal_key(actor),
         }))
     }
 
@@ -3551,14 +3594,23 @@ impl<'f> CoordinationDomain<'f> {
         actor: &ActorContext,
         now: &str,
         ready: &ReturnOriginReady,
-        req: &ReturnToolResult,
         tool_return: &ToolReturn,
     ) -> CoordResult<StepReturnView> {
+        now_millis(now)?;
+        check_plan_actor(actor, &ready.principal_key, "read")?;
+        if !tool_return_matches_req(tool_return, &ready.req) {
+            return Err(clarify(
+                "交还结果五元组与预检冻结请求不一致，拒绝写入本地台账。",
+            ));
+        }
+        if fingerprint(&(ready.step_id.as_str(), &ready.req))? != ready.params {
+            return Err(conflict("交还计划内部参数指纹与预检不一致。"));
+        }
         let action_name = "CoordinationStepReturn";
         let tx = self.begin_tx(db)?;
-        if let Some(saved) = store::request(&tx, &req.request_id).map_err(db_err)? {
+        if let Some(saved) = store::request(&tx, &ready.req.request_id).map_err(db_err)? {
             if saved.action != action_name
-                || saved.principal_key != principal_key(actor)
+                || saved.principal_key != ready.principal_key
                 || saved.params != ready.params
             {
                 return Err(conflict("并发写入了不同的交还去重记录，整笔回滚。"));
@@ -3571,7 +3623,7 @@ impl<'f> CoordinationDomain<'f> {
             return Ok(view);
         }
         if let Some(existing) =
-            store::return_by_call(&tx, &tool_return.run_id, &tool_return.call_id).map_err(db_err)?
+            store::return_by_call(&tx, &ready.req.run_id, &ready.req.call_id).map_err(db_err)?
         {
             if existing.step_id != ready.step_id || existing.return_id != tool_return.id {
                 return Err(conflict("本地交还位置已被其他记录占用，整笔回滚。"));
@@ -3592,11 +3644,11 @@ impl<'f> CoordinationDomain<'f> {
                     step_id: ready.step_id.clone(),
                     return_id: tool_return.id.clone(),
                     proposal_id: ready.proposal_id.clone(),
-                    run_id: tool_return.run_id.clone(),
-                    call_id: tool_return.call_id.clone(),
-                    review_run_id: tool_return.review_run_id.clone(),
-                    delivery_id: tool_return.delivery_id.clone(),
-                    version: tool_return.version.clone(),
+                    run_id: ready.req.run_id.clone(),
+                    call_id: ready.req.call_id.clone(),
+                    review_run_id: ready.req.review_run_id.clone(),
+                    delivery_id: ready.req.delivery_id.clone(),
+                    version: ready.req.version.clone(),
                     state: tool_return.state.clone(),
                     revision: tool_return.revision,
                 },
@@ -3613,7 +3665,7 @@ impl<'f> CoordinationDomain<'f> {
             &tx,
             actor,
             action_name,
-            &req.request_id,
+            &ready.req.request_id,
             &ready.params,
             &result,
             now,
@@ -3636,8 +3688,8 @@ impl<'f> CoordinationDomain<'f> {
             ReturnOriginPlan::Replay(view) => return Ok(view),
             ReturnOriginPlan::Ready(r) => r,
         };
-        let tr = ready.run_bridge(actor, now, req, exec)?;
-        self.return_to_origin_commit(db, actor, now, &ready, req, &tr)
+        let tr = ready.run_bridge(actor, now, exec)?;
+        self.return_to_origin_commit(db, actor, now, &ready, &tr)
     }
 
     pub fn reconcile_tool_return_precheck(
@@ -3687,6 +3739,8 @@ impl<'f> CoordinationDomain<'f> {
             run_id: rec.run_id,
             call_id: rec.call_id,
             params,
+            req: req.clone(),
+            principal_key: principal_key(actor),
         }))
     }
 
@@ -3696,15 +3750,24 @@ impl<'f> CoordinationDomain<'f> {
         actor: &ActorContext,
         now: &str,
         plan: &ReconcileReturnQueryPlan,
-        req: &ReconcileToolReturn,
         outcome: &ReturnReconcileOutcome,
     ) -> CoordResult<ReconcileReturnView> {
-        let action_name = "CoordinationReconcileReturn";
+        now_millis(now)?;
+        check_plan_actor(actor, &plan.principal_key, "read")?;
         let tr = &outcome.tool_return;
+        if tr.id != plan.req.return_id || tr.run_id != plan.run_id || tr.call_id != plan.call_id {
+            return Err(clarify(
+                "核对结果目标与预检冻结 returnId/runId/callId 不一致，拒绝写入。",
+            ));
+        }
+        if fingerprint(&plan.req)? != plan.params {
+            return Err(conflict("核对计划内部参数指纹与预检不一致。"));
+        }
+        let action_name = "CoordinationReconcileReturn";
         let tx = self.begin_tx(db)?;
-        if let Some(saved) = store::request(&tx, &req.request_id).map_err(db_err)? {
+        if let Some(saved) = store::request(&tx, &plan.req.request_id).map_err(db_err)? {
             if saved.action != action_name
-                || saved.principal_key != principal_key(actor)
+                || saved.principal_key != plan.principal_key
                 || saved.params != plan.params
             {
                 return Err(conflict("并发写入了不同的核对去重记录，整笔回滚。"));
@@ -3731,7 +3794,7 @@ impl<'f> CoordinationDomain<'f> {
             &tx,
             actor,
             action_name,
-            &req.request_id,
+            &plan.req.request_id,
             &plan.params,
             &view,
             now,
@@ -3753,8 +3816,8 @@ impl<'f> CoordinationDomain<'f> {
             ReconcileReturnPlan::Replay(view) => return Ok(view),
             ReconcileReturnPlan::Query(q) => q,
         };
-        let outcome = query.run_bridge(actor, now, req, exec)?;
-        self.reconcile_tool_return_commit(db, actor, now, &query, req, &outcome)
+        let outcome = query.run_bridge(actor, now, exec)?;
+        self.reconcile_tool_return_commit(db, actor, now, &query, &outcome)
     }
 
     fn followup_precheck(
@@ -3829,6 +3892,22 @@ impl<'f> CoordinationDomain<'f> {
                 .flatten()
                 .and_then(|p| self.facts.origin_run_id(&p.prop.origin_ref))
         });
+        let src_step_row = store::step(db, source_step_id).map_err(db_err)?;
+        let src_origin_kind = match src_step_row {
+            Some(s) => store::proposal(db, &s.step.proposal_id)
+                .map_err(db_err)?
+                .map(|p| p.prop.origin_kind),
+            None => None,
+        };
+        if matches!(src_origin_kind.as_deref(), Some("tool" | "director")) && wait_run_id.is_none()
+        {
+            let mut a = base(
+                false,
+                "tool/director 提议缺可核实 origin Run 映射，原调用状态不可核实，禁止另派分析",
+            );
+            a.unknown_blocked = true;
+            return Ok(a);
+        }
         if let Some(wid) = wait_run_id {
             // F3: 读不到 Run（不存在/无权限/读取出错）按不可核实 fail-closed。
             let Some(run) = exec.run(&wid) else {

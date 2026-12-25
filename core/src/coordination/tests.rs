@@ -7,6 +7,7 @@ use handoff::api::execution::{ReconcileToolReturn, ReturnToolResult, Run, ToolRe
 use handoff::api::ApiError;
 use rusqlite::Connection;
 
+use super::domain::principal_key;
 use super::*;
 
 struct FactsState {
@@ -7242,7 +7243,8 @@ fn t53_f6_pure_safe_rust_bridge_with_mut_core_handle_no_borrow_overlap() {
         let mut bridge = CoreLikeBridge { core: &mut core };
         lplan.apply_bridge(&mut bridge).unwrap();
     }
-    dom.link_step_run_commit(&core.db, NOW, &lplan).unwrap();
+    dom.link_step_run_commit(&core.db, &actor, NOW, &lplan)
+        .unwrap();
 
     // 2. return 三段式：precheck 完全无 exec 参数 -> 返回拥有所有权的计划 -> 桥接独占 &mut core -> commit 再借 &core.db
     let req = return_req("sfb-ret-1");
@@ -7255,10 +7257,10 @@ fn t53_f6_pure_safe_rust_bridge_with_mut_core_handle_no_borrow_overlap() {
     };
     let tr = {
         let mut bridge = CoreLikeBridge { core: &mut core };
-        rplan.run_bridge(&actor, NOW, &req, &mut bridge).unwrap()
+        rplan.run_bridge(&actor, NOW, &mut bridge).unwrap()
     };
     let view = dom
-        .return_to_origin_commit(&core.db, &actor, NOW, &rplan, &req, &tr)
+        .return_to_origin_commit(&core.db, &actor, NOW, &rplan, &tr)
         .unwrap();
     assert_eq!(view.tool_return.state, "received");
     assert_eq!(core.sends, 1);
@@ -7272,4 +7274,429 @@ fn t53_f6_pure_safe_rust_bridge_with_mut_core_handle_no_borrow_overlap() {
         .query_row("SELECT COUNT(*) FROM bridge_links", [], |r| r.get(0))
         .unwrap();
     assert_eq!(link_rows, 1);
+}
+
+#[test]
+fn t54_f8a_link_plan_fields_private_commit_validates_step_and_principal() {
+    let env = Env::new();
+    let dom = CoordinationDomain::new(&env.facts);
+    let a = env.actor();
+    let d = env.domain();
+
+    // 真实 precheck 计划只读 getter 可用
+    let exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    exec.insert_run(make_run("run-B2", "u1", "succeeded", Some("run-B1")));
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("f8a-p", "pd-tool", None, 0))
+        .unwrap();
+    d.select_coordination(
+        &a,
+        NOW,
+        &SelectCoordination {
+            request_id: "f8a-sel".into(),
+            proposal_id: p.proposal.id.clone(),
+            expected_revision: 1,
+            choice: "select".into(),
+        },
+    )
+    .unwrap();
+    let plan = dom
+        .link_step_run_precheck(
+            &env.db,
+            &a,
+            NOW,
+            &p.proposal.id,
+            &p.steps[0].id,
+            "run-B2",
+            &exec,
+        )
+        .unwrap();
+    assert_eq!(plan.proposal_id(), p.proposal.id);
+    assert_eq!(plan.step_id(), p.steps[0].id);
+    assert_eq!(plan.child_run_id(), "run-B2");
+    assert_eq!(plan.parent_run_id(), Some("run-B1"));
+
+    // 内部构造不存在步骤计划 -> commit 拒绝且 0 行写入
+    let forged_nonexistent = LinkStepRunPlan {
+        proposal_id: p.proposal.id.clone(),
+        step_id: "step-does-not-exist".into(),
+        child_run_id: "run-ghost-1".into(),
+        parent_run_id: Some("run-B1".into()),
+        already_linked: false,
+        principal_key: principal_key(&a),
+    };
+    assert_eq!(
+        dom.link_step_run_commit(&env.db, &a, NOW, &forged_nonexistent)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+
+    // 内部构造步骤属于其他提议（proposal_id 不匹配）-> commit 拒绝且 0 行写入
+    let other_p = d
+        .propose_coordination(&a, NOW, &propose_req("f8a-p2", "pd-tool", None, 0))
+        .unwrap();
+    let mismatched = LinkStepRunPlan {
+        proposal_id: other_p.proposal.id.clone(),
+        step_id: p.steps[0].id.clone(),
+        child_run_id: "run-ghost-2".into(),
+        parent_run_id: Some("run-B1".into()),
+        already_linked: false,
+        principal_key: principal_key(&a),
+    };
+    assert_eq!(
+        dom.link_step_run_commit(&env.db, &a, NOW, &mismatched)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert!(super::store::step_run(&env.db, "run-ghost-1")
+        .unwrap()
+        .is_none());
+    assert!(super::store::step_run(&env.db, "run-ghost-2")
+        .unwrap()
+        .is_none());
+
+    // 换主体提交计划拒绝
+    let other_actor = ActorContext::user("u2");
+    let valid_for_other_principal = LinkStepRunPlan {
+        proposal_id: plan.proposal_id.clone(),
+        step_id: plan.step_id.clone(),
+        child_run_id: "run-B2".into(),
+        parent_run_id: plan.parent_run_id.clone(),
+        already_linked: false,
+        principal_key: plan.principal_key.clone(),
+    };
+    assert_eq!(
+        dom.link_step_run_commit(&env.db, &other_actor, NOW, &valid_for_other_principal)
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+    assert!(super::store::step_run(&env.db, "run-B2").unwrap().is_none());
+
+    // 原主体正常提交成功且 CAS 重放幂等
+    dom.link_step_run_commit(&env.db, &a, NOW, &plan).unwrap();
+    assert!(
+        dom.link_step_run_commit(&env.db, &a, NOW, &plan)
+            .unwrap()
+            .replayed
+    );
+}
+
+#[test]
+fn t55_f8b_return_ready_freezes_req_and_principal_no_swap_or_poison() {
+    let env = Env::new();
+    let dom = CoordinationDomain::new(&env.facts);
+    let a = actor_disclose();
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    let d = env.domain();
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("f8b-p", "pd-tool", None, 0))
+        .unwrap();
+    link_tool_child(&d, &a, &mut exec, &p.proposal.id, &p.steps[0].id, "run-B2");
+
+    let req_a = return_req("f8b-req-a");
+    let ready = match dom
+        .return_to_origin_precheck(&env.db, &a, NOW, &p.steps[0].id, &req_a)
+        .unwrap()
+    {
+        ReturnOriginPlan::Ready(r) => r,
+        ReturnOriginPlan::Replay(_) => panic!("first precheck should be Ready"),
+    };
+    assert_eq!(ready.request_id(), "f8b-req-a");
+    assert_eq!(ready.step_id(), p.steps[0].id);
+
+    // 预检后换主体调 run_bridge：桥接 0 调用
+    let mut other_actor = a.clone();
+    other_actor.account_id = "acct-other".into();
+    assert_eq!(
+        ready
+            .run_bridge(&other_actor, NOW, &mut exec)
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+    assert_eq!(exec.port_entries.get(), 0);
+    assert_eq!(exec.external_sends.get(), 0);
+
+    // 伪造桥接返回五元组不符 -> run_bridge 与 commit 均在写库前拒绝
+    let forged_tr = ToolReturn {
+        id: "forged-tr".into(),
+        run_id: req_a.run_id.clone(),
+        call_id: req_a.call_id.clone(),
+        review_run_id: "run-B2".into(),
+        delivery_id: "delivery-other".into(),
+        version: "D".into(),
+        route_id: "route-1".into(),
+        revision: 1,
+        state: "received".into(),
+    };
+    assert_eq!(
+        dom.return_to_origin_commit(&env.db, &a, NOW, &ready, &forged_tr)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert!(super::store::request(&env.db, "f8b-req-a")
+        .unwrap()
+        .is_none());
+    assert!(super::store::return_by_step(&env.db, &p.steps[0].id)
+        .unwrap()
+        .is_none());
+
+    // 换主体 commit 同样 0 写入拒绝
+    assert_eq!(
+        dom.return_to_origin_commit(&env.db, &other_actor, NOW, &ready, &forged_tr)
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+
+    // 正常 run_bridge（无外部 req 参数）-> commit -> 原 req_a 参数 precheck 重放成功
+    exec.return_queue.borrow_mut().push_back(Ok(ToolReturn {
+        id: "tr-ok-a".into(),
+        run_id: req_a.run_id.clone(),
+        call_id: req_a.call_id.clone(),
+        review_run_id: req_a.review_run_id.clone(),
+        delivery_id: req_a.delivery_id.clone(),
+        version: req_a.version.clone(),
+        route_id: "route-1".into(),
+        revision: 1,
+        state: "received".into(),
+    }));
+    let tr_ok = ready.run_bridge(&a, NOW, &mut exec).unwrap();
+    let committed = dom
+        .return_to_origin_commit(&env.db, &a, NOW, &ready, &tr_ok)
+        .unwrap();
+    assert!(!committed.replayed);
+    assert_eq!(exec.external_sends.get(), 1);
+
+    match dom
+        .return_to_origin_precheck(&env.db, &a, NOW, &p.steps[0].id, &req_a)
+        .unwrap()
+    {
+        ReturnOriginPlan::Replay(view) => {
+            assert!(view.replayed);
+            assert_eq!(view.tool_return.id, "tr-ok-a");
+            assert_eq!(view.tool_return.state, "received");
+        }
+        ReturnOriginPlan::Ready(_) => panic!("committed req must precheck as Replay"),
+    }
+}
+
+#[test]
+fn t56_f8c_reconcile_query_freezes_req_target_and_principal_checks() {
+    let env = Env::new();
+    let dom = CoordinationDomain::new(&env.facts);
+    let a = actor_disclose();
+    let mut exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-B1", "u1", "accepted", None));
+    let d = env.domain();
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("f8c-p", "pd-tool", None, 0))
+        .unwrap();
+    link_tool_child(&d, &a, &mut exec, &p.proposal.id, &p.steps[0].id, "run-B2");
+    let tr = d
+        .return_to_origin(&a, NOW, &p.steps[0].id, &return_req("f8c-ret"), &mut exec)
+        .unwrap()
+        .tool_return;
+
+    let qreq = ReconcileToolReturn {
+        request_id: "f8c-q1".into(),
+        return_id: tr.id.clone(),
+        expected_revision: tr.revision,
+    };
+    let qplan = match dom
+        .reconcile_tool_return_precheck(&env.db, &a, NOW, &qreq)
+        .unwrap()
+    {
+        ReconcileReturnPlan::Query(q) => q,
+        ReconcileReturnPlan::Replay(_) => panic!("expected Query"),
+    };
+    assert_eq!(qplan.return_id(), tr.id);
+
+    // 主体改变：run_bridge 先拒且桥接 0 调用
+    let mut other_actor = a.clone();
+    other_actor.profile_id = "prof-other".into();
+    assert_eq!(
+        qplan
+            .run_bridge(&other_actor, NOW, &mut exec)
+            .unwrap_err()
+            .code,
+        code::NOT_PERMITTED
+    );
+    assert_eq!(exec.reconcile_lookups.get(), 0);
+
+    // 伪造桥接返回不同目标 -> run_bridge 与 commit 写库前均拒
+    struct WrongTargetBridge {
+        calls: usize,
+        expected_return_id: String,
+        forged: ToolReturn,
+    }
+    impl ExecutionCoordinationPort for WrongTargetBridge {
+        fn run(&self, _r: &str) -> Option<Run> {
+            None
+        }
+        fn link_run_origin(&mut self, _c: &str, _p: &str) -> CoordResult<()> {
+            Ok(())
+        }
+        fn return_tool_result(
+            &mut self,
+            _a: &ActorContext,
+            _n: &str,
+            _r: &ReturnToolResult,
+        ) -> CoordResult<ToolReturn> {
+            unreachable!()
+        }
+        fn reconcile_tool_return(
+            &mut self,
+            _a: &ActorContext,
+            _n: &str,
+            req: &ReconcileToolReturn,
+        ) -> CoordResult<ReturnReconcileOutcome> {
+            self.calls += 1;
+            assert_eq!(
+                req.return_id, self.expected_return_id,
+                "桥接只收到计划冻结的 returnId"
+            );
+            Ok(ReturnReconcileOutcome {
+                tool_return: self.forged.clone(),
+                queried: true,
+            })
+        }
+    }
+    let mut wrong_bridge = WrongTargetBridge {
+        calls: 0,
+        expected_return_id: tr.id.clone(),
+        forged: ToolReturn {
+            id: "other-return-id".into(),
+            run_id: "run-OTHER".into(),
+            call_id: "call-OTHER".into(),
+            ..tr.clone()
+        },
+    };
+    assert_eq!(
+        qplan
+            .run_bridge(&a, NOW, &mut wrong_bridge)
+            .unwrap_err()
+            .code,
+        code::TARGET_MISMATCH
+    );
+    assert_eq!(wrong_bridge.calls, 1);
+    // 若外部绕过 run_bridge 直接把错结果交 commit -> 同样拒绝且 0 写
+    assert_eq!(
+        dom.reconcile_tool_return_commit(
+            &env.db,
+            &a,
+            NOW,
+            &qplan,
+            &ReturnReconcileOutcome {
+                tool_return: wrong_bridge.forged.clone(),
+                queried: true,
+            },
+        )
+        .unwrap_err()
+        .code,
+        code::TARGET_MISMATCH
+    );
+    assert!(super::store::request(&env.db, "f8c-q1").unwrap().is_none());
+
+    // 正常路径 -> commit 后 precheck Replay
+    let outcome = qplan.run_bridge(&a, NOW, &mut exec).unwrap();
+    dom.reconcile_tool_return_commit(&env.db, &a, NOW, &qplan, &outcome)
+        .unwrap();
+    assert!(matches!(
+        dom.reconcile_tool_return_precheck(&env.db, &a, NOW, &qreq)
+            .unwrap(),
+        ReconcileReturnPlan::Replay(_)
+    ));
+}
+
+#[test]
+fn t57_nr21_followup_tool_origin_missing_origin_run_mapping_fail_closed() {
+    let env = Env::new();
+    let d = env.domain();
+    let a = env.actor();
+    // 不删除步骤，只让 origin_run_id 映射缺失 -> wait_run_id = None 且无本地交还记录
+    env.facts.s.borrow_mut().origin_runs.remove("tool-call-B1");
+    env.facts.s.borrow_mut().proposal_drafts.insert(
+        "pd-nr21".into(),
+        ProposalDraft {
+            origin_kind: "local".into(),
+            origin_ref: "user-act-1".into(),
+            ..base_tool_draft()
+        },
+    );
+    let p = d
+        .propose_coordination(&a, NOW, &propose_req("nr21-p", "pd-tool", None, 0))
+        .unwrap();
+    assert_eq!(p.proposal.origin_kind, "tool");
+
+    let exec = MockExec::new(&env.db);
+    exec.insert_run(make_run("run-unrelated", "u1", "succeeded", None));
+    let assess = d
+        .evaluate_followup(
+            &a,
+            NOW,
+            &p.steps[0].id,
+            "deliv-1",
+            "C",
+            "user",
+            "user-act-1",
+            &exec,
+        )
+        .unwrap();
+    assert!(
+        !assess.allowed
+            && assess.unknown_blocked
+            && !assess.takeover_allowed
+            && !assess.needs_new_run
+    );
+
+    let before = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+    let e = d
+        .propose_followup_analysis(
+            &a,
+            NOW,
+            &propose_req("nr21-fu", "pd-nr21", None, 0),
+            "user",
+            "user-act-1",
+            "deliv-1",
+            "C",
+            &p.steps[0].id,
+            &exec,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::OUTCOME_UNCERTAIN);
+    let after = d
+        .read_coordination(
+            &a,
+            NOW,
+            &ReadCoordination {
+                scope_ref: "scope-A".into(),
+                view: "proposals".into(),
+                target_ref: None,
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .len();
+    assert_eq!(before, after);
 }

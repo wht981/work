@@ -29,6 +29,14 @@ COMPATIBILITY。公共类型全部复用 `handoff::api::coordination`、`handoff
 无正文、理由或记忆内容。四类事件字段与 `handoff` 结构完全一致（`at` 沿用 #63 已登记的
 事件信封偏差，不编造 `occurredAt`）。`events(db)` 遇到表内未知 `kind` 返回错误，绝不输出未知类型。
 
+**提议可见性与 `Select` 口径（N-r2-2）**：`Select` 是提议本人动作，核 `user_id == actor.user_id` 与
+`can_read_scope`；`proposals` 视图与 `link` 额外受 `object_visible("CoordinationProposal", id)` 约束；
+#74 适配 `object_visible` 时对本提议 owner 本人应为 true，使视图/Select 口径一致。此外，本地交还去重
+重放只重核 `read` 权限与 `can_read_scope`（N-r2-3）：纯本地镜像重放不重新查 `disclose` grant 或
+`return_scope_allows`（与 #70 原生重放会重核 `disclose` 有差异，#74 如需对齐可在重放前加严）；项目成员
+投影 `project_participation_projection` 调 `can_read_scope(actor, project_id)`（N-r2-4），#74 适配
+`can_read_scope` 时须支持 Project `container_id` 形式的 scope 查询。
+
 ## 错误模型映射（ADR 0009 canonical 蛇形码）
 
 | 语义 | canonical `code` |
@@ -51,25 +59,60 @@ COMPATIBILITY。公共类型全部复用 `handoff::api::coordination`、`handoff
 
 `CoordinationDomain::new(&facts)` **只保存 `&dyn CoordinationFactsPort` 与分页/预览 TTL 配置，不保存
 `&Connection`**。所有本地方法显式以 `db: &Connection` 参数做**短借用**。对需要调用 #70 写桥接的
-三个动作提供显式三段式 API（计划结构拥有全部冻结字段、无生命周期参数）：
+三个动作提供显式三段式 API。所有公开计划结构（`LinkStepRunPlan`、`ReturnOriginReady`、
+`ReconcileReturnQueryPlan`）的字段均为**模块外不可见的全私有字段**（外部 crate 与 crate 内其他模块都
+不能字面量构造或改字段），并通过内部拥有所有权的 `req`/`principal_key` 把预检批准的请求与主体冻结在
+计划里；调用方跨阶段**无法传入替换的 `req`**（`run_bridge`/`commit` 根本没有外部 `req` 参数）：
+
+**精确公开签名列表**（供 #74 与审查探针按此适配）：
+
+```text
+// LinkStepRunPlan getters（全私有字段）:
+//   proposal_id(&self) -> &str, step_id(&self) -> &str,
+//   child_run_id(&self) -> &str, parent_run_id(&self) -> Option<&str>
+LinkStepRunPlan::apply_bridge(&self, exec: &mut dyn ExecutionCoordinationPort) -> CoordResult<()>
+CoordinationDomain::link_step_run_precheck(&self, db: &Connection, actor: &ActorContext, now: &str, proposal_id: &str, step_id: &str, child_run_id: &str, exec: &dyn ExecutionCoordinationPort) -> CoordResult<LinkStepRunPlan>
+CoordinationDomain::link_step_run_commit(&self, db: &Connection, actor: &ActorContext, now: &str, plan: &LinkStepRunPlan) -> CoordResult<StepRunLinkView>
+
+// ReturnOriginReady getters: request_id(&self) -> &str, proposal_id(&self) -> &str, step_id(&self) -> &str
+ReturnOriginReady::run_bridge(&self, actor: &ActorContext, now: &str, exec: &mut dyn ExecutionCoordinationPort) -> CoordResult<ToolReturn>
+// ReturnOriginPlan = { Replay(StepReturnView), Ready(ReturnOriginReady) }（字段私有，仅可持有 precheck 产出）
+CoordinationDomain::return_to_origin_precheck(&self, db: &Connection, actor: &ActorContext, now: &str, step_id: &str, req: &ReturnToolResult) -> CoordResult<ReturnOriginPlan>
+CoordinationDomain::return_to_origin_commit(&self, db: &Connection, actor: &ActorContext, now: &str, ready: &ReturnOriginReady, tool_return: &ToolReturn) -> CoordResult<StepReturnView>
+
+// ReconcileReturnQueryPlan getters: request_id(&self) -> &str, return_id(&self) -> &str
+ReconcileReturnQueryPlan::run_bridge(&self, actor: &ActorContext, now: &str, exec: &mut dyn ExecutionCoordinationPort) -> CoordResult<ReturnReconcileOutcome>
+// ReconcileReturnPlan = { Replay(ReconcileReturnView), Query(ReconcileReturnQueryPlan) }
+CoordinationDomain::reconcile_tool_return_precheck(&self, db: &Connection, actor: &ActorContext, now: &str, req: &ReconcileToolReturn) -> CoordResult<ReconcileReturnPlan>
+CoordinationDomain::reconcile_tool_return_commit(&self, db: &Connection, actor: &ActorContext, now: &str, plan: &ReconcileReturnQueryPlan, outcome: &ReturnReconcileOutcome) -> CoordResult<ReconcileReturnView>
+```
+
+调用顺序与不变量：
 
 1. **precheck**（短借 `&core.db`）：权限/可见性/去重/冻结绑定/目标与版本检查（`link_step_run_precheck`
-   另用只读 `exec.run` 做父链环检查），返回拥有所有权的 `LinkStepRunPlan` / `ReturnOriginPlan` /
-   `ReconcileReturnPlan`（`precheck` 返回后 `&core.db` 借用立即结束）。
-2. **bridge**（完全不接触 `Connection` 引用）：调用方在此作用域创建持有 `&mut Core` 的桥接器，
-   调用计划上的 `plan.apply_bridge(&mut bridge)`、`ready.run_bridge(..., &mut bridge)` 或
-   `query.run_bridge(..., &mut bridge)`，桥接内部自行执行 #70 的事务、核权与至多一次外调；桥接块结束
-   `&mut Core` 借用即释放。
-3. **commit**（重新短借 `&core.db`）：`link_step_run_commit` / `return_to_origin_commit` /
-   `reconcile_tool_return_commit` 在短事务内写本地关联镜像与 `coordination_request` 台账并处理并发/
-   幂等补齐。若桥接在 #70 已成功而本地 commit 失败回滚（如磁盘/触发器错误），原 `requestId` 重试会
-   经 #70 自身 `dispatch_request` 去重返回原 `ToolReturn`（不二次外发），`commit` 幂等补齐本地行与台账。
+   另用只读 `exec.run` 做父链环检查），返回冻结了 `req` 与 `principal_key` 的拥有所有权计划（`precheck`
+   返回后 `&core.db` 借用立即结束）。命中本地台账时直接返回 `Replay` 变体，调用方不调 bridge/commit。
+2. **bridge**（完全不接触 `Connection` 引用，也不接收外部 `req`）：短块内创建持有 `&mut Core` 的桥接器，
+   调 `plan.apply_bridge(&mut bridge)` / `ready.run_bridge(actor, now, &mut bridge)` /
+   `query.run_bridge(actor, now, &mut bridge)`。`run_bridge` 第一行先核 `principal_key(actor)` 与计划冻结
+   主体一致且主体 `verified`、含所需本地权限（`read`），不符立即返回 `not_permitted` 且桥接零调用；随后
+   只用内置 `&self.req` 调桥接，并在返回后核对五元组（交还的 `runId`/`callId`/`reviewRunId`/`deliveryId`/
+   `version`）或 `returnId`+`runId`+`callId`（核对）一致，不符在本地写之前报错。`apply_bridge` 保留
+   `already_linked` 幂等短路，只用计划冻结的 `(child_run_id, parent_run_id)` 参数顺序调 `link_run_origin`。
+3. **commit**（重新短借 `&core.db`）：第一行同样核当前 `actor` 与计划 `principal_key` 一致、有效权限与
+   返回目标五元组/`returnId+runId+callId` 与冻结 `req` 一致（不满足直接拒绝，0 行写入、台账不污染）；
+   随后在一个 SQLite 写事务内校验归属与 CAS（`link_step_run_commit` 核 `step` 存在、`step.proposal_id
+   == plan.proposal_id`、提议存在及 `child_run_id` CAS；`return` 核 `return_by_call` CAS；`reconcile` 核
+   `params`/指纹一致）后，用冻结 `self.req.request_id` 与 `self.params` 写入台账（键与哈希同源，绝不
+   错位），冲突或重复提交按 `replayed=true` 幂等处理。若桥接在 #70 已成功而本地 commit 失败回滚，原
+   `requestId` 重试经 #70 自身 `dispatch_request` 去重返回原 `ToolReturn`（不二次外发），`commit` 幂等补齐。
 
 同时保留一键便利方法（`link_step_run` / `return_to_origin` / `reconcile_tool_return`，参数含 `db` 与
-`exec`），供不引用同一 `Core` 的桥接器使用；对持有 `&mut Core` 的桥接器，使用上述三段式在纯 safe Rust
-下编译运行、无 E0502。`ExecutionCoordinationPort` 方法签名与首轮一致（`run` 仍返回 `Option<Run>`），
-`CoordinationFactsPort` 仅新增带默认实现的 `can_read_bot_config`（默认调用既有 `object_visible`），
-既有端口实现无需改签名；`MemoryDraft` 按 F7 增加必填 `bot_id: String`。
+`exec`，签名未变），内部顺序复用同一三段式（`ready.run_bridge`/`commit` 内部自动用冻结 `req`），供不引用
+同一 `Core` 的桥接器使用；对持有 `&mut Core` 的桥接器按上述三段式在纯 safe Rust 下编译运行、无 E0502。
+`ExecutionCoordinationPort` 方法签名与首轮一致（`run` 仍返回 `Option<Run>`），`CoordinationFactsPort`
+仅新增带默认实现的 `can_read_bot_config`（默认调用既有 `object_visible`），既有端口实现无需改签名；
+`MemoryDraft` 含必填 `bot_id: String`。
 
 ### `ActorContext` 与受信内部缝边界（#74 必须遵守，对应审查 N6）
 
@@ -142,7 +185,7 @@ trait 方法保持不变：`run(&self, run_id) -> Option<Run>`、`link_run_origi
 - `evaluate_followup` / `propose_followup_analysis`（F3/M9）：仅原调用已结束（非 `accepted`/`unknown`）、
   `exec.run` 能读到原 Run、交还既非 `unknown` 也非 `received`（确知未交还），且触发为本人（人类
   `actor_kind == "user"`）`user` 触发或已授权 `rule` 且交付版本匹配时，才生成新 open 提议（`local`/`flow`
-  来源，无直接父 Run）。原 Run `None`（不可读/不存在/读取出错）或原 Run `unknown` 一律
+  来源，无直接父 Run）。tool/director 提议缺 `origin_run_id` 映射（`wait_run_id=None`）、原 Run `None`（不可读/不存在/读取出错）或原 Run `unknown` 一律
   `unknown_blocked=true`、`takeover_allowed=false`，`propose_followup_analysis` 返回 `outcome_uncertain`、
   零新提议。非人类 actor 使用 `user` 触发返回 `not_permitted`（评估视图 `allowed=false`）。`coordination_followup`
   以 `trigger_ref` 主键保证同一规则触发重放只回已有提议、换版本冲突。本人未决的接管与最少留存裁定
@@ -206,17 +249,37 @@ python3 -I -B design/api/domains/coordination/check.py --sources
 - `run_tests.sh`：核对 `lib.rs` 相对 HEAD 干净且未含 `pub mod coordination;`（否则退出不覆盖），`mktemp -d`
   备份并 `trap` 恢复；临时追加挂载后执行 `sh app/cargo.sh test --locked --offline -p records` **重定向到临时
   日志文件再取真实 `$?`**（不依赖 `tee`/`pipefail`），再 `cat` 输出日志，核对 `test result: ok`、无 FAILED 且
-  `coordination::tests::` 测试数 ≥25（当前 53 个 `t01..t53` 测试，加 `time` 单测共 54 个 coordination 测试、
-  `records` 库测试合计 80 passed、集成测试 2 passed，0 编译 warning）。
+  `coordination::tests::` 测试数 ≥25（当前 57 个 `t01..t57` 测试，加 `time` 单测共 58 个 coordination 测试、
+  `records` 库测试合计 84 passed、集成测试 2 passed，0 编译 warning）。
 - `run_core_bridge_check.sh`：在 `/tmp` 隔离副本同时挂载 `pub mod coordination;` 与 `pub mod dispatch;`，把
-  `core_bridge_tests.rs` 追加进 `tests` 模块并跑完整 `records` 测试。全部测试与桥接器均为**纯 safe Rust、
-  零 `unsafe`**，桥接器持有 `&mut crate::Core` 调真实 #70 方法。4 个 `real_core_safe_bridge_*` 测试覆盖：
-  真实关联 T2 后拒绝向 T3 交还且外部 0 发送；交还 unknown→真实核对 received rev2 后重放原交还 requestId
-  返回 received rev2 且外发计数仍 1（F4）与 Q 重放不进桥接（N7）；撤桥接主体 `read` 权限后 `execution_read_run`
-  Err → `run()` None → 接续 fail-closed 拒绝（F3）；本地提交触发器注入失败回滚后删触发器重试，由 #70 去重
-  保证外部交还计数始终为 1 且本地记录补齐。两模块共存时 `records` 库测试 **115 passed**（53 `t` + 4 真实桥接
-  + 1 时间 + 31 个 #70 dispatch 测试 + 26 个其他既有 records 测试；实测合计 115 passed、0 failed、0 warning），
-  工作树 `lib.rs` 全程零改动。
+  `core_bridge_tests.rs` 追加进 `tests` 模块并跑完整 `records` 测试。全部 Rust 测试与桥接器均为纯 safe Rust
+  （代码内零 `unsafe` 关键字），桥接器持有 `&mut crate::Core` 调真实 #70 方法。6 个 `real_core_safe_bridge_*`
+  测试覆盖：真实关联 T2 后拒绝向 T3 交还且外部 0 发送；交还 unknown→真实核对 received rev2 后重放原交还
+  requestId 返回 received rev2 且外发计数仍 1（F4）与 Q 重放不进桥接（N7）；撤桥接主体 `read` 权限后
+  `execution_read_run` Err → `run()` None → 接续 fail-closed 拒绝（F3）；本地提交触发器注入失败回滚后删
+  触发器重试，由 #70 去重保证外部交还计数始终为 1 且本地记录补齐；以及 F8 新增的冻结 `req` 不可替换/
+  换主体桥接零调用/commit 五元组校验与 `link` commit 步骤归属校验（共 6 个）。两模块共存时 `records` 库测试
+  **121 passed**（57 `t` + 6 真实桥接 + 1 时间 + 31 个 #70 dispatch 测试 + 26 个其他既有 records 测试）。
+  脚本随后还在 `/tmp` 副本自动执行外部 crate（`core/tests/` 集成测试视角）验证：
+  - 正向公开签名与 getter 测试 `cargo test --test ext_three_phase_api` **exit 0**（1 passed）；
+  - 反向私有字段字面量构造检查 `cargo check --test ext_neg_private` **预期非零退出**（实测 exit 101，3 个 `E0451` 私有字段错误）；
+  - 反向给 `run_bridge` 传外部替换 `req` 检查 `cargo check --test ext_neg_arity` **预期非零退出**（实测 exit 101，2 个 `E0061` 参数个数错误）。
+  所有外部临时测试文件只在 `/tmp` 副本生成，随 `trap` 删除；工作树 `lib.rs` 全程零改动。
+
+## 可独立变化的职责与需保留事务（供 #89 后续评估，当前不拆分）
+
+针对 #90 的体积参考值提示（`relay` `90-71-coordination-size`）：当前保留单文件职责集中，未新增转发层。
+后续若 #89 按职责拆分，下列块可独立搬移但**必须保留既有事务边界**：
+
+- 可独立变化的内部职责块（在 `domain.rs` 内边界清晰）：Bot 配置版本与状态机（含 `impact` 预览计算与删除
+  守卫）、Participation 与容器清理、BotMemory 与来源撤源墓碑、Director 席位与角色快照失效、Proposal/Step
+  草稿验证与 DAG、Invitation 与提醒条件、Read 视图过滤/裁剪/分页 token 与 `allowed` 计算、三段式桥接
+  计划守卫；`store.rs` 内按表分组的行映射与 CRUD 可随各块对应迁移（均为私有 `store` 模块）。
+- 不可拆开的原子事务（每块必须在**同一 SQLite 写事务**内一次提交或回滚）：事实行变更 + `coordination_event`
+  事件写入 + `coordination_request` 去重台账写入；`ProposeCoordination` 取代时旧提议 `stale` 与新提议/
+  新步骤写入同一事务；`ChangeBotState` 停用/启停/删除时 Bot 行、Director 席位修订、受影响提议 `stale`、
+  记忆墓碑与缓存清理及事件同一事务；三段式 `commit` 内的归属/ CAS 校验 + 镜像写入 + 去重写入同一事务。
+  任何三段式 `precheck → bridge → commit` 切分都不得把桥接外调用包进本地 SQLite 事务（避免与 #70 同连接事务冲突）。
 
 测试全部使用合成数据与纯模拟 `ExecutionPort`/`ReconcilePort`/外部执行端口，无网络、无真实账户、无模型
 调用、无子进程。`rustfmt --edition 2021 core/src/coordination/*.rs` 格式化。
