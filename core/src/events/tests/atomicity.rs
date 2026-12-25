@@ -1,4 +1,6 @@
-use super::{assert_failure, query, task_event, task_row, Failure, IngestOutcome, Rig, ARCHIVE};
+use super::{
+    assert_failure, ingest_one, query, task_event, task_row, Failure, IngestOutcome, Rig, ARCHIVE,
+};
 
 fn cursor_state(rig: &Rig) -> (i64, i64, i64, i64) {
     (
@@ -95,6 +97,57 @@ fn failed_second_seen_write_and_failed_progress_roll_back_then_retry_once() {
     assert_eq!(
         cursor_state(&rig),
         (initial.0 + 1, initial.1 + 1, 1, initial.3 + 1)
+    );
+}
+
+#[test]
+fn failed_next_progress_preserves_prior_batch_and_committed_dedup() {
+    let mut rig = Rig::new();
+    let q = query("q", "progress", 10);
+    let start = rig.query(&q, None).unwrap().page.change_cursor_id.unwrap();
+    let sub = rig.subscribe("q", &start, "open").unwrap();
+    let a = task_event("local", "a", 1);
+    let b = task_event("local", "b", 2);
+    ingest_one(&mut rig, &a, task_row(1, "2026-12-25T00:00:01Z", "A"));
+    let first = rig.read(&sub.id, &start).unwrap();
+    assert_eq!(first.rows[0].summary, "A");
+    let from = &first.batch.next_cursor_id;
+    let before = cursor_state(&rig);
+    ingest_one(&mut rig, &b, task_row(2, "2026-12-25T00:00:02Z", "B"));
+    assert_eq!(cursor_state(&rig), before, "摄入不替读者推进进度");
+
+    // 第二批缓存和新进度都写入后令语句失败。旧批次和已提交的事件必须保留。
+    rig.db
+        .execute_batch(
+            "CREATE TEMP TRIGGER abort_next AFTER INSERT ON events_subscription_progress
+         WHEN (SELECT count(*) FROM events_batches)=2
+         BEGIN SELECT RAISE(ABORT,'abort_next'); END;",
+        )
+        .unwrap();
+    assert!(
+        matches!(rig.read(&sub.id, from), Err(Failure::Unavailable(s)) if s.contains("abort_next"))
+    );
+    assert_eq!(cursor_state(&rig), before);
+    assert_eq!(rig.read(&sub.id, &start).unwrap(), first);
+    assert_eq!(
+        rig.ingest(vec![a, b]).unwrap(),
+        vec![IngestOutcome::Replayed; 2]
+    );
+    assert_eq!(rig.log_count(), 2);
+    assert_eq!(rig.table_count("events_seen"), 2);
+    assert_eq!(rig.query(&q, None).unwrap().rows[0].summary, "B");
+
+    rig.db.execute_batch("DROP TRIGGER abort_next").unwrap();
+    let second = rig.read(&sub.id, from).unwrap();
+    assert_eq!(second.rows.len(), 1);
+    assert_eq!(second.rows[0].summary, "B");
+    assert_eq!(rig.read(&sub.id, from).unwrap(), second);
+    let end = &second.batch.next_cursor_id;
+    assert!(rig.read(&sub.id, end).unwrap().changes.is_empty());
+    assert_eq!(rig.table_count("events_batches"), 2);
+    assert_eq!(
+        rig.table_count("events_subscription_progress"),
+        before.1 + 1
     );
 }
 
