@@ -1,0 +1,12 @@
+{
+  "contracts/src/api/mod.rs": 888,
+  "core/src/chat/actions.rs": 1684,
+  "core/src/delivery/mod.rs": 2795,
+  "core/src/dispatch/mod.rs": 3076,
+  "core/src/dispatch/store.rs": 1284,
+  "core/src/events/domain.rs": 3147,
+  "core/src/harness/mod.rs": 2190,
+  "core/src/harness/store.rs": 895,
+  "core/src/materials/domain.rs": 5402,
+  "core/src/project/domain.rs": 2218
+}

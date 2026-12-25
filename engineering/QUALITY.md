@@ -14,11 +14,31 @@ git work quality
 
 根目录存在 package.json 时，默认要求 package-lock.json 和 lint、typecheck、test、build 四个有效脚本。可信环境运行 `git work quality --app` 将执行 npm ci 和这四项。没有根工程时明确显示未运行。其他技术栈在引入工程的同一 PR 中提供等价检查和切换依据。新增测试框架不得静默跳过已有检查。P0 的局部工程按各自 HANDOFF.md 核对。
 
+## 统一 lint
+
+只在审查过脚本的独立任务树执行。先准备项目的 Rust 工具链（含 rustfmt、Clippy）及 Node.js，按锁文件运行 `npm ci`。依赖已缓存可加 `--offline`。如果 PATH 已选中 `~/.local/share/work-rust/cargo/bin/cargo` 且两个 HOME 变量均未指定，`app/cargo.sh` 会为子进程补齐 CARGO_HOME 与 RUSTUP_HOME。其他环境沿用原工具链。缺 Clippy 时在该工具链执行 `rustup component add clippy`，不更改全局默认版本。
+
+`npm run lint` 依次执行下列五项，任一失败都阻止通过。现有 `git work quality --app` 和 CI 走同一个入口。Git 钩子仅运行静态架构保护，不在提交时加载 npm 依赖或执行 Cargo 构建。旧任务树未包含这些脚本时，仍运行 `git work backend` 及本树原检查，在交接中标明缺口，集成时用新基线复跑。
+
+| 快速入口 | 阻断 | 提示 |
+| --- | --- | --- |
+| `npm run lint:arch` | [后端边界](MODULES.md)、依赖方向、可见循环、跨域私有引用和索引错误 | 规模和历史超额，详见 `git work backend --report` |
+| `npm run lint:size` | 项目实现与工具新增超过 800 行或已有超长文件增长 | 超过 500 行复核职责，分类明细用 `npm run lint:size -- --report` |
+| `npm run lint:base` | 契约漂移、Rust 格式与原 JS 语法检查 | 沿用已有检查 |
+| `npm run lint:ui` | [Biome](../biome.json) 解析失败、重复键、重复分支、不可达代码、debugger 等 | 未用导入或变量、switch 贯穿、认知复杂度超过 25、函数超过 100 行或嵌套超过 5 层 |
+| `npm run lint:rust` | 工作区所有目标的编译错误、Clippy 错误、未知规则、工具失败 | [Clippy](../clippy.toml) 常规警告、认知复杂度阈值 25、嵌套阈值 5，含测试。用 `npm run lint:rust -- --report` 查位置 |
+
+Rust 检查同时要求 Cargo 正常退出，并且最后收到唯一一条成功的 `build-finished` 记录。空输出、截断、解析失败或失败终态都会阻断。macOS 上 Rust 检查会先构建静态页面供 Tauri 编译，无需打开窗口。Biome 仅读取 ui 与 contracts 下的脚本和 app 根脚本，跳过生成的桌面产物。发现警告先核对本次改动与测试，不机械拆散事务或增加空转发。复杂度分数依工具而异，不能用于横向排名。
+
+主线 df0428b 的 `contracts/src/api/tests.rs` 有两处在第一个差异立即 panic 的循环。[Rust 入口](../tools/git_guard/lint.py)只将该文件中两段已知循环按内容各匹配一次并显示警告。新增、复制或改写的 `clippy::never_loop` 仍失败。后续维护契约测试时改用 `if let Some(...) = ...next()` 保持首个差异报错，并在同一受审变更中移除对应例外和更新测试。
+
 ## 公共 API 候选设计
 
 按[八域计划](API-DESIGN.md)运行 `git work api`。当前树、暂存快照、推送提交和合并候选各读自己的声明。领域交接补跑 `git work api --peers`，汇总定稿再加 `--complete`。待对照项不可记为已验证。另按工作单复核实际语义、未声明字段及副作用次数。
 
 ## 后端分工检查
+
+按[模块导航与变化演练](MODULES.md)核对索引、跨域私有访问、循环和规模基线。全仓增量限制见上表。Rust 历史规模基线单独报告，严格复核用 `git work backend --strict`，定位用 `git work backend --report`。
 
 在任务树根运行 `git work backend`，会读工作区及未忽略的新文件。产品源码或清单变更在提交前检查暂存快照。推送和必需 CI 通过 guard range 检查最终提交，主线和候选各运行一次，允许返工修正历史中间版本。quality 也检查工作目录与合并候选。无产品工程时仍运行规则测试，不能把空目录通过当成产品验收。
 

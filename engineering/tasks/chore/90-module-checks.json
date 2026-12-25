@@ -1,0 +1,38 @@
+{
+  "branch": "chore/90-module-checks",
+  "issue": 90,
+  "status": "ready",
+  "base": "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3",
+  "owner": "main-module-planning",
+  "goal": "让新会话按变化定位后端模块，查验边界与规模",
+  "acceptance": "离线定位审批重放与进程回收，正反样例覆盖跨域引用、循环、规模和失效索引，Hooks 与 CI 共用入口。npm run lint 贯通现有检查、架构依赖、Clippy 和 Biome。越界与工具故障阻断，复杂度与规模提示。 全仓分类统计，500 行提示，新增超过 800 或存量超长继续增长须拆分或由规范维护者单独复核例外。以变化演练核实解耦。",
+  "scope": [
+    "tools/git_guard/backend.py",
+    "tools/git_guard/modules.py",
+    "tools/git_guard/test_modules.py",
+    "tools/git_guard/module_map.json",
+    "tools/git_guard/module_budget.json",
+    "engineering/MODULES.md",
+    "AGENTS.md",
+    "engineering/KIMI.md",
+    "engineering/QUALITY.md",
+    "package.json",
+    "package-lock.json",
+    "biome.json",
+    "clippy.toml",
+    "tools/git_guard/test_lint.py",
+    "tools/git_guard/lint.py",
+    "app/cargo.sh",
+    "tools/git_guard/guard.py",
+    "tools/git_guard/source_size.py",
+    "tools/git_guard/test_source_size.py",
+    "tools/git_guard/test_guard.py"
+  ],
+  "depends": [
+    "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
+  ],
+  "authorization": "本人在 #89 和 #90 方案后明确执行，限模块导航、架构检查及规范和 Kimi 提示，沿用现有保护与 CI，不发布。 本人要求执行统一 lint 方案，扩展 #90 至 Clippy、Biome、复杂度与依赖规则、开发依赖锁文件和现有本地/CI 检查入口，不改产品及远端保护。 仅在已选 Work 专属 Cargo 时补齐 lint 所用工具链路径，不写全局设置。 本人确认执行从材料试点推广的验收，沿用 #90 增加项目源码规模分组、增量检查和职责复验，不动远端保护。",
+  "evidence": "基线 df0428b。f4da2a9 已通过候选 93 项及完整应用检查，临时合入 #91 的 65fa6ca 后 lint 和 510 项 Rust 测试通过。本次修复 B5 内联模块目录与测试条件继承，原规则复现 7 个失败，修复后 29 项定向测试、lint:arch、lint:size 及 #91 临时组合索引通过。隔离 rustc 依赖文件确认生产引用，851 行 body.rs 仅测试时放行，混合引用在工作树、暂存与提交快照均被拒。21 个主线实现超 500，15 个超 800，合入材料后分别为 20 与 14。",
+  "risks": "Rust 静态识别常规模块与简单 path。宏、复杂条件、动态包含、混合文件和其他语言分类需独立复核。未跑远端 CI 或本人验收。",
+  "next": "按实际提交复核 B5 内联模块反例、完整候选测试与范围检查，再由本人决定是否推送。#91 独立交付。"
+}

@@ -16,6 +16,8 @@ Kimi Code 聊天先读 [Kimi 入口](engineering/KIMI.md)，沿用本聊天的 W
 
 改动或审查产品 UI、IPC、Rust、契约或依赖时，先读主线[后端开发计划](engineering/BACKEND-PLAN.md)及[架构](engineering/ARCHITECTURE.md)，在任务树运行 `git work backend`。行为仍须按版本复验。
 
+后端任务先用 `git work backend context "关键词或仓库相对路径"` 定位，查全表用 `git work backend modules`。跨域或架构任务按[模块设计与变化演练](engineering/MODULES.md)补全领域假设、唯一写入者、应不变的邻居与失败测试。小改只核对相关部分。导航不授予写权限。改产品代码或依赖时，在可信任务树交付前按[统一 lint](engineering/QUALITY.md)运行 `npm run lint`。阻断项必须解决，复杂度警告先看本次变化，禁止越界清理。
+
 P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划](engineering/API-DESIGN.md)。在任务树运行 `git work api`，交接前用 `git work api --peers` 对照本机其他提交，汇总定稿另加 `--complete`。缺席领域标待对照。候选清单不授权产品接入。
 
 ## 汇总项目进展
@@ -38,3 +40,5 @@ P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划
 - 暂存自己的任务记录和明确路径，检查暂存差异和敏感材料，按独立结果本地提交。P0 维护本目录 HANDOFF.md。停工前更新接续点，交付前执行 `git work lifecycle finish`，随提交保存实际证据、风险和下一步。回复给分支、SHA、可试入口、实测、未知和待决定事项。
 - 禁止绕过保护、在 main 提交、擅改规则。未经授权不重写历史、强推、丢弃改动、删分支或工作树、接管其他会话、推送、创建远程记录、合并或发布。
 - 获准后开草稿 PR。正文首行顶格写 Refs 加井号工单编号表示部分交付，或 Closes 加井号工单编号表示最终交付。Squash 正文保留 Refs 引用。按 [审查流程](engineering/REVIEW.md) 取得独立意见，不伪造审查人或验收。集成会话核对最新 HEAD、必需检查和本人对相应版本的合入授权，版本变化重新核对。合并不授予发布权限。
+
+项目实现和工具超过 500 行复核职责，新增超过 800 行或存量超长文件继续增长会阻断。按[模块验收](engineering/MODULES.md)核对。整域重构交付两个不同变更的前后必读范围、实改文件、依赖变化、失败用例和相邻回归。单个场景通过不能代表整域完成。

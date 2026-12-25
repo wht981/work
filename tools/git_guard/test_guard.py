@@ -363,6 +363,18 @@ exec git-upload-pack "$@"
         bad = self.git("commit-tree", tree, "-p", "HEAD", "-m", "feat: bad\n\nRefs #14")
         self.guard("range", "feature/14-return-to-reading", "main", bad, error="页面只使用受控")
 
+    def test_source_growth_uses_index(self):
+        self.git("switch", "-c", "feature/942-size")
+        self.task("ui/")
+        self.stage("ui/list.ts", "// line\n" * 801)
+        (self.repo / "ui/list.ts").write_text("// short\n")
+        self.git("commit", "-m", "feat: long file", error="ui/list.ts 801 > 800")
+        self.stage("ui/list.ts", "// line\n" * 800)
+        self.stage("ui/view.test.js", "// line\n" * 850)
+        self.git("commit", "-m", "feat: renamed file", error="ui/view.test.js 850 > 800")
+        self.stage("ui/view.test.js", "// short\n")
+        self.git("commit", "-m", "feat: bounded file")
+
     def test_scope_and_rename(self):
         self.git("switch", "-c", "p0/6-a-desktop")
         self.stage("engineering/p0/B/foo")
