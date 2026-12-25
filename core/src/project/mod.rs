@@ -11,16 +11,15 @@
 //!   （relay 44-45-project-membership），`SetProjectLink` 只接受
 //!   Chat/Task/Source，User/Bot 目标一律 `invalid` 拒绝。
 //! - 交付验收事实由 #72 拥有，本模块只经 [`DeliveryEvidencePort`] 窄只读
-//!   端口核对（delivery README「其他领域如何使用」F 行）：端口未接入、
-//!   返回不支持/不可用/不匹配或缺有效决定时拒绝写入，绝不把任务标成
-//!   已完成。#74 用 #72 的 delivery 接口实现该端口接线。
+//!   端口核对：端口未接入或事实不符时拒绝写入，绝不把任务标成已完成。
+//!   `crate::compose::DeliveryEvidenceAdapter` 用 #72 `DeliveryApi` 的不开事务只读 helper 接线。
 //! - Chat/Source 端点的存在、修订与可用状态由 #66/#68 拥有，经
 //!   [`TargetCatalogPort`] 核对；TaskLink 端点可见/可写经
 //!   [`EndpointAccessPort`] 核对。缺提供方时写入拒绝、读取收缩。
 //! - 所有多行写入包在同一 SQLite 事务内，拒绝或冲突时整笔回滚，
 //!   去重台账、事实、历史与事件同事务提交。模块初始化用幂等 DDL，
-//!   不开第二个数据库文件或连接（#74 集成时复用 Core 的连接，
-//!   在接入事务内调用 [`init`]）。
+//!   不开第二个数据库文件或连接（已并入 `core/migrations/004.sql`；12 张表全部以
+//!   `project_` 前缀命名，7 张原名表已改名消除与 `002.sql` 撞表；[`init`] 保持幂等兼容）。
 //!
 //! 错误名按项目域 README 原文语义命名（`Failure::candidate()`），
 //! 与 `handoff::api::code` canonical 码的映射见 [`Failure::canonical`]：

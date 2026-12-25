@@ -109,6 +109,11 @@ CREATE TABLE IF NOT EXISTS files_repositories(
     owner_account TEXT NOT NULL,
     source_id TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS files_repository_sources(
+    repo_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    PRIMARY KEY(repo_id, source_id)
+);
 CREATE TABLE IF NOT EXISTS files_worktrees(
     id TEXT PRIMARY KEY,
     repository_id TEXT NOT NULL,

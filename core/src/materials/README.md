@@ -137,3 +137,11 @@ sh core/src/materials/run_tests.sh
 - `observe_source_state`/`observe_material_version` 是可信观测入口而非 contract 动作，
   没有 `requestId` 幂等台账（状态同态/同序号同内容重复已幂等；跨进程去重由调用方或
   #74 统一接入）。
+
+## #74 集成后状态（2026-12-25 补充）
+
+- `files_*` 表现有 **17** 张（新增多来源关联表 `files_repository_sources(repo_id, source_id)`），全部并入 `core/migrations/004.sql`，模块已根注册。`ensure_repository` 在既有同主仓库上追加来源关联且保留主 `source_id`（首个来源）不变；跨主体共用仓库仍被 `require_repository_owner` 拒绝。
+- 权限接线：`compose::MaterialsAccessAdapter` 实现 `AccessPort`（校验 `AccessRequest.actor == 会话 actor_id`、会话当前有效权限；细粒度 `dispatch_grant` 先按 `permission` 过滤，再按 `request.scope_id`（`s.id`/`s.route_ref`/`s.limits_ref`）与目标 `object_id`/`source_id`（`s.target_id`）匹配：有匹配行时 live→`Granted`、已撤→`Revoked` 绝不回退 coarse、其余→`Expired`，不跨 scope/target 互相遮蔽或全局污染；无匹配细粒度行时回退宿主会话 coarse 权限给 `Granted`，这是宿主会话信任边界），`MaterialsScopeAdapter` 实现 `ScopeAccessPort`（按宿主提供的已核实 `ScopeGrantFact` 核对 `scope/host/root/directory`）。默认 `MaterialsDomain::new`/`with_actor` 仍为 `DenyAllAccess`/`DenyAllScope` fail-closed。
+- 非阻塞项：`observe_source_state` 同状态重复调用不推进修订、不发新 `SourceChanged` 事件；`observe_material_version` 同序号同内容返回 `Duplicate`（契约无 `requestId` 的限制仍以内部状态/序号幂等缓解）；来源转 `unavailable` 与 `RevokeSource` 都会同时清空该来源和 `source_id=''` 历史行的 `files_lookups` 缓存结果；新增 `events_authorized()` 先经 `AccessPort` 的 `read` 授权再读事件，`events()` 仅为受信内部缝供已鉴权核心管线使用。
+
+- 外部 crate 门面与项目事实端口：`Core` 提供 13 个公开 `compose_materials_*` 门面（Browse/Register/SelectReference/RemoveReference/PreviewReference/RevokeSource/ReadGit/PreviewGit/SubmitGit/DiscloseReference/InspectLocation/ReadMaterial/InspectGit），外部 IO 端口按参数注入；`MaterialsAccessAdapter::for_core`、`MaterialsScopeAdapter::new` 与真实 `ProjectFactAdapter`（核对 `project_links` Source 关联与项目修订）均公开可构造，`InspectLocation` 默认装配 `ProjectFactAdapter`，未关联项目返回 `Range` 而非缺端口 `Unavailable`。

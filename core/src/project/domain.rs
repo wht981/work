@@ -280,7 +280,7 @@ impl<'c> ProjectDomain<'c> {
     fn load_project(db: &Connection, id: &str) -> PortResult<Option<ProjectRow>> {
         let row = db
             .query_row(
-                "SELECT name, revision, archived, removed FROM projects WHERE id = ?1",
+                "SELECT name, revision, archived, removed FROM project_projects WHERE id = ?1",
                 [id],
                 |r| {
                     Ok((
@@ -310,7 +310,7 @@ impl<'c> ProjectDomain<'c> {
                 "SELECT title, revision, phase, criteria, review_required, paused, archived,
                         returned, parent_id, delivery_id, delivery_revision, decision_id,
                         version, reason, removed
-                 FROM tasks WHERE id = ?1",
+                 FROM project_tasks WHERE id = ?1",
                 [id],
                 |r| {
                     Ok((
@@ -354,7 +354,7 @@ impl<'c> ProjectDomain<'c> {
                 removed,
             )) => {
                 let mut stmt = db
-                    .prepare("SELECT goal_id FROM task_goals WHERE task_id = ?1 ORDER BY goal_id")
+                    .prepare("SELECT goal_id FROM project_task_goals WHERE task_id = ?1 ORDER BY goal_id")
                     .map_err(db_err)?;
                 let goal_ids: Vec<String> = stmt
                     .query_map([id], |r| r.get(0))
@@ -408,7 +408,7 @@ impl<'c> ProjectDomain<'c> {
     ) -> PortResult<(Option<String>, i64)> {
         let row = db
             .query_row(
-                "SELECT mark, revision FROM task_links
+                "SELECT mark, revision FROM project_task_links
                  WHERE task_id = ?1 AND target_kind = ?2 AND target_id = ?3",
                 rusqlite::params![task, kind, id],
                 |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)),
@@ -429,7 +429,7 @@ impl<'c> ProjectDomain<'c> {
 
     fn bump_project(db: &Connection, id: &str, revision: i64) -> PortResult<()> {
         db.execute(
-            "UPDATE projects SET revision = ?2 WHERE id = ?1",
+            "UPDATE project_projects SET revision = ?2 WHERE id = ?1",
             rusqlite::params![id, revision],
         )
         .map_err(db_err)?;
@@ -439,7 +439,7 @@ impl<'c> ProjectDomain<'c> {
     fn save_task(db: &Connection, row: &TaskRow) -> PortResult<()> {
         let t = &row.task;
         db.execute(
-            "UPDATE tasks SET title=?2, revision=?3, phase=?4, criteria=?5, review_required=?6,
+            "UPDATE project_tasks SET title=?2, revision=?3, phase=?4, criteria=?5, review_required=?6,
                     paused=?7, archived=?8, returned=?9, parent_id=?10, delivery_id=?11,
                     delivery_revision=?12, decision_id=?13, version=?14, reason=?15
              WHERE id=?1",
@@ -554,7 +554,7 @@ impl<'c> ProjectDomain<'c> {
             at: at.to_string(),
         };
         db.execute(
-            "INSERT INTO task_link_history(task_id, target_kind, target_id, revision, linked,
+            "INSERT INTO project_task_link_history(task_id, target_kind, target_id, revision, linked,
                     mark, actor_id, at, change_id, event_id)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             rusqlite::params![
@@ -731,7 +731,7 @@ impl<'c> ProjectDomain<'c> {
             .as_deref()
             .map(|s| store::trim_owned(s))
             .filter(|s| !s.is_empty());
-        let mut sql = "SELECT id FROM projects WHERE removed = 0".to_string();
+        let mut sql = "SELECT id FROM project_projects WHERE removed = 0".to_string();
         let mut params: Vec<String> = Vec::new();
         if let Some(id) = &project_id {
             params.push(id.clone());
@@ -776,8 +776,14 @@ impl<'c> ProjectDomain<'c> {
                     })
                 })
                 .map_err(db_err)?
-                .collect::<Result<_, _>>()
-                .map_err(db_err)?;
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(db_err)?
+                .into_iter()
+                .filter(|l| {
+                    !LINK_ENDPOINT_KINDS.contains(&l.target_kind.as_str())
+                        || self.access.visible(&l.target_kind, &l.target_id)
+                })
+                .collect();
             views.push(ProjectView {
                 project: row.project,
                 links,
@@ -821,7 +827,7 @@ impl<'c> ProjectDomain<'c> {
             }
             let id = store::next_id(tx, "prj").map_err(db_err)?;
             tx.execute(
-                "INSERT INTO projects(id, name, revision, archived, removed)
+                "INSERT INTO project_projects(id, name, revision, archived, removed)
                  VALUES(?1, ?2, 1, 0, 0)",
                 rusqlite::params![id, name],
             )
@@ -898,7 +904,7 @@ impl<'c> ProjectDomain<'c> {
             if changed {
                 next.revision += 1;
                 tx.execute(
-                    "UPDATE projects SET name = ?2, revision = ?3, archived = ?4 WHERE id = ?1",
+                    "UPDATE project_projects SET name = ?2, revision = ?3, archived = ?4 WHERE id = ?1",
                     rusqlite::params![next.id, next.name, next.revision, next.archived as i64],
                 )
                 .map_err(db_err)?;
@@ -1000,7 +1006,9 @@ impl<'c> ProjectDomain<'c> {
         let id = &row.task.id;
         let mut stmt = self
             .db
-            .prepare("SELECT id FROM tasks WHERE parent_id = ?1 AND removed = 0 ORDER BY id")
+            .prepare(
+                "SELECT id FROM project_tasks WHERE parent_id = ?1 AND removed = 0 ORDER BY id",
+            )
             .map_err(db_err)?;
         let children: Vec<String> = stmt
             .query_map([id], |r| r.get(0))
@@ -1010,7 +1018,7 @@ impl<'c> ProjectDomain<'c> {
         let mut stmt = self
             .db
             .prepare(
-                "SELECT prerequisite_id, scope, condition, revision FROM task_dependencies
+                "SELECT prerequisite_id, scope, condition, revision FROM project_task_dependencies
                  WHERE task_id = ?1 AND linked = 1 ORDER BY prerequisite_id, scope",
             )
             .map_err(db_err)?;
@@ -1073,12 +1081,12 @@ impl<'c> ProjectDomain<'c> {
             }
             return Ok(vec![self.task_view(row)?]);
         }
-        let mut sql = "SELECT id FROM tasks WHERE removed = 0".to_string();
+        let mut sql = "SELECT id FROM project_tasks WHERE removed = 0".to_string();
         let mut params: Vec<String> = Vec::new();
         if let Some(goal) = &goal_id {
             params.push(goal.clone());
             sql.push_str(&format!(
-                " AND id IN (SELECT task_id FROM task_goals WHERE goal_id = ?{})",
+                " AND id IN (SELECT task_id FROM project_task_goals WHERE goal_id = ?{})",
                 params.len()
             ));
         }
@@ -1105,7 +1113,7 @@ impl<'c> ProjectDomain<'c> {
         self.write(actor, "CreateGoal", req, |tx| {
             let id = store::next_id(tx, "goal").map_err(db_err)?;
             tx.execute(
-                "INSERT INTO goals(id, outcome, revision) VALUES(?1, ?2, 1)",
+                "INSERT INTO project_goals(id, outcome, revision) VALUES(?1, ?2, 1)",
                 rusqlite::params![id, outcome],
             )
             .map_err(db_err)?;
@@ -1152,9 +1160,11 @@ impl<'c> ProjectDomain<'c> {
         self.write(actor, "CreateTask", req, |tx| {
             for goal in &goal_ids {
                 let exists: Option<i64> = tx
-                    .query_row("SELECT revision FROM goals WHERE id = ?1", [goal], |r| {
-                        r.get(0)
-                    })
+                    .query_row(
+                        "SELECT revision FROM project_goals WHERE id = ?1",
+                        [goal],
+                        |r| r.get(0),
+                    )
                     .optional()
                     .map_err(db_err)?;
                 if exists.is_none() {
@@ -1171,7 +1181,7 @@ impl<'c> ProjectDomain<'c> {
             }
             let id = store::next_id(tx, "task").map_err(db_err)?;
             tx.execute(
-                "INSERT INTO tasks(id, title, revision, phase, criteria, review_required,
+                "INSERT INTO project_tasks(id, title, revision, phase, criteria, review_required,
                         paused, archived, returned, parent_id)
                  VALUES(?1, ?2, 1, ?3, ?4, ?5, 0, 0, 0, ?6)",
                 rusqlite::params![
@@ -1186,7 +1196,7 @@ impl<'c> ProjectDomain<'c> {
             .map_err(db_err)?;
             for goal in &goal_ids {
                 tx.execute(
-                    "INSERT INTO task_goals(task_id, goal_id) VALUES(?1, ?2)",
+                    "INSERT INTO project_task_goals(task_id, goal_id) VALUES(?1, ?2)",
                     rusqlite::params![id, goal],
                 )
                 .map_err(db_err)?;
@@ -1194,7 +1204,7 @@ impl<'c> ProjectDomain<'c> {
             if let (Some(parent_id), Some(revision)) = (&parent_id, parent_revision) {
                 // 拆分：同事务核实父项并更新其树修订。
                 tx.execute(
-                    "UPDATE tasks SET revision = ?2 WHERE id = ?1",
+                    "UPDATE project_tasks SET revision = ?2 WHERE id = ?1",
                     rusqlite::params![parent_id, revision],
                 )
                 .map_err(db_err)?;
@@ -1234,7 +1244,7 @@ impl<'c> ProjectDomain<'c> {
             }
             let current: Option<(i64, Option<String>, i64)> = tx
                 .query_row(
-                    "SELECT linked, condition, revision FROM task_dependencies
+                    "SELECT linked, condition, revision FROM project_task_dependencies
                      WHERE task_id = ?1 AND prerequisite_id = ?2 AND scope = ?3",
                     rusqlite::params![task_id, prerequisite_id, scope],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -1257,7 +1267,7 @@ impl<'c> ProjectDomain<'c> {
                     if seen.insert(node.clone()) {
                         let mut stmt = tx
                             .prepare(
-                                "SELECT prerequisite_id FROM task_dependencies
+                                "SELECT prerequisite_id FROM project_task_dependencies
                                  WHERE task_id = ?1 AND linked = 1",
                             )
                             .map_err(db_err)?;
@@ -1272,7 +1282,7 @@ impl<'c> ProjectDomain<'c> {
             }
             let revision = task.task.revision + 1;
             tx.execute(
-                "INSERT INTO task_dependencies(task_id, prerequisite_id, scope, linked, condition, revision)
+                "INSERT INTO project_task_dependencies(task_id, prerequisite_id, scope, linked, condition, revision)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(task_id, prerequisite_id, scope)
                  DO UPDATE SET linked = ?4, condition = ?5, revision = ?6",
@@ -1662,7 +1672,8 @@ impl<'c> ProjectDomain<'c> {
             Self::live_task(&self.db, id)?;
         }
         let mut sql =
-            "SELECT task_id, target_kind, target_id, mark, revision FROM task_links".to_string();
+            "SELECT task_id, target_kind, target_id, mark, revision FROM project_task_links"
+                .to_string();
         let mut params: Vec<String> = Vec::new();
         let mut clauses: Vec<String> = Vec::new();
         if let Some(id) = &task_id {
@@ -1723,7 +1734,7 @@ impl<'c> ProjectDomain<'c> {
         let mut history = Vec::new();
         if req.history {
             let mut sql = "SELECT event_id, task_id, target_kind, target_id, revision, linked,
-                           mark, change_id, actor_id, at FROM task_link_history"
+                           mark, change_id, actor_id, at FROM project_task_link_history"
                 .to_string();
             let mut params: Vec<String> = Vec::new();
             let mut clauses: Vec<String> = Vec::new();
@@ -1812,7 +1823,7 @@ impl<'c> ProjectDomain<'c> {
             }
             let revision = revision_now + 1;
             tx.execute(
-                "INSERT INTO task_links(task_id, target_kind, target_id, mark, revision)
+                "INSERT INTO project_task_links(task_id, target_kind, target_id, mark, revision)
                  VALUES(?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(task_id, target_kind, target_id)
                  DO UPDATE SET mark = ?4, revision = ?5",
@@ -1876,7 +1887,7 @@ impl<'c> ProjectDomain<'c> {
             let from_next = from_revision + 1;
             let to_next = to_revision + 1;
             tx.execute(
-                "INSERT INTO task_links(task_id, target_kind, target_id, mark, revision)
+                "INSERT INTO project_task_links(task_id, target_kind, target_id, mark, revision)
                  VALUES(?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(task_id, target_kind, target_id)
                  DO UPDATE SET mark = ?4, revision = ?5",
@@ -1896,7 +1907,7 @@ impl<'c> ProjectDomain<'c> {
                 &at,
             )?;
             tx.execute(
-                "INSERT INTO task_links(task_id, target_kind, target_id, mark, revision)
+                "INSERT INTO project_task_links(task_id, target_kind, target_id, mark, revision)
                  VALUES(?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(task_id, target_kind, target_id)
                  DO UPDATE SET mark = ?4, revision = ?5",
@@ -1937,22 +1948,25 @@ impl<'c> ProjectDomain<'c> {
                          ORDER BY target_kind, target_id",
                     )
                     .map_err(db_err)?;
-                let refs: Vec<String> = stmt
+                let raw_refs: Vec<(String, String)> = stmt
                     .query_map([id], |r| {
-                        Ok(format!(
-                            "{}:{}",
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?
-                        ))
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
                     })
                     .map_err(db_err)?
                     .collect::<Result<_, _>>()
                     .map_err(db_err)?;
+                let refs: Vec<String> = raw_refs
+                    .into_iter()
+                    .filter(|(k, tid)| {
+                        !LINK_ENDPOINT_KINDS.contains(&k.as_str()) || self.access.visible(k, tid)
+                    })
+                    .map(|(k, tid)| format!("{k}:{tid}"))
+                    .collect();
                 // 未结任务：关联到本项目且未完成、未取消的任务。
                 let mut stmt = self
                     .db
                     .prepare(
-                        "SELECT t.id FROM tasks t
+                        "SELECT t.id FROM project_tasks t
                          JOIN project_links l ON l.target_kind = 'Task' AND l.target_id = t.id
                          WHERE l.project_id = ?1 AND l.linked = 1 AND t.removed = 0
                            AND t.phase NOT IN ('completed', 'cancelled')
@@ -1971,27 +1985,30 @@ impl<'c> ProjectDomain<'c> {
                 let mut stmt = self
                     .db
                     .prepare(
-                        "SELECT target_kind, target_id FROM task_links
+                        "SELECT target_kind, target_id FROM project_task_links
                          WHERE task_id = ?1 AND mark IS NOT NULL
                          ORDER BY target_kind, target_id",
                     )
                     .map_err(db_err)?;
-                let refs: Vec<String> = stmt
+                let raw_refs: Vec<(String, String)> = stmt
                     .query_map([id], |r| {
-                        Ok(format!(
-                            "{}:{}",
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?
-                        ))
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
                     })
                     .map_err(db_err)?
                     .collect::<Result<_, _>>()
                     .map_err(db_err)?;
+                let refs: Vec<String> = raw_refs
+                    .into_iter()
+                    .filter(|(k, tid)| {
+                        !LINK_ENDPOINT_KINDS.contains(&k.as_str()) || self.access.visible(k, tid)
+                    })
+                    .map(|(k, tid)| format!("{k}:{tid}"))
+                    .collect();
                 let mut blockers: Vec<String> = Vec::new();
                 let mut stmt = self
                     .db
                     .prepare(
-                        "SELECT id FROM tasks WHERE parent_id = ?1 AND removed = 0 ORDER BY id",
+                        "SELECT id FROM project_tasks WHERE parent_id = ?1 AND removed = 0 ORDER BY id",
                     )
                     .map_err(db_err)?;
                 let children: Vec<String> = stmt
@@ -2003,7 +2020,7 @@ impl<'c> ProjectDomain<'c> {
                 let mut stmt = self
                     .db
                     .prepare(
-                        "SELECT task_id FROM task_dependencies
+                        "SELECT task_id FROM project_task_dependencies
                          WHERE prerequisite_id = ?1 AND linked = 1 ORDER BY task_id",
                     )
                     .map_err(db_err)?;
@@ -2079,25 +2096,25 @@ impl<'c> ProjectDomain<'c> {
         if kind != "Project" && kind != "Task" {
             return invalid(format!("未知 objectKind {kind}"));
         }
-        let preview: Option<(String, String, i64, String, i64)> = self
-            .db
-            .query_row(
-                "SELECT object_kind, object_id, revision, snapshot, expires_at
-                 FROM project_previews WHERE preview_id = ?1",
-                [&preview_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()
-            .map_err(db_err)?;
-        let (p_kind, p_id, p_revision, p_snapshot, p_expires) =
-            preview.ok_or_else(|| Failure::Invalid("未知预览引用".to_string()))?;
-        if store::now_epoch() > p_expires {
-            return conflict("预览已过期，重新预览");
-        }
-        if p_kind != kind || p_id != object_id {
-            return invalid("预览与确认对象不一致");
-        }
         self.write(actor, "ConfirmRemoval", req, |tx| {
+            // 预览过期与归属核对放在 requestId 去重之后：同号重放返回首次结果。
+            let preview: Option<(String, String, i64, String, i64)> = tx
+                .query_row(
+                    "SELECT object_kind, object_id, revision, snapshot, expires_at
+                     FROM project_previews WHERE preview_id = ?1",
+                    [&preview_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()
+                .map_err(db_err)?;
+            let (p_kind, p_id, p_revision, p_snapshot, p_expires) =
+                preview.ok_or_else(|| Failure::Invalid("未知预览引用".to_string()))?;
+            if store::now_epoch() > p_expires {
+                return conflict("预览已过期，重新预览");
+            }
+            if p_kind != kind || p_id != object_id {
+                return invalid("预览与确认对象不一致");
+            }
             let (revision, refs, open) = self.removal_snapshot(kind, &object_id)?;
             if revision != req.expected_revision || revision != p_revision {
                 return conflict("目标修订已变化");
@@ -2118,7 +2135,7 @@ impl<'c> ProjectDomain<'c> {
                 "Project" => {
                     // 移除只结束组织关联，保留多项目和全局对象。
                     tx.execute(
-                        "UPDATE projects SET removed = 1, revision = ?2 WHERE id = ?1",
+                        "UPDATE project_projects SET removed = 1, revision = ?2 WHERE id = ?1",
                         rusqlite::params![object_id, last_revision],
                     )
                     .map_err(db_err)?;
@@ -2132,7 +2149,7 @@ impl<'c> ProjectDomain<'c> {
                 }
                 "Task" => {
                     tx.execute(
-                        "UPDATE tasks SET removed = 1, revision = ?2 WHERE id = ?1",
+                        "UPDATE project_tasks SET removed = 1, revision = ?2 WHERE id = ?1",
                         rusqlite::params![object_id, last_revision],
                     )
                     .map_err(db_err)?;
@@ -2141,7 +2158,7 @@ impl<'c> ProjectDomain<'c> {
                     let at = store::rfc3339(store::now_epoch());
                     let mut stmt = tx
                         .prepare(
-                            "SELECT target_kind, target_id, revision FROM task_links
+                            "SELECT target_kind, target_id, revision FROM project_task_links
                              WHERE task_id = ?1 AND mark IS NOT NULL",
                         )
                         .map_err(db_err)?;
@@ -2153,7 +2170,7 @@ impl<'c> ProjectDomain<'c> {
                     for (target_kind, target_id, pair_revision) in pairs {
                         let next = pair_revision + 1;
                         tx.execute(
-                            "UPDATE task_links SET mark = NULL, revision = ?4
+                            "UPDATE project_task_links SET mark = NULL, revision = ?4
                              WHERE task_id = ?1 AND target_kind = ?2 AND target_id = ?3",
                             rusqlite::params![object_id, target_kind, target_id, next],
                         )
@@ -2172,7 +2189,7 @@ impl<'c> ProjectDomain<'c> {
                         )?;
                     }
                     tx.execute(
-                        "DELETE FROM task_dependencies WHERE task_id = ?1",
+                        "DELETE FROM project_task_dependencies WHERE task_id = ?1",
                         [&object_id],
                     )
                     .map_err(db_err)?;

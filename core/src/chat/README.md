@@ -160,3 +160,10 @@ sh core/src/chat/run_tests.sh
 `tools/api-fixtures/chat/scenarios.py --check` 的十情景计数对照
 （ready/unknown/not-sent/revoked/expired/accepted 及 A→B→A 的草稿与
 回执归属）。
+
+## #74 集成后状态（2026-12-25 补充，覆盖上文“留给 #74”描述）
+
+- 模块已在 `core/src/lib.rs` 正式注册；19 张 `chat_*` 表已并入 `core/migrations/004.sql`（`user_version=4`），懒建表 `store::init` 保留幂等兼容。`Chat` 改为共享借用 `&Connection`（内部事务用 safe `Transaction::new_unchecked(..., Immediate)`），可在短作用域内与 `&Core` 端口适配器共存，无 E0502；`run_tests.sh` 检测根注册后直接跑测试，不改 `lib.rs`。
+- 生产接线在 `crate::compose`：`ChatAuth` 由受信 `SessionPrincipal` 派生（真实 `account_id`/`profile_id`/`dispose`/`external_read`）；`spend_grant` 在调用方 `&Transaction` 写持久预留 `compose_key_reservation` 而不提前烧许可，`ChatExecutionPort` 调 #70 `execution_submit_run` 完成**单次** `dispatch_grant` 核销与 `dispatch_run` 登记（含 `not_sent` 也有 Run 和回执），并用 `compose_attempt_link` 持久关联 chat `requestId ↔ run_id`；跨账本单写由 `crate::ledger` 统一覆盖 `attempts`/`chat_attempts`/`dispatch_run`。
+- 非阻塞修复：R1 `need_dispose` 前移到 `change_chat` 去重/重放之前（`archive`/`restore` 不要求 dispose）；R2 `reconcile` 在状态早退和登记 Q 之前核对 `chat_attempts.principal` 与当前 `principal_key`；R3 同 `(request_id, chat_id, source_ref)` 入站冲突重试不重复插入 `chat_inbound_conflicts`。
+- 修复 `iso8601` 公历公式混用导致非合法日期字符串的 bug（曾输出如 `2026-03--67`），现输出严格 RFC3339 UTC。`ChatAuth` 扩展字段与动作组合包装仍保留模块本地类型（原因与映射见 `compose/README.md` 与 ADR 0010）。`reconcile` 在 `accepted` 态不重复查询的有意差异保持并在模拟器差异表中记录。

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS project_requests(
     result TEXT NOT NULL,
     PRIMARY KEY(actor, request_id)
 );
-CREATE TABLE IF NOT EXISTS projects(
+CREATE TABLE IF NOT EXISTS project_projects(
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     revision INTEGER NOT NULL,
@@ -33,12 +33,12 @@ CREATE TABLE IF NOT EXISTS project_links(
     revision INTEGER NOT NULL,
     PRIMARY KEY(project_id, target_kind, target_id)
 );
-CREATE TABLE IF NOT EXISTS goals(
+CREATE TABLE IF NOT EXISTS project_goals(
     id TEXT PRIMARY KEY,
     outcome TEXT NOT NULL,
     revision INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS tasks(
+CREATE TABLE IF NOT EXISTS project_tasks(
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     revision INTEGER NOT NULL,
@@ -56,12 +56,12 @@ CREATE TABLE IF NOT EXISTS tasks(
     reason TEXT,
     removed INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS task_goals(
+CREATE TABLE IF NOT EXISTS project_task_goals(
     task_id TEXT NOT NULL,
     goal_id TEXT NOT NULL,
     PRIMARY KEY(task_id, goal_id)
 );
-CREATE TABLE IF NOT EXISTS task_dependencies(
+CREATE TABLE IF NOT EXISTS project_task_dependencies(
     task_id TEXT NOT NULL,
     prerequisite_id TEXT NOT NULL,
     scope TEXT NOT NULL,
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS task_dependencies(
     revision INTEGER NOT NULL,
     PRIMARY KEY(task_id, prerequisite_id, scope)
 );
-CREATE TABLE IF NOT EXISTS task_links(
+CREATE TABLE IF NOT EXISTS project_task_links(
     task_id TEXT NOT NULL,
     target_kind TEXT NOT NULL,
     target_id TEXT NOT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS task_links(
     revision INTEGER NOT NULL,
     PRIMARY KEY(task_id, target_kind, target_id)
 );
-CREATE TABLE IF NOT EXISTS task_link_history(
+CREATE TABLE IF NOT EXISTS project_task_link_history(
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL,
     target_kind TEXT NOT NULL,

@@ -1,0 +1,21 @@
+{
+  "branch": "feature/71-api-coordination",
+  "issue": 71,
+  "status": "ready",
+  "base": "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3",
+  "owner": "kimi-71",
+  "goal": "Bot、Director 与跨环境协作核心接口",
+  "acceptance": "coordination 域 contract 全覆盖，参与/角色/提议/步骤/交还、原尝试关联、未知不接管、失败保旧与门禁/独立审查通过",
+  "scope": [
+    "core/src/coordination/"
+  ],
+  "depends": [
+    "4b4b08f7378bc98e1913713ec3d7dd45d6b7eed3"
+  ],
+  "authorization": "本人 wht981 于 2026-12-24 明确指示推进至完成所有公共 API（Epic #62 #66–#74 边界）",
+  "evidence": "基于 de843607 窄修 F8 与 N-r2-1/N-r2-2，WORK_KIMI_ID=kimi:f43d56f7f9bcf3b7f825bc4f6b0ace7754bc8398cbe12a632fd865804eecf685。F8-a LinkStepRunPlan 全私有字段+getter、link_step_run_commit 增加 actor 与 principal/步骤存在及 proposal_id 归属/提议存在校验+CAS 同一事务；F8-b ReturnOriginReady 内置私有冻结 req 与 principal_key，run_bridge/commit 去掉外置 req 参数并先核主体/权限与五元组一致再桥接/写库，台账 requestId 与 params 同源；F8-c ReconcileReturnQueryPlan 同样内置冻结 req 与 principal_key，先核主体再桥接、先核 returnId+runId+callId 与 params 再写库。N-r2-1 tool/director 缺 origin_run_id 映射按 unknown_blocked fail-closed；N-r2-2 已在 README 写明。sh core/src/coordination/run_tests.sh exit 0（t01..t57 共 57 个模块测试、records 库 84 passed/0 failed、集成 2 passed、0 warning、lib.rs 零 diff）；sh core/src/coordination/run_core_bridge_check.sh exit 0（双模块 records 121 passed/0 failed 含 6 个纯 safe Rust 真实 Core 桥接测试、0 编译警告；外部 crate 正向签名测试 exit 0；外部私有字段字面量编译检查预期 exit 101 且 3 个 E0451；外部传替换 req 参数编译检查预期 exit 101 且 2 个 E0061）。所有 .rs 中 grep unsafe 命中为 0。隔离副本前台 npm ci --offline、npm run web、npm test 一次 exit 0（无动画抖动，records 84、UI 820/340 PASS）。npm run lint、backend、api --complete、quality、check.py（12 项及 --sources 14 项）、env -u WORK_KIMI_ID git work test（66+2）全部 exit 0。",
+  "risks": "三段式公开方法签名较 r2 有兼容性调整（计划字段全私有化、link commit 增 actor、return/reconcile run_bridge 与 commit 去掉外置 req 参数，改由计划内置冻结 req）；仅影响 #71 模块内与尚未接线的 #74/#评审探针，仓库内无其他调用方（已全量同步并 grep 确认）。Select 与视图 object_visible 口径差异按 N-r2-2 约定交 #74 让 owner 本人 object_visible 为 true；本地交还重放许可复核差异 N-r2-3 与 can_read_scope(project_id) 映射 N-r2-4 已在 README 写明供 #74 适配。仍按边界未 push/PR、未改 lib.rs/Cargo/migrations/contracts，独立复验须由原审查员 kimi-review-71-r1 执行，作者未自签 pass。#90 relay 体积 note 非阻塞，已 defer 至 #89 并在 README 记录职责与不可拆分事务边界，未拆文件或加转发层。",
+  "next": "送原独立审查员 kimi-review-71-r1 复验新 HEAD",
+  "rollback": "回退本次 R3 提交即可回到 r2（或继续回退至 r1/基线），工作树 lib.rs 始终零差异；R3 只改模块内部三段式公开签名与内部测试/文档/脚本，无表结构或数据迁移变化（仍 18 张幂等表）。#74 尚未接线，无外部消费者需迁移；未来接入后回退仍先停新增协调写与交还发起并保留去重键与交还状态。",
+  "compatibility": "公共 handoff 契约类型、ApiError 与桌面 IPC v1 完全不变，不改 contracts/。仅本模块三段式公开 API 收紧封装：LinkStepRunPlan/ReturnOriginReady/ReconcileReturnQueryPlan 字段改私有并加只读 getter；link_step_run_commit 增加 actor 参数；ReturnOriginReady.run_bridge 与 return_to_origin_commit、ReconcileReturnQueryPlan.run_bridge 与 reconcile_tool_return_commit 移除外部 req 参数改用计划内置冻结 req；一键便利方法与 precheck 签名不变。已有调用方仅 #71 自身测试与 core_bridge_tests.rs，已全部同步编译通过。DDL 仍 18 张幂等表不 bump user_version。"
+}

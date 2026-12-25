@@ -1,47 +1,21 @@
 #!/bin/sh
-# Standalone repeatable test entry for the harness module (issue #69).
-# The committed core/src/lib.rs does not register this module, so this
-# script temporarily mounts it, runs the real crate tests and always
-# restores lib.rs to its original bytes — on success, failure or signal.
+# 模块独立测试入口。模块已正式注册在 core/src/lib.rs 时直接运行真实测试，
+# 不临时改写 lib.rs；未注册的旧分支/隔离副本才在临时副本挂载测试。
 set -eu
 
-ROOT=$(git rev-parse --show-toplevel)
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 LIB="$ROOT/core/src/lib.rs"
 MARKER='pub mod harness;'
 
-# Refuse to run over someone else's uncommitted lib.rs changes.
-if ! git -C "$ROOT" diff --quiet -- core/src/lib.rs; then
-  echo "run_tests.sh: core/src/lib.rs 有未提交改动，退出以避免覆盖。" >&2
-  exit 1
-fi
 if grep -qF "$MARKER" "$LIB"; then
-  echo "run_tests.sh: core/src/lib.rs 已包含 $MARKER，退出以避免重复挂载。" >&2
-  exit 1
+    cd "$ROOT"
+    exec sh app/cargo.sh test --locked --offline -p records "$@"
 fi
 
-BACKUP=$(mktemp -d)
-cp "$LIB" "$BACKUP/lib.rs"
-restore() {
-  cat "$BACKUP/lib.rs" > "$LIB"
-  rm -rf "$BACKUP"
-}
-trap restore EXIT INT TERM
-
-printf '\n// Temporary mount by core/src/harness/run_tests.sh; restored on exit.\n%s\n' "$MARKER" >> "$LIB"
-
-cd "$ROOT"
-set +e
-sh app/cargo.sh test --locked --offline -p records 2>&1 | tee "$BACKUP/test.log"
-set -e
-# POSIX sh has no PIPESTATUS; judge from the captured test output.
-if grep -q 'test result: FAILED' "$BACKUP/test.log" || ! grep -q 'test result: ok' "$BACKUP/test.log"; then
-  STATUS=1
-else
-  STATUS=0
-fi
-
-COUNT=$(grep -c '^test harness::tests::' "$BACKUP/test.log" || true)
-echo "harness 模块测试函数数（执行行数）: $COUNT"
-grep '^test harness::tests::' "$BACKUP/test.log" || true
-grep 'test result:' "$BACKUP/test.log" || true
-exit "$STATUS"
+TMP_S=$(mktemp -d "${TMPDIR:-/tmp}/work-harness-tests.XXXXXX")
+trap 'rm -rf "$TMP_S"' EXIT INT TERM
+mkdir -p "$TMP_S/src"
+git -C "$ROOT" ls-files -z -c -o --exclude-standard | tar -C "$ROOT" --null -T - -cf - | tar -C "$TMP_S/src" -xf -
+printf '\n%s\n' "$MARKER" >> "$TMP_S/src/core/src/lib.rs"
+cd "$TMP_S/src"
+exec sh app/cargo.sh test --locked --offline -p records "$@"

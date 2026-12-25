@@ -13,6 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use domain::{link_anchor_row_key, link_key};
 pub use domain::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, EventsDomain, Failure,
     IncomingEvent, IngestOutcome, LinkFact, LinkReadRequest, PairRead, ProjectionReadRequest,
@@ -20,8 +21,8 @@ pub use domain::{
     ViewAccessPort, ViewPageResult,
 };
 
-/// 幂等初始化全部 `events_*` 表；可重复调用，不触碰 `core/migrations/`
-/// 管理的既有表，不开第二个数据库文件或连接（#74 在 Core 接入事务内调用）。
+/// 幂等初始化全部 `events_*` 表；可重复调用。正式环境已由 `core/migrations/004.sql`
+/// 建表，本函数保留供独立使用与兼容测试；不开第二个数据库文件或连接。
 pub fn init(db: &rusqlite::Connection) -> anyhow::Result<()> {
     store::apply(db)
 }

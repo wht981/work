@@ -14,7 +14,7 @@ use handoff::api::chat::{
 };
 use handoff::api::code;
 use handoff::api::events::Cursor;
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 /// 分页游标有效期（逻辑秒），过期后调用方重取快照。
@@ -177,10 +177,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         if let Some(draft) = store::get_draft_by_chat(self.db, chat_id)? {
             return Ok(draft);
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         let draft = match store::get_draft_by_chat(&tx, chat_id)? {
             Some(draft) => draft,
             None => {
@@ -266,10 +263,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -414,15 +408,16 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
     ) -> ChatResult<ChangeChatResult> {
         const ACTION: &str = "ChangeChat";
         need_write(auth)?;
+        // R1: delete 的处置权限先于去重/缓存重放核对；撤 dispose 后重放不得返回缓存成功。
+        if req.change == "delete" {
+            need_dispose(auth)?;
+        }
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -592,10 +587,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now_ts = self.now();
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -717,10 +709,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -859,10 +848,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -1007,10 +993,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -1117,10 +1100,7 @@ impl<'a, H: super::ChatHarnessPort, E: super::ChatExecutionPort> Chat<'a, H, E> 
         let principal = principal_key(auth);
         let input = serde_json::to_string(req).map_err(persist_err)?;
         let now = iso8601(self.now());
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(persist_err)?;
+        let tx = super::begin_immediate(self.db)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {

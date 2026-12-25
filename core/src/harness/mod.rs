@@ -147,9 +147,9 @@ pub enum HarnessEvent {
     AvailabilityChanged(SessionAvailabilityChanged),
 }
 
-/// Minimal pin of the chat domain's Chat (04) used to verify route
-/// ownership. #66 owns the real records; #74 replaces these pins with
-/// joins against them.
+/// Pin of the chat domain's Chat (04) used to verify route ownership.
+/// `From<&handoff::api::chat::Chat>` converts the contract record directly;
+/// `crate::compose::ChatHarnessAdapter` joins real chat/harness tables.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatPin {
@@ -175,6 +175,35 @@ pub struct ChatTargetPin {
     pub bot_id: Option<String>,
     pub bot_config_version: Option<i64>,
     pub location_id: Option<String>,
+}
+
+impl From<&handoff::api::chat::Chat> for ChatPin {
+    fn from(c: &handoff::api::chat::Chat) -> Self {
+        Self {
+            id: c.id.clone(),
+            revision: c.revision,
+            target_revision: c.target_revision,
+            target_id: c.target_id.clone(),
+            location_id: c.location_id.clone(),
+            source_chat_id: c.source_chat_id.clone(),
+            cutoff_message_id: c.cutoff_message_id.clone(),
+            cutoff_revision: c.cutoff_revision,
+        }
+    }
+}
+
+impl From<&handoff::api::chat::ChatTarget> for ChatTargetPin {
+    fn from(t: &handoff::api::chat::ChatTarget) -> Self {
+        Self {
+            id: t.id.clone(),
+            chat_id: t.chat_id.clone(),
+            route_id: t.route_id.clone(),
+            options_id: t.options_id.clone(),
+            bot_id: t.bot_id.clone(),
+            bot_config_version: t.bot_config_version,
+            location_id: t.location_id.clone(),
+        }
+    }
 }
 
 /// A registered read grant (09 territory; minimal seam until #70 lands).
@@ -277,7 +306,7 @@ fn require_grant(
     env: &store::EnvRow,
     now_ms: i64,
 ) -> Result<store::GrantRow, ApiError> {
-    match store::grant_latest(db, &env.source_id, &env.account_id, &env.profile_id)
+    match store::grant_effective(db, &env.source_id, &env.account_id, &env.profile_id, now_ms)
         .map_err(|e| invalid(e.to_string()))?
     {
         None => Err(hidden()),
@@ -539,6 +568,31 @@ impl<P, W> crate::Core<P, W> {
         Ok(())
     }
 
+    /// Withdraw all read grants for one `(source, account, profile)` subject
+    /// across both mirrored read-grant tables in one transaction.
+    pub fn harness_revoke_read_grants_for_subject(
+        &mut self,
+        source_id: &str,
+        account_id: &str,
+        profile_id: &str,
+    ) -> Result<usize, ApiError> {
+        if source_id.trim().is_empty()
+            || account_id.trim().is_empty()
+            || profile_id.trim().is_empty()
+        {
+            return Err(invalid("读权主体标识必须非空。"));
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| invalid(e.to_string()))?;
+        store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
+        let n = store::grant_revoke_subject(&tx, source_id, account_id, profile_id)
+            .map_err(|e| invalid(e.to_string()))?;
+        tx.commit().map_err(|e| invalid(e.to_string()))?;
+        Ok(n)
+    }
+
     /// Freeze one trusted selection snapshot. Every selection, change of
     /// target or window reopen takes a new sequence number.
     pub fn harness_select_scope(
@@ -738,6 +792,14 @@ impl<P, W> crate::Core<P, W> {
         match intent.state.as_str() {
             "bound" => {
                 // Replay: identical evidence returns the recorded session.
+                if intent.run_id.as_deref().is_some_and(|r| r != run_id) {
+                    return Err(ApiError::new(
+                        code::REQUEST_MISMATCH,
+                        "原生绑定回报的 Run 与意图登记 Run 不一致。",
+                        None,
+                        &["沿用原 Run", "人工核清"],
+                    ));
+                }
                 let existing =
                     store::session_by_native_key(&tx, &key).map_err(|e| invalid(e.to_string()))?;
                 return match existing {
@@ -753,7 +815,20 @@ impl<P, W> crate::Core<P, W> {
             "conflict" => {
                 return Err(session_unavailable("该意图的归属证据已冲突，隔离待核实。"));
             }
-            "pending" => {}
+            "pending" => {
+                if intent
+                    .run_id
+                    .as_deref()
+                    .is_some_and(|expected| expected != run_id)
+                {
+                    return Err(ApiError::new(
+                        code::TARGET_MISMATCH,
+                        "原生绑定回报的 Run 与登记意图冻结的 Run 不一致。",
+                        None,
+                        &["核对原 Run", "不覆盖意图归属"],
+                    ));
+                }
+            }
             other => return Err(invalid(format!("意图状态 {other} 不可绑定。"))),
         }
         // Aliases of one (source, account, profile) key must be normalized

@@ -382,6 +382,7 @@ fn error_mapping() -> Value {
         "nonErrorCandidates": [
             {"domain": "events", "name": "reset", "kind": "lifecycle", "meaning": "游标过期、快照丢失或无法证明连续，触发重建，不是错误"},
             {"domain": "events", "name": "closed", "kind": "lifecycle", "meaning": "订阅终态，旧句柄不能重开"},
+            {"domain": "events", "name": "paused", "kind": "lifecycle", "meaning": "连接中断暂停，重连后从最后游标补读，不是错误"},
             {"domain": "project", "name": "basis", "kind": "waiting", "meaning": "依据缺口，展示可见缺口，不派工"},
             {"domain": "project", "name": "paused", "kind": "waiting", "meaning": "暂停，等待条件满足"},
             {"domain": "project", "name": "blocked", "kind": "waiting", "meaning": "等待条件，不替人判断"},
