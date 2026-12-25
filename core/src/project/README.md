@@ -1,5 +1,13 @@
 # core/src/project · 项目、任务与多对多关联（#67 / P2-F）
 
+## 模块边界
+
+- 稳定约束 项目和任务的关系由本域登记，执行授权和参与资格分别归派发与协作。
+- 当前实现 任务关系的增删和版本核对走 domain.rs，存储保留关系修订。
+- 演化条件 若加一种关系要同时修改多个写入口，核实是否需要独立的关系规则模块。
+- 入口 `domain.rs#set_task_link`
+- 反例 `tests.rs#set_task_link_noop_stale_replay_reused`
+
 设计依据 #44（`design/api/domains/project/`），公共类型复用
 `handoff::api::project`（ADR 0009），不另建公共类型。
 
