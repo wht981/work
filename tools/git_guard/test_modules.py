@@ -198,17 +198,20 @@ class Modules(unittest.TestCase):
         fixture.git("switch", "-qc", "chore/998-check-index")
         fixture.git("rm", "-q", m.MAP, m.BUDGET)
         fixture.git("work", "backend", error="禁止删除模块索引")
-        old = Path.cwd()
-        try:
-            os.chdir(fixture.repo)
-            with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
-                backend.check("")
-            tree = fixture.git("write-tree").strip()
-            commit = fixture.git("commit-tree", tree, "-p", "HEAD", "-m", "deletion probe").strip()
-            with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
-                backend.check(commit)
-        finally:
-            os.chdir(old)
+        # A Git alias in a linked worktree exports GIT_DIR. Changing cwd alone
+        # would keep the caller's index instead of the fixture's staged deletion.
+        with patch.dict(os.environ, fixture.env, clear=True):
+            old = Path.cwd()
+            try:
+                os.chdir(fixture.repo)
+                with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
+                    backend.check("")
+                tree = fixture.git("write-tree").strip()
+                commit = fixture.git("commit-tree", tree, "-p", "HEAD", "-m", "deletion probe").strip()
+                with self.assertRaisesRegex(SystemExit, "禁止删除模块索引"):
+                    backend.check(commit)
+            finally:
+                os.chdir(old)
 
     def test_only_cfg_test_reverse_edges_are_not_production(self):
         self.files["core/src/dispatch/mod.rs"] = "mod store; use crate::chat::X;"
