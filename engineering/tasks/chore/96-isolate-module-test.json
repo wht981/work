@@ -1,0 +1,19 @@
+{
+  "branch": "chore/96-isolate-module-test",
+  "issue": 96,
+  "status": "ready",
+  "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
+  "owner": "main-module-checks",
+  "goal": "隔离工作树 Git 环境，修复模块索引删除测试的误判",
+  "acceptance": "独立工作树和主目录都验证临时仓库，暂存区和提交删除索引仍被拒绝，调用者暂存与引用不变",
+  "scope": [
+    "tools/git_guard/test_modules.py"
+  ],
+  "depends": [
+    "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
+  ],
+  "authorization": "用户明确同意单独修复 #96，只改该测试与必需记录，独立复核与 CI 通过后合入。",
+  "evidence": "5f1db5c 的独立工作树带 GIT_DIR 时，删除索引的暂存检查误读调用者，先复现 SystemExit not raised。仅在测试内部复用 fixture.env。相同调用和无外层变量的调用均通过。附加 GIT_WORK_TREE 与 GIT_INDEX_FILE 后同样通过，外层 HEAD、暂存树、目录和环境恢复。带真实独立工作树 GIT_DIR 的候选治理套件 94 项通过，主目录 git work test 94+2 项、静态质量和后端检查通过。",
+  "risks": "仅测试夹具隔离，不修改生产检查、权限或 CI。更新主线前旧 git work test 仍加载旧版测试，需在共享规范更新后再复跑。",
+  "next": "原提出方和非作者分别对照修复提交与主线，复验删除索引不会放行。通过 CI 后合入，同步后从独立工作树重跑 git work test。"
+}
