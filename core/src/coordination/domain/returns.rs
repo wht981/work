@@ -1,0 +1,262 @@
+use super::{
+    check_id, check_nonnegative, check_plan_actor, decode_replay, dedup_put, fingerprint,
+    now_millis, principal_key,
+};
+use crate::coordination::store::{journal, links, proposals, returns};
+use crate::coordination::{
+    clarify, conflict, db_err, hidden, init, ActorContext, CoordResult, CoordinationDomain,
+    ExecutionCoordinationPort, ReturnOriginPlan, ReturnOriginReady, StepReturnView,
+};
+use handoff::api::execution::{ReturnToolResult, ToolReturn};
+use rusqlite::{Connection, Transaction};
+
+mod target;
+use self::target::Target;
+const ACTION: &str = "CoordinationStepReturn";
+
+pub(super) fn refresh_result(db: &Connection, result: &mut ToolReturn) -> CoordResult<()> {
+    if let Some(row) = returns::return_by_id(db, &result.id).map_err(db_err)? {
+        if row.revision >= result.revision && Target::from(&row).matches(result) {
+            result.state = row.state;
+            result.revision = row.revision;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn advance_mirror(
+    tx: &Transaction<'_>,
+    current: &returns::ReturnRow,
+    result: &ToolReturn,
+) -> CoordResult<()> {
+    if result.revision >= current.revision {
+        returns::return_update_state(tx, &result.id, &result.state, result.revision)
+            .map_err(db_err)?;
+    }
+    Ok(())
+}
+
+fn replay(
+    db: &Connection,
+    saved: journal::RequestRow,
+    principal: &str,
+    params: &str,
+    reason: &str,
+) -> CoordResult<StepReturnView> {
+    let mut view: StepReturnView = decode_replay(&saved, ACTION, principal, params, reason)?;
+    view.replayed = true;
+    refresh_result(db, &mut view.tool_return)?;
+    Ok(view)
+}
+
+impl ReturnOriginReady {
+    pub fn run_bridge(
+        &self,
+        actor: &ActorContext,
+        now: &str,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<ToolReturn> {
+        check_plan_actor(actor, &self.principal_key, "read")?;
+        let tool_return = exec.return_tool_result(actor, now, &self.req)?;
+        if !Target::from(&self.req).matches(&tool_return) {
+            return Err(clarify(
+                "交还端口返回的五元组与预检冻结请求不一致，不登记本地关联。",
+            ));
+        }
+        Ok(tool_return)
+    }
+}
+
+impl CoordinationDomain<'_> {
+    pub fn return_to_origin_precheck(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        step_id: &str,
+        req: &ReturnToolResult,
+    ) -> CoordResult<ReturnOriginPlan> {
+        let _ = now_millis(now)?;
+        self.require_actor(actor, "read")?;
+        init(db).map_err(db_err)?;
+        check_id(step_id, "stepId")?;
+        for (label, v) in [
+            ("requestId", &req.request_id),
+            ("runId", &req.run_id),
+            ("callId", &req.call_id),
+            ("reviewRunId", &req.review_run_id),
+            ("deliveryId", &req.delivery_id),
+            ("version", &req.version),
+        ] {
+            check_id(v, label)?;
+        }
+        check_nonnegative(req.expected_revision, "expectedRevision")?;
+
+        let step_row = proposals::step(db, step_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        let prop = proposals::proposal(db, &step_row.step.proposal_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        if prop.prop.user_id != actor.user_id
+            || !self.facts.can_read_scope(actor, &prop.prop.scope_ref)
+        {
+            return Err(hidden());
+        }
+
+        let params = fingerprint(&(step_id, req))?;
+        if let Some(saved) = journal::request(db, &req.request_id).map_err(db_err)? {
+            let view = replay(
+                db,
+                saved,
+                &principal_key(actor),
+                &params,
+                "同一 requestId 已绑定其他交还参数或主体。",
+            )?;
+            return Ok(ReturnOriginPlan::Replay(view));
+        }
+
+        // F2: 原通道交还仅允许 tool/director 提议，且必须存在可核实原 Run、
+        // 步骤已通过 link_step_run 绑定到 req.reviewRunId。
+        if !matches!(prop.prop.origin_kind.as_str(), "tool" | "director") {
+            return Err(clarify(
+                "local/flow 提议无原工具等待通道，不走 ReturnToolResult 原通道交还。",
+            ));
+        }
+        if self.facts.origin_run_id(&prop.prop.origin_ref).as_deref() != Some(req.run_id.as_str()) {
+            return Err(clarify(
+                "交还 runId 与该提议链可核实原等待 Run 不符（或 origin Run 映射缺失），未调用桥接。",
+            ));
+        }
+        let linked = links::step_run(db, &req.review_run_id).map_err(db_err)?;
+        match linked {
+            Some(l) if l.step_id == step_row.step.id && l.proposal_id == prop.prop.id => {}
+            _ => {
+                return Err(clarify(
+                    "reviewRunId 未经 link_step_run 绑定到该步骤，禁止交还错误复核 Run。",
+                ));
+            }
+        }
+        if !self
+            .facts
+            .return_scope_allows(&step_row.step.return_scope_ref, req)
+        {
+            return Err(clarify(
+                "交还对象、原调用、渠道或版本超出步骤 returnScopeRef 范围，未发起交还。",
+            ));
+        }
+        if self.facts.delivery_version(&req.delivery_id).as_deref() != Some(req.version.as_str()) {
+            return Err(clarify("交还 version 与交付记录版本不一致。"));
+        }
+        if returns::return_by_step(db, step_id)
+            .map_err(db_err)?
+            .is_some()
+            || returns::return_by_call(db, &req.run_id, &req.call_id)
+                .map_err(db_err)?
+                .is_some()
+        {
+            return Err(conflict("该原工具调用或步骤已有交还记录，拒绝重复交还。"));
+        }
+
+        Ok(ReturnOriginPlan::Ready(ReturnOriginReady {
+            step_id: step_id.to_string(),
+            proposal_id: prop.prop.id,
+            params,
+            req: req.clone(),
+            principal_key: principal_key(actor),
+        }))
+    }
+
+    pub fn return_to_origin_commit(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        ready: &ReturnOriginReady,
+        tool_return: &ToolReturn,
+    ) -> CoordResult<StepReturnView> {
+        now_millis(now)?;
+        check_plan_actor(actor, &ready.principal_key, "read")?;
+        if !Target::from(&ready.req).matches(tool_return) {
+            return Err(clarify(
+                "交还结果五元组与预检冻结请求不一致，拒绝写入本地台账。",
+            ));
+        }
+        if fingerprint(&(ready.step_id.as_str(), &ready.req))? != ready.params {
+            return Err(conflict("交还计划内部参数指纹与预检不一致。"));
+        }
+        let tx = self.begin_tx(db)?;
+        if let Some(saved) = journal::request(&tx, &ready.req.request_id).map_err(db_err)? {
+            let view = replay(
+                &tx,
+                saved,
+                &ready.principal_key,
+                &ready.params,
+                "并发写入了不同的交还去重记录，整笔回滚。",
+            )?;
+            tx.commit().map_err(db_err)?;
+            return Ok(view);
+        }
+        if let Some(existing) =
+            returns::return_by_call(&tx, &ready.req.run_id, &ready.req.call_id).map_err(db_err)?
+        {
+            if existing.step_id != ready.step_id || existing.return_id != tool_return.id {
+                return Err(conflict("本地交还位置已被其他记录占用，整笔回滚。"));
+            }
+
+            advance_mirror(&tx, &existing, tool_return)?;
+        } else {
+            returns::return_insert(
+                &tx,
+                &returns::ReturnRow {
+                    step_id: ready.step_id.clone(),
+                    return_id: tool_return.id.clone(),
+                    proposal_id: ready.proposal_id.clone(),
+                    run_id: ready.req.run_id.clone(),
+                    call_id: ready.req.call_id.clone(),
+                    review_run_id: ready.req.review_run_id.clone(),
+                    delivery_id: ready.req.delivery_id.clone(),
+                    version: ready.req.version.clone(),
+                    state: tool_return.state.clone(),
+                    revision: tool_return.revision,
+                },
+            )
+            .map_err(db_err)?;
+        }
+        let result = StepReturnView {
+            proposal_id: ready.proposal_id.clone(),
+            step_id: ready.step_id.clone(),
+            tool_return: tool_return.clone(),
+            replayed: false,
+        };
+        dedup_put(
+            &tx,
+            actor,
+            ACTION,
+            &ready.req.request_id,
+            &ready.params,
+            &result,
+            now,
+        )?;
+        tx.commit().map_err(db_err)?;
+        Ok(result)
+    }
+
+    pub fn return_to_origin(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        step_id: &str,
+        req: &ReturnToolResult,
+        exec: &mut dyn ExecutionCoordinationPort,
+    ) -> CoordResult<StepReturnView> {
+        let plan = self.return_to_origin_precheck(db, actor, now, step_id, req)?;
+        let ready = match plan {
+            ReturnOriginPlan::Replay(view) => return Ok(view),
+            ReturnOriginPlan::Ready(r) => r,
+        };
+        let tr = ready.run_bridge(actor, now, exec)?;
+        self.return_to_origin_commit(db, actor, now, &ready, &tr)
+    }
+}
