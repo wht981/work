@@ -410,7 +410,7 @@ struct RunState {
     reconcile: PortResult<RunReply>,
     approvals: usize,
     submits: usize,
-    reconciles: usize,
+    reconciled: Vec<String>,
     on_reconcile: Option<Rc<dyn Fn()>>,
 }
 #[derive(Clone)]
@@ -426,7 +426,7 @@ impl RunMock {
             reconcile: Ok(RunReply::Unknown { run_id: None }),
             approvals: 0,
             submits: 0,
-            reconciles: 0,
+            reconciled: Vec::new(),
             on_reconcile: None,
         })))
     }
@@ -444,13 +444,16 @@ impl RunMock {
     }
     fn call_counts(&self) -> (usize, usize, usize) {
         let state = self.0.borrow();
-        (state.approvals, state.submits, state.reconciles)
+        (state.approvals, state.submits, state.reconciled.len())
     }
     fn submits(&self) -> usize {
         self.0.borrow().submits
     }
     fn reconciles(&self) -> usize {
-        self.0.borrow().reconciles
+        self.0.borrow().reconciled.len()
+    }
+    fn reconciled_ids(&self) -> Vec<String> {
+        self.0.borrow().reconciled.clone()
     }
 }
 impl GitRunPort for RunMock {
@@ -470,10 +473,10 @@ impl GitRunPort for RunMock {
         state.submits += 1;
         state.submit.clone()
     }
-    fn reconcile(&self, _actor: &str, _run_id: &str) -> PortResult<RunReply> {
+    fn reconcile(&self, _actor: &str, run_id: &str) -> PortResult<RunReply> {
         let (reply, cb) = {
             let mut state = self.0.borrow_mut();
-            state.reconciles += 1;
+            state.reconciled.push(run_id.to_owned());
             (state.reconcile.clone(), state.on_reconcile.clone())
         };
         if let Some(cb) = cb {
@@ -2399,6 +2402,8 @@ fn inspect_git_run_reconcile_and_optional_plain_location() {
         .unwrap();
     assert!(matches!(replay, InspectOutcome::Run(_)));
     assert_eq!(run.reconciles(), 2);
+
+    assert_eq!(run.reconciled_ids(), ["run-9", "run-10"]);
 
     // 普通目录位置（无检出）调用 InspectGit 明确 unsupported，零外调。
     let reg = register_one(
@@ -4828,4 +4833,92 @@ fn m1_m2_m11_cross_subject_browse_preview_and_inflight_account_switch() {
         other => panic!("unexpected {other:?}"),
     }
     assert_eq!(source_read.read_calls(), 2);
+}
+
+#[test]
+fn candidate_segments_before_external_read() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", snapshot("sel", "obj", "C", Some("正文")));
+    let scope = TestScope::granted("host-1", "root-1", None);
+    let port = SourceMock::new();
+    port.set_inspect_err(Failure::Unknown);
+    for (candidate, permitted) in [
+        ("draft/../x", false),
+        ("draft/~/x", false),
+        ("draft/.private/x", true),
+        ("draft/.private-copy/x", true),
+    ] {
+        let request = InspectLocation {
+            source_id: reg.source.id.clone(),
+            source_revision: reg.source.revision,
+            candidate_id: candidate.into(),
+            scope_id: "scope-1".into(),
+            project_id: None,
+            harness_id: None,
+        };
+        let before = port.inspect_calls();
+        let expected = if permitted {
+            Failure::Unknown
+        } else {
+            Failure::Denied
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                domain
+                    .inspect_location(candidate, &request, &scope, Some(&port), None)
+                    .unwrap_err(),
+                expected,
+                "{candidate}"
+            );
+        }
+        assert_eq!(port.inspect_calls() - before, usize::from(permitted));
+    }
+}
+
+#[test]
+fn browse_diff_budget_boundary() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    // 首尾都变，只有精确比较能找出中间未动的字符。
+    for (len, expected) in [(1999, 2), (2000, 2), (2001, 2001)] {
+        let middle = "甲".repeat(len - 2);
+        let id = format!("v-{len}");
+        let old = register_one(
+            &db,
+            &id,
+            snapshot(&id, &id, "C", Some(&format!("a{middle}b"))),
+        );
+        let observation = VersionObservation {
+            version_id: id.clone(),
+            content_id: "D".into(),
+            kind: KIND_TEXT.into(),
+            content: Some(format!("x{middle}y")),
+            seq: 2,
+            observed_at: "2026-12-25T00:02:00Z".into(),
+            location_id: None,
+            repository_id: None,
+            commit_id: None,
+            relative_id: None,
+        };
+        domain
+            .observe_material_version(&old.material.id, &observation)
+            .unwrap();
+        let diff = domain
+            .browse_materials(&BrowseMaterials {
+                source_id: old.source.id,
+                material_id: Some(old.material.id),
+                version_ids: Some(vec![old.version.id, id]),
+            })
+            .unwrap()
+            .diff
+            .unwrap();
+        assert_eq!(
+            (diff.added, diff.removed),
+            (expected, expected),
+            "len={len}"
+        );
+    }
 }

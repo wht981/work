@@ -1,10 +1,10 @@
 {
   "branch": "refactor/91-materials-locality",
   "issue": 91,
-  "status": "ready",
+  "status": "active",
   "base": "df0428b0a1e6e1d9234852ed494727987e99610e",
   "owner": "codex-91-materials",
-  "goal": "让 Git 预览提示可在材料域独立修改与复验，保持公共行为",
+  "goal": "按职责拆分材料域，保持门面、事务、授权与调用次数",
   "acceptance": "公开入口验证无 Git、拒绝、版本、失效引用、预览零执行、重复与未知不重发，前后演练同一提示规则并复跑全量与契约。",
   "scope": [
     "core/src/materials/"
@@ -14,6 +14,6 @@
   ],
   "evidence": "基线 df0428b 材料 34 项，git work quality --app 通过 507 项 Rust。7e8cf4f 仅补测试，29e8f4e 私有重构。两版在合成 SQLite 上按 core/src/materials/README.md 交换双占用提示顺序，先仅改断言复现 1 处失败，再改实现，材料 35 项全过，两行均还原。加严的错误优先级和去重顺序断言对原、新实现均通过。sh core/src/materials/run_tests.sh --lib preview_git 2 项，--lib materials:: 35 项。覆盖无 Git、拒绝、版本变化、失效引用、重复与未知重放。经 Core 门面预览和旧计划均无批准或派发，合法未知尝试批准和派发各 1 次，同号与换号增量 0，原 Run 两次同键核对仅外查 1 次。Rust 1.100.1 离线，node contracts/api.generate.cjs --check、npm run test:contract、git work quality --app（508 项 Rust、无头交互 33 项及构建）、git work backend、api --peers 8/8、git work test 66+2 通过。",
   "risks": "Work 专用 Cargo registry 软链失效，relay 91-90-cargo-cache 为环境提示。复跑使用隔离的已校验依赖缓存，未改共享配置。基线首次无头 Chrome 动态库加载失败，TMPDIR=/tmp 重跑和交付版均通过。未做真实 Git 业务操作、模型、跨进程并发、远程 CI、独立审查或本人验收。未计量 token。",
-  "next": "独立复核最终 HEAD，按 README 复跑提示顺序和门面，检查 submit_git 事务边界与原版一致。给 #89 的建议为先逐项验证 #70 或 #73 的一个独立规则，保留同事务的判定与记账，再按反例决定是否推广。两轮演练均只改 1 个实现和 1 个测试文件，跨域修改 0。增加 1 个只读提交复核文件，收益在具名规则与测试可定位。暂不扩大到材料版本、存取或其他域。",
+  "next": "接续 55e6f7e，补原 Run 参数断言，独立演练候选路径与版本差异规则。",
   "rollback": "需要撤回时在获准分支按 29e8f4e 的差异将材料实现及测试恢复到 7e8cf4f，保留门面回归，无契约或迁移回退。"
 }

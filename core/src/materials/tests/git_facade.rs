@@ -189,4 +189,5 @@ fn preview_git_through_core_requires_fresh_plan_and_never_resends_unknown() {
     }
     assert_eq!(git.calls(), 2);
     assert_eq!(run.call_counts(), (1, 1, 1));
+    assert_eq!(run.reconciled_ids(), ["run-u"]);
 }
