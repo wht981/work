@@ -1,0 +1,2 @@
+cognitive-complexity-threshold = 25
+excessive-nesting-threshold = 5

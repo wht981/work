@@ -2,7 +2,12 @@
   "name": "work-handoff",
   "private": true,
   "scripts": {
-    "lint": "npm run contract:check && sh app/cargo.sh fmt --all --check && for file in contracts/*.cjs ui/*.js ui/*.cjs app/*.cjs app/probe.js; do node --check \"$file\" || exit 1; done",
+    "lint": "npm run lint:arch && npm run lint:size && npm run lint:base && npm run lint:ui && npm run lint:rust",
+    "lint:arch": "python3 -B tools/git_guard/backend.py",
+    "lint:size": "python3 -B tools/git_guard/source_size.py",
+    "lint:base": "npm run contract:check && sh app/cargo.sh fmt --all --check && for file in contracts/*.cjs ui/*.js ui/*.cjs app/*.cjs app/probe.js; do node --check \"$file\" || exit 1; done",
+    "lint:ui": "biome lint --reporter=concise --max-diagnostics=none ui contracts app",
+    "lint:rust": "python3 -B tools/git_guard/lint.py",
     "typecheck": "npm run web && sh app/cargo.sh check --workspace --locked --all-targets",
     "web": "tsc -p ui && node ui/build.cjs",
     "build": "npm run web && sh app/cargo.sh build --workspace --locked",
@@ -23,6 +28,7 @@
     "contract:cases": "node --test contracts/contract.test.cjs && tsc --strict --noEmit --target ES2022 contracts/desktop.d.ts contracts/compat/legacy.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "playwright-core": "1.63.0",
     "typescript": "5.9.3"
   }

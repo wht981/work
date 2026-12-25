@@ -144,6 +144,8 @@ def check_range(branch, base, head):
     validate(branch, base, head, changes)
     from backend import check
     check(head)
+    import source_size
+    source_size.check(start, head)
     api.check(head, api.BRANCHES.get(fixed))
 
 
@@ -198,6 +200,9 @@ def main(action, *args):
                         "任务分支仅允许同步 origin/main")
             revisions.append(upstream)
         paths = check_diff(branch, *revisions)
+        import source_size
+        if any(map(source_size.group, paths)):
+            source_size.check(revisions[1] if len(revisions) > 1 else "HEAD", "")
         from lifecycle import staged
         staged(branch, paths)
         from backend import check, relevant as backend_path
