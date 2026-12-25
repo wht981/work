@@ -2414,3 +2414,5 @@ fn task_link_changed_event_shape_matches_contract() {
     assert_eq!(link_events[1].payload["linked"], false);
     assert!(link_events[1].payload["mark"].is_null());
 }
+
+mod guards;

@@ -1,0 +1,15 @@
+{
+  "branch": "refactor/111-project-locality",
+  "issue": 111,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "project-locality-111",
+  "goal": "按任务关联与依赖的变化分离项目领域规则，不改变交付及参与端口",
+  "acceptance": "关联与依赖两项独立变化复现违例、回滚及相邻回归，保持公开入口和单一事务，记录前后范围",
+  "scope": [
+    "core/src/project/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ]
+}
