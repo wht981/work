@@ -14,8 +14,8 @@ class SourceSize(unittest.TestCase):
         for path in ("core/src/chat/mod.rs", "ui/Inbox.tsx", "ui/layout.css", "app/main.cjs",
                      "tools/git_guard/guard.py", "new/lib.js", "core/src/testimony.rs"):
             self.assertIn(size.group(path), ("实现", "工具"))
-        for path in ("core/src/chat/tests.rs", "core/tests/restart.rs", "tools/test_foo.py",
-                     "ui/a.test.tsx", "ui/check.cjs", "core/src/chat/scenario_tests.rs"):
+        for path in ("core/tests/restart.rs", "tools/git_guard/test_foo.py",
+                     "contracts/api.test.cjs", "ui/check.cjs"):
             self.assertEqual(size.group(path), "测试")
         self.assertEqual(size.group("contracts/desktop.d.ts"), "生成")
         self.assertEqual(size.group("contracts/other.d.ts"), "实现")
@@ -32,7 +32,30 @@ class SourceSize(unittest.TestCase):
             self.assertTrue(size.violations({path: old}, {path: new}))
         self.assertTrue(size.violations({path: 900}, {"ui/x.ts": 900}))
         self.assertTrue(size.violations({}, {"tools/guard.py": 801}))
-        self.assertFalse(size.violations({}, {"core/src/tests.rs": 900, "core/migrations/x.sql": 900}))
+        self.assertFalse(size.violations({}, {"core/tests/one.rs": 900, "core/migrations/x.sql": 900}))
+
+    def test_real_registration_overrides_test_names(self):
+        for name in ("send_test", "send_spec", "tests"):
+            path = f"core/src/chat/{name}.rs"
+            files = {"core/src/chat/mod.rs": f"mod {name};", path: "z\n" * 830}
+            self.assertTrue(size.violations({}, size.measure(files)))
+        for name in ("ui/view.test.js", "ui/view.spec.ts", "ui/tests/view.js"):
+            self.assertTrue(size.violations({}, {name: 850}))
+
+    def test_test_declaration_and_nested_files(self):
+        files = {"core/src/lib.rs": "#[cfg(test)] mod boundary; mod api;",
+                 "core/src/boundary.rs": "mod sub;", "core/src/boundary/sub.rs": "",
+                 "core/src/api.rs": '#[cfg(test)] mod tests;',
+                 "core/src/api/tests.rs": '#[path = "bridge.rs"] mod bridge;',
+                 "core/src/api/bridge.rs": "", "core/src/api/tests/unrelated.rs": ""}
+        labels = size.classify(files)
+        for name in ("boundary.rs", "boundary/sub.rs", "api/tests.rs", "api/bridge.rs"):
+            self.assertEqual(labels["core/src/" + name], "测试")
+        self.assertEqual(labels["core/src/api/tests/unrelated.rs"], "实现")
+        files["core/src/boundary.rs"] += "\n#[test]\nfn it_works() {}"
+        self.assertEqual(size.measure(files)["core/src/boundary.rs"], 3)
+        files["core/src/lib.rs"] += '\n#[path = "boundary.rs"] mod live;'
+        self.assertEqual(size.classify(files)["core/src/boundary.rs"], "实现")
 
     def test_inline_tests(self):
         src = 'fn run() {}\n#[cfg(test)]\nmod tests {\n}\nfn after() {}\n'
@@ -62,6 +85,18 @@ class SourceSize(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "802"):
                     size.check("HEAD", "")
                 size.check("HEAD", "HEAD")
+                git("add", "--", str(path))
+                rust = Path("core/src")
+                rust.mkdir(parents=True)
+                (rust / "lib.rs").write_text("#[cfg(test)] mod boundary;")
+                (rust / "boundary.rs").write_text("// long\n" * 851)
+                git("add", "--", "core")
+                size.check("HEAD", "")
+                git("-c", "user.name=Test", "-c", "user.email=a@example.invalid", "commit", "-qm", "tests")
+                (rust / "lib.rs").write_text("mod boundary;")
+                with self.assertRaisesRegex(SystemExit, "851 > 800"):
+                    size.check("HEAD", None)
+                (rust / "lib.rs").write_text("#[cfg(test)] mod boundary;")
                 path.unlink()
                 path.symlink_to("missing")
                 with self.assertRaises(SystemExit):

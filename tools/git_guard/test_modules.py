@@ -48,7 +48,9 @@ class Modules(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "基线"):
             m.budget_change({}, {path: 805})
         m.budget_change({path: 805}, {})
-        self.assertFalse(m.overruns({"core/src/chat/tests.rs": before}, {}))
+        self.assertTrue(m.overruns({"core/src/chat/tests.rs": before}, {}))
+        self.assertFalse(m.overruns({"core/src/chat/mod.rs": "#[cfg(test)] mod tests;",
+                                     "core/src/chat/tests.rs": before}, {}))
         self.assertEqual(m.size("#[cfg(test)]\nmod tests {\n" + before + "}\nfn live() {}"), 1)
         self.assertTrue(m.long_functions("fn long() {\n" + before + "}"))
 

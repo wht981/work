@@ -1,5 +1,6 @@
 """Read-only Rust navigation and architecture checks. Never load code from an inspected tree."""
 import json
+import posixpath
 from pathlib import Path
 import re
 import sys
@@ -73,13 +74,56 @@ def budget_change(base, candidate):
         require(type(limit) is int and 800 < limit <= base.get(path, 800), f"禁止新增或扩大规模基线 {path}")
 
 
+def rust_tests(files):
+    """Prove test-only registration. An unconditional production edge wins."""
+    rust = {p for p in files if p.endswith(".rs")}
+    parents = {}
+    for path in rust:
+        file = Path(path)
+        directory = file.parent if file.name in ("mod.rs", "lib.rs", "main.rs") else file.with_suffix("")
+        code = files[path]
+        if not re.search(r"\bmod\s+\w+\s*;", code):
+            continue
+        text = clean(code)
+        for item in ITEM.finditer(text):
+            if item["body"] != ";":
+                continue
+            prefix = text[:item.start()].rstrip()
+            attr = re.search(r"#\[\s*path\s*=\s*\]$", prefix)
+            if attr:
+                literal = re.fullmatch(r'#\[\s*path\s*=\s*"([^"\\]+)"\s*\]', code[attr.start():attr.end()])
+                if not literal:
+                    continue
+                targets = [file.parent / literal[1]]
+                prefix = prefix[:attr.start()].rstrip()
+            else:
+                targets = [directory / (item["name"] + ".rs"), directory / item["name"] / "mod.rs"]
+            for target in targets:
+                child = posixpath.normpath(target.as_posix())
+                if child in rust:
+                    deps = parents.setdefault(child, set())
+                    if not prefix.endswith("#[cfg(test)]"):
+                        deps.add(path)
+    # Cargo integration tests are standalone targets unless a library imports them.
+    tests = {p for p in rust if "/tests/" in p and "/src/" not in p and p not in parents}
+    while True:
+        reached = {p for p, deps in parents.items() if deps <= tests}
+        if reached <= tests:
+            return tests
+        tests.update(reached)
+
+
 def production(files):
-    return {p: s for p, s in files.items() if p.endswith(".rs") and "/tests/" not in p
-            and not re.search(r"/(?:\w+_)?tests?\.rs$", p)}
+    tests = rust_tests(files)
+    return {p: s for p, s in files.items() if p.endswith(".rs") and p not in tests}
 
 
 def overruns(files, limits):
-    return [f"{p} {n} > {limits.get(p, 800)}" for p, code in sorted(production(files).items())
+    return check_limits(production(files), limits)
+
+
+def check_limits(implementations, limits):
+    return [f"{p} {n} > {limits.get(p, 800)}" for p, code in sorted(implementations.items())
             if (n := size(code)) > limits.get(p, 800)]
 
 
@@ -294,13 +338,14 @@ def audit(files, strict=False, details=False):
         candidate_limits = json.loads(files[BUDGET], object_pairs_hook=unique)
         budget_change(limits, candidate_limits)
         limits = candidate_limits
-    excess = overruns(files, limits)
+    implementations = production(files)
+    excess = check_limits(implementations, limits)
     if excess:
         message = "模块规模超限，需审查 " + "、".join(excess)
         require(not strict, message)
         print(message, file=sys.stderr)
     large = functions_count = 0
-    for path, code in sorted(production(files).items()):
+    for path, code in sorted(implementations.items()):
         count = size(code)
         functions = long_functions(code)
         large += int(count > 500)

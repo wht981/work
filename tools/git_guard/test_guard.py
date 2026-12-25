@@ -370,6 +370,9 @@ exec git-upload-pack "$@"
         (self.repo / "ui/list.ts").write_text("// short\n")
         self.git("commit", "-m", "feat: long file", error="ui/list.ts 801 > 800")
         self.stage("ui/list.ts", "// line\n" * 800)
+        self.stage("ui/view.test.js", "// line\n" * 850)
+        self.git("commit", "-m", "feat: renamed file", error="ui/view.test.js 850 > 800")
+        self.stage("ui/view.test.js", "// short\n")
         self.git("commit", "-m", "feat: bounded file")
 
     def test_scope_and_rename(self):
