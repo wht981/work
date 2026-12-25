@@ -2811,15 +2811,16 @@ fn n2_link_timestamp_missing_stays_none_and_empty_link_time_rejected() {
         json!({"eventId": "a3", "revision": 3, "taskId": "T", "targetKind": "Chat", "targetId": "a", "changeId": "unlink", "linked": false}),
     );
     rig.ingest(vec![absent]).unwrap();
-    let fact: String = rig
-        .db
-        .query_row(
-            "SELECT fact FROM events_current WHERE row_id LIKE 'TaskLink|T|Chat|a'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let value: serde_json::Value = serde_json::from_str(&fact).unwrap();
+    let facts: Vec<String> = {
+        let mut stmt = rig
+            .db
+            .prepare("SELECT fact FROM events_current WHERE row_id LIKE 'TaskLink|T|Chat|a@%'")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    assert_eq!(facts.len(), 1);
+    let value: serde_json::Value = serde_json::from_str(&facts[0]).unwrap();
     assert!(value["updated_at"].is_null());
     assert!(value["deleted"].as_bool().unwrap());
     let q = query("links", "links", 10);
@@ -3487,4 +3488,20 @@ fn view_visible_enforces_row_anchor_and_scope_bindings() {
     let mut q_cross_scope = q.clone();
     q_cross_scope.scope_id = "scope-OTHER".into();
     assert!(!domain.view_visible(&reader, ARCHIVE, &q_cross_scope, &row));
+    let mut none_anchor = row.clone();
+    none_anchor.anchor_id = None;
+    assert!(
+        !domain.view_visible(&reader, ARCHIVE, &q, &none_anchor),
+        "row.anchor_id=None must never wildcard a concrete query anchor"
+    );
+    let mut none_scope = row.clone();
+    none_scope.scope_id = None;
+    assert!(
+        !domain.view_visible(&reader, ARCHIVE, &q, &none_scope),
+        "row.scope_id=None must never wildcard a concrete query scope"
+    );
+    let mut both_none = row.clone();
+    both_none.anchor_id = None;
+    both_none.scope_id = None;
+    assert!(!domain.view_visible(&reader, ARCHIVE, &q, &both_none));
 }

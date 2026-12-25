@@ -13,6 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use domain::{link_anchor_row_key, link_key};
 pub use domain::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, EventsDomain, Failure,
     IncomingEvent, IngestOutcome, LinkFact, LinkReadRequest, PairRead, ProjectionReadRequest,

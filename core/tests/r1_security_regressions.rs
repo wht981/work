@@ -1774,3 +1774,955 @@ fn n4_external_can_construct_public_adapters_without_raw_connection() {
     drop(core);
     let _ = std::fs::remove_file(path);
 }
+
+// ========================= R2 F-R2-1 & mutation holes & N6-r =========================
+
+fn project_rev_pub(core: &records::Core, s: &SessionPrincipal, pid: &str) -> i64 {
+    core.compose_read_project(
+        s,
+        &ReadProject {
+            project_id: Some(pid.into()),
+            name: None,
+            include_archived: true,
+        },
+    )
+    .unwrap()[0]
+        .project
+        .revision
+}
+
+fn link_task_project_pub(
+    core: &records::Core,
+    s: &SessionPrincipal,
+    pid: &str,
+    tid: &str,
+    trev: i64,
+    linked: bool,
+) {
+    core.compose_set_project_link(
+        s,
+        &SetProjectLink {
+            request_id: uniq("plink"),
+            project_id: pid.into(),
+            expected_revision: project_rev_pub(core, s, pid),
+            target_kind: "Task".into(),
+            target_id: tid.into(),
+            target_revision: trev,
+            linked,
+        },
+    )
+    .unwrap();
+}
+
+fn set_tasklink_pub(
+    core: &records::Core,
+    s: &SessionPrincipal,
+    task_id: &str,
+    chat_id: &str,
+    linked: bool,
+    mark: Option<&str>,
+    expected_link_rev: i64,
+) -> i64 {
+    core.compose_set_task_link(
+        s,
+        &SetTaskLink {
+            request_id: uniq("stl"),
+            task_id: task_id.into(),
+            target_kind: "Chat".into(),
+            target_id: chat_id.into(),
+            expected_revision: expected_link_rev,
+            linked,
+            mark: mark.map(str::to_string),
+        },
+    )
+    .unwrap()
+}
+
+fn ingest_tasklink_pub(
+    core: &records::Core,
+    s: &SessionPrincipal,
+    task_id: &str,
+    chat_id: &str,
+    linked: bool,
+    mark: Option<&str>,
+    rev: i64,
+) -> Vec<IngestOutcome> {
+    let ev = tasklink_incoming(task_id, chat_id, linked, mark, rev, &uniq("tl-ev"));
+    core.compose_ingest_events(s, NOW_SECS, vec![ev]).unwrap()
+}
+
+fn tasklink_incoming(
+    task_id: &str,
+    chat_id: &str,
+    linked: bool,
+    mark: Option<&str>,
+    rev: i64,
+    ev_id: &str,
+) -> IncomingEvent {
+    IncomingEvent::new(
+        "archive-1",
+        "project",
+        "acctA",
+        "TaskLinkChanged",
+        serde_json::json!({
+            "eventId": ev_id,
+            "taskId": task_id,
+            "targetKind": "Chat",
+            "targetId": chat_id,
+            "revision": rev,
+            "linked": linked,
+            "mark": mark,
+            "changeId": uniq("tl-chg"),
+            "at": NOW,
+        }),
+    )
+}
+
+fn links_query(s: &SessionPrincipal, id: &str, anchor: &str) -> ViewQuery {
+    vq(id, anchor, s.scope(), "links", "Task")
+}
+
+fn query_link_rows(
+    core: &records::Core,
+    s: &SessionPrincipal,
+    anchor: &str,
+) -> Vec<handoff::api::events::ViewRow> {
+    let q = links_query(s, &uniq("ql"), anchor);
+    core.compose_query_view(
+        s,
+        NOW_SECS,
+        &QueryView {
+            query_id: q.id.clone(),
+            page_cursor_id: None,
+        },
+        &q,
+    )
+    .unwrap()
+    .rows
+}
+
+fn make_chat_pub(core: &records::Core, s: &SessionPrincipal, tag: &str) -> String {
+    core.with_chat(s, NOW_SECS, None, None, |c| {
+        c.create_chat(
+            &s.chat_auth(),
+            &CreateChat {
+                request_id: uniq(&format!("{tag}-cc")),
+                title: tag.into(),
+                source_chat_id: None,
+                expected_revision: None,
+                cutoff_message_id: None,
+                cutoff_revision: None,
+                reference_ids: vec![],
+            },
+        )
+        .unwrap()
+        .chat
+        .id
+    })
+}
+
+fn two_projects_with_participation(
+    core: &records::Core,
+    s: &SessionPrincipal,
+    tag: &str,
+) -> (
+    handoff::api::project::Project,
+    handoff::api::project::Project,
+) {
+    let p1 = core
+        .compose_create_project(
+            s,
+            &CreateProject {
+                request_id: uniq(&format!("{tag}-p1")),
+                name: "P1".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    let p2 = core
+        .compose_create_project(
+            s,
+            &CreateProject {
+                request_id: uniq(&format!("{tag}-p2")),
+                name: "P2".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    let mut inputs = CoordHostInputs::default();
+    inputs.manageable_containers.insert(p1.id.clone());
+    inputs.manageable_containers.insert(p2.id.clone());
+    add_participation(
+        core,
+        s,
+        &inputs,
+        s.user_id(),
+        &p1.id,
+        p1.revision,
+        true,
+        0,
+        &uniq(&format!("{tag}-u1")),
+    )
+    .unwrap();
+    add_participation(
+        core,
+        s,
+        &inputs,
+        s.user_id(),
+        &p2.id,
+        p2.revision,
+        true,
+        0,
+        &uniq(&format!("{tag}-u2")),
+    )
+    .unwrap();
+    (p1, p2)
+}
+
+#[test]
+fn r2_f_r2_1_multi_anchor_unlink_cleans_projection_and_sends_remove() {
+    let (core, path) = open_core("r2-unlink");
+    let s = full_session();
+    let (p1, p2) = two_projects_with_participation(&core, &s, "r2u");
+    let t2 = core
+        .compose_create_task(
+            &s,
+            &CreateTask {
+                request_id: uniq("r2u-task"),
+                title: "T2".into(),
+                criteria: "c".into(),
+                review_required: false,
+                goal_ids: vec![],
+                parent_id: None,
+                parent_revision: None,
+            },
+        )
+        .unwrap();
+    link_task_project_pub(&core, &s, &p1.id, &t2.id, t2.revision, true);
+    link_task_project_pub(&core, &s, &p2.id, &t2.id, t2.revision, true);
+    let chat_id = make_chat_pub(&core, &s, "r2u-chat");
+
+    let r1 = set_tasklink_pub(&core, &s, &t2.id, &chat_id, true, Some("related"), 0);
+    let out1 = ingest_tasklink_pub(&core, &s, &t2.id, &chat_id, true, Some("related"), r1);
+    assert!(matches!(out1[0], IngestOutcome::Applied { .. }), "{out1:?}");
+    let base = format!("TaskLink|{}|Chat|{chat_id}", t2.id);
+    let rows1_p1 = query_link_rows(&core, &s, &p1.id);
+    let rows1_p2 = query_link_rows(&core, &s, &p2.id);
+    assert_eq!(rows1_p1.len(), 1);
+    assert_eq!(rows1_p1[0].id, format!("{base}@{}", p1.id));
+    assert_eq!(rows1_p2.len(), 1);
+    assert_eq!(rows1_p2[0].id, format!("{base}@{p2_id}", p2_id = p2.id));
+
+    // Subscribe to P1 links view at current change cursor.
+    let q_sub = links_query(&s, &uniq("q-sub-r2u"), &p1.id);
+    let page = core
+        .compose_query_view(
+            &s,
+            NOW_SECS,
+            &QueryView {
+                query_id: q_sub.id.clone(),
+                page_cursor_id: None,
+            },
+            &q_sub,
+        )
+        .unwrap();
+    let ch_cur = page.page.change_cursor_id.clone().unwrap();
+    let sub = core
+        .compose_subscribe_view(
+            &s,
+            NOW_SECS,
+            &handoff::api::events::SubscribeView {
+                query_id: q_sub.id.clone(),
+                change_cursor_id: ch_cur.clone(),
+                request_id: uniq("sub-r2u"),
+            },
+            &q_sub,
+        )
+        .unwrap();
+
+    // Unlink via public SetTaskLink(linked=false, mark=None).
+    let r2 = set_tasklink_pub(&core, &s, &t2.id, &chat_id, false, None, r1);
+    let unlink_ev = tasklink_incoming(&t2.id, &chat_id, false, None, r2, "r2u-unlink-fixed-ev");
+    let out2 = core
+        .compose_ingest_events(&s, NOW_SECS, vec![unlink_ev.clone()])
+        .unwrap();
+    assert!(
+        matches!(out2[0], IngestOutcome::Applied { .. }),
+        "multi-anchor unlink must be Applied, not Unchanged: {out2:?}"
+    );
+
+    assert!(
+        query_link_rows(&core, &s, &p1.id).is_empty(),
+        "P1 fresh query_view must have zero rows after unlink"
+    );
+    assert!(
+        query_link_rows(&core, &s, &p2.id).is_empty(),
+        "P2 fresh query_view must have zero rows after unlink"
+    );
+
+    // RebuildView also clean on a fresh query.
+    let q_rb = links_query(&s, &uniq("q-rb-r2u"), &p1.id);
+    core.compose_query_view(
+        &s,
+        NOW_SECS,
+        &QueryView {
+            query_id: q_rb.id.clone(),
+            page_cursor_id: None,
+        },
+        &q_rb,
+    )
+    .unwrap();
+    let rebuilt = core
+        .compose_rebuild_view(
+            &s,
+            NOW_SECS,
+            &RebuildView {
+                query_id: q_rb.id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(rebuilt.rows.is_empty());
+
+    // Subscriber receives remove with the exact known row_id.
+    let batch = core
+        .compose_read_view_changes(
+            &s,
+            NOW_SECS,
+            &handoff::api::events::ReadViewChanges {
+                subscription_id: sub.id.clone(),
+                change_cursor_id: ch_cur.clone(),
+            },
+        )
+        .unwrap();
+    let removes: Vec<_> = batch
+        .changes
+        .iter()
+        .filter(|c| c.op == "remove" && c.row_id == format!("{base}@{}", p1.id))
+        .collect();
+    assert_eq!(
+        removes.len(),
+        1,
+        "subscriber must receive exactly one remove for its known row_id: {:?}",
+        batch.changes
+    );
+    assert!(removes[0].value_id.is_none());
+
+    // Replaying the same unlink event is Replayed and produces no extra remove log.
+    let out_replay = core
+        .compose_ingest_events(&s, NOW_SECS, vec![unlink_ev])
+        .unwrap();
+    assert_eq!(out_replay, vec![IngestOutcome::Replayed]);
+    let batch2 = core
+        .compose_read_view_changes(
+            &s,
+            NOW_SECS,
+            &handoff::api::events::ReadViewChanges {
+                subscription_id: sub.id.clone(),
+                change_cursor_id: ch_cur,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        batch2
+            .changes
+            .iter()
+            .filter(|c| c.op == "remove" && c.row_id == format!("{base}@{}", p1.id))
+            .count(),
+        1,
+        "replayed same eventId must not emit duplicate remove"
+    );
+
+    drop(core);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn r2_f_r2_1_single_multi_single_lifecycle_mark_and_rebuild_parity_custom_scope() {
+    let (core, path) = open_core("r2-switch");
+    // Non-default session scope to verify keys/rows work outside scope-main.
+    let s = SessionPrincipal::for_user(
+        "user-1",
+        "srcA",
+        "acctA",
+        "profA",
+        "archive-1",
+        "scope-custom-r2",
+        perms_all(),
+    );
+    let (p1, p2) = two_projects_with_participation(&core, &s, "r2s");
+    let t3 = core
+        .compose_create_task(
+            &s,
+            &CreateTask {
+                request_id: uniq("r2s-task"),
+                title: "T3".into(),
+                criteria: "c".into(),
+                review_required: false,
+                goal_ids: vec![],
+                parent_id: None,
+                parent_revision: None,
+            },
+        )
+        .unwrap();
+    link_task_project_pub(&core, &s, &p1.id, &t3.id, t3.revision, true);
+    let chat_id = make_chat_pub(&core, &s, "r2s-chat");
+    let base = format!("TaskLink|{}|Chat|{chat_id}", t3.id);
+
+    // Step 1: only P1 -> row_id is always base@P1 (never bare base).
+    let r1 = set_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("related"), 0);
+    let o1 = ingest_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("related"), r1);
+    assert!(matches!(o1[0], IngestOutcome::Applied { .. }));
+    let a_p1 = query_link_rows(&core, &s, &p1.id);
+    assert_eq!(a_p1.len(), 1);
+    assert_eq!(a_p1[0].id, format!("{base}@{}", p1.id));
+    assert_eq!(a_p1[0].summary, "related");
+    assert!(query_link_rows(&core, &s, &p2.id).is_empty());
+
+    // Step 2: link task to P2 and change mark to assigned -> P1 has 1 row assigned (no bare leftover), P2 has 1 row.
+    link_task_project_pub(&core, &s, &p2.id, &t3.id, t3.revision, true);
+    let r2 = set_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("assigned"), r1);
+    let o2 = ingest_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("assigned"), r2);
+    assert!(matches!(o2[0], IngestOutcome::Applied { .. }));
+    let b_p1 = query_link_rows(&core, &s, &p1.id);
+    let b_p2 = query_link_rows(&core, &s, &p2.id);
+    assert_eq!(b_p1.len(), 1, "no duplicate rows in P1: {b_p1:?}");
+    assert_eq!(b_p1[0].id, format!("{base}@{}", p1.id));
+    assert_eq!(b_p1[0].summary, "assigned");
+    assert_eq!(b_p2.len(), 1);
+    assert_eq!(b_p2[0].id, format!("{base}@{p2_id}", p2_id = p2.id));
+    assert_eq!(b_p2[0].summary, "assigned");
+
+    // Rebuild parity on P1 while multi-anchor.
+    let q_rb1 = links_query(&s, &uniq("q-rb1"), &p1.id);
+    core.compose_query_view(
+        &s,
+        NOW_SECS,
+        &QueryView {
+            query_id: q_rb1.id.clone(),
+            page_cursor_id: None,
+        },
+        &q_rb1,
+    )
+    .unwrap();
+    let rb1 = core
+        .compose_rebuild_view(
+            &s,
+            NOW_SECS,
+            &RebuildView {
+                query_id: q_rb1.id.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(rb1.rows.len(), 1);
+    assert_eq!(rb1.rows[0].id, format!("{base}@{}", p1.id));
+
+    // Step 3: unlink task from P2 (project link), link revision unchanged -> P2 0 rows, P1 1 row.
+    link_task_project_pub(&core, &s, &p2.id, &t3.id, t3.revision, false);
+    let o3 = ingest_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("assigned"), r2);
+    assert!(
+        matches!(o3[0], IngestOutcome::Applied { .. }),
+        "anchor shrink removing P2 row must be Applied: {o3:?}"
+    );
+    assert!(query_link_rows(&core, &s, &p2.id).is_empty());
+    let c_p1 = query_link_rows(&core, &s, &p1.id);
+    assert_eq!(c_p1.len(), 1);
+    assert_eq!(c_p1[0].id, format!("{base}@{}", p1.id));
+    // Already-rebuilt query snapshot also reflects the removal via incremental sync.
+    assert_eq!(
+        core.compose_query_view(
+            &s,
+            NOW_SECS,
+            &QueryView {
+                query_id: q_rb1.id.clone(),
+                page_cursor_id: None,
+            },
+            &q_rb1,
+        )
+        .unwrap()
+        .rows
+        .len(),
+        1
+    );
+
+    // Step 4: expand back to P1+P2 at same link revision -> each anchor exactly 1 row, no history residue.
+    link_task_project_pub(&core, &s, &p2.id, &t3.id, t3.revision, true);
+    let o4 = ingest_tasklink_pub(&core, &s, &t3.id, &chat_id, true, Some("assigned"), r2);
+    assert!(
+        matches!(o4[0], IngestOutcome::Applied { .. }),
+        "re-expansion to P1+P2 must be Applied: {o4:?}"
+    );
+    assert_eq!(query_link_rows(&core, &s, &p1.id).len(), 1);
+    let d_p2 = query_link_rows(&core, &s, &p2.id);
+    assert_eq!(d_p2.len(), 1);
+    assert_eq!(d_p2[0].id, format!("{base}@{p2_id}", p2_id = p2.id));
+
+    // Incremental keys == RebuildView keys on both anchors.
+    for (pid, qid) in [(&p1.id, uniq("rb-p1")), (&p2.id, uniq("rb-p2"))] {
+        let q = links_query(&s, &qid, pid);
+        let inc = core
+            .compose_query_view(
+                &s,
+                NOW_SECS,
+                &QueryView {
+                    query_id: q.id.clone(),
+                    page_cursor_id: None,
+                },
+                &q,
+            )
+            .unwrap();
+        let rb = core
+            .compose_rebuild_view(
+                &s,
+                NOW_SECS,
+                &RebuildView {
+                    query_id: q.id.clone(),
+                },
+            )
+            .unwrap();
+        let mut inc_ids: Vec<String> = inc.rows.iter().map(|r| r.id.clone()).collect();
+        let mut rb_ids: Vec<String> = rb.rows.iter().map(|r| r.id.clone()).collect();
+        inc_ids.sort();
+        rb_ids.sort();
+        assert_eq!(inc_ids, rb_ids, "incremental vs rebuild row keys for {pid}");
+    }
+
+    drop(core);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn b1_manageable_containers_other_container_only_cannot_manage_target() {
+    let (core, path) = open_core("b1-mut2a");
+    let owner = full_session();
+    let p1 = core
+        .compose_create_project(
+            &owner,
+            &CreateProject {
+                request_id: uniq("m2a-p1"),
+                name: "p1".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    let p_other = core
+        .compose_create_project(
+            &owner,
+            &CreateProject {
+                request_id: uniq("m2a-other"),
+                name: "other".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+
+    let mut owner_inputs = CoordHostInputs::default();
+    owner_inputs.manageable_containers.insert(p1.id.clone());
+    owner_inputs
+        .manageable_containers
+        .insert(p_other.id.clone());
+    owner_inputs.users.push(User {
+        id: "victim-m2a".into(),
+        name: "v".into(),
+        revision: 1,
+    });
+    add_participation(
+        &core,
+        &owner,
+        &owner_inputs,
+        "victim-m2a",
+        &p1.id,
+        p1.revision,
+        true,
+        0,
+        "m2a-seed-victim",
+    )
+    .unwrap();
+
+    // Attacker has non-empty manageable_containers containing ONLY p_other, NOT p1.
+    let attacker = SessionPrincipal::for_user(
+        "attacker-u",
+        "srcA",
+        "acctA",
+        "profA",
+        "archive-1",
+        "attacker-scope-m2a",
+        &["read", "write"],
+    );
+    let mut att_inputs = CoordHostInputs::default();
+    att_inputs.manageable_containers.insert(p_other.id.clone());
+    att_inputs.users.push(User {
+        id: "victim-m2a".into(),
+        name: "v".into(),
+        revision: 1,
+    });
+    att_inputs.users.push(User {
+        id: "attacker-u".into(),
+        name: "a".into(),
+        revision: 1,
+    });
+
+    for (subject, present, tag) in [
+        ("attacker-u", true, "self-add"),
+        ("victim2-m2a", true, "add-third"),
+        ("victim-m2a", false, "remove-other"),
+    ] {
+        let err = add_participation(
+            &core,
+            &attacker,
+            &att_inputs,
+            subject,
+            &p1.id,
+            p1.revision,
+            present,
+            0,
+            &uniq(&format!("m2a-{tag}")),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.code,
+            code::NOT_PERMITTED,
+            "{tag} must be denied: {err:?}"
+        );
+    }
+    // Positive control: attacker CAN manage p_other itself.
+    let ok_other = add_participation(
+        &core,
+        &attacker,
+        &att_inputs,
+        "attacker-u",
+        &p_other.id,
+        p_other.revision,
+        true,
+        0,
+        "m2a-own-other",
+    );
+    assert!(ok_other.is_ok(), "positive control on p_other works");
+
+    drop(core);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn b1_in_scope_and_participants_view_require_binding_not_scope_wildcard() {
+    use records::coordination::CoordinationFactsPort;
+
+    let (core, path) = open_core("b1-mut2b");
+    let s = full_session(); // scope = "scope-main"
+    let p = core
+        .compose_create_project(
+            &s,
+            &CreateProject {
+                request_id: uniq("m2b-p"),
+                name: "p".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    let mut inputs = CoordHostInputs::default();
+    inputs.manageable_containers.insert(p.id.clone());
+    inputs.users.push(User {
+        id: "user-1".into(),
+        name: "u".into(),
+        revision: 1,
+    });
+    add_participation(
+        &core, &s, &inputs, "user-1", &p.id, p.revision, true, 0, "m2b-add",
+    )
+    .unwrap();
+
+    let facts_plain = records::compose::CoordFactsAdapter::for_core(&core, &s, &inputs);
+    assert!(!facts_plain.in_scope("Project", "other-container", s.scope()));
+    assert!(!facts_plain.in_scope("Project", &p.id, s.scope()));
+    assert!(facts_plain.in_scope("Project", &p.id, &p.id));
+
+    let req = handoff::api::coordination::ReadCoordination {
+        scope_ref: s.scope().into(),
+        view: "participants".into(),
+        target_ref: None,
+        page_ref: None,
+    };
+    let r1 = core
+        .compose_read_coordination(&s, &inputs, NOW, &req)
+        .unwrap();
+    assert!(
+        r1.participations.iter().all(|x| x.container_id != p.id),
+        "without container_scope_bindings, scope_ref=session.scope must not leak p rows"
+    );
+
+    let mut bound = inputs.clone();
+    bound
+        .container_scope_bindings
+        .insert(("Project".into(), p.id.clone()), s.scope().to_string());
+    let facts_bound = records::compose::CoordFactsAdapter::for_core(&core, &s, &bound);
+    assert!(facts_bound.in_scope("Project", &p.id, s.scope()));
+    assert!(!facts_bound.in_scope("Team", &p.id, s.scope()));
+    assert!(!facts_bound.in_scope("Project", "other-container", s.scope()));
+    let r2 = core
+        .compose_read_coordination(&s, &bound, NOW, &req)
+        .unwrap();
+    assert!(
+        r2.participations
+            .iter()
+            .any(|x| x.container_id == p.id && x.subject_id == "user-1"),
+        "with explicit binding participants view returns the row"
+    );
+
+    drop(core);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn n6r_envelope_helpers_all_supported_kinds_roundtrip_ingest() {
+    use records::chat::ChatAuth;
+    use records::project::StoredEvent;
+
+    let (core, path) = open_core("n6r-roundtrip");
+    let s = full_session();
+
+    // Seed real participation so ParticipantChanged snapshot rows exist.
+    let p = core
+        .compose_create_project(
+            &s,
+            &CreateProject {
+                request_id: uniq("n6r-p"),
+                name: "n6r".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    let mut cinputs = CoordHostInputs::default();
+    cinputs.manageable_containers.insert(p.id.clone());
+    add_participation(
+        &core, &s, &cinputs, "user-1", &p.id, p.revision, true, 0, "n6r-part",
+    )
+    .unwrap();
+    // Ingest ProjectChanged via project helper.
+    let proj_ev = StoredEvent {
+        seq: 1,
+        kind: "ProjectChanged".into(),
+        object_id: p.id.clone(),
+        revision: p.revision,
+        payload: serde_json::json!({
+            "eventId": uniq("n6r-pev"),
+            "projectId": p.id,
+            "revision": p.revision,
+            "intent": "create",
+        }),
+    };
+    let out_proj = core
+        .compose_ingest_events(
+            &s,
+            NOW_SECS,
+            vec![records::compose::project_event_to_incoming(
+                &proj_ev,
+                "archive-1",
+                s.account_id(),
+            )],
+        )
+        .unwrap();
+    assert!(
+        matches!(out_proj[0], IngestOutcome::Applied { .. }),
+        "{out_proj:?}"
+    );
+
+    // RunChanged via execution helper (needs real dispatch_run row).
+    approve_scope_pub(
+        &core,
+        &s,
+        "sc-n6r-run",
+        "execute",
+        "route-n6r-run",
+        "tgt-n6r-run",
+        "v1",
+        1,
+    );
+    let run_view = core
+        .execution_submit_run(
+            &s.dispatch_caller(s.source_id()),
+            NOW,
+            &SubmitRun {
+                request_id: uniq("n6r-submit"),
+                expected_revision: 1,
+                scope_id: "sc-n6r-run".into(),
+            },
+            &mut CountExec::default(),
+        )
+        .unwrap();
+    let rc_ev =
+        records::dispatch::ExecutionEvent::RunChanged(handoff::api::execution::RunChanged {
+            event_id: uniq("n6r-rcev"),
+            run_id: run_view.run.id.clone(),
+            state: run_view.run.state.clone(),
+            receipt_id: None,
+            revision: run_view.run.revision,
+            occurred_at: NOW.into(),
+        });
+    let out_run = core
+        .compose_ingest_events(
+            &s,
+            NOW_SECS,
+            vec![records::compose::execution_event_to_incoming(
+                &rc_ev,
+                "archive-1",
+                s.account_id(),
+            )],
+        )
+        .unwrap();
+    assert!(
+        matches!(out_run[0], IngestOutcome::Applied { .. }),
+        "{out_run:?}"
+    );
+
+    // ParticipantChanged via coordination helper (payload.kind deliberately unrelated).
+    let pc = handoff::api::coordination::ParticipantChanged {
+        event_id: uniq("n6r-pcev"),
+        kind: "unrelated-payload-kind".into(),
+        target_ref: format!("user-1@{}", p.id),
+        revision: 1,
+        at: NOW.into(),
+    };
+    let out_pc = core
+        .compose_ingest_events(
+            &s,
+            NOW_SECS,
+            vec![records::compose::coordination_event_to_incoming(
+                &records::coordination::CoordinationEvent::ParticipantChanged(pc),
+                "archive-1",
+                s.account_id(),
+            )],
+        )
+        .unwrap();
+    assert!(
+        matches!(out_pc[0], IngestOutcome::Applied { .. }),
+        "{out_pc:?}"
+    );
+
+    // Real chat rows -> ChatEventRow -> chat_event_to_incoming for ChatChanged, MessageSaved, CheckpointSaved.
+    let auth: ChatAuth = s.chat_auth();
+    let rows = core.with_chat(&s, NOW_SECS, None, None, |c| {
+        let chat = c
+            .create_chat(
+                &auth,
+                &CreateChat {
+                    request_id: uniq("n6r-cc"),
+                    title: "n6r chat".into(),
+                    source_chat_id: None,
+                    expected_revision: None,
+                    cutoff_message_id: None,
+                    cutoff_revision: None,
+                    reference_ids: vec![],
+                },
+            )
+            .unwrap()
+            .chat;
+        c.save_message(
+            &auth,
+            &handoff::api::chat::SaveMessage {
+                request_id: uniq("n6r-msg"),
+                chat_id: chat.id.clone(),
+                expected_revision: chat.revision,
+                text: "hello".into(),
+                reference_ids: vec![],
+                target_id: None,
+                draft_revision: None,
+            },
+        )
+        .unwrap();
+        let draft = c.open_draft(&auth, &chat.id).unwrap();
+        c.save_checkpoint(
+            &auth,
+            &handoff::api::chat::SaveCheckpoint {
+                request_id: uniq("n6r-ck"),
+                chat_id: chat.id.clone(),
+                draft_id: draft.id.clone(),
+                expected_revision: draft.revision,
+                text: "hello".into(),
+                reference_ids: vec![],
+                anchor: 0,
+                focus: 0,
+                scroll_top: 10.0,
+                focus_area: "draft".into(),
+                material_id: None,
+                material_version_id: None,
+                position_id: None,
+            },
+        )
+        .unwrap();
+        c.events(0).unwrap()
+    });
+    for kind in ["ChatChanged", "MessageSaved", "CheckpointSaved"] {
+        let row = rows
+            .iter()
+            .find(|r| r.kind == kind)
+            .unwrap_or_else(|| panic!("missing real chat event {kind}"));
+        let inc = records::compose::chat_event_to_incoming(row, "archive-1", s.account_id());
+        let out = core
+            .compose_ingest_events(&s, NOW_SECS, vec![inc])
+            .unwrap_or_else(|e| panic!("helper envelope {kind} must ingest cleanly, got {e:?}"));
+        assert!(
+            matches!(out[0], IngestOutcome::Applied { .. }),
+            "{kind} expected Applied, got {out:?}"
+        );
+    }
+
+    // MessageSaved row anchored to its Chat: visible to authorized session on that Chat anchor, not on unrelated Project anchor.
+    let msg_row_id = rows
+        .iter()
+        .find(|r| r.kind == "MessageSaved")
+        .map(|r| format!("Message:{}", r.message_id.clone().unwrap()))
+        .unwrap();
+    let chat_anchor = rows
+        .iter()
+        .find(|r| r.kind == "ChatChanged")
+        .map(|r| r.chat_id.clone())
+        .unwrap();
+    let msg_q = vq(&uniq("msg-q"), &chat_anchor, s.scope(), "progress", "Task");
+    let msg_page = core
+        .compose_query_view(
+            &s,
+            NOW_SECS,
+            &QueryView {
+                query_id: msg_q.id.clone(),
+                page_cursor_id: None,
+            },
+            &msg_q,
+        )
+        .unwrap();
+    assert!(msg_page.rows.iter().any(|r| r.id == msg_row_id));
+    let p_msg_q = vq(&uniq("msg-pq"), &p.id, s.scope(), "progress", "Task");
+    let p_msg_page = core
+        .compose_query_view(
+            &s,
+            NOW_SECS,
+            &QueryView {
+                query_id: p_msg_q.id.clone(),
+                page_cursor_id: None,
+            },
+            &p_msg_q,
+        )
+        .unwrap();
+    assert!(!p_msg_page.rows.iter().any(|r| r.id == msg_row_id));
+    let no_read = s.clone().without_permission("read");
+    let denied = core.compose_query_view(
+        &no_read,
+        NOW_SECS,
+        &QueryView {
+            query_id: msg_q.id.clone(),
+            page_cursor_id: None,
+        },
+        &msg_q,
+    );
+    assert!(
+        denied.is_err(),
+        "session without read permission cannot read Message row"
+    );
+
+    drop(core);
+    let _ = std::fs::remove_file(path);
+}

@@ -1037,6 +1037,61 @@ impl<'a> EventsAccessAdapter<'a> {
         }
     }
 
+    fn row_permitted_with(&self, reader: &Reader, row: &RowFact, check_link_live: bool) -> bool {
+        if reader.principal != self.session.actor_id
+            || reader.account != self.session.account_id
+            || reader.scope != self.session.scope
+            || reader.purpose != self.session.purpose
+            || !self.session.has("read")
+            || !self.read_grant_live(&reader.account)
+        {
+            return false;
+        }
+        if row.scope_id.as_deref() != Some(reader.scope.as_str()) {
+            return false;
+        }
+        let Some(anchor) = row.anchor_id.as_deref() else {
+            return false;
+        };
+        if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
+            return false;
+        }
+        if row.source_kind == "TaskLink" {
+            let Some(rest) = row.source_id.strip_prefix("TaskLink|") else {
+                return false;
+            };
+            let Some((task_id, rest2)) = rest.split_once('|') else {
+                return false;
+            };
+            let Some((target_kind, target_id)) = rest2.split_once('|') else {
+                return false;
+            };
+            let linked_projects = self.task_linked_projects(task_id);
+            if !linked_projects.iter().any(|p| p == anchor) {
+                return false;
+            }
+            if check_link_live {
+                let live: bool = self
+                    .db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM project_task_links WHERE task_id=?1 AND target_kind=?2 AND target_id=?3 AND mark IS NOT NULL)",
+                        params![task_id, target_kind, target_id],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(false);
+                if !live {
+                    return false;
+                }
+            }
+        } else if row.source_kind == "Task" {
+            let linked_projects = self.task_linked_projects(&row.source_id);
+            if !linked_projects.iter().any(|p| p == anchor) {
+                return false;
+            }
+        }
+        true
+    }
+
     fn read_grant_live(&self, account: &str) -> bool {
         match effective_read_grant(
             self.db,
@@ -1099,41 +1154,13 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
     }
 
     fn row_permitted(&self, reader: &Reader, _archive: &str, row: &RowFact) -> bool {
-        // Independent second gate: never rely on grant() having run or on Some(anchor).
-        if reader.principal != self.session.actor_id
-            || reader.account != self.session.account_id
-            || reader.scope != self.session.scope
-            || reader.purpose != self.session.purpose
-            || !self.session.has("read")
-            || !self.read_grant_live(&reader.account)
-        {
-            return false;
-        }
-        if row.scope_id.as_deref() != Some(reader.scope.as_str()) {
-            return false;
-        }
-        let Some(anchor) = row.anchor_id.as_deref() else {
-            return false;
-        };
-        if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
-            return false;
-        }
-        // Cross-check underlying source object ownership against the anchor.
-        if row.source_kind == "TaskLink" || row.source_kind == "Task" {
-            let task_id = if row.source_kind == "TaskLink" {
-                row.source_id
-                    .strip_prefix("TaskLink|")
-                    .and_then(|s| s.split('|').next())
-                    .unwrap_or(row.source_id.as_str())
-            } else {
-                row.source_id.as_str()
-            };
-            let linked_projects = self.task_linked_projects(task_id);
-            if !linked_projects.iter().any(|p| p == anchor) {
-                return false;
-            }
-        }
-        true
+        self.row_permitted_with(reader, row, true)
+    }
+
+    fn row_permitted_for_removal(&self, reader: &Reader, _archive: &str, row: &RowFact) -> bool {
+        // Removal logs must still reach authorized subscribers after unlink,
+        // while live query rows go through row_permitted's mark IS NOT NULL check.
+        self.row_permitted_with(reader, row, false)
     }
 }
 
@@ -1297,17 +1324,30 @@ impl EventsSnapshotsAdapter<'_> {
                     target_id: tid2.to_string(),
                     min_revision: min_rev,
                 }) {
-                    PairRead::Present(f) => Some(vec![base_row(
-                        format!("TaskLink|{tid}|{tk}|{tid2}"),
-                        "TaskLink",
-                        format!("TaskLink|{tid}|{tk}|{tid2}"),
-                        f.revision,
-                        Some(f.updated_at),
-                        f.mark,
-                        vec!["links".to_string()],
-                        f.anchor_ids.first().cloned(),
-                        scope,
-                    )]),
+                    PairRead::Present(f) => {
+                        let base = crate::events::link_key(tid, tk, tid2);
+                        let mut anchors = f.anchor_ids.clone();
+                        anchors.sort();
+                        anchors.dedup();
+                        Some(
+                            anchors
+                                .iter()
+                                .map(|a| {
+                                    base_row(
+                                        crate::events::link_anchor_row_key(&base, a),
+                                        "TaskLink",
+                                        base.clone(),
+                                        f.revision,
+                                        Some(f.updated_at.clone()),
+                                        f.mark.clone(),
+                                        vec!["links".to_string()],
+                                        Some(a.clone()),
+                                        f.scope_id.clone().or_else(|| scope.clone()),
+                                    )
+                                })
+                                .collect(),
+                        )
+                    }
                     _ => None,
                 }
             }
@@ -1402,6 +1442,36 @@ impl EventsSnapshotsAdapter<'_> {
                     draft_rev,
                     Some(chat::iso8601(1_700_000_000 + draft_rev)),
                     format!("checkpoint draft rev {draft_rev}"),
+                    vec!["progress".into()],
+                    Some(chat_id),
+                    scope,
+                )])
+            }
+            ("chat", "MessageSaved") => {
+                let cid = str_field("chatId")?;
+                let mid = str_field("messageId")?;
+                let (chat_id, rev, chat_gone): (String, i64, bool) = self
+                    .db
+                    .query_row(
+                        "SELECT m.chat_id, m.revision,
+                                EXISTS(SELECT 1 FROM chat_tombstones t WHERE t.id=m.chat_id)
+                         FROM chat_messages m WHERE m.id=?1 AND m.chat_id=?2",
+                        params![mid, cid],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten()?;
+                if chat_gone {
+                    return None;
+                }
+                Some(vec![base_row(
+                    format!("Message:{mid}"),
+                    "Message",
+                    mid.to_string(),
+                    rev,
+                    Some(chat::iso8601(1_700_000_000 + rev)),
+                    format!("message rev {rev}"),
                     vec!["progress".into()],
                     Some(chat_id),
                     scope,
@@ -1688,14 +1758,9 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
                 if let Ok(m) = mapped {
                     for item in m.flatten() {
                         let anchors = self.task_project_anchors(&item.0);
-                        let multi = anchors.len() > 1;
-                        let base_key = format!("TaskLink|{}|{}|{}", item.0, item.1, item.2);
+                        let base_key = crate::events::link_key(&item.0, &item.1, &item.2);
                         for a in anchors {
-                            let rid = if multi {
-                                format!("{base_key}@{a}")
-                            } else {
-                                base_key.clone()
-                            };
+                            let rid = crate::events::link_anchor_row_key(&base_key, &a);
                             rows.push(base_row(
                                 rid,
                                 "TaskLink",
@@ -1809,7 +1874,7 @@ impl CoordFactsAdapter<'_> {
                 )
                 .unwrap_or(false);
         if is_project {
-            // Project Participation (or host-granted container management) governs
+            // Project Participation governs
             // project scope reads; generic scope allowlists never override it.
             return self
                 .participation_present_row(&actor.user_id, scope_ref)

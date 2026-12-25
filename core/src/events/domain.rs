@@ -209,6 +209,13 @@ pub trait ViewAccessPort {
     fn row_permitted(&self, _reader: &Reader, _archive: &str, _row: &RowFact) -> bool {
         false
     }
+
+    /// Permission check for the previously visible row of a removal log entry.
+    /// Implementations may relax current-link liveness so authorized readers
+    /// still receive `remove` after a link is unlinked or anchor-shrunk.
+    fn row_permitted_for_removal(&self, reader: &Reader, archive: &str, row: &RowFact) -> bool {
+        self.row_permitted(reader, archive, row)
+    }
 }
 
 /// 默认全允许端口，只用于无权限依赖的接线骨架或正向测试。
@@ -1025,15 +1032,44 @@ fn public_row(row: &RowFact) -> ViewRow {
     }
 }
 
-fn link_key(task_id: &str, target_kind: &str, target_id: &str) -> String {
+pub(crate) fn link_key(task_id: &str, target_kind: &str, target_id: &str) -> String {
     format!("TaskLink|{task_id}|{target_kind}|{target_id}")
 }
 
-fn link_fact_row(
-    req: &LinkReadRequest,
-    fact: &LinkFact,
-    anchor: Option<String>,
-) -> DResult<RowFact> {
+/// Constant per-anchor TaskLink projection row key, independent of how many
+/// project anchors the task currently has.
+pub(crate) fn link_anchor_row_key(base: &str, anchor: &str) -> String {
+    format!("{base}@{anchor}")
+}
+
+fn load_link_row_keys(conn: &Connection, archive: &str, base: &str) -> DResult<Vec<String>> {
+    let prefix = format!("{base}@");
+    let mut found: HashSet<String> = HashSet::new();
+    for table in ["events_projection", "events_current"] {
+        let sql = format!(
+            "SELECT row_id, fact FROM {table} WHERE archive=?1 AND (row_id=?2 OR instr(row_id, ?3)=1)"
+        );
+        let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+        let rows = stmt
+            .query_map(rusqlite::params![archive, base, prefix], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(db_err)?;
+        for row in rows {
+            let (row_id, text) = row.map_err(db_err)?;
+            if let Ok(fact) = serde_json::from_str::<RowFact>(&text) {
+                if fact.source_id == base {
+                    found.insert(row_id);
+                }
+            }
+        }
+    }
+    let mut keys: Vec<String> = found.into_iter().collect();
+    keys.sort();
+    Ok(keys)
+}
+
+fn link_fact_row(req: &LinkReadRequest, fact: &LinkFact, anchor: &str) -> DResult<RowFact> {
     if fact.task_id != req.task_id
         || fact.target_kind != req.target_kind
         || fact.target_id != req.target_id
@@ -1052,17 +1088,17 @@ fn link_fact_row(
     if !store::non_empty(&fact.updated_at) {
         return Err(reset("关联快照不完整：缺少更新时间"));
     }
-    let key = link_key(&req.task_id, &req.target_kind, &req.target_id);
+    let base = link_key(&req.task_id, &req.target_kind, &req.target_id);
     Ok(RowFact {
-        row_id: key.clone(),
+        row_id: link_anchor_row_key(&base, anchor),
         source_kind: "TaskLink".to_string(),
-        source_id: key.clone(),
+        source_id: base.clone(),
         revision: fact.revision,
         source_revision: fact.revision,
         updated_at: Some(fact.updated_at.clone()),
         summary: fact.mark.clone(),
         provenance: if fact.provenance.is_empty() {
-            vec![key]
+            vec![base]
         } else {
             fact.provenance.clone()
         },
@@ -1074,32 +1110,37 @@ fn link_fact_row(
         audience: default_audience(),
         modes: vec!["links".to_string()],
         due_day: None,
-        anchor_id: anchor,
+        anchor_id: Some(anchor.to_string()),
         scope_id: fact.scope_id.clone(),
     })
 }
 
-fn link_absent_row(req: &LinkReadRequest, revision: i64, updated_at: Option<String>) -> RowFact {
-    let key = link_key(&req.task_id, &req.target_kind, &req.target_id);
+fn link_tombstone_row(
+    old: &RowFact,
+    base: &str,
+    revision: i64,
+    updated_at: Option<String>,
+) -> RowFact {
+    let rev = revision.max(old.revision);
     RowFact {
-        row_id: key.clone(),
+        row_id: old.row_id.clone(),
         source_kind: "TaskLink".to_string(),
-        source_id: key,
-        revision,
-        source_revision: revision,
+        source_id: base.to_string(),
+        revision: rev,
+        source_revision: rev,
         updated_at,
-        summary: String::new(),
-        provenance: vec![],
-        gaps: vec![],
-        allowed: vec![],
+        summary: old.summary.clone(),
+        provenance: old.provenance.clone(),
+        gaps: old.gaps.clone(),
+        allowed: old.allowed.clone(),
         version: None,
         deleted: true,
-        summary_visible: true,
-        audience: default_audience(),
-        modes: vec!["links".to_string()],
-        due_day: None,
-        anchor_id: None,
-        scope_id: None,
+        summary_visible: old.summary_visible,
+        audience: old.audience.clone(),
+        modes: old.modes.clone(),
+        due_day: old.due_day.clone(),
+        anchor_id: old.anchor_id.clone(),
+        scope_id: old.scope_id.clone(),
     }
 }
 
@@ -1406,6 +1447,33 @@ impl<'c> EventsDomain<'c> {
         if !row.audience.iter().any(|entry| entry == &query.entry) {
             return false;
         }
+        self.view_visible_with(reader, archive, query, row, false)
+    }
+
+    fn view_visible_for_removal_old(
+        &self,
+        reader: &Reader,
+        archive: &str,
+        query: &ViewQuery,
+        row: &RowFact,
+    ) -> bool {
+        if row.deleted {
+            return false;
+        }
+        self.view_visible_with(reader, archive, query, row, true)
+    }
+
+    fn view_visible_with(
+        &self,
+        reader: &Reader,
+        archive: &str,
+        query: &ViewQuery,
+        row: &RowFact,
+        removal_old: bool,
+    ) -> bool {
+        if !row.audience.iter().any(|entry| entry == &query.entry) {
+            return false;
+        }
         // anchor_id 与 scope_id 必须显式匹配查询条件：None 绝不作为任意 anchor/scope 通配。
         if row.anchor_id.as_deref() != Some(query.anchor_id.as_str())
             || row.scope_id.as_deref() != Some(query.scope_id.as_str())
@@ -1413,7 +1481,12 @@ impl<'c> EventsDomain<'c> {
             return false;
         }
         // 权限过滤先于搜索/匹配/计数，隐藏对象不泄露存在性。
-        if !self.access.row_permitted(reader, archive, row) {
+        let permitted = if removal_old {
+            self.access.row_permitted_for_removal(reader, archive, row)
+        } else {
+            self.access.row_permitted(reader, archive, row)
+        };
+        if !permitted {
             return false;
         }
         row_matches_mode(row, query)
@@ -1798,7 +1871,9 @@ impl<'c> EventsDomain<'c> {
             );
             // 获准快照重读（先于任何写入）。去重指纹只取事件自身不可变载荷
             // 与声明修订：来源快照随后前进不改变已发生事件的不可变内容。
-            let facts: Vec<RowFact> = if n.kind == "TaskLinkChanged" {
+            let mut link_pair_rev: i64 = n.revision;
+            let (facts, link_base): (Vec<RowFact>, Option<String>) = if n.kind == "TaskLinkChanged"
+            {
                 // 事件缺 linked/mark 绝不推断解绑；只用于定位与版本核对。
                 let task_id = require_str(&n.payload, "taskId")?;
                 let target_kind = require_str(&n.payload, "targetKind")?;
@@ -1815,29 +1890,30 @@ impl<'c> EventsDomain<'c> {
                     target_id,
                     min_revision: n.revision,
                 };
+                let base = link_key(&req.task_id, &req.target_kind, &req.target_id);
                 match self.snapshots.read_link_pair(&req) {
                     PairRead::Present(fact) => {
-                        if fact.anchor_ids.is_empty() {
-                            vec![link_fact_row(&req, &fact, None)?]
-                        } else {
-                            let multi = fact.anchor_ids.len() > 1;
-                            let mut out_rows = Vec::with_capacity(fact.anchor_ids.len());
-                            for anchor in &fact.anchor_ids {
-                                let mut row = link_fact_row(&req, &fact, Some(anchor.clone()))?;
-                                if multi {
-                                    row.row_id = format!("{}@{anchor}", row.row_id);
-                                }
-                                out_rows.push(row);
-                            }
-                            out_rows
+                        link_pair_rev = fact.revision;
+                        let mut anchors: Vec<String> = fact
+                            .anchor_ids
+                            .iter()
+                            .filter(|a| store::non_empty(a))
+                            .cloned()
+                            .collect();
+                        anchors.sort();
+                        anchors.dedup();
+                        let mut out_rows = Vec::with_capacity(anchors.len());
+                        for anchor in &anchors {
+                            out_rows.push(link_fact_row(&req, &fact, anchor)?);
                         }
+                        (out_rows, Some(base))
                     }
                     PairRead::ConfirmedAbsent { revision } => {
                         if revision < n.revision {
                             return Err(reset("关联快照过期"));
                         }
-                        let rev = revision.max(n.revision);
-                        vec![link_absent_row(&req, rev, n.timestamp.clone())]
+                        link_pair_rev = revision.max(n.revision);
+                        (Vec::new(), Some(base))
                     }
                     PairRead::Missing => return Err(reset("关联快照缺端")),
                     PairRead::Incomplete(detail) => {
@@ -1860,32 +1936,35 @@ impl<'c> EventsDomain<'c> {
                     revision: n.revision,
                     payload: n.payload.clone(),
                 };
-                match self.snapshots.read_rows(&req) {
-                    RowsRead::Rows(rows) => {
-                        if rows.is_empty() {
-                            return Err(reset("快照缺失"));
-                        }
-                        for fact in &rows {
-                            if !store::non_empty(&fact.row_id)
-                                || !store::non_empty(&fact.source_kind)
-                                || !store::non_empty(&fact.source_id)
-                                || fact.revision < 0
-                                || fact.source_revision < 0
-                                || (!fact.deleted
-                                    && !fact
-                                        .updated_at
-                                        .as_deref()
-                                        .map(store::non_empty)
-                                        .unwrap_or(false))
-                            {
-                                return Err(reset("快照不完整"));
+                (
+                    match self.snapshots.read_rows(&req) {
+                        RowsRead::Rows(rows) => {
+                            if rows.is_empty() {
+                                return Err(reset("快照缺失"));
                             }
+                            for fact in &rows {
+                                if !store::non_empty(&fact.row_id)
+                                    || !store::non_empty(&fact.source_kind)
+                                    || !store::non_empty(&fact.source_id)
+                                    || fact.revision < 0
+                                    || fact.source_revision < 0
+                                    || (!fact.deleted
+                                        && !fact
+                                            .updated_at
+                                            .as_deref()
+                                            .map(store::non_empty)
+                                            .unwrap_or(false))
+                                {
+                                    return Err(reset("快照不完整"));
+                                }
+                            }
+                            rows
                         }
-                        rows
-                    }
-                    RowsRead::Unavailable(detail) => return Err(Failure::Unavailable(detail)),
-                    RowsRead::Unsupported(detail) => return Err(Failure::Unsupported(detail)),
-                }
+                        RowsRead::Unavailable(detail) => return Err(Failure::Unavailable(detail)),
+                        RowsRead::Unsupported(detail) => return Err(Failure::Unsupported(detail)),
+                    },
+                    None,
+                )
             };
 
             let immutable_fingerprint = content_fingerprint(&n.content);
@@ -1936,6 +2015,81 @@ impl<'c> EventsDomain<'c> {
             let mut quarantined_reasons: Vec<String> = Vec::new();
             let mut accepted_fact = false;
 
+            if let Some(base) = &link_base {
+                // Cleanup runs only after replay/conflict dedup above. Find every
+                // stored row belonging to this exact link (source_id == base)
+                // across projection and current, then tombstone/remove any key
+                // outside the target anchor-key set in the same transaction.
+                let target_keys: HashSet<String> = facts.iter().map(|f| f.row_id.clone()).collect();
+                let mut existing_keys = load_link_row_keys(db, &n.archive, base)?;
+                for (key, val) in projection_cache.iter() {
+                    if key.0 == n.archive
+                        && val.as_ref().is_some_and(|f| &f.source_id == base)
+                        && !existing_keys.contains(&key.1)
+                    {
+                        existing_keys.push(key.1.clone());
+                    }
+                }
+                for (key, val) in current_cache.iter() {
+                    if key.0 == n.archive
+                        && val.as_ref().is_some_and(|f| &f.source_id == base)
+                        && !existing_keys.contains(&key.1)
+                    {
+                        existing_keys.push(key.1.clone());
+                    }
+                }
+                existing_keys.sort();
+                existing_keys.dedup();
+                for row_key in existing_keys {
+                    if target_keys.contains(&row_key) {
+                        continue;
+                    }
+                    let key: RowKey = (n.archive.clone(), row_key.clone());
+                    if !projection_cache.contains_key(&key) {
+                        let old = load_projection(db, &key.0, &key.1)?;
+                        projection_cache.insert(key.clone(), old);
+                    }
+                    if !current_cache.contains_key(&key) {
+                        let old = load_current(db, &key.0, &key.1)?;
+                        current_cache.insert(key.clone(), old);
+                    }
+                    let old_projection = projection_cache.get(&key).cloned().flatten();
+                    let old_current = current_cache.get(&key).cloned().flatten();
+                    let Some(template) = old_projection.as_ref().or(old_current.as_ref()) else {
+                        continue;
+                    };
+                    let rev = link_pair_rev
+                        .max(template.revision)
+                        .max(old_current.as_ref().map(|o| o.revision).unwrap_or(0));
+                    let tomb = link_tombstone_row(template, base, rev, n.timestamp.clone());
+                    current_cache.insert(key.clone(), Some(tomb.clone()));
+                    current_writes.insert(key.clone(), tomb.clone());
+                    if old_projection.is_some() {
+                        projection_cache.insert(key.clone(), None);
+                        if let Some(entry) = dirty.get_mut(&key) {
+                            entry.new = None;
+                            entry.final_fact = tomb.clone();
+                        } else {
+                            dirty_order.push(key.clone());
+                            dirty.insert(
+                                key.clone(),
+                                DirtyRow {
+                                    archive: n.archive.clone(),
+                                    row_id: row_key.clone(),
+                                    old: old_projection,
+                                    new: None,
+                                    final_fact: tomb,
+                                },
+                            );
+                        }
+                        if !dirty_rows_for_event.contains(&row_key) {
+                            dirty_rows_for_event.push(row_key);
+                        }
+                    }
+                }
+                accepted_fact = true;
+            }
+
             for fact in facts {
                 let key: RowKey = (n.archive.clone(), fact.row_id.clone());
                 if !current_cache.contains_key(&key) {
@@ -1954,7 +2108,10 @@ impl<'c> EventsDomain<'c> {
                         stale = true;
                         continue;
                     }
-                    if fact.revision == old.revision {
+                    // PairRead re-reads authoritative live link state: a tombstoned
+                    // per-anchor key can legitimately re-enter the target anchor set
+                    // at the same link revision when project membership re-expands.
+                    if fact.revision == old.revision && !(old.deleted && !fact.deleted) {
                         if *old == fact {
                             unchanged = true;
                         } else {
@@ -2016,7 +2173,8 @@ impl<'c> EventsDomain<'c> {
                 }
             }
 
-            let outcome = if !dirty_rows_for_event.is_empty() {
+            let has_dirty = !dirty_rows_for_event.is_empty();
+            let outcome = if has_dirty {
                 IngestOutcome::Applied {
                     event_id: n.event_id.clone(),
                     row_ids: dirty_rows_for_event,
@@ -2031,7 +2189,7 @@ impl<'c> EventsDomain<'c> {
             } else {
                 IngestOutcome::Unchanged
             };
-            if accepted_fact || unchanged || stale {
+            if accepted_fact || unchanged || stale || has_dirty {
                 seen_plan.insert(seen_key.clone(), immutable_fingerprint);
             }
             outcomes.push(outcome);
@@ -2532,10 +2690,17 @@ impl<'c> EventsDomain<'c> {
         query: &ViewQuery,
         log: &LogRow,
     ) -> Option<(ViewChanged, Option<ViewRow>)> {
+        let is_removal = log.new_fact.as_ref().is_none_or(|f| f.deleted);
         let old_vis = log
             .old_fact
             .as_ref()
-            .map(|r| self.view_visible(reader, &reader.archive, query, r))
+            .map(|r| {
+                if is_removal {
+                    self.view_visible_for_removal_old(reader, &reader.archive, query, r)
+                } else {
+                    self.view_visible(reader, &reader.archive, query, r)
+                }
+            })
             .unwrap_or(false);
         let new_vis = log
             .new_fact

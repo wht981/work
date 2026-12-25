@@ -65,3 +65,12 @@
 4. **N3 `materials` 权限匹配与 coarse 回退信任边界**：`MaterialsAccessAdapter` 优先按 `permission` + `account/profile/actor` + `scope_id`（`s.id`/`s.route_ref`/`s.limits_ref`）+ 目标（`object_id` 回退 `source_id` → `s.target_id`）匹配 `dispatch_grant`。存在匹配细粒度行时严格遵守 `Granted`/`Revoked`/`Expired`，已撤范围绝不回退会话 coarse 放行；**没有任何匹配细粒度行时**，回退到宿主已核实的会话 `SessionPrincipal` coarse 权限给 `Granted`（同时仍要求会话含该 `permission` 且 `actor` 匹配）。这是有意的宿主信任边界：`dispatch_grant` 细粒度行在此承担“显式收窄/撤回”职责，会话 coarse 权限仍是材料模块动作的基线准入；宿主若需全量细粒度管控，应为每个材料 scope 预建 `dispatch_grant` 行。
 5. **N4 外部构造器与 materials 门面**：适配器以 `pub fn for_core`/`new` 暴露给外部 crate（字段保持私有，`SessionPrincipal` 不可 `Deserialize`），`Core` 公开 13 个 `compose_materials_*` 方法并默认装配真实 `ProjectFactAdapter`；未改 `materials` 公共契约字段，外部 IO 端口仍由宿主按次注入。
 6. **N5/N6**：`compose_subscribe_view` 校验传入 `ViewQuery` 与 `query_id` 对应已登记规格完全相等（不等返回 `invalid`）。`grant_revoke` 仅更新 `revoked=0` 行，重复撤权不再空涨 `revision`（首次撤权修订仍 +1 且两表同步）。
+
+
+## R2 审查返工补充（2026-12-25，多锚点投影键生命周期与 remove 通知）
+
+独立复验确认 B1/B2/R1 版 B3 泄露与 N1–N5 已修复，指出多锚点 TaskLink 投影 `row_id` 仅在多锚点时加 `@anchor` 后缀、而 `ConfirmedAbsent` 仍用裸 `base` 单行墓碑导致的生命周期不自洽（F-R2-1）。本补充不改变 `004.sql` 表结构、不新增列：
+
+1. **恒定键与单一构造来源**：TaskLink 行 `row_id` 恒定为 `link_anchor_row_key(base, anchor)`（即 `"{base}@{anchor}"`，单锚点同格式），`source_id` 恒为 `base = link_key(task,kind,target)`；`link_fact_row`、增量 ingest、`row_for_event` 的 `TaskLinkChanged` 臂与 `read_projection` 共用同一 helper，增量投影与 `RebuildView` 键空间一致。删除墓碑不再产生 `anchor_id=None` 的裸键行，而是针对每个待清理的旧键复制其真实 `row_id`/`anchor_id`/`scope_id`。
+2. **同事务清理不变量**：去重/冲突判断通过后，在 ingest 事务计划内按 `source_id == base`（SQL `instr` 候选粗筛 + Rust 精确比对，不用未转义 `LIKE`）收集该链接全部现存键；目标键集合为 `Present` 非空去重锚点键集，`ConfirmedAbsent` 或空 `anchor_ids`（任务无项目归属）时为空集。所有不在目标集合的旧键同事务从 `events_projection`/`events_query_snapshots` 删除、写 `events_log` 发 `remove` 并写入 `events_current` 墓碑；目标键正常 upsert，且 `deleted` 墓碑键被当前权威 `PairRead::Present` 重新包含时允许同链接修订号恢复 upsert。重放同 `eventId` 在进入清理前短路返回 `Replayed`。
+3. **活行权限与 remove 通知分离**：`EventsAccessAdapter::row_permitted` 对 `TaskLink` 活行追加 `project_task_links.mark IS NOT NULL` 核对（纵深防御，即使外部残留行也进不了 `query_view`）；`ViewAccessPort` 新增默认委托 `row_permitted` 的 `row_permitted_for_removal`（对实现者向后兼容），`change_for_log` 仅对删除日志的 `old_fact` 可见性调用它，`EventsAccessAdapter` 在其中跳过 `mark IS NOT NULL` 活态项而保留会话/读许可/scope/anchor 参与鉴权。`row_for_event` 补齐 `("chat","MessageSaved")` 臂并绑定真实 `chat_id` 锚点与权限。
