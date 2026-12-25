@@ -1,10 +1,40 @@
 //! Allocate the shared pool in request order. Check all sources and orphans
 //! before per-point method, positive finding and disagreement rules.
 use super::errors::{explain_disagreement, internal, no_support, unavailable, wrong_evidence};
-use super::rows::{evidence_is_superseded, get_evidence, get_report, PointRow};
+use super::rows::{
+    evidence_is_superseded, get_delivery, get_evidence, get_report, EvidenceRow, PointRow,
+};
 use handoff::api::delivery::{DecisionPoint, Evidence, RecordDecision};
 use handoff::api::ApiError;
 use rusqlite::{params, OptionalExtension, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
+
+// Resolve each registered delivery once within the decision transaction.
+// Only an explicit empty list represents a delivery without tasks.
+fn task_scopes<'a>(
+    tx: &Transaction,
+    pool: &'a [EvidenceRow],
+    rows: &'a [PointRow],
+) -> Result<BTreeMap<&'a str, BTreeSet<String>>, ApiError> {
+    let mut scopes = BTreeMap::new();
+    if pool.is_empty() {
+        return Ok(scopes);
+    }
+    let sources = pool.iter().map(|ev| ev.delivery_id.as_str());
+    let targets = rows.iter().map(|row| row.point.delivery_id.as_str());
+    for id in sources.chain(targets) {
+        if scopes.contains_key(id) {
+            continue;
+        }
+        let delivery =
+            get_delivery(tx, id)?.ok_or_else(|| unavailable("无法核实依据或判断点所属交付。"))?;
+        if delivery.task_ids.iter().any(|task| task.trim().is_empty()) {
+            return Err(unavailable("无法核实交付关联的任务。"));
+        }
+        scopes.insert(id, delivery.task_ids.into_iter().collect());
+    }
+    Ok(scopes)
+}
 
 pub(super) fn allocate(
     tx: &Transaction,
@@ -28,18 +58,20 @@ pub(super) fn allocate(
             )));
         }
 
-        pool.push(ev.evidence);
+        pool.push(ev);
     }
 
+    let scopes = task_scopes(tx, &pool, rows)?;
     let mut bases = vec![Vec::new(); rows.len()];
-    for evidence in &pool {
+    for ev in &pool {
+        let evidence = &ev.evidence;
+        let source = &scopes[ev.delivery_id.as_str()];
         let mut matched = false;
         for (row, basis) in rows.iter().zip(&mut bases) {
-            // #72 uses target, version and criterion across the whole batch.
-            // See LOCALITY.md for the unresolved same-target cross-task case.
             if evidence.target_id == row.point.target_id
                 && evidence.version == row.point.version
                 && evidence.criterion == row.point.criterion
+                && source == &scopes[row.point.delivery_id.as_str()]
             {
                 basis.push(evidence);
                 matched = true;
@@ -47,7 +79,7 @@ pub(super) fn allocate(
         }
         if !matched {
             return Err(wrong_evidence(
-                "存在与任何判断点的目标、版本或标准都不匹配的依据。",
+                "存在与任何判断点的任务集合、目标、版本或标准都不匹配的依据。",
             ));
         }
     }
