@@ -12,6 +12,18 @@
 作为共享 Core SQLite 连接上的领域门面实现 files 域 13 个公开动作、5 类事件与
 不可变版本观测。公共请求/对象/事件类型全部复用 `handoff::api::files`，不另建第二套。
 
+## #159 普通文件与受限新建
+
+在任务树根目录离线复跑。第一条验证无 Git 的目录能读选定版本，路径越界或版本绑定到其他位置时文件端口收到零次读取。第二条验证新建前复核、重放和重开。
+
+```sh
+sh app/cargo.sh test --locked --offline -p records --lib plain_material_reads_only_the_bound_location_and_relative_file
+sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_create::
+```
+
+文件的相对位置与版本归属在 [read.rs](domain/read.rs) 核对。打开文件时的真实路径与链接仍须由来源端口核实。
+新建只用[仓库替身](tests/git_fixture.rs)和隔离 SQLite。沿用 `PreviewGit`、`SubmitGit` 与 `InspectGit`，详见[计划约束](domain/git_plan/README.md)。旧执行端口没有提供创建前证据时返回 `Unsupported`。回退时停止装配执行端口，保留材料读取、预览与已有尝试，按原 Run 由有权的只读端核对。不能核实时保留未知，不清理原文件或工作树。
+
 ## 只改 Git 预览提示
 
 从 [files 契约](../../../contracts/src/api/files.rs) 的 `PreviewGit`、`GitPlan.risks` 和 `SubmitGit` 开始。

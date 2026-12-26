@@ -2,13 +2,13 @@
 use super::fixtures::{SourceMock, TestScope};
 use super::{dir_fact, register_one, snapshot, TestAccess};
 use crate::materials::{
-    ApprovalVerdict, BranchFact, CommitFact, Failure, GitObservation, GitObserveRequest,
+    ApprovalVerdict, BranchFact, CommitFact, DirFact, Failure, GitObservation, GitObserveRequest,
     GitReadPort, GitRunPort, InspectReply, LocationOutcome, MaterialsDomain, PortResult, RunReply,
     WorktreeFact,
 };
-use handoff::api::files::{GitPlan, InspectLocation, PreviewGit, WorkLocation};
+use handoff::api::files::{GitPlan, InspectLocation, PreviewGit, SubmitGit, WorkLocation};
 use rusqlite::Connection;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -108,6 +108,18 @@ impl RunMock {
     }
 }
 impl GitRunPort for RunMock {
+    fn prepare_create(
+        &self,
+        _: &str,
+        plan: &GitPlan,
+        _: &str,
+        _: &str,
+    ) -> PortResult<(GitObservation, DirFact)> {
+        Ok((
+            git_observation("sha-d", "sha-d", "tree-d"),
+            dir_fact(&plan.target_id, &format!("/work/root/{}", plan.target_id)),
+        ))
+    }
     fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
         let mut state = self.0.borrow_mut();
         state.approvals += 1;
@@ -240,4 +252,129 @@ pub(super) fn setup_git(db: &Connection) -> (TestScope, SourceMock, String, Work
 
 pub(super) fn preview(domain: &MaterialsDomain, req: PreviewGit) -> GitPlan {
     domain.preview_git(&req).unwrap()
+}
+
+pub(super) fn create_request(plan: &GitPlan) -> SubmitGit {
+    SubmitGit {
+        plan_id: plan.id.clone(),
+        expected_revision: plan.revision,
+        request_id: format!("submit-{}", plan.id),
+        approval_id: format!("approve-{}", plan.id),
+    }
+}
+
+// 一次性仓库只存合成事实。独立批准绑定整份预览，提交次数和创建结果分别计数。
+pub(super) struct RepositoryDouble {
+    pub(super) approved: GitPlan,
+    pub(super) live: GitObservation,
+    pub(super) slot: DirFact,
+    pub(super) interrupted: bool,
+    pub(super) submits: Cell<usize>,
+    pub(super) created: RefCell<Vec<WorktreeFact>>,
+    pub(super) queries: Cell<usize>,
+}
+
+impl RepositoryDouble {
+    pub(super) fn new(plan: &GitPlan) -> Self {
+        Self {
+            approved: plan.clone(),
+            live: git_observation("sha-d", "sha-d", "tree-d"),
+            slot: dir_fact("new-slot", "/work/root/new-slot"),
+            interrupted: false,
+            submits: Cell::new(0),
+            created: RefCell::new(Vec::new()),
+            queries: Cell::new(0),
+        }
+    }
+}
+
+impl GitRunPort for RepositoryDouble {
+    fn authorize(&self, actor: &str, plan: &GitPlan, approval: &str) -> ApprovalVerdict {
+        if actor == "local"
+            && plan == &self.approved
+            && approval == create_request(plan).approval_id
+        {
+            ApprovalVerdict::Approved
+        } else {
+            ApprovalVerdict::Denied
+        }
+    }
+
+    fn prepare_create(
+        &self,
+        actor: &str,
+        plan: &GitPlan,
+        approval: &str,
+        key: &str,
+    ) -> PortResult<(GitObservation, DirFact)> {
+        assert_eq!(
+            self.authorize(actor, plan, approval),
+            ApprovalVerdict::Approved
+        );
+        assert_eq!(key, create_request(plan).request_id);
+        Ok((self.live.clone(), self.slot.clone()))
+    }
+
+    fn submit(
+        &self,
+        actor: &str,
+        plan: &GitPlan,
+        approval: &str,
+        key: &str,
+    ) -> PortResult<RunReply> {
+        self.submits.set(self.submits.get() + 1);
+        assert_eq!(
+            self.authorize(actor, plan, approval),
+            ApprovalVerdict::Approved
+        );
+        assert_eq!(key, create_request(plan).request_id);
+        assert_eq!(plan.operation, "create");
+        assert_eq!(plan.target_id, self.slot.directory_id);
+        assert!(!self.slot.link_escaped);
+        assert!(self.created.borrow().is_empty());
+        let created = WorktreeFact {
+            worktree_id: "new-tree".into(),
+            registration_id: "new-registration".into(),
+            directory_id: plan.target_id.clone(),
+            primary: false,
+            manager: "work".into(),
+            harness_id: None,
+            creation_run_id: Some("run-one".into()),
+            branch: plan.branch_id.clone(),
+            head: self.live.worktree.head.clone(),
+            content_id: "fresh-tree".into(),
+            risks: Vec::new(),
+        };
+        self.created.borrow_mut().push(created);
+        if self.interrupted {
+            return Ok(RunReply::Unknown {
+                run_id: Some("run-one".into()),
+            });
+        }
+        Ok(RunReply::Dispatched {
+            run_id: "run-one".into(),
+            receipt: None,
+        })
+    }
+
+    fn reconcile(&self, actor: &str, run_id: &str) -> PortResult<RunReply> {
+        self.queries.set(self.queries.get() + 1);
+        let trees = self.created.borrow();
+        let [tree] = trees.as_slice() else {
+            return Err(Failure::Unknown);
+        };
+        if actor != "local"
+            || tree.creation_run_id.as_deref() != Some(run_id)
+            || tree.directory_id != self.approved.target_id
+            || tree.branch != self.approved.branch_id
+            || tree.head != self.live.worktree.head
+            || tree.manager != "work"
+        {
+            return Err(Failure::Denied);
+        }
+        Ok(RunReply::Dispatched {
+            run_id: run_id.into(),
+            receipt: Some(tree.registration_id.clone()),
+        })
+    }
 }

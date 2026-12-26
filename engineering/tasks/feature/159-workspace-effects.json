@@ -1,0 +1,26 @@
+{
+  "branch": "feature/159-workspace-effects",
+  "issue": 159,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B5-01a2b329-261e-7e71-b508-a9e723420905",
+  "goal": "B5 #159 材料域只读预览、工作位置与版本校验、受限工作树新建及原 Run 核对（仅替身）",
+  "acceptance": "无 Git 可读，预览与越界、换 HEAD、脏状态变化零写。许可与快照匹配只模拟新建指定目标一次，原分支不动。中断重开只查原尝试，拒绝串号与重发。",
+  "scope": [
+    "core/src/materials/ports.rs",
+    "core/src/materials/domain/git_plan.rs",
+    "core/src/materials/domain/git_plan/",
+    "core/src/materials/domain/git_inspect.rs",
+    "core/src/materials/domain/location.rs",
+    "core/src/materials/domain/read.rs",
+    "core/src/materials/tests.rs",
+    "core/src/materials/tests/git_create.rs",
+    "core/src/materials/tests/git_fixture.rs",
+    "core/src/materials/tests/read.rs",
+    "core/src/materials/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 #159 独立工作树在线领取、离线替身开发、验证与本地提交。禁止真实项目或外部 Git 执行、修改公共契约、推送或建 PR。"
+}

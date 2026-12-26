@@ -1,13 +1,15 @@
 //! SubmitGit 在同一事务内复核、去重并登记尝试，提交后才派发。
 use super::super::access::{require_repository_active, require_repository_owner, AccessTarget};
 use super::super::events::emit_event;
-use super::super::git_read::{fetch_branch, fetch_repository, fetch_worktree, parse_json_list};
+use super::super::git_read::{fetch_branch, fetch_repository, fetch_worktree};
 use super::super::requests::{
     decode_result, encode_result, frozen_value, load_request, peek_request_actor,
     request_identity_check,
 };
 use super::super::{begin, check_id, check_revision, db_err};
-use super::{dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists};
+use super::{
+    create, dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists,
+};
 use crate::materials::{
     conflict, stale, store, ApprovalVerdict, Failure, GitRunPort, MaterialsDomain, PortResult,
     RunReply, SubmitOutcome,
@@ -106,11 +108,34 @@ impl MaterialsDomain<'_> {
                 "该计划或批准已登记执行尝试，换号不能绕过".into(),
             ));
         }
+        if plan.operation == "create" {
+            create::require_free_slot(&tx, &plan)?;
+        }
         match run.authorize(&self.actor, &plan, &approval_id) {
             ApprovalVerdict::Approved => {}
             ApprovalVerdict::NeedsApproval => return Ok(SubmitOutcome::NeedsApproval),
             ApprovalVerdict::Denied => return Err(Failure::Denied),
             ApprovalVerdict::Expired => return Err(Failure::Expired),
+        }
+        if plan.operation == "create" {
+            let (live, slot) = run.prepare_create(&self.actor, &plan, &approval_id, &request_id)?;
+            create::verify_create(&tx, &repo, &plan, &live, &slot)?;
+            let current = self.authorize(
+                "SubmitGit",
+                "execute",
+                AccessTarget {
+                    object_id: Some(&plan.id),
+                    scope_id: Some(&plan.scope_id),
+                    purpose_id: Some(&approval_id),
+                    ..Default::default()
+                },
+            )?;
+            if current != account_id {
+                return Err(Failure::Denied);
+            }
+            if store::rfc3339(store::now_epoch()) >= plan.expires_at {
+                return Err(Failure::Expired);
+            }
         }
         // 持久登记在途尝试与请求号后才派发一次。
         let attempt_id = store::next_id(&tx, "attempt").map_err(db_err)?;
@@ -306,6 +331,11 @@ impl MaterialsDomain<'_> {
                 reasons.extend(wt.unknown.clone());
             }
             "create" => {
+                create::check_intent(
+                    &plan.target_id,
+                    plan.branch_id.as_deref().unwrap_or_default(),
+                    plan.remote_id.as_deref(),
+                )?;
                 if worktree_dir_exists(db, &plan.repository_id, &plan.target_id)? {
                     reasons.push("occupied_path".into());
                 }
@@ -374,7 +404,8 @@ fn fetch_plan(db: &Connection, id: &str) -> PortResult<Option<GitPlan>> {
                 branch_id: r.get(9)?,
                 base_id: r.get(10)?,
                 remote_id: r.get(11)?,
-                risks: parse_json_list(&risks),
+                risks: serde_json::from_str(&risks)
+                    .unwrap_or_else(|_| vec!["unknown_risks".into()]),
                 expires_at: r.get(13)?,
             })
         },

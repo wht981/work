@@ -142,6 +142,7 @@ pub struct ReadReply {
 
 pub trait SourceReadPort {
     fn inspect(&self, req: &InspectRequest) -> PortResult<InspectReply>;
+    /// 打开文件时仍须核对根和目录身份，拒绝越界链接及路径替换。
     fn read(&self, req: &ReadRequest) -> PortResult<ReadReply>;
 }
 
@@ -171,6 +172,7 @@ pub struct WorktreeFact {
     pub branch: Option<String>,
     /// HEAD 提交对象标识（不可变）。
     pub head: Option<String>,
+    /// 范围内的索引、工作文件和未跟踪内容共同决定的快照标识。
     pub content_id: String,
     pub risks: Vec<String>,
 }
@@ -236,6 +238,20 @@ pub trait GitRunPort {
     /// 执行前核对独立批准记录。默认无法核实（不派发）。
     fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
         ApprovalVerdict::NeedsApproval
+    }
+    /// 只返回已核实并绑定本次批准、范围和请求的原检出快照与空槽位。
+    /// 与 authorize 一样在本地事务内使用，不进行外读或执行。无法确认空闲即拒绝。
+    /// submit 必须在创建点再核对同一绑定、路径身份及许可，不能用路径串重新选址。
+    fn prepare_create(
+        &self,
+        _actor: &str,
+        _plan: &GitPlan,
+        _approval_id: &str,
+        _request_id: &str,
+    ) -> PortResult<(GitObservation, DirFact)> {
+        Err(crate::materials::Failure::Unsupported(
+            "缺少工作树创建前核实能力".into(),
+        ))
     }
     fn submit(
         &self,

@@ -2,7 +2,9 @@
 use super::super::access::{require_repository_active, require_repository_owner, AccessTarget};
 use super::super::git_read::{fetch_repository, fetch_worktree, WorktreeRow};
 use super::super::{begin, check_id, db_err};
-use super::{dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists};
+use super::{
+    create, dedup_strings, deletion_risks, find_branch, removal_risks, worktree_dir_exists,
+};
 use crate::materials::{invalid, stale, store, Failure, MaterialsDomain, PortResult};
 use handoff::api::files::{Commit, GitPlan, PreviewGit};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -34,11 +36,13 @@ impl MaterialsDomain<'_> {
             "PreviewGit",
             "read",
             AccessTarget {
+                scope_id: Some(&scope_id),
                 object_id: Some(&repository_id),
                 ..Default::default()
             },
         )?;
-        let repo = fetch_repository(self.db, &repository_id)?
+        let tx = begin(self.db)?;
+        let repo = fetch_repository(&tx, &repository_id)?
             .ok_or_else(|| Failure::Missing("仓库不存在".into()))?;
         require_repository_owner(self.db, &repo.id, &self.actor, &account_id)?;
         require_repository_active(self.db, &repo.id)?;
@@ -65,9 +69,12 @@ impl MaterialsDomain<'_> {
                 if base_id.is_none() {
                     return Err(Failure::Missing("create 需要 baseId".into()));
                 }
-                if branch_id.is_none() {
-                    return Err(Failure::Missing("create 需要 branchId".into()));
-                }
+                let name = req
+                    .branch_id
+                    .as_deref()
+                    .ok_or_else(|| Failure::Missing("create 需要 branchId".into()))?;
+                create::check_intent(&req.target_id, name, req.remote_id.as_deref())?;
+                create::origin(&tx, &repo, &scope_id)?;
                 let occupied_path = worktree_dir_exists(self.db, &repo.id, &target_id)?;
                 risks = creation_risks(branch.is_some(), occupied_path);
                 None
@@ -131,7 +138,6 @@ impl MaterialsDomain<'_> {
             .map_err(|_| Failure::Invalid("风险列表无法序列化".into()))?;
         let now = store::now_epoch();
         let expires_at = store::rfc3339(now + PREVIEW_TTL_SECS);
-        let tx = begin(self.db)?;
         let id = store::next_id(&tx, "plan").map_err(db_err)?;
         tx.execute(
             "INSERT INTO files_plans(id,revision,operation,repository_id,repository_revision,
