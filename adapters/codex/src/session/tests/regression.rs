@@ -488,3 +488,5 @@ fn moving_a_gate_to_another_lease_cannot_transfer_write_authority() {
     let fresh = answer_permit(current.gate_mut(), "ap-1");
     current.answer_approval(&fresh, &next, "deny").unwrap();
 }
+
+mod partial_approval;

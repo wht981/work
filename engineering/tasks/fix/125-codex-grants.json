@@ -12,9 +12,9 @@
   "depends": [
     "d7f239b7352b3f59ca3b6957467935166061663b"
   ],
-  "evidence": "主线 9b99ac8，失败锁定 859b080：旧 29 过、17 个负例失败。修复后 sh app/cargo.sh test --locked --offline -p mock-codex --lib 50 过，含新增 4 项恢复测试。sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop 后端 531 过。npm run lint、git work backend、backend evolution、git work test 108+2、git work quality 均通过。见 adapters/codex/README.md。",
-  "risks": "仅模拟协议和合成身份，未接原生进程、账户、网络执行、UI 或付费调用。按授权未运行 quality --app 或桌面。未测跨进程竞争。省略归属字段的响应沿用已登记的请求号；跨 Session 的尝试归属与持久授权需核心另行核对。冲突保留首证，须同时查询 unknown_attempts。",
-  "next": "按本次 HEAD 对照 859b080 和最终版本，请 #106 独立复验三项 relay，由主会话按授权处理草稿。未获原生接入或合入授权。",
-  "rollback": "仅获准后反向提交本单改动，保留失败证据，暂停真实接入。无数据库、协议帧格式或依赖变更。",
+  "evidence": "初版 859b080 先锁定 17 项失败，e199b4d 修后 mock-codex 50 项通过。同步主线 a7ba571 得 391b643。返工 138-125-partial-approval-id：旧版独立探针同号缺少 itemId 仍发送 allow，仓内 partial_approval 两个顺序测试失败，合法重放通过。修复后离线 sh app/cargo.sh test --locked --offline -p mock-codex --lib 53/53，另在隔离副本复跑审查探针 3/3。错线程缺项与同号先后顺序均零答复，不同编号、完整重放与新连接重签仍可按归属答复。sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop 569 过。git work backend、backend evolution、npm run lint、git work quality 通过。",
+  "risks": "仅模拟协议和合成身份，未接原生进程、账户、网络执行、UI 或付费调用。未测跨进程竞争。省略归属字段的响应沿用已登记的请求号；跨 Session 的尝试归属与持久授权需核心另行核对。冲突保留首证，须同时查询 unknown_attempts。同一连接的冲突请求号须在新连接重新核实。",
+  "next": "按本次最终 SHA 复核 partial_approval、许可快照、审批换代和回执冲突。由 #138 与 #106 原提出方逐项独立复验后主会话更新草稿。未获原生接入或合入授权。",
+  "rollback": "获准后单独反向提交对应修复，保留失败证据并停止真实接入。回退本次返工会恢复同号审批歧义。无迁移或协议变化。",
   "compatibility": "旧许可字段与公开签名保留。Gate::issue 对单一待办自动绑定，同号歧义须按每条路由用新的 Gate::issue_for_approval 签发。执行许可每个修订只可发送一次。旧测试中断和跨线程修正为按新修订签发，同号两条分别授权，未删除负向断言。"
 }

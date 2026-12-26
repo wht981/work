@@ -16,20 +16,25 @@ impl<T: Transport> Session<T> {
     }
 
     pub(super) fn approval_requested(&mut self, server_id: String, params: &Value) -> Notice {
-        let route = match self.incoming_route(params) {
-            Ok(route) => route,
-            Err(reason) => return Notice::Rejected(reason),
-        };
-        if self.gate.pending_route(&server_id) == Some(&route) {
+        let route = self.incoming_route(params);
+        if matches!(&route, Ok(r) if self.gate.pending_route(&server_id) == Some(r)) {
             return Notice::Rejected(RejectReason::Replay);
         }
-        if server_id.trim().is_empty() || !self.server_ids.insert(server_id.clone()) {
+        // Once negotiated, even an incomplete request occupies its id.
+        // Frames before the handshake cannot reserve future request ids.
+        if self.caps.is_some()
+            && (server_id.trim().is_empty() || !self.server_ids.insert(server_id.clone()))
+        {
             // Collision: neither route can be answered safely on this id.
             if let Some(old) = self.gate.withdraw_request(&server_id) {
                 self.approvals.resolve(&old);
             }
             return Notice::Rejected(RejectReason::Unroutable("ambiguous request id".into()));
         }
+        let route = match route {
+            Ok(route) => route,
+            Err(reason) => return Notice::Rejected(reason),
+        };
         if !self.approvals.request(route.clone()) {
             return Notice::Rejected(RejectReason::Replay);
         }
