@@ -168,6 +168,14 @@ pub struct ReceiptObservation {
     pub run_revision: Option<i64>,
 }
 
+impl ReceiptObservation {
+    // A directed reply must match its request before the shared receipt validator
+    // checks the reported run. Independent observations have no request owner.
+    pub(super) fn matches_run_id(&self, expected: &str) -> bool {
+        self.run_id == expected
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReconcileRequest {
     pub run_id: String,

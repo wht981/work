@@ -8,7 +8,7 @@
 - 入口 `reconcile.rs#execution_reconcile_run`
 - 反例 `tests/reconcile.rs#reconcile_run_at_most_once_per_q_and_replay`
 
-从 [#97 变化演练](LOCALITY.md) 查审批到期、缺回执的前后对照和两项仍待解决的定向错配。写权释放见[存储层说明](store/README.md)。
+从 [#97 变化演练](LOCALITY.md) 查审批到期、缺回执的前后对照和 #107 的定向错配复验。写权释放见[存储层说明](store/README.md)。
 
 设计依据 #43（`design/api/domains/execution/README.md`、`contract.json`、
 `test_execution.py`、`rehearsal.py`），公共类型复用
@@ -131,8 +131,13 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 - 同事件同内容忽略（内容比较含 runId、targetVersion、kind、evidenceId、
   observedAt、nativeRunId，F4）；同事件不同内容或与所报 Run 冻结事实冲突时，
   `recorded=false` 且不写回执、事件或修订。
-- 已知限制 `100-97-receipt-owner`。发送或核对返回另一条已存在 Run 的完整回执时，
-  当前按回执所报的 Run 入账，缺少与本次请求目标的比对。真实接入前须另单修复。
+- 定向回执（#107）。`send.rs` 和 `reconcile.rs` 用 `ReceiptObservation::matches_run_id`
+  比对本次请求的 Run，错配不入账，不重发。匹配结果和独立观测仍由
+  `receipt.rs::apply_observation` 在事务内统一核验。反例见 [定向回执测试](tests/directed.rs)。
+- 原生运行标识（#133）。在同一个 Run 内，`receipt.rs::apply_observation` 只接受首次有效的
+  `nativeRunId` 或与它完全相同的值。省略字段的旧版回执仍可入账，保留已有标识。
+  以后可凭有效证据补入缺失标识。空白或冲突的标识不消耗事件编号，不释放写权。
+  见[同一 Run 的错配与补录测试](tests/directed.rs)和[成功接续样例](../compose/tests/chat_flow.rs)。
 - 状态机：`unknown → not_sent|accepted|succeeded|failed|interrupted`；
   `accepted → progress（状态不变，修订+1）|succeeded|failed|interrupted`；
   `not_sent` 与终态不可覆盖；已受理不重复受理/回退；`not_sent` 后受理隔离。

@@ -13,7 +13,7 @@
 | 想改的规则 | 负责处 | 应保持的边界 |
 | --- | --- | --- |
 | 新建、恢复、分叉 | [mode.rs](mode.rs) 校验请求形态、来源、许可和独立性 | [route.rs](route.rs) 仍核验范围、代次、完整目录及模型。模型缺失时只给可选动作，不落路由 |
-| 原生线程绑定 | [claim.rs](claim.rs) 区分新绑定、已绑定重放、归属冲突和可纠正错误 | [mod.rs](mod.rs) 的 `harness_bind_session` 独占事务。撞键仅隔离新意图，证据不足不消费意图。已知重放限制见 [演练](LOCALITY.md) |
+| 原生线程绑定 | [claim.rs](claim.rs) 区分新绑定、已绑定重放、归属冲突和可纠正错误 | [mod.rs](mod.rs) 的 `harness_bind_session` 独占事务。撞键仅隔离新意图，证据不足不消费意图。重放须通过[持久证据核对](store/sessions.rs)。同一 Run 的来源与截止点仍无法唯一确定原绑定时拒绝重放，保留原行。见[重放反例](tests/bound_replay.rs)与[历史演练](LOCALITY.md) |
 | 会话状态和环境切换 | [session.rs](session.rs) 记录意图、可用性和写入者，[environments.rs](environments.rs) 更新选择、代次与读许可 | 不改写已有尝试。只读视图由 [read.rs](read.rs) 构造，路由解析只接受冻结目标 |
 | 读取外部状态 | [refresh.rs](refresh.rs) 校验与合并目录，[inspection.rs](inspection.rs) 控制查看与订阅，[subscriptions.rs](subscriptions.rs) 停止与回收 | [access.rs](access.rs) 核对读权和截止时刻，[journal.rs](journal.rs) 先登记再外读，未知不重发 |
 | 持久化 | [store.rs](store.rs) 保留表、序号和事件。store/ 下 registry 管环境与目录，sessions 管意图与路由，grants 管许可，reads 管去重与订阅 | SQL 使用调用者的连接或事务。独立适配只经过 [port.rs](port.rs)，不启动执行器 |

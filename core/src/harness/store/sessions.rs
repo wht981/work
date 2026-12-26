@@ -117,6 +117,65 @@ pub fn intent(db: &Connection, id: &str) -> Result<Option<IntentRow>> {
         .optional()?)
 }
 
+/// A SessionBound event identifies a Run and a Session but not its intent.
+/// Match the immutable origin and cutoff on both sides. Two new intents
+/// or two identical forks in one Run cannot be told apart by their order.
+pub fn bound_session_id(db: &Connection, intent: &IntentRow) -> Result<Option<String>> {
+    let Some(run) = intent.run_id.as_deref().filter(|id| !id.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let owners: i64 = db.query_row(
+        "SELECT count(*) FROM harness_intent
+         WHERE state='bound' AND chat_id=? AND harness_id=? AND run_id=?
+         AND source_session_id IS ? AND cutoff_id IS ?",
+        params![
+            intent.chat_id,
+            intent.harness_id,
+            run,
+            intent.source_session_id,
+            intent.cutoff_id
+        ],
+        |r| r.get(0),
+    )?;
+    if owners != 1 {
+        return Ok(None);
+    }
+    let mut stmt = db.prepare(
+        "SELECT e.event_id,e.revision,e.payload,s.id FROM harness_event e
+         LEFT JOIN harness_session s ON json_extract(e.payload,'$.sessionId')=s.id
+         WHERE e.kind='SessionBound' AND json_extract(e.payload,'$.chatId')=?
+         AND json_extract(e.payload,'$.harnessId')=? AND json_extract(e.payload,'$.runId')=?
+         AND (s.id IS NULL OR (s.source_session_id IS ? AND s.cutoff_id IS ?)) LIMIT 2",
+    )?;
+    let mut rows = stmt.query(params![
+        intent.chat_id,
+        intent.harness_id,
+        run,
+        intent.source_session_id,
+        intent.cutoff_id
+    ])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let event: handoff::api::harness::SessionBound =
+        serde_json::from_str(&row.get::<_, String>(2)?)?;
+    if row.get::<_, Option<String>>(3)?.as_ref() != Some(&event.session_id)
+        || event.event_id != row.get::<_, String>(0)?
+        || event.revision != 1
+        || event.revision != row.get::<_, i64>(1)?
+        || rows.next()?.is_some()
+    {
+        return Ok(None);
+    }
+    let claims: i64 = db.query_row(
+        "SELECT count(*) FROM harness_event
+         WHERE kind='SessionBound' AND json_extract(payload,'$.sessionId')=?",
+        [&event.session_id],
+        |r| r.get(0),
+    )?;
+    Ok((claims == 1).then_some(event.session_id))
+}
+
 pub fn intent_insert(db: &Connection, row: &IntentRow) -> Result<()> {
     db.execute(
         "INSERT INTO harness_intent VALUES(?,?,?,?,?,?,?,?,?)",

@@ -10,17 +10,26 @@ use crate::coordination::{
 use handoff::api::execution::{ReturnToolResult, ToolReturn};
 use rusqlite::{Connection, Transaction};
 
+mod history;
 mod target;
 use self::target::Target;
+pub(super) use history::verify_history;
 const ACTION: &str = "CoordinationStepReturn";
 
+pub(super) fn matches_record(row: &returns::ReturnRow, result: &ToolReturn) -> bool {
+    row.return_id == result.id && Target::from(row).matches(result)
+}
+
 pub(super) fn refresh_result(db: &Connection, result: &mut ToolReturn) -> CoordResult<()> {
-    if let Some(row) = returns::return_by_id(db, &result.id).map_err(db_err)? {
-        if row.revision >= result.revision && Target::from(&row).matches(result) {
-            result.state = row.state;
-            result.revision = row.revision;
-        }
+    let row = returns::return_by_id(db, &result.id)
+        .map_err(db_err)?
+        .ok_or_else(|| crate::coordination::uncertain("无法核实原交还记录，禁止自动重发。"))?;
+    if !matches_record(&row, result) {
+        return Err(clarify("交还重放目标与原记录不一致。"));
     }
+    verify_history(db, &row)?;
+    result.state = row.state;
+    result.revision = row.revision;
     Ok(())
 }
 
@@ -29,7 +38,14 @@ pub(super) fn advance_mirror(
     current: &returns::ReturnRow,
     result: &ToolReturn,
 ) -> CoordResult<()> {
-    if result.revision >= current.revision {
+    if !matches_record(current, result) {
+        return Err(clarify("提交时交还目标与原记录不一致。"));
+    }
+    verify_history(tx, current)?;
+    if result.revision == current.revision && result.state != current.state {
+        return Err(conflict("同一交还修订的状态冲突。"));
+    }
+    if result.revision > current.revision {
         returns::return_update_state(tx, &result.id, &result.state, result.revision)
             .map_err(db_err)?;
     }
@@ -41,9 +57,14 @@ fn replay(
     saved: journal::RequestRow,
     principal: &str,
     params: &str,
+    step_id: &str,
+    req: &ReturnToolResult,
     reason: &str,
 ) -> CoordResult<StepReturnView> {
     let mut view: StepReturnView = decode_replay(&saved, ACTION, principal, params, reason)?;
+    if view.step_id != step_id || !Target::from(req).matches(&view.tool_return) {
+        return Err(clarify("交还缓存的步骤或目标与请求不符。"));
+    }
     view.replayed = true;
     refresh_result(db, &mut view.tool_return)?;
     Ok(view)
@@ -111,6 +132,8 @@ impl CoordinationDomain<'_> {
                 saved,
                 &principal_key(actor),
                 &params,
+                step_id,
+                req,
                 "同一 requestId 已绑定其他交还参数或主体。",
             )?;
             return Ok(ReturnOriginPlan::Replay(view));
@@ -192,6 +215,8 @@ impl CoordinationDomain<'_> {
                 saved,
                 &ready.principal_key,
                 &ready.params,
+                &ready.step_id,
+                &ready.req,
                 "并发写入了不同的交还去重记录，整笔回滚。",
             )?;
             tx.commit().map_err(db_err)?;

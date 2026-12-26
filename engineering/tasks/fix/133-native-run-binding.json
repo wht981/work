@@ -1,0 +1,24 @@
+{
+  "branch": "fix/133-native-run-binding",
+  "issue": 133,
+  "status": "ready",
+  "base": "e71940118403e978fb6bd7f75121c25c45b742e1",
+  "owner": "planning-native-binding",
+  "goal": "绑定原生运行标识，拒绝替换和空白值，保留旧协议接续",
+  "acceptance": "不同原生标识零写入、不释放写权。省略标识允许补入且不清空。跨域成功样例前后保持一致。",
+  "scope": [
+    "core/src/dispatch/",
+    "core/src/compose/tests/chat_flow.rs"
+  ],
+  "depends": [
+    "e71940118403e978fb6bd7f75121c25c45b742e1",
+    "a7ba5719afa67767bd23cd626694bb6c710aa823"
+  ],
+  "evidence": "e719401 仅加两项回归，定向派发 5 过 2 败。收紧后旧跨域样例失败，更正样例并保留成功断言后，离线 records 447、handoff 32、mock-codex 53、mock-pool 18 全过。git work backend、backend evolution、quality、npm run lint、git work test 141 项与 Node 2 项通过。含错配、迟到补录、缺省保留、撤权、恢复、落账失败和成功闭环。",
+  "risks": "仅模拟与本地 SQLite。未连接真实厂商、账号或 UI。历史错账不自动重写。工作区现有静态提示保留。",
+  "next": "按本次提交独立复核并开草稿。复跑 dispatch::tests::directed 与 compose::tests::chat_flow，再核对冲突下事件、写权、修订、重发和兼容性。",
+  "boundary": [
+    "dispatch=保留 原生运行标识由 receipt.rs 的唯一入账事务核验。冲突和空白不消耗事件或释放写权，省略字段兼容且允许补录。相邻 Compose 只校准模拟回执，成功断言保留，发送路径与正式契约不变。"
+  ],
+  "rollback": "无迁移。获准后一并反向校验及配套样例，继续禁止使用冲突结果并暂停真实接入。"
+}

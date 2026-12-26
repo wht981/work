@@ -1,0 +1,22 @@
+{
+  "branch": "fix/137-chat-receipt",
+  "issue": 137,
+  "status": "ready",
+  "base": "80cfc9e84e91216ce46ffe159d66b696c6cee7b4",
+  "owner": "P2-AL-137-01a2ad36-e135-7fc2-8fa7-d919ed37fc74",
+  "goal": "定向核对只接收被查请求的回执，保留独立观测和写权",
+  "acceptance": "两个方向错配均保持原尝试与写权，同号零重查，未知不重发。正常回执和独立观测可用，撤权、错代次与回滚回归通过。",
+  "scope": [
+    "core/src/chat/"
+  ],
+  "depends": [
+    "80cfc9e84e91216ce46ffe159d66b696c6cee7b4"
+  ],
+  "evidence": "80cfc9e 基线仅加入 core/src/chat/locality_tests.rs 两例，sh core/src/chat/run_tests.sh --lib cannot_consume 双向均因另一请求变成 succeeded/1 且释放写权而失败。加入 send/reconcile.rs 修复后 sh core/src/chat/run_tests.sh --lib -- chat:: compose:: dispatch:: 107 项通过，含新用例、撤权、错代次、回执写入失败回滚。git work backend 和 evolution 通过。git work quality --app 通过，含 npm run lint、类型与契约、Rust 工作区 545 项、无头页面及构建。lint:rust -- --report 未见本次修改文件提示。git work test 109 项及静默运行时 2 项通过。",
+  "risks": "仅验证模拟端口、隔离 SQLite 与无头回归。Compose 现按冻结请求核对，未证实真实接线会错返。未接真实服务、账号或模型，不自动修订历史误写。",
+  "next": "非作者按最新提交核对两个方向的错配和重复查询。正确回执应可经新查询号入账，另一份可独立登记，仅释放各自写权。确认原发送不重发，独立复验后再决定是否合入。",
+  "boundary": [
+    "chat=保留 定向结果先在 reconcile 核对原请求号，再沿用 apply_receipt 原事务校验冻结身份。cannot_consume 双向反例证明错配不消耗另一请求的证据或写权，原查询号不可再查，独立观测仍可用。"
+  ],
+  "rollback": "无迁移或公共契约变化。仅在获准后单独反向提交，回退会重新暴露错配风险，保持真实接入暂停。"
+}
