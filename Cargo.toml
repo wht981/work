@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["app","core","contracts","adapters/codex","runtime/process-pool"]
+members = ["app","core","contracts","adapters/codex","runtime/process-pool","adapters/acp"]
 
 [workspace.dependencies]
 serde = {version="1", features=["derive"]}

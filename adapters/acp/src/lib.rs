@@ -1,7 +1,9 @@
 //! ACP v1 offline boundary. One trusted transport incarnation, one session.
 //! No process, credential, tool execution, persistent permission or retry API.
 #![forbid(unsafe_code)]
+pub mod kimi_code;
 mod models;
+pub mod opencode;
 mod permissions;
 mod rpc;
 

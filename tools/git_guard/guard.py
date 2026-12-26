@@ -143,7 +143,7 @@ def check_range(branch, base, head):
                 f"交付前请补齐 {handoff}")
     validate(branch, base, head, changes)
     from backend import check
-    check(head)
+    check(head, base=start)
     import source_size
     source_size.check(start, head)
     api.check(head, api.BRANCHES.get(fixed))
@@ -207,7 +207,7 @@ def main(action, *args):
         staged(branch, paths)
         from backend import check, relevant as backend_path
         if any(map(backend_path, paths)):
-            check("")
+            check("", base=revisions[1] if len(revisions) > 1 else "HEAD")
         if any(p.startswith((api.ROOT, api.SOURCE + "/")) for p in paths):
             api.check("", api.BRANCHES.get(fixed_branch(branch)))
     elif action == "commit-msg":

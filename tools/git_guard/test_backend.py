@@ -21,6 +21,17 @@ data={package="rusqlite",version="0.38"}
     return files
 
 
+def acp_product():
+    manifest = "adapters/acp/Cargo.toml"
+    files = product()
+    root = files["Cargo.toml"]
+    six = root.replace('"]', '","adapters/acp"]', 1) + (
+        'serde={version="1",features=["derive"]}\nserde_json="1"\n')
+    acp = ('[package]\nname="mock-acp"\nversion="0.1.0"\nedition="2021"\n'
+           'publish=false\nbuild=false\n[dependencies]\nserde.workspace=true\nserde_json.workspace=true\n')
+    return {**files, "Cargo.toml": six, manifest: acp}
+
+
 class Backend(unittest.TestCase):
     def test_local_desktop(self):
         inspect_files({})
@@ -49,15 +60,11 @@ alias={package="sqlx",version="1"}'''),
                 inspect_files(files)
 
     def test_acp_transition_is_an_exact_allowlist(self):
-        manifest = "adapters/acp/Cargo.toml"
         files = product()
         inspect_files(files)
-        root = files["Cargo.toml"]
-        six = root.replace('"]', '","adapters/acp"]', 1) + (
-            'serde={version="1",features=["derive"]}\nserde_json="1"\n')
-        acp = ('[package]\nname="mock-acp"\nversion="0.1.0"\nedition="2021"\n'
-               'publish=false\nbuild=false\n[dependencies]\nserde.workspace=true\nserde_json.workspace=true\n')
-        candidate = {**files, "Cargo.toml": six, manifest: acp}
+        candidate = acp_product()
+        manifest = "adapters/acp/Cargo.toml"
+        root, six, acp = files["Cargo.toml"], candidate["Cargo.toml"], candidate[manifest]
         inspect_files(candidate)
         for directory in EDGES:
             bad = dict(candidate)
@@ -140,3 +147,96 @@ alias={package="sqlx",version="1"}'''),
                 with patch("quality.__file__", str(Path(tmp) / "tools/git_guard/quality.py")), \
                      self.assertRaisesRegex(SystemExit, "缺少规范"):
                     check_policy_files(files)
+
+
+class AcpHistory(unittest.TestCase):
+    """Use a private index even when launched by a linked worktree's Git alias."""
+
+    def setUp(self):
+        import os
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        from guard import git
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("GIT_") and k not in {"CODEX_THREAD_ID", "WORK_KIMI_ID"}}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        clean = patch.dict(os.environ, env, clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+        git("init", "--template=", "-q", "-b", "main")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "test@example.invalid")
+        self.branch = "chore/999-acp-test"
+        self.path = "adapters/acp/Cargo.toml"
+
+    def stage(self, files, base=None):
+        from pathlib import Path
+        from guard import git
+        from lifecycle import record
+        Path(self.path).unlink(missing_ok=True)
+        for name, body in files.items():
+            path = Path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        if base:
+            task = dict(branch=self.branch, issue=999, base=base, depends=[], owner="fixture",
+                        status="ready", goal="test", acceptance="test", evidence="test", risks="none",
+                        next="review", scope=["Cargo.toml", "adapters/acp/"])
+            path = Path(record(self.branch))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(task))
+        git("add", "-A")
+
+    def snapshot(self):
+        from guard import git, value
+        git("commit", "-qm", "test(acp): fixture", "-m", "Refs #999")
+        return value("rev-parse", "HEAD")
+
+    def test_registration_is_one_way_without_breaking_historical_checks(self):
+        from guard import check_range, git, main
+        from backend import check
+        self.stage(product())
+        old = self.snapshot()
+        self.stage(acp_product())
+        six = self.snapshot()
+        check(six)
+        git("switch", "-qc", self.branch)
+        self.stage(product(), six)
+        for ref in (None, ""):
+            with self.subTest(ref=ref), self.assertRaisesRegex(SystemExit, "ACP"):
+                check(ref)
+        # Caller leaves the six valid packages on disk, stages the rollback.
+        git("restore", "--source=HEAD", "--worktree", "--", "Cargo.toml", self.path)
+        check()
+        with self.subTest(entry="hook"), self.assertRaisesRegex(SystemExit, "ACP"):
+            main("pre-commit")
+        deleted = self.snapshot()
+        with self.subTest(entry="commit"), self.assertRaisesRegex(SystemExit, "ACP"):
+            check(deleted)
+        with self.subTest(entry="range"), self.assertRaisesRegex(SystemExit, "ACP"):
+            check_range(self.branch, six, deleted)
+        check(old)
+
+    def test_registration_range_accepts_only_isolated_acp(self):
+        from guard import check_range
+        self.stage(product())
+        old = self.snapshot()
+        self.stage(acp_product(), old)
+        check_range(self.branch, old, self.snapshot())
+        for extra in ('[dev-dependencies]\nrecords={path="../../core"}',
+                      '[build-dependencies]\nexternal="1"'):
+            bad = acp_product()
+            bad[self.path] += extra
+            self.stage(bad, old)
+            with self.subTest(extra=extra), self.assertRaisesRegex(SystemExit, "ACP"):
+                check_range(self.branch, old, self.snapshot())
+        bad = acp_product()
+        bad["Cargo.toml"] = bad["Cargo.toml"].replace('"adapters/acp"]', '"adapters/acp","unexpected"]')
+        self.stage(bad, old)
+        with self.assertRaisesRegex(SystemExit, "工作区成员"):
+            check_range(self.branch, old, self.snapshot())
