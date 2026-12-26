@@ -13,7 +13,9 @@ use handoff::api::coordination::{CoordinationProposal, CoordinationStep, Propose
 use rusqlite::{Connection, Transaction};
 use std::collections::{HashMap, HashSet};
 
+mod input;
 mod intent;
+mod receipt;
 
 struct ValidatedStep {
     draft: StepDraft,
@@ -22,6 +24,7 @@ struct ValidatedStep {
 }
 
 pub(super) struct ValidatedProposal {
+    structured: bool,
     as_of_ms: i64,
     expires_ms: i64,
     steps: Vec<ValidatedStep>,
@@ -241,6 +244,7 @@ impl CoordinationDomain<'_> {
         }
 
         Ok(ValidatedProposal {
+            structured: false,
             as_of_ms,
             expires_ms,
             steps: validated_steps,
@@ -287,7 +291,12 @@ impl CoordinationDomain<'_> {
             return Err(stale("新建提议 expectedRevision 必须为 0。"));
         }
 
-        let prop_id = store::next_id(tx, "prop").map_err(db_err)?;
+        let prefix = if validated.structured {
+            receipt::PREFIX
+        } else {
+            "prop"
+        };
+        let prop_id = store::next_id(tx, prefix).map_err(db_err)?;
         let mut id_by_key = HashMap::new();
         let mut step_ids = Vec::with_capacity(validated.steps.len());
         for vs in &validated.steps {
@@ -392,7 +401,7 @@ impl CoordinationDomain<'_> {
         actor: &ActorContext,
         now: &str,
         req: &ProposeCoordination,
-        candidate: Option<(&intent::Candidate, &[&str])>,
+        candidate: Option<(&intent::Candidate, &input::DirectorInput, &[&str])>,
     ) -> CoordResult<ProposeCoordinationResult> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "write")?;
@@ -421,14 +430,17 @@ impl CoordinationDomain<'_> {
                 return Err(hidden());
             }
         }
-        // Keep existing request fingerprints byte-compatible. A structured
+        // Keep manual request fingerprints byte-compatible. A structured
         // candidate also pins the source and target versions on every replay.
         let params = match candidate {
-            Some((input, tools)) => {
+            Some((input, original, tools)) => {
+                original.verify(actor, &draft)?;
+                input.check_original(original)?;
                 // Verify identity before resolving any model-supplied reference.
                 self.check_proposal_origin(&tx, actor, &draft, now_ms)?;
+                let params = fingerprint(&(req, receipt::mapping(draft.clone()), input))?;
                 input.prepare(self, &tx, actor, &mut draft, tools)?;
-                fingerprint(&(req, &draft, input))?
+                params
             }
             None => fingerprint(&(req, &draft))?,
         };
@@ -449,19 +461,12 @@ impl CoordinationDomain<'_> {
             Dedup::Replay(mut r) => {
                 if draft.origin_kind == "director" || draft.director_revision.is_some() {
                     validate()?;
-                    let current = proposals::proposal(&tx, &r.proposal.id)
-                        .map_err(db_err)?
-                        .ok_or_else(hidden)?;
-                    if !self.proposal_readable(actor, &current.prop) {
-                        return Err(hidden());
-                    }
-                    if !matches!(
-                        current.prop.state.as_str(),
-                        PROP_OPEN | crate::coordination::PROP_SELECTED
-                    ) {
-                        return Err(stale("Director 提案已经失效或撤回，请重新核实。"));
-                    }
-                    r.proposal = current.prop;
+                    r.proposal = self.replayed_director_proposal(
+                        &tx,
+                        actor,
+                        &r.proposal.id,
+                        candidate.is_some(),
+                    )?;
                 }
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
@@ -469,8 +474,12 @@ impl CoordinationDomain<'_> {
             }
             Dedup::None => {}
         }
-        let validated = validate()?;
+        let mut validated = validate()?;
+        validated.structured = candidate.is_some();
         let result = self.insert_new_proposal_tx(&tx, req, &draft, &validated, now, now_ms)?;
+        if let Some((_, original, _)) = candidate {
+            receipt::index(&tx, actor, &result.proposal.id, &original.request_id, now)?;
+        }
         dedup_put(
             &tx,
             actor,

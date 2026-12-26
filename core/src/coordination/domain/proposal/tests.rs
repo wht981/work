@@ -1,5 +1,6 @@
 //! Isolated, execution-free Core. The host draft, live facts and candidate
 //! are independent inputs. The draft names the maximum scope of one request.
+mod binding;
 mod facts;
 use super::intent::{DirectorSuggestion, Intent};
 use crate::coordination::{
@@ -174,13 +175,24 @@ impl Fixture {
         tools: &[&str],
         candidate: &str,
     ) -> CoordResult<DirectorSuggestion> {
+        let original = self.original(TOOLS)?;
         CoordinationDomain::new(&self.facts).propose_director_intent(
             &self.core.db,
             &self.actor,
             now,
-            DRAFT,
+            &original,
             tools,
             candidate,
+        )
+    }
+    fn original(&self, tools: &[&str]) -> CoordResult<super::input::DirectorInput> {
+        CoordinationDomain::new(&self.facts).bind_director_input(
+            &self.actor,
+            DRAFT,
+            self.facts.draft.as_ref().unwrap(),
+            &[("a", "A"), ("b", "B")],
+            &[("review", "C"), ("other", "C")],
+            tools,
         )
     }
     fn draft(&mut self) -> &mut ProposalDraft {

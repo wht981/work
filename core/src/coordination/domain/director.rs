@@ -74,7 +74,7 @@ impl CoordinationDomain<'_> {
                 return true;
             }
         }
-        false
+        self.director_content_stale(tx, p)
     }
 
     pub fn set_director(

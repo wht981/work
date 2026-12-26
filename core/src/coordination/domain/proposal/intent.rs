@@ -3,7 +3,8 @@
 //! request's scope with current Bot/environment capabilities. Neither the
 //! draft nor that ceiling may be populated from the model response.
 
-use super::super::{check_id, fingerprint};
+use super::super::check_id;
+use super::input::DirectorInput;
 use crate::coordination::store::bots;
 use crate::coordination::{
     clarify, db_err, hidden, invalid, not_permitted, stale, withdrawn, ActorContext, CoordResult,
@@ -67,30 +68,26 @@ impl CoordinationDomain<'_> {
         db: &Connection,
         actor: &ActorContext,
         now: &str,
-        draft_ref: &str,
+        original: &DirectorInput,
         effective_tools: &[&str],
         candidate_json: &str,
     ) -> CoordResult<DirectorSuggestion> {
         self.require_actor(actor, "write")?;
-        check_id(draft_ref, "draftRef")?;
         let candidate: Candidate = serde_json::from_str(candidate_json)
             .map_err(|_| invalid("候选仅接受意图、版本化引用与复核步骤，不能携带授权或指令。"))?;
-        let request_id = fingerprint(&(
-            "DirectorIntent",
-            &actor.source_id,
-            &actor.account_id,
-            &actor.profile_id,
-            &actor.actor_kind,
-            &actor.user_id,
-            draft_ref,
-        ))?;
         let req = ProposeCoordination {
-            request_id,
-            draft_ref: draft_ref.into(),
+            request_id: original.request_id.clone(),
+            draft_ref: original.draft_ref.clone(),
             supersedes_id: None,
             expected_revision: 0,
         };
-        let saved = self.propose(db, actor, now, &req, Some((&candidate, effective_tools)))?;
+        let saved = self.propose(
+            db,
+            actor,
+            now,
+            &req,
+            Some((&candidate, original, effective_tools)),
+        )?;
         Ok(DirectorSuggestion {
             saved,
             intent: candidate.intent,
@@ -101,6 +98,16 @@ impl CoordinationDomain<'_> {
 }
 
 impl Candidate {
+    pub(super) fn check_original(&self, original: &DirectorInput) -> CoordResult<()> {
+        for source in &self.sources {
+            original.source(&source.id, &source.version)?;
+        }
+        for step in &self.steps {
+            original.target(&step.target.id, &step.target.version)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn prepare(
         &self,
         domain: &CoordinationDomain<'_>,
@@ -218,6 +225,7 @@ impl Candidate {
         if self.steps.len() != draft.steps.len() {
             return Err(hidden());
         }
+        let mut used = HashSet::new();
         for (review, allowed) in self.steps.iter().zip(&mut draft.steps) {
             if review.key != allowed.key || review.target.id != allowed.target_ref {
                 return Err(hidden());
@@ -225,6 +233,10 @@ impl Candidate {
             if review.inputs.is_empty() {
                 return Err(clarify("每一步复核都须提供依据。"));
             }
+            if review.inputs.iter().collect::<HashSet<_>>().len() != review.inputs.len() {
+                return Err(invalid("同一步骤的复核依据不能重复。"));
+            }
+            used.extend(review.inputs.iter().map(String::as_str));
             if review.inputs != allowed.input_refs
                 || review
                     .inputs
@@ -243,6 +255,9 @@ impl Candidate {
                 return Err(stale("目标未核实或版本已变化，请重新预览。"));
             }
             allowed.purpose = "独立复核（待本人确认）".into();
+        }
+        if &used != sources {
+            return Err(hidden());
         }
         Ok(())
     }

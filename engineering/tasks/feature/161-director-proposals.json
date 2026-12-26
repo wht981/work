@@ -15,11 +15,12 @@
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
   "authorization": "本人已确认 #150 的 C1 #161 在线领取、隔离离线验证和本地提交。仅协调域 Director 与提案，禁止真实执行、外发和合入。",
-  "evidence": "基线 600d0daead676b0f400b67efc5abeeef046d233b，代码 c75e6f042481e4cf48667c512988ccf60947787d，core 树 ad93122d370ebf3f4707ac59d155e4bcb7267708。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 基线 73/73，现 81/81。过滤 coordination::domain::proposal::tests:: 8/8，55 处断言。查阅与比较只读，双步复核逐条绑定来源，重放只存 1 份、1 次创建事件。歧义、附带授权、越界目标、缺能力、失效角色和撤权拒绝。模拟事件写失败后回滚，重试一次成功。内存库任务、依赖、许可、Run、步骤关联均 0。records --lib 470/470 两次，清理临时迁移备份并复验目录已移除。npm run lint、git work backend、backend evolution、quality 通过。git work test 首轮两项临时仓库同步失败，未改规则原命令重跑 144+2 全过。B4 在代码提交复跑 9 项通过。C3 006aef4 隔离复跑 9/9，D2 1e744ac 仅 T7/T10 两项替身通过，破坏两项观测均检出。",
-  "risks": "新入口仅 crate 内可用，尚未装配，Clippy 两条未使用提示。受信端须提供不可变且按输入修订唯一的 draftRef、角色、范围、核实目标及实时环境能力，read/review 是本轮离线样例名。现有 compose verify_origin 未核 Bot，D1 已登记延期。未联测 C1 到确认之间换版、C1/C3 组合、真实模型、客户端、账号、UI、跨进程竞争或外发。无正式独立审查、本人验收或发布。",
-  "next": "从 core/src/coordination/domain/proposal/tests.rs 的五类输入复跑。D1 获授权后装配 propose_director_intent，可信草稿与候选分离，B4 提供绑定配置、环境与动作的有效能力。确认前重新核对候选、来源和目标版本，交 C3 核对确认版本与许可，再由 D2 复验 T7/T10。既有手工入口仅接可信内容。",
+  "evidence": "基线 600d0daead676b0f400b67efc5abeeef046d233b 协调域 73 项。前次 eecc0dc5d8dfb0389d1681bc34fd577a2048a9d3 上新增六项反例，正式取代已拒绝，重复和未映射依据、换草稿、换已存步骤、选择前换版五项暴露缺口。返工后 core 树 0ce2b7b551122b2ac87e97a2e0f7a67eb33bb5b1。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 93/93，按 coordination::domain::proposal::tests:: 过滤 20/20 共 91 处静态断言，全 records --lib 482/482。合成重放仅 1 份，任务、依赖、许可、Run、步骤关联均 0。实际选择入口拒绝替换的草稿、提案、步骤或缺创建记录。选择前换版、撤权和换主体为 validate_director_selection 单独验证。注错回滚可重试。npm run lint、git work backend、backend evolution、quality、git diff --cached --check 通过。git work test 144+2 通过。独立复验 D2 3ba5d5b T7/T10 替身及两次破坏观测，C3 a290478d 独立归档 swarm::tests:: 14/14，已回填 relay。",
+  "risks": "仅离线私有入口，Clippy 6 处未使用提示。原始选择及按主体、角色、配置、请求和环境核实的实时工具必须由可信宿主独立提供。现行 compose verify_origin 忽略 Bot，原 select_coordination 不传实时主体给角色检查，单独调用还可能接受选择前已换版的材料。首次选择事务接线见 161-165-director-preselection 与 161-163-director-preselection，已同意待授权。未测跨域实接、真实账号、客户端、模型、UI、外发、竞争及 CI，未代替非作者审查或本人验收。",
+  "next": "复跑 proposal/tests/binding.rs 反例。D1 获权后先用原始输入 bind_director_input，再用可信草稿和 B4 实时能力调用 propose_director_intent。C3 首次选择写入前在同一事务调用 validate_director_selection，执行许可另验，缺证、换版或撤权不选中不占用。D2 复验组合 T7/T10，非作者按新 HEAD 复核。",
+  "rollback": "停用自动提案，保留人工路径、任务、历史和请求记录。失效或旧版缺原绑定时重新核实并使用新修订，禁止重放补发。",
   "boundary": [
-    "coordination=保留 Director 仍由 (userId, scopeRef) 和角色修订定位。提案入口共用席位校验、去重、事件和事务，私有 intent.rs 把候选限制在可信草稿和能力交集。director_replay_rechecks_revocation_and_role_expiry 在原路径撤权后仍返回成功，修复后拒绝。相邻选中不派发，未改派发域与任务图。"
+    "coordination=保留 原始输入、角色、提案与回执校验仍由协调域负责。input.rs 绑定可信选择，receipt.rs 比较创建记录、草稿和当前步骤。replaced_step_cannot_be_selected 原先可选，现失效。changed_input_before_selection 验证事务内只读检查。首次选择写入、执行许可与实际发送由相邻入口负责。"
   ],
-  "rollback": "停用自动提案入口，保留手动提案、已确认任务、提案历史和去重记录。未写入的失败可用原引用重试，换版或角色变化后重新核实并使用新的输入修订。"
+  "compatibility": "仅结构化离线新建议使用独立 ID 前缀和现有协调请求表内的创建索引，同事务写入。无新表、公共契约与手工请求参数变化。旧版无原始凭据不能通过新增的选择前检查。"
 }
