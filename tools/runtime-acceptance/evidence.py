@@ -40,7 +40,7 @@ CASES = {
            "wire.new": 0, "route.stale": 0, "codex.owner": "codex", "kimi.owner": "kimi",
            "opencode.owner": "opencode", "route.same_ids": 3, "manifest.before": 1, "route.own_answers": 3},
     "T6": {"workspace.stale_writes": 0, "workspace.creates": 1, "workspace.other": 0,
-           "reopen.object": "only.txt@B"},
+           "workspace.rebound_creates": 0, "reopen.rebound_matches": 0, "reopen.object": "only.txt@B"},
     "T7": {"proposal.read_actions": 0, "scheduler.unconfirmed": 0, "scheduler.peak": 2, "scheduler.duplicate": 0,
            "scheduler.E": 1, "scheduler.retained": 1, "scheduler.revoked": 1,
            "scheduler.D_ready": 0, "scheduler.B": "unknown", "scheduler.C": "done"},

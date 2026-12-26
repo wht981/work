@@ -11,26 +11,42 @@ class Checkout:
     branch: str = "topic"
     same_root: bool = True
     empty: bool = True
+    directory_id: str = "slot"
+    parent: str = "approved"
 
 
 def workspace():
     with TemporaryDirectory(prefix="d2-workspace-") as root:
-        target = Path(root) / "only.txt"
+        base = Path(root)
         original = Checkout("A")
         current = Checkout("B")
+        rebound = replace(current, parent="other")
+        target = base / current.parent / "only.txt"
+        decoy = base / rebound.parent / target.name
+        target.parent.mkdir()
+        decoy.parent.mkdir()
         approvals = {original}
         attempts = {}
 
         def submit(request, frozen, observed):
             if request in attempts:
-                return attempts[request]
+                return "unknown"
             if (observed != frozen or frozen not in approvals or not observed.same_root
                     or not observed.empty):
                 return None
-            attempts[request] = "unknown"
-            with target.open("x", encoding="utf-8") as handle:
+            attempts[request] = frozen
+            with (base / observed.parent / target.name).open("x", encoding="utf-8") as handle:
                 handle.write(observed.head)
-            return attempts[request]
+            return "unknown"
+
+        def inspect(request, observed):
+            # A read after interruption can only attest the originally approved location.
+            frozen = attempts[request]
+            if (not observed.same_root or observed.directory_id != frozen.directory_id
+                    or observed.parent != frozen.parent):
+                return None
+            obj = base / observed.parent / target.name
+            return obj.name + "@" + obj.read_text(encoding="utf-8")
 
         for drift in (None, current, replace(original, branch="other"),
                       replace(original, content="other"), replace(original, empty=False),
@@ -39,12 +55,21 @@ def workspace():
         submit("new", current, current)
         stale = len(attempts)
         approvals.add(current)
+        submit("moved", current, rebound)
+        rebound_creates = len(attempts) - stale
         submit("new", current, current)
         submit("new", current, current)
-        objects = list(Path(root).iterdir())
+        others = set(base.rglob("*")) - {target.parent, decoy.parent, target}
+
+        # Same slot number, filename and bytes. Only the parent differs.
+        with decoy.open("x", encoding="utf-8") as handle:
+            handle.write(current.head)
+        moved = inspect("new", replace(rebound, empty=False))
+        original_object = inspect("new", replace(current, empty=False))
         return {"workspace.stale_writes": stale, "workspace.creates": len(attempts),
-                "workspace.other": len(set(objects) - {target}),
-                "reopen.object": target.name + "@" + target.read_text(encoding="utf-8")}
+                "workspace.other": len(others), "workspace.rebound_creates": rebound_creates,
+                "reopen.rebound_matches": int(moved is not None),
+                "reopen.object": original_object}
 
 
 @dataclass(frozen=True)

@@ -83,6 +83,15 @@ class Driver(unittest.TestCase):
         self.assertEqual(result["writer"]["observed"], legacy)
         self.assertEqual(result["recovery"], "pass")
 
+    def test_rebound_directory_cannot_create_or_confirm_the_original(self):
+        rows = collect(["T6"], VERSION)
+        facts = rows[0]["observed"]
+        self.assertEqual(facts["reopen.object"], "only.txt@B")
+        for field in ("workspace.rebound_creates", "reopen.rebound_matches"):
+            self.assertEqual(facts[field], 0)
+            changed = dict(rows[0], observed={**facts, field: 1})
+            self.assertEqual(evaluate([changed], VERSION, ["T6"])["paths"]["T6"]["errors"], [field])
+
     def test_selection_is_not_confirmation_and_review_rechecks_each_step(self):
         rows = collect(["T7", "T10"], VERSION)
         self.assertEqual(rows[0]["observed"]["scheduler.unconfirmed"], 0)
