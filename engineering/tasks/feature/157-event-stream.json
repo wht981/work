@@ -1,0 +1,21 @@
+{
+  "branch": "feature/157-event-stream",
+  "issue": 157,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B3-01a2b329-131e-77b2-bcab-751226b6175b",
+  "goal": "在已归属的 Work 消息流上按序补缺、去重并按当前权限同步订阅读视图，保留原有快照与事务语义",
+  "acceptance": "离线回放 1、3、2、2 只显示 1、2、3 各一次，重订阅和游标失效可恢复，同键异值隔离，旧代次、错主体及撤权后迟到内容不可见，未授权外查为零",
+  "scope": [
+    "core/src/events/domain/ingest.rs",
+    "core/src/events/domain/ingest/",
+    "core/src/events/domain/subscription/changes.rs",
+    "core/src/events/domain/subscription/README.md",
+    "core/src/events/tests.rs",
+    "core/src/events/tests/stream.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 B3 #157 在线领取、独立离线开发、静默验证及本地提交。仅事件域和本单记录，无外部接入及推送。"
+}

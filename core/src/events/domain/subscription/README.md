@@ -12,4 +12,14 @@
 进度游标到期时返回 Reset，订阅仍为 live。撤权后相同请求应返回 Denied。
 再跑 `events::tests::atomicity::failed_next_progress`，确认第二次补读失败后旧批次仍能重放，已提交事件仍可去重。
 
+## 缺口与恢复
+
+重放先核对缓存的订阅、起止游标、进度和原事务，再按当前可见性过滤。缓存提及的日志缺失、顺序错误或下一位置无法核对时返回 `reset`，不交付半批。行仍存在但已无权读取时过滤该行，`more` 也要复核后续可见性。
+
+遇到 `reset` 停止使用旧增量，经 `rebuild_view` 重新核权、取完整快照并读完分页，以末页的变更游标和新请求号订阅。重建失败保持暂停。收到 `denied` 不补查，重授后重新取页。来源投递的缺号由[消息流](../ingest/README.md)处理，订阅不按日志序号猜测被过滤的行。
+
+运行 `sh app/cargo.sh test --locked --offline -p records --lib events::tests::stream::`。
+其中 `missing_cached_log_resets_instead_of_skipping_a_visible_message` 删除已成批的首条日志，
+`expired_cursor_rebuilds_filtered_snapshot_and_rejects_delayed_old_stream` 验证过期后重建、过滤与重订阅。
+
 [返回 Events](../../README.md)

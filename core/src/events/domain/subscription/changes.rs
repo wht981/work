@@ -1,8 +1,8 @@
 //! 重放缓存与首次读取共用可见性判断。游标、缓存和进度使用同一笔事务。
 mod log;
 use super::super::{
-    cursor::{Binding, Target, Usage},
-    db_err, invalid, store,
+    cursor::{Binding, CursorRow, Target, Usage},
+    db_err, invalid, reset, store,
     visibility::public_row,
     ChangeBatchResult, DResult, EventsDomain, Failure, Reader,
 };
@@ -17,6 +17,42 @@ struct StoredBatch {
     batch: ViewBatch,
     changes: Vec<ViewChanged>,
     rows: Vec<ViewRow>,
+}
+
+impl StoredBatch {
+    // 只凭游标仍有效不能证明这一批完整。缺少原事务或订阅进度时不能跳到下一批。
+    fn verify(
+        &self,
+        tx: &Connection,
+        archive: &str,
+        sub_id: &str,
+        from: &CursorRow,
+        next: &CursorRow,
+    ) -> DResult<i64> {
+        if self.batch.subscription_id != sub_id
+            || self.batch.from_cursor_id != from.id
+            || self.batch.next_cursor_id != next.id
+            || next.position <= from.position
+            || self.changes.is_empty()
+            || !self
+                .batch
+                .change_ids
+                .iter()
+                .eq(self.changes.iter().map(|c| &c.id))
+        {
+            return Err(reset("缓存批次与订阅进度不一致"));
+        }
+        tx.query_row(
+            "SELECT l.txn_seq FROM events_log l
+             JOIN events_subscription_progress p ON p.position=l.seq
+             WHERE l.archive=?1 AND p.subscription_id=?2 AND p.cursor_id=?3 AND l.seq=?4",
+            rusqlite::params![archive, sub_id, next.id, next.position],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?
+        .ok_or_else(|| reset("补读事务或下一游标进度缺失"))
+    }
 }
 
 #[derive(Default)]
@@ -119,28 +155,32 @@ impl EventsDomain<'_> {
     fn replay_batch(
         &self,
         tx: &Connection,
-        reader: &Reader,
-        query: &ViewQuery,
+        binding: &Binding<'_>,
+        sub_id: &str,
         batch_json: &str,
-        position: i64,
+        from: &CursorRow,
+        next: &CursorRow,
     ) -> DResult<ChangeBatchResult> {
-        let stored: StoredBatch = serde_json::from_str(batch_json)
-            .map_err(|e| Failure::Unavailable(format!("批次缓存损坏：{e}")))?;
+        let (reader, query) = (binding.reader, binding.query);
+        let stored: StoredBatch =
+            serde_json::from_str(batch_json).map_err(|_| reset("批次缓存损坏"))?;
+        let txn = stored.verify(tx, &reader.archive, sub_id, from, next)?;
         // 重放已形成批次前按当前 row_permitted/view_visible 逐项过滤：
         // 之后被隐藏的行不再从旧游标/缓存泄露正文或存在性。
         let mut changes: Vec<ViewChanged> = Vec::new();
         let mut rows: Vec<ViewRow> = Vec::new();
+        let mut previous = from.position;
         for change in &stored.changes {
-            let Some(seq) = change
+            let seq = change
                 .id
                 .strip_prefix("chg-")
                 .and_then(|text| text.parse::<i64>().ok())
-            else {
-                continue;
-            };
-            let Some(log) = load_log_row(tx, seq)? else {
-                continue;
-            };
+                .filter(|seq| *seq > previous && *seq <= next.position)
+                .ok_or_else(|| reset("批次的变更顺序不连续"))?;
+            let log = load_log_row(tx, seq)?
+                .filter(|log| log.txn_seq == txn && log.row_id == change.row_id)
+                .ok_or_else(|| reset("批次的原变更缺失或不匹配"))?;
+            previous = seq;
             if let Some((current_change, maybe_row)) = self.change_for_log(reader, query, &log) {
                 changes.push(current_change);
                 rows.extend(maybe_row);
@@ -148,11 +188,8 @@ impl EventsDomain<'_> {
         }
         let filtered = changes.len() != stored.changes.len();
         let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
-        let more = if filtered {
-            self.has_visible_change_after(tx, reader, query, position)?
-        } else {
-            stored.batch.more
-        };
+        let more = (filtered || stored.batch.more)
+            && self.has_visible_change_after(tx, reader, query, next.position)?;
         let batch = ViewBatch {
             subscription_id: stored.batch.subscription_id,
             from_cursor_id: stored.batch.from_cursor_id,
@@ -250,7 +287,7 @@ impl EventsDomain<'_> {
             .map_err(db_err)?;
         if let Some((next_id, batch_json)) = cached {
             let next = self.resolve(&tx, &binding, &next_id, Usage::CachedNext)?;
-            let result = self.replay_batch(&tx, reader, &query, &batch_json, next.position)?;
+            let result = self.replay_batch(&tx, &binding, &sub.id, &batch_json, &cursor, &next)?;
             tx.commit().map_err(db_err)?;
             return Ok(result);
         }
