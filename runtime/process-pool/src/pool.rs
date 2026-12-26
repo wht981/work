@@ -3,6 +3,10 @@
 //! 边界：池独占自己创建的进程句柄与实例生命周期，不解析业务协议、
 //! 不发送业务请求、不代审批、不恢复或重发任何任务。占用、在途任务与
 //! 待审批计数由可信核心经 `update_load` 传入，池不自行判断业务内容。
+mod acquire;
+mod leases;
+mod monitor;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -11,12 +15,12 @@ use handoff::{Exit, Lease};
 
 use crate::clock::Clock;
 use crate::handle::{ProcessFactory, ProcessHandle};
-use crate::key::{LeaseKey, Sharing};
+use crate::key::LeaseKey;
 use crate::policy::Policy;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PoolError {
-    /// 启动失败，全部等待者收到同一失败，占用槽位已清理。
+    /// 启动或复用前的存活核对失败。新启动失败释放占用，存活未明的旧实例保留。
     StartFailed(String),
     /// 存活实例数达到策略上限。
     Capacity { limit: usize },
@@ -42,7 +46,7 @@ pub enum Health {
     Ready,
     /// 已停止接收新任务，现有使用权可继续用到完成。
     Draining,
-    /// 代次已失效（崩溃、退出或租约未知）。
+    /// 代次已失效（崩溃、退出、探测失败或租约未知）。
     Invalid,
 }
 
@@ -104,6 +108,9 @@ struct Instance {
     handle: Box<dyn ProcessHandle>,
     state: Live,
     leases: HashSet<u64>,
+    // 最后一份租约释放时仍有负载，保留其上报资格至清零或再次申请。
+    draining_reporter: Option<u64>,
+    probe_failed: bool,
     in_flight: u32,
     pending_approvals: u32,
     idle_since: Option<u64>,
@@ -120,61 +127,12 @@ struct Inner {
     slots: HashMap<u64, Slot>,
     /// 仅 Shareable 键入索引，指向 Starting 或 Active 实例。
     index: HashMap<LeaseKey, u64>,
-    /// 租约 id 到实例 id。
-    leases: HashMap<u64, u64>,
     events: VecDeque<PoolEvent>,
     exits: VecDeque<Exit>,
     next_instance: u64,
     next_lease: u64,
     next_generation: u64,
     starts: u64,
-}
-
-impl Inner {
-    fn add_lease(&mut self, instance: u64) -> Lease {
-        self.next_lease += 1;
-        let id = self.next_lease;
-        let generation = match self.slots.get_mut(&instance) {
-            Some(Slot::Running(inst)) => {
-                inst.leases.insert(id);
-                // 重新申请立即撤销空闲计时。
-                inst.idle_since = None;
-                inst.generation
-            }
-            _ => unreachable!("add_lease 只对运行中实例调用"),
-        };
-        self.leases.insert(id, instance);
-        Lease {
-            instance,
-            generation,
-            id,
-        }
-    }
-
-    /// 按实例号与代次定位存活（含 Dead）实例，用于健康与负载查询。
-    fn locate(&self, lease: &Lease) -> Option<u64> {
-        match self.slots.get(&lease.instance) {
-            Some(Slot::Running(inst)) if inst.generation == lease.generation => {
-                Some(lease.instance)
-            }
-            _ => None,
-        }
-    }
-
-    fn unindex(&mut self, instance: u64) {
-        self.index.retain(|_, mapped| *mapped != instance);
-    }
-
-    fn live_instances(&self) -> usize {
-        self.slots
-            .values()
-            .filter(|slot| match slot {
-                Slot::Starting { .. } => true,
-                Slot::Running(inst) => inst.state != Live::Dead,
-                Slot::Failed { .. } => false,
-            })
-            .count()
-    }
 }
 
 /// 实例在零使用者、零在途、零待审批时的去向。
@@ -194,31 +152,6 @@ fn idle_decision(inst: &mut Instance, now_ms: u64) -> Option<RecycleCause> {
         }
         (true, Live::Dead) => None,
     }
-}
-
-/// 取出实例并生成回收事件，句柄交调用方在锁外终止回收。
-fn take_recycled(
-    inner: &mut Inner,
-    instance: u64,
-    cause: RecycleCause,
-) -> Option<Box<dyn ProcessHandle>> {
-    inner.unindex(instance);
-    match inner.slots.remove(&instance) {
-        Some(Slot::Running(inst)) => {
-            inner.events.push_back(PoolEvent::Recycled {
-                instance,
-                generation: inst.generation,
-                cause,
-            });
-            Some(inst.handle)
-        }
-        _ => None,
-    }
-}
-
-fn destroy(mut handle: Box<dyn ProcessHandle>) {
-    let _ = handle.kill();
-    let _ = handle.reap();
 }
 
 pub struct ProcessPool<F, C> {
@@ -247,426 +180,21 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
-
-    /// 申请一份实例使用权。相同 Shareable 键的并发申请合并为一次启动，
-    /// 启动失败解除全部等待者并清理占用；Exclusive 键每次另开实例。
-    pub fn acquire(&self, key: &LeaseKey) -> Result<Lease, PoolError> {
-        let mut inner = self.lock();
-        let starter = 'outer: loop {
-            if key.sharing == Sharing::Shareable {
-                if let Some(&id) = inner.index.get(key) {
-                    enum Wake {
-                        Wait,
-                        Join,
-                        Retry,
-                        Fail,
-                    }
-                    let mut registered = false;
-                    loop {
-                        let wake = match inner.slots.get(&id) {
-                            Some(Slot::Starting { .. }) => Wake::Wait,
-                            Some(Slot::Running(inst)) if inst.state == Live::Active => Wake::Join,
-                            Some(Slot::Running(_)) => Wake::Retry,
-                            Some(Slot::Failed { .. }) | None => Wake::Fail,
-                        };
-                        match wake {
-                            Wake::Wait => {
-                                if !registered {
-                                    if let Some(Slot::Starting { waiters, .. }) =
-                                        inner.slots.get_mut(&id)
-                                    {
-                                        *waiters += 1;
-                                    }
-                                    registered = true;
-                                }
-                                inner = self.changed.wait(inner).unwrap_or_else(|e| e.into_inner());
-                            }
-                            Wake::Join => return Ok(inner.add_lease(id)),
-                            Wake::Retry => continue 'outer,
-                            Wake::Fail => {
-                                let (reason, drained) = match inner.slots.get_mut(&id) {
-                                    Some(Slot::Failed {
-                                        reason,
-                                        waiters_left,
-                                    }) => {
-                                        *waiters_left = waiters_left.saturating_sub(1);
-                                        (reason.clone(), *waiters_left == 0)
-                                    }
-                                    _ => ("启动结果缺失".to_string(), false),
-                                };
-                                if drained {
-                                    inner.slots.remove(&id);
-                                }
-                                return Err(PoolError::StartFailed(reason));
-                            }
-                        }
-                    }
-                }
-            }
-            if inner.live_instances() >= self.policy.max_instances {
-                return Err(PoolError::Capacity {
-                    limit: self.policy.max_instances,
-                });
-            }
-            inner.next_instance += 1;
-            let id = inner.next_instance;
-            inner.slots.insert(id, Slot::Starting { waiters: 0 });
-            if key.sharing == Sharing::Shareable {
-                inner.index.insert(key.clone(), id);
-            }
-            break id;
-        };
-        drop(inner);
-
-        let spawned = self
-            .factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .spawn(key);
-
-        let mut inner = self.lock();
-        let failure = match spawned {
-            Ok(mut handle) => {
-                // 启动后立即退出的进程按启动失败处理。
-                match handle.poll_exit() {
-                    Ok(Some(status)) => {
-                        let _ = handle.reap();
-                        Some(format!("启动后进程已退出: {status}"))
-                    }
-                    _ => {
-                        inner.next_generation += 1;
-                        let generation = inner.next_generation;
-                        inner.starts += 1;
-                        inner.slots.insert(
-                            starter,
-                            Slot::Running(Instance {
-                                generation,
-                                handle,
-                                state: Live::Active,
-                                leases: HashSet::new(),
-                                in_flight: 0,
-                                pending_approvals: 0,
-                                idle_since: None,
-                            }),
-                        );
-                        inner.events.push_back(PoolEvent::Started {
-                            instance: starter,
-                            generation,
-                        });
-                        self.changed.notify_all();
-                        return Ok(inner.add_lease(starter));
-                    }
-                }
-            }
-            Err(mut error) => {
-                if let Some(partial) = error.partial.take() {
-                    destroy(partial);
-                }
-                Some(error.reason)
-            }
-        };
-        let reason = failure.unwrap_or_else(|| "启动失败".to_string());
-        let waiters = match inner.slots.get(&starter) {
-            Some(Slot::Starting { waiters, .. }) => *waiters,
-            _ => 0,
-        };
-        if waiters > 0 {
-            inner.slots.insert(
-                starter,
-                Slot::Failed {
-                    reason: reason.clone(),
-                    waiters_left: waiters,
-                },
-            );
-        } else {
-            inner.slots.remove(&starter);
-        }
-        inner.unindex(starter);
-        inner.events.push_back(PoolEvent::StartFailed {
-            key: key.clone(),
-            reason: reason.clone(),
-        });
-        self.changed.notify_all();
-        Err(PoolError::StartFailed(reason))
-    }
-
-    /// 释放一份使用权。释放 B 不影响 A；实例在零使用者、零在途、
-    /// 零待审批时进入空闲计时，退役实例立即回收。
-    pub fn release(&self, lease: &Lease) -> Result<(), PoolError> {
-        let mut kill = None;
-        {
-            let mut inner = self.lock();
-            let registered = inner.leases.get(&lease.id) == Some(&lease.instance);
-            if !registered {
-                return Err(PoolError::InvalidLease);
-            }
-            let Some(instance) = inner.locate(lease) else {
-                inner.leases.remove(&lease.id);
-                return Err(PoolError::InvalidLease);
-            };
-            inner.leases.remove(&lease.id);
-            let now = self.clock.now_ms();
-            let decision = match inner.slots.get_mut(&instance) {
-                Some(Slot::Running(inst)) => {
-                    inst.leases.remove(&lease.id);
-                    idle_decision(inst, now)
-                }
-                _ => None,
-            };
-            match decision {
-                Some(cause) => kill = take_recycled(&mut inner, instance, cause),
-                None => Self::sweep_dead(&mut inner, instance),
-            }
-        }
-        if let Some(handle) = kill {
-            destroy(handle);
-        }
-        Ok(())
-    }
-
-    /// 实例停止接收新任务；现有使用权继续用到完成，新申请另开实例。
-    pub fn retire(&self, lease: &Lease) -> Result<(), PoolError> {
-        let mut kill = None;
-        {
-            let mut inner = self.lock();
-            let Some(instance) = inner.locate(lease) else {
-                return Err(PoolError::InvalidLease);
-            };
-            inner.unindex(instance);
-            let now = self.clock.now_ms();
-            let decision = match inner.slots.get_mut(&instance) {
-                Some(Slot::Running(inst)) => {
-                    if inst.state == Live::Active {
-                        inst.state = Live::Draining;
-                    }
-                    idle_decision(inst, now)
-                }
-                _ => None,
-            };
-            if let Some(cause) = decision {
-                kill = take_recycled(&mut inner, instance, cause);
-            }
-        }
-        if let Some(handle) = kill {
-            destroy(handle);
-        }
-        Ok(())
-    }
-
-    /// 调用方上报实例的在途任务与待审批计数（实例级总数，覆盖语义）。
-    /// 两者都归零且无使用者时才允许空闲计时或回收。可凭同代次的
-    /// 任意租约（含已释放的）上报，支持释放最后租约后清零。
-    pub fn update_load(
-        &self,
-        lease: &Lease,
-        in_flight: u32,
-        pending_approvals: u32,
-    ) -> Result<(), PoolError> {
-        let mut kill = None;
-        {
-            let mut inner = self.lock();
-            let Some(instance) = inner.locate(lease) else {
-                return Err(PoolError::InvalidLease);
-            };
-            let now = self.clock.now_ms();
-            let decision = match inner.slots.get_mut(&instance) {
-                Some(Slot::Running(inst)) => {
-                    inst.in_flight = in_flight;
-                    inst.pending_approvals = pending_approvals;
-                    idle_decision(inst, now)
-                }
-                _ => None,
-            };
-            match decision {
-                Some(cause) => kill = take_recycled(&mut inner, instance, cause),
-                None => Self::sweep_dead(&mut inner, instance),
-            }
-        }
-        if let Some(handle) = kill {
-            destroy(handle);
-        }
-        Ok(())
-    }
-
-    /// 周期维护：探测实例退出并逐条通知受影响租约，执行到期的
-    /// 空闲回收。不会启动任何进程，也不重发任何任务。
-    pub fn maintain(&self) {
-        let now = self.clock.now_ms();
-        let timeout = self.policy.idle_timeout_ms;
-        let mut kills = Vec::new();
-        {
-            let mut inner = self.lock();
-            let candidates: Vec<u64> = inner
-                .slots
-                .iter()
-                .filter_map(|(&id, slot)| match slot {
-                    Slot::Running(inst) if inst.state != Live::Dead => Some(id),
-                    _ => None,
-                })
-                .collect();
-            let mut faulted = Vec::new();
-            for id in candidates {
-                let status = match inner.slots.get_mut(&id) {
-                    Some(Slot::Running(inst)) => match inst.handle.poll_exit() {
-                        Ok(Some(status)) => Some(status),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                if let Some(status) = status {
-                    faulted.push((id, status));
-                }
-            }
-            for (id, status) in faulted {
-                let (generation, leases) = match inner.slots.get_mut(&id) {
-                    Some(Slot::Running(inst)) => {
-                        inst.state = Live::Dead;
-                        let _ = inst.handle.reap();
-                        (inst.generation, inst.leases.clone())
-                    }
-                    _ => continue,
-                };
-                inner.unindex(id);
-                for &lease_id in &leases {
-                    let lease = Lease {
-                        instance: id,
-                        generation,
-                        id: lease_id,
-                    };
-                    inner.events.push_back(PoolEvent::LeaseFaulted {
-                        lease,
-                        reason: FaultReason::Exited(status.clone()),
-                    });
-                }
-                if !leases.is_empty() {
-                    inner.exits.push_back(Exit {
-                        instance: id,
-                        generation,
-                        affected: leases
-                            .iter()
-                            .map(|&lease_id| Lease {
-                                instance: id,
-                                generation,
-                                id: lease_id,
-                            })
-                            .collect(),
-                    });
-                }
-                Self::sweep_dead(&mut inner, id);
-            }
-            let expired: Vec<u64> = inner
-                .slots
-                .iter()
-                .filter_map(|(&id, slot)| match slot {
-                    Slot::Running(inst)
-                        if inst.state == Live::Active
-                            && inst.leases.is_empty()
-                            && inst.in_flight == 0
-                            && inst.pending_approvals == 0 =>
-                    {
-                        match inst.idle_since {
-                            Some(since) if now.saturating_sub(since) >= timeout => Some(id),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                })
-                .collect();
-            for id in expired {
-                if let Some(handle) = take_recycled(&mut inner, id, RecycleCause::Idle) {
-                    kills.push(handle);
-                }
-            }
-        }
-        for handle in kills {
-            destroy(handle);
-        }
-    }
-
-    fn sweep_dead(inner: &mut Inner, instance: u64) {
-        let drained = matches!(
-            inner.slots.get(&instance),
-            Some(Slot::Running(inst)) if inst.state == Live::Dead && inst.leases.is_empty()
-        );
-        if drained {
-            inner.slots.remove(&instance);
-        }
-    }
-
-    /// 租约对应实例代次的健康状态。
-    pub fn health(&self, lease: &Lease) -> Health {
-        let inner = self.lock();
-        match inner.locate(lease) {
-            Some(instance) => match inner.slots.get(&instance) {
-                Some(Slot::Running(inst)) => match inst.state {
-                    Live::Active => Health::Ready,
-                    Live::Draining => Health::Draining,
-                    Live::Dead => Health::Invalid,
-                },
-                _ => Health::Invalid,
-            },
-            None => Health::Invalid,
-        }
-    }
-
-    /// 租约对应实例的操作系统进程号，仅用于观测与残留核对。
-    pub fn instance_pid(&self, lease: &Lease) -> Option<u32> {
-        let inner = self.lock();
-        let instance = inner.locate(lease)?;
-        match inner.slots.get(&instance) {
-            Some(Slot::Running(inst)) => Some(inst.handle.id()),
-            _ => None,
-        }
-    }
-
-    pub fn take_event(&self) -> Option<PoolEvent> {
-        self.lock().events.pop_front()
-    }
-
-    /// contracts 兼容出口：按代次聚合的故障通知。
-    pub fn take_exit(&self) -> Option<Exit> {
-        self.lock().exits.pop_front()
-    }
-
-    pub fn stats(&self) -> PoolStats {
-        let inner = self.lock();
-        PoolStats {
-            starts: inner.starts,
-            instances: inner.live_instances(),
-            waiting: inner
-                .slots
-                .values()
-                .map(|slot| match slot {
-                    Slot::Starting { waiters, .. } => *waiters,
-                    _ => 0,
-                })
-                .sum(),
-        }
-    }
-}
-
-impl<F, C> Drop for ProcessPool<F, C> {
-    fn drop(&mut self) {
-        let slots = match self.inner.lock() {
-            Ok(mut inner) => std::mem::take(&mut inner.slots),
-            Err(_) => return,
-        };
-        for (_, slot) in slots {
-            if let Slot::Running(inst) = slot {
-                destroy(inst.handle);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Clock, Health, Lease, LeaseKey, Policy, PoolError, PoolEvent, ProcessFactory,
+        ProcessHandle, ProcessPool, RecycleCause,
+    };
     use crate::clock::ManualClock;
     use crate::handle::LaunchError;
+    use std::collections::{HashSet, VecDeque};
     use std::io;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::sync::{Arc, Barrier};
+    use std::sync::{Condvar, Mutex};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -1122,7 +650,7 @@ mod tests {
         assert_eq!(pool.stats().starts, 1);
         factory.exit_proc(0, "exit code: 101");
         pool.maintain();
-        // 代次立即失效，逐条通知受影响租约（已完成并释放的 lease 也在册通知）。
+        // 代次立即失效，逐条通知受影响租约（排除已完成并释放的租约）。
         assert_eq!(pool.health(&a), Health::Invalid);
         assert_eq!(pool.health(&b), Health::Invalid);
         let events = drain_events(&pool);

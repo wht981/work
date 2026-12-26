@@ -24,6 +24,9 @@ mod send;
 mod store;
 
 #[cfg(test)]
+mod locality_tests;
+
+#[cfg(test)]
 mod scenario_tests;
 #[cfg(test)]
 mod tests;
