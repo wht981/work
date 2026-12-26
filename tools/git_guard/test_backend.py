@@ -48,6 +48,43 @@ alias={package="sqlx",version="1"}'''),
             with self.subTest(entry=entry), self.assertRaisesRegex(SystemExit, "数据库|跨层|宿主依赖|模拟包"):
                 inspect_files(files)
 
+    def test_acp_transition_is_an_exact_allowlist(self):
+        manifest = "adapters/acp/Cargo.toml"
+        files = product()
+        inspect_files(files)
+        root = files["Cargo.toml"]
+        six = root.replace('"]', '","adapters/acp"]', 1) + (
+            'serde={version="1",features=["derive"]}\nserde_json="1"\n')
+        acp = ('[package]\nname="mock-acp"\nversion="0.1.0"\nedition="2021"\n'
+               'publish=false\nbuild=false\n[dependencies]\nserde.workspace=true\nserde_json.workspace=true\n')
+        candidate = {**files, "Cargo.toml": six, manifest: acp}
+        inspect_files(candidate)
+        for directory in EDGES:
+            bad = dict(candidate)
+            del bad[directory + "/Cargo.toml"]
+            with self.subTest(missing=directory), self.assertRaises(SystemExit):
+                inspect_files(bad)
+        for change in (
+            {"Cargo.toml": root}, {"Cargo.toml": six.replace('"core",', '')},
+            {"Cargo.toml": six.replace('"core",', '"core","core",')},
+            {"Cargo.toml": six.replace('"core",', '"core","adapters/extra",'),
+             "adapters/extra/Cargo.toml": acp.replace("mock-acp", "extra")},
+            {"Cargo.toml": six.replace("[workspace]", '[workspace]\nexclude=["core"]')},
+            {"Cargo.toml": six + '[patch.crates-io]\nserde_json={path="core"}'},
+            {"Cargo.toml": six.replace('serde_json="1"', 'serde_json={package="mock-pool",path="runtime/process-pool"}')},
+            {manifest: acp.replace("mock-acp", "vendor")}, {manifest: acp.replace("build=false", "build=true")},
+            {manifest: acp + 'extra="1"'}, {manifest: acp + '[target.unix.build-dependencies]\ndata.workspace=true'},
+            {manifest: acp + '[dev-dependencies]\np={package="records",path="../../core"}'},
+            {"app/Cargo.toml": files["app/Cargo.toml"] + '[dev-dependencies]\np={package="mock-acp",path="../adapters/acp"}'},
+            {"core/Cargo.toml": files["core/Cargo.toml"] + 'p={package="mock-acp",path="../adapters/acp"}'},
+            {"adapters/acp/src/lib.rs": "std::process::Command::new(name)"},
+            {"adapters/acp/src/lib.rs": "rusqlite::Connection"},
+        ):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                inspect_files({**candidate, **change})
+        with self.assertRaises(SystemExit):
+            inspect_files({**files, "Cargo.toml": six})
+
     def test_entry_points(self):
         for path, code in [
             ("ui/main.ts", "invoke('dispatch')"),

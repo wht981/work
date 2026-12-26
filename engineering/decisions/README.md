@@ -28,3 +28,4 @@
 - [0008 核心给出交付状态并独占执行判断](0008-core-review.md)
 - [0009 公共 API v0.1 契约命名空间、错误模型与协商](0009-public-api-v01-contract.md)
 - [0010 #74 八域接入核心、统一账本与 v0.1 元数据增量](0010-api-core-integration-v01.md)
+- [0011 ACP 公共层先验证协议归属，再登记离线包](0011-acp-boundary.md)
