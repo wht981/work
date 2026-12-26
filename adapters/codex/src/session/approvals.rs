@@ -88,6 +88,25 @@ impl Routing {
         Notice::ApprovalResolved(route)
     }
 
+    pub fn observed_resolution(&mut self, key: &str) -> Option<Route> {
+        // A resolution can outrun replay of the corresponding request.
+        self.server_ids.insert(key.to_owned());
+        self.gate.pending_route(key).cloned()
+    }
+
+    pub fn retire_turn(&mut self, thread: &str, turn: &str) {
+        let routes: Vec<_> = self
+            .server_ids
+            .iter()
+            .filter_map(|id| self.gate.pending_route(id))
+            .filter(|route| route.thread == thread && route.turn == turn)
+            .cloned()
+            .collect();
+        for route in routes {
+            self.resolve(route);
+        }
+    }
+
     pub fn answer(&mut self, permit: &Permit, route: &Route) -> Result<String, SessionError> {
         let Scope::Answer { approval } = &permit.scope else {
             return Err(SessionError::WrongScope);
@@ -120,6 +139,26 @@ impl Routing {
     pub fn fence(&mut self) {
         self.gate.fence_writes();
         self.server_ids.clear();
+    }
+
+    pub fn replace_instance(
+        &mut self,
+        lease: &Lease,
+        epoch: u64,
+        config: &handoff::Config,
+    ) -> Result<(), SessionError> {
+        if self.account != config.account
+            || self.profile != config.profile
+            || (self.lease.instance == lease.instance && lease.generation <= self.lease.generation)
+            || epoch == 0
+            || !self.approvals.connect(lease, epoch)
+        {
+            return Err(SessionError::Gate(GateError::TargetMismatch));
+        }
+        self.gate.fence_instance();
+        self.connection = epoch;
+        self.lease = lease.clone();
+        Ok(())
     }
 
     pub fn exit(&mut self) {
