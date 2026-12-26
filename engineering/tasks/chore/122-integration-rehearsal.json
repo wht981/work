@@ -16,8 +16,9 @@
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
   ],
   "authorization": "用户授权启动 #122 和 #123 作为全项目开发规范，限本单开发工具、文档、测试及本地交付，保持保护与合入权限不变",
-  "evidence": "基线 9b99ac820e1631bc08d54ee9e9b5fd37e96cc256，首版 bedff78807541cbcb72d806b28cf01119416f41a。全程先在独立克隆复现和修改。外层 Git 路径投毒旧版 init 退出 128，环境白名单后通过并还原。新克隆从基线安装，保留该版旧 linked worktree 的已暂存、未暂存和未跟踪样本，经仅本地模拟上游同步本单与 #123 工具后从旧树执行真实 git work test，最终 136+2 通过。前后配置、两份索引、全部引用、工作树文件和临时目录快照均为 c92b9736fe730ad6a758b05dccdfac4df1d0aab9cfe1322f8a266098782fd688，临时目录空，doctor 通过。首轮另有 Node 临时编译缓存，清理后快照一致，终轮禁用该缓存。#123 a3a0dbe503accf1d5a6a6a562af45a9058b82a37 工具及测试逐文件一致。两支合成 npm 离线实跑 8 步通过，预览副本重建成功。校验值有效的 27 个反例（顺序、分支、SHA、缺项、错误退出码含 JSON false 等）均拒绝预览，仪表盘均 incomplete。原九项冻结重放树 54156a19c395795bea69d78555cb964e4f3fde4a，静态通过，15 项结果不变。独立克隆 npm run lint、quality 与任务树 git work quality 通过。#124 在线审查格式单独复验已签回。",
-  "risks": "无凭据沙箱未确认，真实九项只重放 Git 与静态步骤，未执行不可信代码、打开窗口或代验收。未测试掉电。保留主线 lint 既有提示。#106 两条阻塞及 #123 退出码提醒待提出方按最终 SHA 复验，工单保持 changes-requested。",
-  "next": "按 engineering/REHEARSAL.md 从一次性克隆复跑 test_rehearsal.py 和旧树 git work test。#106 核对 worktree-test-env 与 merge-binding，#123 核对 exit-code-type。复验后主会话统一处理推送及草稿，本会话只交本地。请规划方在 #117 后落表 P2-AE 多分支集成预演 #122、P2-AF 全局开发仪表盘 #123。",
-  "rollback": "停用受影响入口并保留脱敏证据。若需回退，另获授权后前向修复，禁止恢复会向外层 Git 写入的旧测试。无产品迁移或规则变更。"
+  "evidence": "从 952741f5acb119521305054db9d51d335d4f685e 接续，在一次性独立克隆复现 AB/BA 同树异提交混用误报。新增每步 result、逐条证据比对和 Git 实际重放。旧版缺 result 降为 incomplete，伪造一致的中间或最终提交仍被检查、缓存复用、重建和预览拦截。候选 unittest 123 项及主线 a7ba571 的 git work test 109+2 通过。外层仓库注入 Git 路径后专项 14 项通过，含离线合成 npm 单绿组合红、冲突、恢复与导出。外层含配置、索引、引用和暂存、未暂存、未跟踪文件的摘要均为 51502abdd622a94ee8d0c19adde1469112f720c0f5cd2befeb7981cbdda06f5b，临时目录空。与 #123 793d45016ccdddd4218560637be70f9c3d13ad88 的读取器离线联测，模拟命令成功的对照通过，重算校验和的 17 项异常均未获预览，读取端均 incomplete。按历史九项选择重放，九步合并和架构通过，组合 b893de161e43aefdbcfebd7dbabdfa7489b98c54，树 54156a19c395795bea69d78555cb964e4f3fde4a。离线 npm run lint、候选 quality 及 git work quality 通过。",
+  "risks": "仪表盘只核对数据结构、证据和版本，提交真实性仍须可信来源和原仓库 check 实际重放。九项是历史样本，无凭据隔离未确认，未执行真实候选五步脚本，整体 incomplete。未开应用或代验收，未测掉电。保留既有 lint 与规模提示。工单保持 changes-requested，等待独立复验。",
+  "next": "按 engineering/REHEARSAL.md 从一次性克隆复跑 test_rehearsal.py。请 #106 复验 merge-binding 和 worktree-test-env，#123 复验 exit-code-type。草稿由主会话统一处理，同步后重新核对最终 HEAD 与 relay，合入另核。请规划方核对 P2-AE 多分支集成预演 #122、P2-AF 全局开发仪表盘 #123 两行落表。",
+  "rollback": "停止预览，保留原报告，换新状态目录静态重跑。若需回退，另获授权后前向修复，不恢复误报或污染外层 Git 的旧实现。无产品迁移和规则变更。",
+  "compatibility": "与 #123 沿用 schemaVersion 1。合并通过证据要求 result 和有序字段，旧通过报告缺 result 须重跑。示例是历史提交的静态结果。"
 }

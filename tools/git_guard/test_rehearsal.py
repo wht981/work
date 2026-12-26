@@ -1,4 +1,5 @@
 """Offline, disposable repositories only."""
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -218,10 +219,100 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(report["status"], "stale")
         self.assertNotIn("preview", report)
 
-    def test_merge_evidence_bound_to_each_candidate_and_position(self):
+    def passed_pair(self):
         tree = self.run_plan(self.a, self.b)["treeSha"]
         with patch.object(engine.validation, "run_command", return_value=0):
             good = self.run_plan(self.a, self.b, trusted=tree)
+        self.assertEqual(good["status"], "passed")
+        return good
+
+    def test_equal_trees_do_not_authorize_another_order(self):
+        good = self.passed_pair()
+        reverse = engine.run(self.root / "reverse", [self.b, self.a])
+        self.assertEqual(good["treeSha"], reverse["treeSha"])
+        self.assertNotEqual(good["combinationSha"], reverse["combinationSha"])
+        first, second, arch = good["checks"][:3]
+        self.assertEqual(first["left"], self.base)
+        self.assertEqual(first["result"], second["left"])
+        self.assertEqual(second["result"], good["combinationSha"])
+        self.assertEqual(arch["commit"], second["result"])
+        self.assertEqual(engine.rebuild(self.state)["combinationSha"], good["combinationSha"])
+
+        mixed = deepcopy(good)
+        for key in ("selectors", "candidates", "individual", "dependencies"):
+            mixed[key] = reverse[key]
+        for key in ("checks", "evidence"):
+            mixed[key][:2] = reverse[key][:2]
+        self.assertFalse(engine.store.valid_pass(mixed))
+        self.assertEqual(engine.store.save(self.state, mixed)["status"], "incomplete")
+        with self.assertRaises(ValueError):
+            engine.rebuild(self.state, self.root / "mixed")
+
+        # Even internally consistent but false intermediate or final commits
+        # must fail a fresh Git replay, including when reusing cached tests.
+        for index in (0, 1):
+            with self.subTest(index=index):
+                bad = deepcopy(good)
+                wrong = reverse["checks"][index]["result"]
+                bad["checks"][index]["result"] = wrong
+                if index == 0:
+                    bad["checks"][1]["left"] = wrong
+                else:
+                    bad["combinationSha"] = bad["checks"][2]["commit"] = wrong
+                bad["evidence"] = [engine.validation.evidence_for(c) for c in bad["checks"]]
+                self.assertTrue(engine.store.valid_pass(bad))
+                for operation in (lambda: engine.check(self.state),
+                                  lambda: self.run_plan(self.a, self.b)):
+                    engine.store.save(self.state, bad)
+                    result = operation()
+                    self.assertEqual(result["status"], "incomplete")
+                    self.assertNotIn("preview", result)
+                for target in (None, self.root / "wrong"):
+                    engine.store.save(self.state, bad)
+                    with self.assertRaisesRegex(ValueError, "合并链"):
+                        engine.rebuild(self.state, target)
+                self.assertFalse((self.root / "wrong").exists())
+
+    def test_canonical_evidence_and_legacy_results(self):
+        good = self.passed_pair()
+        s = good["checks"][0]
+        self.assertEqual(good["evidence"][0],
+                         f'merge-1 passed branch={self.a} left={self.base} right={s["right"]} result={s["result"]}')
+        self.assertEqual(good["evidence"][2], f'architecture passed commit={good["combinationSha"]} exitCode=0')
+        self.assertEqual(good["evidence"][-1], f'regression passed exitCode=0 tree={good["treeSha"]}')
+        self.assertTrue(engine.store.valid_pass(json.loads(json.dumps(good, sort_keys=True))))
+        for idx, step in enumerate(good["checks"]):
+            fields = ("branch", "left", "right", "result") if idx < 2 else (
+                ("commit", "exitCode") if idx == 2 else ("exitCode", "tree"))
+            for key in fields:
+                bad = deepcopy(good)
+                bad["evidence"][idx] = bad["evidence"][idx].replace(
+                    f"{key}={step[key]}", f"{key}=wrong")
+                self.assertFalse(engine.store.valid_pass(bad), (idx, key))
+        for evidence in (good["evidence"][::-1], ["-"] * len(good["checks"])):
+            self.assertFalse(engine.store.valid_pass(dict(good, evidence=evidence)))
+        for index, key in ((1, "left"), (0, "result"), (1, "result")):
+            bad = deepcopy(good)
+            bad["checks"][index][key] = self.base
+            bad["evidence"][index] = engine.validation.evidence_for(bad["checks"][index])
+            self.assertFalse(engine.store.valid_pass(bad))
+
+        legacy = deepcopy(good)
+        for i in (0, 1):
+            legacy["checks"][i].pop("result")
+            legacy["evidence"][i] = legacy["evidence"][i].split(" result=")[0]
+        checksum = hashlib.sha256(engine.store.serial(legacy)).hexdigest()
+        (self.state / "report.json").write_bytes(engine.store.serial(dict(legacy, checksum=checksum)))
+        result = engine.check(self.state)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertNotIn("preview", result)
+        self.assertNotIn("result", result["checks"][0])
+        with self.assertRaises(ValueError):
+            engine.rebuild(self.state, self.root / "legacy")
+        self.assertIn("result", self.run_plan(self.a, self.b)["checks"][0])
+
+    def test_merge_evidence_bound_to_each_candidate_and_position(self):
+        good = self.passed_pair()
         self.assertEqual(engine.check(self.state)["status"], "passed")
         self.assertTrue(engine.store.valid_pass(good))
         pair = self.root / "denied"
@@ -240,7 +331,7 @@ class Rehearsal(unittest.TestCase):
             "boolean exit code": lambda r: r["checks"][-1].update(exitCode=False),
             "missing exit code": lambda r: r["checks"][2].pop("exitCode"),
             "wrong architecture": lambda r: r["checks"][2].update(commit=self.base),
-            "wrong base": lambda r: r["checks"][0].update(left=tree),
+            "wrong base": lambda r: r["checks"][0].update(left=r["treeSha"]),
             "wrong build": lambda r: r["checks"][-1].update(tree=self.base),
             "failure": lambda r: r["checks"][1].update(status="failed"),
             "missing evidence": lambda r: r["evidence"].pop(),
@@ -273,6 +364,8 @@ class Rehearsal(unittest.TestCase):
         self.assertTrue(item["evidence"] and all(isinstance(x, str) for x in item["evidence"]))
         self.assertEqual(item["status"], "incomplete")
         self.assertEqual(item["candidates"][0]["source"], "pr")
+        self.assertEqual(item["checks"][0]["result"], item["combinationSha"])
+        self.assertEqual(item["evidence"], [engine.validation.evidence_for(c) for c in item["checks"]])
         self.assertTrue(all({"status", "name"} <= set(x) for x in item["checks"]))
 
 

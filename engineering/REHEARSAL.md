@@ -43,7 +43,7 @@ python3 -IB "$tool" run "$root/local" --local refactor/112-chat-locality refacto
 
 只导出普通文件到临时目录。逐项执行离线 npm ci（忽略安装脚本）、test:contract、build、test:records、npm test。测试使用独立 HOME、临时根、CI、WORK_QUIET 和无头设置。每步上限 20 分钟，首个失败即停。失败定位用步骤、退出码、对应树和有序前缀。在同一可信隔离环境分别选单项复跑，再逐个增加前缀。测试中的合成反例让两个分支各自全绿，合并无文本冲突，组合在 cross-module 失败。原始命令输出、PR 正文、账户信息和文件内容不写报告。
 
-**只在 passed 后**，用下列命令重新核对当前版本、重建 Git 树并再次静态检查，再导出新目录 main 和 combined。不会启动应用或覆盖已有目录。离线准备两份依赖，分别在独立临时档案中比较。
+**只在 passed 后**，用下列命令重新核对当前版本、重建每步 Git 提交和最终文件树并再次静态检查，再导出新目录 main 和 combined。不会启动应用或覆盖已有目录。离线准备两份依赖，分别在独立临时档案中比较。
 
 ```sh
 python3 -IB "$tool" preview "$root/local" "$root/pair"
@@ -53,7 +53,7 @@ python3 -IB "$tool" preview "$root/local" "$root/pair"
 
 ## 报告、恢复与交接
 
-权威本地结果为状态目录的 `report.json`。用 `--output 新文件路径` 另存仓外 UTF-8 快照供 #123 只读消费。快照不会自行更新。v1 [兼容样例](../tools/git_guard/rehearsal/example-v1.json) 只演示格式。
+权威本地结果为状态目录的 `report.json`。用 `--output 新文件路径` 另存仓外 UTF-8 快照供 #123 只读消费。快照不会自行更新。v1 [兼容样例](../tools/git_guard/rehearsal/example-v1.json) 是历史版本的静态结果，未执行候选脚本，状态为 incomplete。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -63,8 +63,20 @@ python3 -IB "$tool" preview "$root/local" "$root/pair"
 | selectors、dependencies、treeSha、combinationSha | 重跑选择、依赖边、组合内容及临时提交。生成失败时可能没有树或提交 |
 | eligibility | 独立列出每份可见同库 PR 的草稿、同步、CI、审查记录、relay、讨论和授权，建议始终保留人工核对 |
 
+即使两个合并顺序生成相同的文件树，也不能互换提交。成功的 merge-N 用 `result` 记录该次实际合并后的完整提交 SHA。首步 `left` 等于 `baseSha`，后续每步 `left` 等于上一步 `result`，末步 `result` 同时等于 `combinationSha` 和 architecture 的 `commit`。后续命令都绑定 `treeSha`，退出码必须为整数 0。
+
+成功时 `evidence` 与 `checks` 按位置一一对应。每条字符串以步骤名和 passed 开头，字段按下列顺序以单个空格分隔，不含 paths。占位、调序或替换身份均无效。
+
+```text
+merge-N passed branch=<branch> left=<left> right=<right> result=<result>
+architecture passed commit=<combinationSha> exitCode=0
+<命令步骤名> passed exitCode=0 tree=<treeSha>
+```
+
+#122 和 #123 仍读 schemaVersion 1。旧版声称通过但缺少 `result` 的报告按 incomplete 处理，不补造证据。按原选择重新 run，先核对静态结果，再按上文确认可信环境及文件树。#123 只核对快照和当前版本，使用前仍由 #122 在原仓库用 check 实际重放。
+
 CI 汇总只认同名工作流和检查，一致结论仍需核实提供者。主线 review.verify 只核正文格式和任务归属。relay 对照本克隆台账快照和 PR 回执，不代跑作者 gate。真实独立复核、讨论解决和用户授权无可靠依据均为 unknown。任何一项未知或未通过都不能据此放行。
 
-- 重复 run 会刷新资格快照，相同输入复用结果并保留原测试时间。候选变化只复用同基线未变的单项 Git 结果，整个组合重新验证。`--force` 强制全跑。工具变化也失效。无常驻监听，每次使用前执行 check，版本漂移或无法复核时旧结果标 stale。更新前保存一份失效的 previous.json。
+- 重复 run 会刷新资格快照，相同输入复用结果并保留原测试时间。check 和复用 passed 前会在一次性裸库重放 Git 合并，逐步比对提交和最终文件树，不重跑候选脚本。重放不符时停止预览，换新状态目录重新 run。候选变化只复用同基线未变的单项 Git 结果，整个组合重新验证。`--force` 强制全跑。工具变化也失效。无常驻监听，每次使用前执行 check，版本漂移或无法复核时旧结果标 stale。更新前保存一份失效的 previous.json。
 - 状态目录独占加锁、原子写入。中断后核对 report.json，用 replay 按固定版本重建 Git 与静态步骤，结果写 replay.json，不恢复旧的通过资格。原对象已回收时须先找回对应版本。正常退出清理临时库和测试目录，强制终止后先确认本轮进程已退出，仅检查和清理该私有目录的 git-、suite- 残留及自己创建的副本。不要动作者分支或其他会话。
 - 校验和用于发现误改，不能认证来源。禁止使用他人提供的状态目录。损坏时保留原件并换新目录，按原选择重跑。仪表盘接收者另核实文件来源、时效、完整 SHA、顺序、检查和证据，未知版本或未确认来源不能显示通过。新增可选字段保持 v1，改变必填项或语义时先与消费者对照并升级版本。

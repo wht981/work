@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 
 from .repository import BRANCH, SHA, command, environment, local, require
-from .validation import POLICY, STEPS
+from .validation import POLICY, STEPS, evidence_for
 
 
 def now():
@@ -63,10 +63,15 @@ def locked(state, create=False):
         yield
 
 
+def incomplete(report, reason):
+    result = dict(report, status="incomplete", pending=[reason])
+    result.pop("preview", None)
+    return result
+
+
 def save(state, report):
     if report.get("status") == "passed" and not valid_pass(report):
-        report = dict(report, status="incomplete", pending=["inconsistent check evidence"])
-        report.pop("preview", None)
+        report = incomplete(report, "inconsistent check evidence")
     # Single atomic checkpoint. The checksum detects torn or edited output,
     # not impersonation. Only operate on a directory created by this operator.
     checksum = hashlib.sha256(serial(report)).hexdigest()
@@ -89,11 +94,12 @@ def valid_pass(report):
     count = len(candidates)
     names = [f"merge-{i+1}" for i in range(count)] + ["architecture", *STEPS]
     if (len(checks) != len(names) or len(evidence) != len(names)
-            or any(not isinstance(e, str) or not e.strip() for e in evidence)
             or any(not isinstance(c, dict) or c.get("name") != name or c.get("status") != "passed"
-                   for c, name in zip(checks, names))):
+                   for c, name in zip(checks, names))
+            or evidence != [evidence_for(step) for step in checks]):
         return False
 
+    left = report["baseSha"]
     seen = set()
     for candidate, step in zip(candidates, checks):
         if not isinstance(candidate, dict) or not valid_source(candidate):
@@ -101,10 +107,12 @@ def valid_pass(report):
         branch, sha = candidate.get("branch"), candidate.get("sha")
         if (not isinstance(branch, str) or not BRANCH.fullmatch(branch) or branch in seen
                 or not valid_sha(sha) or step.get("branch") != branch or step.get("right") != sha
-                or not valid_sha(step.get("left")) or step.get("paths") != []):
+                or step.get("left") != left or step.get("paths") != []
+                or not valid_sha(step.get("result"))):
             return False
         seen.add(branch)
-    return (checks[0]["left"] == report["baseSha"]
+        left = step["result"]
+    return (left == report["combinationSha"]
             and checks[count].get("commit") == report["combinationSha"]
             and all(type(c.get("exitCode")) is int and c["exitCode"] == 0 for c in checks[count:])
             and all(c.get("tree") == tree for c in checks[count+1:]))
@@ -127,8 +135,12 @@ def load(state):
     checksum = report.pop("checksum", None)
     require(hashlib.sha256(serial(report)).hexdigest() == checksum,
             "报告损坏或被修改，请在新目录重跑")
-    require(report["schemaVersion"] == 1 and (report["status"] != "passed" or valid_pass(report)),
-            "报告不完整")
+    require(type(report.get("schemaVersion")) is int and report["schemaVersion"] == 1, "报告版本不符")
+    if report["status"] == "passed":
+        if any(isinstance(c, dict) and str(c.get("name")).startswith("merge-") and "result" not in c
+               for c in report["checks"]):
+            return incomplete(report, "missing merge result, rerun required")
+        require(valid_pass(report), "报告不完整")
     return report
 
 

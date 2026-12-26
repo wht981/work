@@ -20,10 +20,24 @@ STEPS = {
 }
 
 
+def evidence_for(step):
+    """Use a fixed field order independent of the order of JSON object keys."""
+    name, status = step["name"], step["status"]
+    if status != "passed":
+        fields = [k for k in step if k not in ("name", "status", "paths")]
+    elif name.startswith("merge-"):
+        fields = ("branch", "left", "right", "result")
+    elif name == "architecture":
+        fields = ("commit", "exitCode")
+    else:
+        fields = ("exitCode", "tree")
+    return " ".join([name, status, *(f"{key}={step.get(key)}" for key in fields)])
+
+
 def record(report, name, status, **meta):
-    report["checks"].append(dict(name=name, status=status, **meta))
-    report["evidence"].append(f"{name} {status} " + " ".join(
-        f"{k}={v}" for k, v in meta.items() if k != "paths"))
+    step = dict(name=name, status=status, **meta)
+    report["checks"].append(step)
+    report["evidence"].append(evidence_for(step))
 
 
 def inspect(db, commit, report):
@@ -98,7 +112,7 @@ def compose(db, report, previous=None):
         report["individual"].append(item)
         merged, paths = db.merge(head, sha)
         record(report, f"merge-{i+1}", "passed" if merged else "failed",
-               branch=c["branch"], left=head, right=sha, paths=paths)
+               branch=c["branch"], left=head, right=sha, result=merged, paths=paths)
         if not merged:
             return None
         head = merged

@@ -31,8 +31,32 @@ def fresh(report):
     return True
 
 
+def matches_merges(report, replay):
+    count = len(report["candidates"])
+    return (replay.get("combinationSha") == report.get("combinationSha")
+            and replay.get("treeSha") == report.get("treeSha")
+            and replay["checks"][:count] == report["checks"][:count])
+
+
+def replay_merges(db, report):
+    # No inherited output: a failed replay must not retain the old commit or tree.
+    replay = dict(report, checks=[], evidence=[], status="incomplete")
+    for key in ("preview", "combinationSha", "treeSha", "trustedTree", "reused"):
+        replay.pop(key, None)
+    validation.compose(db, replay)
+    return replay
+
+
+def revalidate(db, report):
+    if report["status"] == "passed" and not matches_merges(report, replay_merges(db, report)):
+        return store.incomplete(report, "merge replay mismatch, rerun required")
+    return report
+
+
 def check_locked(state):
     report = store.load(state)
+    if report["status"] == "incomplete" and report.get("pending"):
+        return store.save(state, report)
     try:
         if fresh(report):
             return report
@@ -43,7 +67,11 @@ def check_locked(state):
 
 def check(state):
     with store.locked(state):
-        return check_locked(state)
+        report = check_locked(state)
+        if report["status"] == "passed":
+            with isolated(state) as db:
+                return store.save(state, revalidate(db, report))
+        return report
 
 
 def reusable(old, report, trusted):
@@ -71,8 +99,9 @@ def prepare(state, db, branches, prs, after, old, trusted, force):
     if report["pending"] or not report["candidates"]:
         validation.record(report, "inputs", "incomplete", reason="unresolved-or-empty")
         return store.save(state, report)
+    trusted_input = old if trusted is not None else None
     if trusted is not None:
-        require(old and old.get("treeSha") == trusted and old["status"] != "stale"
+        require(old and not old.get("pending") and old.get("treeSha") == trusted and old["status"] != "stale"
                 and all(old.get(k) == report[k] for k in (
                     "baseSha", "candidates", "dependencies", "toolDigest")),
                 "先按同一版本进行静态预演")
@@ -81,6 +110,7 @@ def prepare(state, db, branches, prs, after, old, trusted, force):
     if reusable(old, report, trusted):
         cached = dict(old, eligibility=report["eligibility"], excluded=report["excluded"],
                       selectors=report["selectors"], coverage=report["coverage"], reused=True)
+        cached = revalidate(db, cached)
         return store.save(state, cached if fresh(cached) else store.stale(cached))
     store.save(state, report)
     try:
@@ -88,7 +118,8 @@ def prepare(state, db, branches, prs, after, old, trusted, force):
         if head and validation.inspect(db, head, report):
             store.save(state, report)
             if trusted is not None:
-                require(trusted == report["treeSha"], "信任的树与当前组合不符")
+                require(trusted == report["treeSha"] and matches_merges(trusted_input, report),
+                        "信任的树或合并链与当前组合不符")
                 report["trustedTree"] = trusted
             validation.suite(db, head, report, trusted)
         if any(c["status"] == "failed" for c in report["checks"]):
@@ -129,12 +160,12 @@ def rebuild(state, destination=None):
             store.outside(destination)
             require(not destination.exists(), "预览只能使用新目录")
         with isolated(state) as db:
-            replay = dict(report, checks=[], evidence=[], status="incomplete")
-            replay.pop("preview", None)
-            head = validation.compose(db, replay)
+            replay = replay_merges(db, report)
+            if "combinationSha" in report and not matches_merges(report, replay):
+                store.save(state, store.incomplete(report, "merge replay mismatch, rerun required"))
+                raise ValueError("重建合并链、提交或文件树不一致")
+            head = replay.get("combinationSha")
             if head:
-                require(replay["treeSha"] == report.get("treeSha", replay["treeSha"]),
-                        "重建树不一致")
                 if not validation.inspect(db, head, replay):
                     replay["status"] = "failed"
             else:
@@ -147,7 +178,7 @@ def rebuild(state, destination=None):
                     pair.mkdir(mode=0o700)
                     db.export(report["baseSha"], pair / "main")
                     db.export(head, pair / "combined")
-                    require(check_locked(state)["status"] == "passed", "候选已变化")
+                    require(check_locked(state) == report, "报告或候选已变化")
                     pair.rename(destination)
                 return report
             store.atomic(state / "replay.json", store.serial(replay))
