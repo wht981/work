@@ -70,7 +70,7 @@ pub(crate) trait SwarmFacts {
     ) -> Option<(ExecutionScope, ExecutionGrant)>;
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Claim {
     pub selected: Selection,
     pub bot_id: String,

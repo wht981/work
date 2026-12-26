@@ -272,6 +272,7 @@ impl CoordinationFactsPort for Facts {
 #[derive(Default)]
 pub(super) struct Sim {
     pub runs: HashMap<String, Run>,
+    pub reads: std::cell::Cell<usize>,
     pub links: usize,
     pub sends: usize,
 }
@@ -294,6 +295,7 @@ impl Sim {
 
 impl ExecutionCoordinationPort for Sim {
     fn run(&self, id: &str) -> Option<Run> {
+        self.reads.set(self.reads.get() + 1);
         self.runs.get(id).cloned()
     }
     fn link_run_origin(&mut self, child: &str, parent: &str) -> CoordResult<()> {

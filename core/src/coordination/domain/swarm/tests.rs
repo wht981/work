@@ -10,6 +10,9 @@ use std::sync::{Arc, Barrier};
 mod fixture;
 use fixture::*;
 
+#[path = "link_tests.rs"]
+mod link_tests;
+
 fn actor() -> ActorContext {
     let mut a = ActorContext::user("user");
     a.permissions.extend(["execute".into(), "disclose".into()]);
