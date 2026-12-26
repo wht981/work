@@ -1,7 +1,7 @@
 {
   "branch": "feature/151-acp-transport",
   "issue": 151,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-a3-01a2b329-0661-7743-b852-28bc2305f059",
   "goal": "在 mock-acp 增量实现来源绑定的 ACP 字节分帧、请求关联、定向取消与一次性权限拒绝编码，交付两客户端共用合成帧",
@@ -18,5 +18,9 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人本轮授权 #150 下 A3 #151 专属树在线领取、离线开发和验证、本地提交，仅 mock-acp 公共层，禁止外发与生产接线。"
+  "authorization": "本人本轮授权 #150 下 A3 #151 专属树在线领取、离线开发和验证、本地提交，仅 mock-acp 公共层，禁止外发与生产接线。",
+  "evidence": "基线 600d0da，sh app/cargo.sh test --locked --offline -p mock-acp --test protocol 原 17 项，d99e39e83e560b238822c281da4c5e6d68c37c5e 为 34 项。去掉 --test protocol 跑整包 69 项，含 Kimi 19、OpenCode 16。单包 clippy --locked --offline -p mock-acp --all-targets -- -D warnings、npm ci --offline --no-audit --no-fund 后 npm run lint、git work backend、backend evolution、quality 通过。统一 lint 有存量提示，单包加查复杂度与嵌套无警告。dbb4928 先交 shared.jsonl，旧 MockPipe 单帧回退通过。848 个切点每次交 4 帧，512 条同文通知交 512 次而重复终帧仅交 1 次。两来源审批 7 各只拒绝 1 次，错答、自动发送、提示新发均 0。1 MiB 边界、超长、截断、重放、错类型、旧代次与断流撤销均通过。复现并修复加载错误错配与 9adaad6 错 session_id 消费合法响应。A1 与 A4 已按 d99e39e 复验对应 relay。按 98a3d6b、8d3c995 分别隔离导出复跑 Kimi replay:: 5 项、OpenCode timing:: 8 项通过，临时副本已清理。D1 695938c 静态核对隔离，D2 d88bbe8 内存样例核对 T3–T5。",
+  "risks": "ADR 0011 单包离线。每代次一会话，最多观察一个已发提示。无编号通知只归会话。session_id 仅作否决，嵌套同名冲突保守拒绝。无真实厂商、账户、模型、进程、物理短写、持久恢复、三端联调、UI 或生产接线。D1 正式端口与权限、A1 的非 Codex 通道另需授权。relay 按提交复验，不替代最终 HEAD 独立审查、CI 和本人验收。",
+  "next": "按 adapters/acp/src/transport/README.md 与 tests/protocol/stream.rs 复核。保留 Protocol 的归属、协商和权限裁决，Stream 仅分帧和输出，prompt.rs 负责原请求观察与取消。D1 保持跨包关闭，A4/A5 保留方言校验，不重复签发票据。D2 另验故障组合，断流在途未知交 B2，禁用 load 核对。送审前重核提交范围、git work test 与 relay。",
+  "rollback": "停用流式入口并隔离原连接，保留尝试与合成样例。新模拟用 Protocol::receive 和 MockPipe，复跑 shared_frames_keep_mock_pipe_as_a_single_frame_fallback，不恢复旧票据或补发。"
 }
