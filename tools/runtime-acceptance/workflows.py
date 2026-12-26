@@ -47,6 +47,19 @@ def workspace():
                 "reopen.object": target.name + "@" + target.read_text(encoding="utf-8")}
 
 
+@dataclass(frozen=True)
+class ReviewStep:
+    source: str
+    target: str
+    version: str
+
+
+def review_eligible(intent, selected, frozen, current, *, capability=True, readable=True):
+    # Eligibility only. No proposal or selection receipt confers a send permit.
+    return (intent == "request_review" and selected and capability and readable
+            and bool(frozen) and frozen == current)
+
+
 def schedule():
     graph = {"A": set(), "B": {"A"}, "C": {"A"}, "D": {"B", "C"}, "E": set()}
     done, occupied, started = {"A"}, {}, []
@@ -54,8 +67,13 @@ def schedule():
     def ready(task):
         return graph[task] <= done and task not in done and task not in occupied
 
+    steps = (ReviewStep("a", "B", "1"), ReviewStep("b", "C", "1"))
+    eligible = review_eligible("request_review", True, steps, steps)
+    read_actions = sum(review_eligible(intent, True, steps, steps)
+                       for intent in ("lookup", "compare"))
+
     def claim(task, agent, confirmed):
-        if (confirmed and ready(task) and agent not in occupied.values()
+        if (eligible and confirmed and ready(task) and agent not in occupied.values()
                 and len(occupied) < 2):
             occupied[task] = agent
             started.append(task)
@@ -80,7 +98,7 @@ def schedule():
     done.add("B")
     was_ready = ready("D")
     done.remove("B")
-    return {"scheduler.unconfirmed": unconfirmed, "scheduler.peak": peak,
+    return {"proposal.read_actions": read_actions, "scheduler.unconfirmed": unconfirmed, "scheduler.peak": peak,
             "scheduler.duplicate": len(started) - len(set(started)),
             "scheduler.D_ready": blocked, "scheduler.B": "unknown" if "B" in unknown else "done",
             "scheduler.C": "done" if "C" in done else "pending",
@@ -113,6 +131,14 @@ def review():
 
 
 def tool_return():
+    first, second = ReviewStep("a", "B", "1"), ReviewStep("b", "C", "D")
+    steps = (first, second)
+    invalid = sum(review_eligible("request_review", True, steps, changed)
+                  for changed in ((second, first), (first, replace(second, source="a")),
+                                  (first, replace(second, target="other")),
+                                  (first, replace(second, version="E"))))
+    invalid += sum(review_eligible("request_review", True, steps, steps, **revocation)
+                   for revocation in ({"capability": False}, {"readable": False}))
     sent, reads, returned = [], [], set()
     for state in ("waiting", "ended"):
         binding = ("original", "call-7", "D")
@@ -121,11 +147,14 @@ def tool_return():
                 reads.append(state)
                 continue
             key = (binding[0], binding[1], version)
+            current = (first, replace(second, version=version))
+            if not review_eligible("request_review", True, steps, current):
+                continue
             if state == "waiting" and key == binding and key not in returned:
                 sent.append((state, key, action))
                 returned.add(key)
         returned.clear()
-    return {"wire.waiting": sum(state == "waiting" for state, _, _ in sent),
+    return {"proposal.invalid": invalid, "wire.waiting": sum(state == "waiting" for state, _, _ in sent),
             "wire.ended": sum(state == "ended" for state, _, _ in sent),
             "wire.stale": sum(key[2] != "D" for _, key, _ in sent),
             "lookup.returns": sum(action == "read" for _, _, action in sent),

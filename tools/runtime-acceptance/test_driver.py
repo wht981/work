@@ -60,6 +60,13 @@ class Driver(unittest.TestCase):
             self.assertEqual(report["paths"]["T9"]["errors"], ["pending_writer"])
             self.assertEqual(report["paths"]["T1"]["verdict"], "pass")
 
+    def test_selection_is_not_confirmation_and_review_rechecks_each_step(self):
+        rows = collect(["T7", "T10"], VERSION)
+        self.assertEqual(rows[0]["observed"]["scheduler.unconfirmed"], 0)
+        for row, key in zip(rows, ("proposal.read_actions", "proposal.invalid")):
+            row["observed"][key] = 1
+            self.assertIn(key, evaluate([row], VERSION, [row["case"]])["paths"][row["case"]]["errors"])
+
     def test_invalid_suite_or_untrusted_commands_never_echo_input(self):
         for payload in (None, {}, [None], sample() + [{"case": "T11"}], [{"case": []}]):
             self.assertEqual(evaluate(payload, VERSION)["offline"], "fail")

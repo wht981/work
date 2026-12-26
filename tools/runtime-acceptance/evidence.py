@@ -30,7 +30,7 @@ CASES = {
            "opencode.owner": "opencode", "route.same_ids": 3, "manifest.before": 1, "route.own_answers": 3},
     "T6": {"workspace.stale_writes": 0, "workspace.creates": 1, "workspace.other": 0,
            "reopen.object": "only.txt@B"},
-    "T7": {"scheduler.unconfirmed": 0, "scheduler.peak": 2, "scheduler.duplicate": 0,
+    "T7": {"proposal.read_actions": 0, "scheduler.unconfirmed": 0, "scheduler.peak": 2, "scheduler.duplicate": 0,
            "scheduler.E": 1, "scheduler.retained": 1, "scheduler.revoked": 1,
            "scheduler.D_ready": 0, "scheduler.B": "unknown", "scheduler.C": "done"},
     "T8": {"review.window": 0, "review.cross_set": 0, "review.self": 0, "review.human": 0,
@@ -39,7 +39,7 @@ CASES = {
            "wire.eof": 1, "wire.exit": 1, "wire.replays": 0, "reopen.before": "not_sent",
            "reopen.registered": "unknown", "reopen.partial": "unknown", "reopen.eof": "unknown", "reopen.exit": "unknown",
            "ledger.wrong_changes": 0},
-    "T10": {"wire.waiting": 1, "wire.ended": 0, "wire.stale": 0, "lookup.returns": 0,
+    "T10": {"proposal.invalid": 0, "wire.waiting": 1, "wire.ended": 0, "wire.stale": 0, "lookup.returns": 0,
             "lookup.reads": 2, "wire.target": "original"},
 }
 
