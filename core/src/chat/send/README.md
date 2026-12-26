@@ -8,6 +8,6 @@
 - 入口 `send/receipt.rs#transition`
 - 反例 `locality_tests.rs#foreign_generation_cannot_release_writer_or_consume_evidence`
 
-[主动核对](reconcile.rs)复核请求主体，再登记查询、检查实时读权并按原快照查询。[入站](inbound.rs)按来源去重，冲突不能覆盖原消息。真实许可核销归派发域。
+[主动核对](reconcile.rs)复核请求主体，再登记查询、检查实时读权并按原快照查询。只将请求号与本次核对一致的回执交给通用回执处理。错返其他请求时，查询号仍已使用，另一请求的证据和写权保留，之后可独立入账。[入站](inbound.rs)按来源去重，冲突不能覆盖原消息。真实许可核销归派发域。
 
 从仓库根复跑 `sh core/src/chat/run_tests.sh --lib chat::locality_tests::`。核对[两次变更](../LOCALITY.md)与[对话模块](../README.md)的组合验证边界。
