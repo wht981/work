@@ -4,6 +4,9 @@
 //! processes and never touches a database; the pool injects a transport
 //! handle and the trusted core injects permits. Everything here is verified
 //! against scripted in-memory doubles only.
+mod approvals;
+mod responses;
+
 use crate::gate::{Gate, GateError, Permit, Scope};
 use crate::proto::{self, Capabilities, Evidence, ExecutionPayload, Framer, Message};
 use crate::transport::{Event, Transport};
@@ -87,8 +90,8 @@ pub enum Notice {
 #[derive(Clone, Debug, PartialEq)]
 enum Pending {
     Handshake,
-    Read,
-    Status { attempt: String },
+    Read(Permit),
+    Status { attempt: String, permit: Permit },
     Turn,
 }
 
@@ -107,11 +110,10 @@ pub struct Session<T: Transport> {
     tainted: bool,
     framer: Framer,
     approvals: Approvals,
-    /// Server request id per FULL approval route. Keyed by the same Route
-    /// the `Approvals` ledger dedupes on, so two approvals sharing an
-    /// approval id but differing in thread/turn/item can never cross-route
-    /// an answer.
-    approval_ids: Vec<(Route, String)>,
+    // A JSON-RPC server request id cannot be rebound in the same epoch.
+    server_ids: BTreeSet<String>,
+    // Request/attempt ids are monotonic within this Session, even on reconnect.
+    targets: BTreeMap<String, (String, String)>,
     pending: BTreeMap<String, Pending>,
     fenced: BTreeSet<String>,
     unknown: BTreeSet<String>,
@@ -119,7 +121,8 @@ pub struct Session<T: Transport> {
 }
 
 impl<T: Transport> Session<T> {
-    pub fn new(transport: T, gate: Gate, lease: &Lease, account: &str, profile: &str) -> Self {
+    pub fn new(transport: T, mut gate: Gate, lease: &Lease, account: &str, profile: &str) -> Self {
+        gate.attach();
         let mut approvals = Approvals::default();
         approvals.connect(lease, 1);
         Session {
@@ -136,7 +139,8 @@ impl<T: Transport> Session<T> {
             tainted: false,
             framer: Framer::default(),
             approvals,
-            approval_ids: Vec::new(),
+            server_ids: BTreeSet::new(),
+            targets: BTreeMap::new(),
             pending: BTreeMap::new(),
             fenced: BTreeSet::new(),
             unknown: BTreeSet::new(),
@@ -153,10 +157,12 @@ impl<T: Transport> Session<T> {
     pub fn is_tainted(&self) -> bool {
         self.tainted
     }
-    /// Attempts whose outcome is unknown after a disconnect or exit.
+    /// Attempts awaiting verification after disconnection, exit or conflicting evidence.
     pub fn unknown_attempts(&self) -> &BTreeSet<String> {
         &self.unknown
     }
+    /// First receipt, retained even on conflict. Consult unknown_attempts
+    /// before treating it as conclusive.
     pub fn receipt(&self, attempt: &str) -> Option<&String> {
         self.receipts.get(attempt)
     }
@@ -245,7 +251,8 @@ impl<T: Transport> Session<T> {
         self.require("read", self.caps.as_ref().is_some_and(|c| c.read))?;
         let id = self.id();
         self.send(proto::read_history(&id, &permit.thread, up_to))?;
-        self.pending.insert(id.clone(), Pending::Read);
+        self.pending
+            .insert(id.clone(), Pending::Read(permit.clone()));
         Ok(id)
     }
 
@@ -259,18 +266,26 @@ impl<T: Transport> Session<T> {
         self.send_guard()?;
         self.check(permit, &permit.thread)?;
         self.require("read", self.caps.as_ref().is_some_and(|c| c.read))?;
+        if self
+            .targets
+            .get(attempt)
+            .is_some_and(|(thread, _)| thread != &permit.thread)
+        {
+            return Err(SessionError::Gate(GateError::TargetMismatch));
+        }
         let id = self.id();
         self.send(proto::status(&id, attempt))?;
         self.pending.insert(
             id.clone(),
             Pending::Status {
+                permit: permit.clone(),
                 attempt: attempt.clone(),
             },
         );
         Ok(id)
     }
 
-    /// One restricted new turn. The wire target comes from the permit
+    /// One restricted new turn per grant revision. The wire target comes from the permit
     /// itself, and the envelope carries only thread, turn and the minimal
     /// input: no paper content, account data or directories beyond scope.
     pub fn start_turn(
@@ -288,7 +303,11 @@ impl<T: Transport> Session<T> {
             return Err(SessionError::IsolationUnavailable);
         }
         let id = self.id();
+        // A dropped reply cannot make an execution permit reusable.
+        self.gate.consume(permit);
         self.send(proto::start_turn(&id, &permit.thread, turn, payload))?;
+        self.targets
+            .insert(id.clone(), (permit.thread.clone(), turn.clone()));
         self.pending.insert(id.clone(), Pending::Turn);
         Ok(id)
     }
@@ -325,25 +344,29 @@ impl<T: Transport> Session<T> {
             return Err(SessionError::ApprovalMismatch);
         }
         self.send_guard()?;
-        self.check(permit, &route.thread)?;
         self.require("approvals", self.caps.as_ref().is_some_and(|c| c.approvals))?;
+        if route.lease != self.lease || route.connection != self.connection {
+            return Err(SessionError::ApprovalUnknown);
+        }
+        self.check(permit, &route.thread)?;
         if self.tainted {
             return Err(SessionError::IsolationUnavailable);
         }
         if self.approvals.is_resolved(route) {
             return Err(SessionError::ApprovalResolved);
         }
+        if !self.approvals.is_pending(route) {
+            return Err(SessionError::ApprovalUnknown);
+        }
+        let server_id = self
+            .gate
+            .request_for(permit, route)
+            .ok_or(SessionError::ApprovalMismatch)?
+            .to_owned();
         if !self.approvals.answer(route) {
             return Err(SessionError::ApprovalUnknown);
         }
-        // The ledger accepted the answer, so the route is pending and its
-        // server id is recorded under exactly this route.
-        let at = self
-            .approval_ids
-            .iter()
-            .position(|(r, _)| r == route)
-            .expect("pending approval has a server id");
-        let (_, server_id) = self.approval_ids.remove(at);
+        self.gate.retire(route);
         self.send(proto::answer_approval(
             &server_id,
             &route.approval,
@@ -378,7 +401,8 @@ impl<T: Transport> Session<T> {
                 self.unknown.insert(id);
             }
         }
-        self.approval_ids.clear();
+        self.gate.fence_writes();
+        self.server_ids.clear();
         self.caps = None;
     }
 
@@ -387,6 +411,11 @@ impl<T: Transport> Session<T> {
         let mut notices = Vec::new();
         for event in self.transport.poll() {
             match event {
+                Event::Bytes(_) if !self.connected => {
+                    notices.push(Notice::Rejected(RejectReason::Unexpected(
+                        "late frame".into(),
+                    )));
+                }
                 Event::Bytes(bytes) => match self.framer.push(&bytes) {
                     Ok(frames) => {
                         for frame in frames {
@@ -451,66 +480,10 @@ impl<T: Transport> Session<T> {
             }
         }
     }
-
-    fn result(&mut self, id: String, result: crate::json::Value) -> Notice {
-        match self.pending.remove(&id) {
-            Some(Pending::Handshake) => {
-                match Capabilities::from_result(&result, Evidence::Simulated) {
-                    Ok(caps) => {
-                        self.caps = Some(caps.clone());
-                        Notice::Ready(caps)
-                    }
-                    Err(reason) => Notice::Rejected(RejectReason::Malformed(reason)),
-                }
-            }
-            Some(Pending::Status { attempt }) => {
-                match result.get("receipt").and_then(crate::json::Value::as_str) {
-                    Some(receipt) if !receipt.is_empty() => {
-                        self.unknown.remove(&attempt);
-                        self.receipts.insert(attempt.clone(), receipt.to_string());
-                        Notice::Receipt {
-                            attempt,
-                            receipt: receipt.to_string(),
-                        }
-                    }
-                    _ => Notice::Response { id, result },
-                }
-            }
-            Some(Pending::Read) | Some(Pending::Turn) => Notice::Response { id, result },
-            None if self.fenced.contains(&id) => Notice::Rejected(RejectReason::FencedId(id)),
-            None => Notice::Rejected(RejectReason::UnknownId(id)),
-        }
-    }
-
-    fn approval_requested(&mut self, server_id: String, params: &crate::json::Value) -> Notice {
-        let route = match proto::approval_route(params, &self.lease, self.connection) {
-            Ok(route) => route,
-            Err(reason) => return Notice::Rejected(RejectReason::Unroutable(reason)),
-        };
-        // The ledger fences both duplicates of this exact route and routes
-        // resolved earlier on this connection epoch. A repeated request for
-        // the same route is rejected, never silently overwritten.
-        if !self.approvals.request(route.clone()) {
-            return Notice::Rejected(RejectReason::Replay);
-        }
-        self.approval_ids.push((route.clone(), server_id));
-        Notice::ApprovalRequested(route)
-    }
-
-    fn approval_resolved(&mut self, params: &crate::json::Value) -> Notice {
-        let route = match proto::approval_route(params, &self.lease, self.connection) {
-            Ok(route) => route,
-            Err(reason) => return Notice::Rejected(RejectReason::Unroutable(reason)),
-        };
-        self.approvals.resolve(&route);
-        self.approval_ids.retain(|(r, _)| *r != route);
-        Notice::ApprovalResolved(route)
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    mod regression;
     use super::*;
     use crate::json::Value;
     use crate::transport::Scripted;
@@ -816,6 +789,8 @@ mod tests {
         cross.thread = "th-2".into();
         let mut cross_permit = answer_permit(&mut s.gate_mut(), "ap-1");
         cross_permit.thread = "th-2".into();
+        cross_permit.revision += 1;
+        s.gate_mut().issue(&cross_permit);
         assert_eq!(
             s.answer_approval(&cross_permit, &cross, "allow"),
             Err(SessionError::ApprovalUnknown)
@@ -1149,6 +1124,7 @@ mod tests {
             },
         );
         second.thread = "th-2".into();
+        second.revision += 1;
         s.gate_mut().issue(&second);
         s.interrupt(&second).expect("interrupt other thread");
         assert_eq!(s.transport().written.len(), 3);
@@ -1296,11 +1272,30 @@ mod tests {
         let item2 = route_of(&notices[1]).clone();
         assert_eq!(item1.item, "item-1");
         assert_eq!(item2.item, "item-2");
-        let answer = answer_permit(&mut s.gate_mut(), "ap-1");
+        let ambiguous = answer_permit(s.gate_mut(), "ap-1");
+        assert_eq!(
+            s.answer_approval(&ambiguous, &item2, "allow"),
+            Err(SessionError::ApprovalMismatch)
+        );
+        let answer1 = Permit {
+            id: "explicit-1".into(),
+            ..ambiguous.clone()
+        };
+        let answer2 = Permit {
+            id: "explicit-2".into(),
+            ..ambiguous
+        };
+        s.gate_mut().issue_for_approval(&answer1, &item1).unwrap();
+        s.gate_mut().issue_for_approval(&answer2, &item2).unwrap();
+        assert_eq!(
+            s.answer_approval(&answer1, &item2, "allow"),
+            Err(SessionError::ApprovalMismatch)
+        );
+        assert_eq!(s.transport().written.len(), 1);
         // Interleaved order: answer item-2 first, then item-1.
-        s.answer_approval(&answer, &item2, "deny")
+        s.answer_approval(&answer2, &item2, "deny")
             .expect("answer item-2");
-        s.answer_approval(&answer, &item1, "allow")
+        s.answer_approval(&answer1, &item1, "allow")
             .expect("answer item-1");
         let written = s.transport().written_messages();
         assert_eq!(written.len(), 3);
@@ -1320,11 +1315,11 @@ mod tests {
         );
         // Each route answers exactly once; a second answer emits nothing.
         assert_eq!(
-            s.answer_approval(&answer, &item2, "allow"),
+            s.answer_approval(&answer2, &item2, "allow"),
             Err(SessionError::ApprovalResolved)
         );
         assert_eq!(
-            s.answer_approval(&answer, &item1, "deny"),
+            s.answer_approval(&answer1, &item1, "deny"),
             Err(SessionError::ApprovalResolved)
         );
         assert_eq!(s.transport().written.len(), 3);
@@ -1437,4 +1432,5 @@ mod tests {
         let r2 = s.read_history(&reader, None).expect("second read");
         assert!(num(&r2) > num(&h2));
     }
+    mod regression;
 }

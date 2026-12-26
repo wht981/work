@@ -368,3 +368,123 @@ fn wrong_turn_result_leaves_the_original_attempt_unknown() {
         vec![proto::INITIALIZE, proto::TURN_START]
     );
 }
+
+#[test]
+fn revoked_reads_cannot_deliver_late_content_or_settle_an_attempt() {
+    let (mut s, attempt, _) = pending();
+    let reader = permit(s.gate_mut(), Scope::ReadHistory);
+    let status = permit(
+        s.gate_mut(),
+        Scope::Reconcile {
+            attempt: attempt.clone(),
+        },
+    );
+    let read_id = s.read_history(&reader, None).unwrap();
+    let status_id = s.reconcile(&status).unwrap();
+    s.gate_mut().revoke(&reader.id);
+    s.gate_mut().revoke(&status.id);
+    for id in [read_id, status_id] {
+        s.transport_mut().feed(&Message::Result {
+            id,
+            result: Value::from(vec![
+                ("threadId", "th-1".into()),
+                ("receipt", "late".into()),
+            ]),
+        });
+    }
+    assert!(matches!(
+        s.poll().as_slice(),
+        [Notice::Rejected(_), Notice::Rejected(_)]
+    ));
+    assert!(s.unknown_attempts().contains(&attempt));
+    assert!(s.receipt(&attempt).is_none());
+}
+
+#[test]
+fn ambiguous_server_id_retires_the_first_route_too() {
+    let mut s = session();
+    ready(&mut s);
+    let frame = approval_frame("srv-dup", "ap-1", "th-1");
+    s.transport_mut().feed(&frame);
+    let route = route_of(&s.poll()[0]).clone();
+    let p = answer_permit(s.gate_mut(), "ap-1");
+    s.transport_mut().feed(&frame);
+    assert!(matches!(s.poll().as_slice(), [Notice::Rejected(_)]));
+    s.transport_mut()
+        .feed(&approval_frame("srv-dup", "ap-2", "th-2"));
+    assert!(matches!(s.poll().as_slice(), [Notice::Rejected(_)]));
+    assert!(s.answer_approval(&p, &route, "allow").is_err());
+    assert_eq!(s.transport().written.len(), 1);
+}
+
+#[test]
+fn receipt_conflict_requires_a_fresh_query() {
+    let (mut s, attempt, _) = pending();
+    let q = permit(
+        s.gate_mut(),
+        Scope::Reconcile {
+            attempt: attempt.clone(),
+        },
+    );
+    let stale = s.reconcile(&q).unwrap();
+    let first = s.reconcile(&q).unwrap();
+    let conflict = s.reconcile(&q).unwrap();
+    let reply = |id: String, receipt: &str| Message::Result {
+        id,
+        result: Value::from(vec![
+            ("requestId", attempt.clone().into()),
+            ("receipt", receipt.into()),
+        ]),
+    };
+    s.transport_mut().feed(&reply(first, "first"));
+    s.transport_mut().feed(&reply(conflict, "other"));
+    s.transport_mut().feed(&reply(stale, "first"));
+    assert!(matches!(
+        s.poll().as_slice(),
+        [
+            Notice::Receipt { .. },
+            Notice::Rejected(_),
+            Notice::Rejected(_)
+        ]
+    ));
+    assert!(s.unknown_attempts().contains(&attempt));
+    assert_eq!(s.receipt(&attempt).map(String::as_str), Some("first"));
+    let fresh = s.reconcile(&q).unwrap();
+    s.transport_mut().feed(&reply(fresh, "first"));
+    assert!(matches!(s.poll().as_slice(), [Notice::Receipt { .. }]));
+    assert!(!s.unknown_attempts().contains(&attempt));
+    assert!(s
+        .transport()
+        .written_methods()
+        .iter()
+        .all(|m| m == proto::INITIALIZE || m == proto::REQUEST_STATUS));
+}
+
+#[test]
+fn moving_a_gate_to_another_lease_cannot_transfer_write_authority() {
+    let mut previous = session();
+    ready(&mut previous);
+    let frame = approval_frame("srv-equal", "ap-1", "th-1");
+    previous.transport_mut().feed(&frame);
+    let first = route_of(&previous.poll()[0]).clone();
+    let approval = answer_permit(previous.gate_mut(), "ap-1");
+    let execute = permit(
+        previous.gate_mut(),
+        Scope::Execute {
+            turn: "turn-1".into(),
+        },
+    );
+    let gate = std::mem::take(previous.gate_mut());
+    let mut lease = first.lease.clone();
+    lease.generation += 1;
+    let mut current = Session::new(Scripted::new(), gate, &lease, "acc", "prof");
+    ready(&mut current);
+    current.transport_mut().feed(&frame);
+    let next = route_of(&current.poll()[0]).clone();
+    assert_ne!(first.lease, next.lease);
+    assert!(current.answer_approval(&approval, &next, "allow").is_err());
+    assert!(current.start_turn(&execute, &payload()).is_err());
+    assert_eq!(current.transport().written.len(), 1);
+    let fresh = answer_permit(current.gate_mut(), "ap-1");
+    current.answer_approval(&fresh, &next, "deny").unwrap();
+}
