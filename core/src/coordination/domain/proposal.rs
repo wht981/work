@@ -2,7 +2,7 @@ use super::{
     check_id, check_nonnegative, dedup_check, dedup_ids, dedup_put, emit_proposal, fingerprint,
     now_millis, trimmed, Dedup, MAX_SAFE_INT,
 };
-use crate::coordination::store::{bots, directors, proposals};
+use crate::coordination::store::{bots, proposals};
 use crate::coordination::time::parse_rfc3339_millis;
 use crate::coordination::{
     clarify, db_err, expired, hidden, invalid, not_permitted, stale, store, ActorContext,
@@ -12,6 +12,8 @@ use crate::coordination::{
 use handoff::api::coordination::{CoordinationProposal, CoordinationStep, ProposeCoordination};
 use rusqlite::{Connection, Transaction};
 use std::collections::{HashMap, HashSet};
+
+mod intent;
 
 struct ValidatedStep {
     draft: StepDraft,
@@ -33,6 +35,17 @@ impl CoordinationDomain<'_> {
         draft: &ProposalDraft,
         now_ms: i64,
     ) -> CoordResult<ValidatedProposal> {
+        self.check_proposal_origin(db, actor, draft, now_ms)?;
+        self.validate_content(actor, draft, now_ms)
+    }
+
+    fn check_proposal_origin(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        draft: &ProposalDraft,
+        now_ms: i64,
+    ) -> CoordResult<()> {
         check_id(&draft.user_id, "userId")?;
         check_id(&draft.scope_ref, "scopeRef")?;
         check_id(&draft.origin_ref, "originRef")?;
@@ -45,28 +58,6 @@ impl CoordinationDomain<'_> {
         if self.facts.verified_user(&draft.user_id).is_none() {
             return Err(hidden());
         }
-        let _ = trimmed(&draft.reason, "reason")?;
-        let _ = trimmed(&draft.impact, "impact")?;
-        if let Some(u) = &draft.uncertainty {
-            trimmed(u, "uncertainty")?;
-        }
-        let as_of_ms = parse_rfc3339_millis(&draft.as_of)
-            .ok_or_else(|| invalid("asOf 必须是合法 RFC3339 时间戳。"))?;
-        let expires_ms = parse_rfc3339_millis(&draft.expires_at)
-            .ok_or_else(|| invalid("expiresAt 必须是合法 RFC3339 时间戳。"))?;
-        if now_ms >= expires_ms {
-            return Err(expired("提议期限已到，不能保存过期提议。"));
-        }
-        if as_of_ms > expires_ms {
-            return Err(invalid("asOf 不得晚于提议 expiresAt。"));
-        }
-        let evidence_refs = dedup_ids(&draft.evidence_refs, "evidenceRefs")?;
-        for e in &evidence_refs {
-            if !self.facts.evidence_readable(actor, e) {
-                return Err(hidden());
-            }
-        }
-
         if draft.bot_id.is_some() != draft.config_version.is_some() {
             return Err(invalid(
                 "按 Bot 提议时 botId 与 configVersion 必须成对出现。",
@@ -89,27 +80,17 @@ impl CoordinationDomain<'_> {
             }
         }
 
-        if draft.origin_kind == "director" && draft.director_revision.is_none() {
-            return Err(invalid("依赖 Director 的提议必须提供 directorRevision。"));
-        }
-        if let Some(dr) = draft.director_revision {
-            check_nonnegative(dr, "directorRevision")?;
-            if draft.bot_id.is_none() {
-                return Err(invalid("携带 directorRevision 的提议必须同时指定 botId。"));
-            }
-            let seat = directors::director(db, &draft.user_id, &draft.scope_ref)
-                .map_err(db_err)?
-                .ok_or_else(|| clarify("指定服务对象与范围下不存在 Director 角色记录。"))?;
-            if seat.dir.bot_id != draft.bot_id {
-                return Err(clarify(
-                    "directorRevision 对应的 Bot 与提议 botId 或服务对象不匹配。",
-                ));
-            }
-            if seat.dir.revision != dr {
-                return Err(stale("directorRevision 已失效，旧角色修订不可继续协调。"));
-            }
-            if !seat.expires_ms.is_some_and(|exp| now_ms < exp) {
-                return Err(expired("Director 角色已超过截止时间。"));
+        if draft.origin_kind == "director" || draft.director_revision.is_some() {
+            super::director::check_seat(
+                db,
+                &draft.user_id,
+                &draft.scope_ref,
+                draft.bot_id.as_deref(),
+                draft.director_revision,
+                now_ms,
+            )?;
+            if !actor.has("read") || !self.facts.can_read_scope(actor, &draft.scope_ref) {
+                return Err(hidden());
             }
         }
 
@@ -133,6 +114,42 @@ impl CoordinationDomain<'_> {
         if let Some(tid) = draft.task_id.as_deref() {
             check_id(tid, "taskId")?;
             if !self.facts.object_visible(actor, "Task", tid) {
+                return Err(hidden());
+            }
+        }
+
+        Ok(())
+    }
+
+    fn validate_content(
+        &self,
+        actor: &ActorContext,
+        draft: &ProposalDraft,
+        now_ms: i64,
+    ) -> CoordResult<ValidatedProposal> {
+        let _ = trimmed(&draft.reason, "reason")?;
+        let _ = trimmed(&draft.impact, "impact")?;
+        if let Some(u) = &draft.uncertainty {
+            trimmed(u, "uncertainty")?;
+        }
+        let as_of_ms = parse_rfc3339_millis(&draft.as_of)
+            .ok_or_else(|| invalid("asOf 必须是合法 RFC3339 时间戳。"))?;
+        let expires_ms = parse_rfc3339_millis(&draft.expires_at)
+            .ok_or_else(|| invalid("expiresAt 必须是合法 RFC3339 时间戳。"))?;
+        if now_ms >= expires_ms {
+            return Err(expired("提议期限已到，不能保存过期提议。"));
+        }
+        if as_of_ms > expires_ms {
+            return Err(invalid("asOf 不得晚于提议 expiresAt。"));
+        }
+        if (draft.origin_kind == "director" || draft.director_revision.is_some())
+            && as_of_ms > now_ms
+        {
+            return Err(invalid("Director 不得引用未来的核实时点。"));
+        }
+        let evidence_refs = dedup_ids(&draft.evidence_refs, "evidenceRefs")?;
+        for e in &evidence_refs {
+            if !self.facts.evidence_readable(actor, e) {
                 return Err(hidden());
             }
         }
@@ -366,11 +383,23 @@ impl CoordinationDomain<'_> {
         now: &str,
         req: &ProposeCoordination,
     ) -> CoordResult<ProposeCoordinationResult> {
+        self.propose(db, actor, now, req, None)
+    }
+
+    fn propose(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        req: &ProposeCoordination,
+        candidate: Option<(&intent::Candidate, &[&str])>,
+    ) -> CoordResult<ProposeCoordinationResult> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "write")?;
         check_id(&req.draft_ref, "draftRef")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let draft = self
+        let tx = self.begin_tx(db)?;
+        let mut draft = self
             .facts
             .proposal_draft(&req.draft_ref)
             .ok_or_else(|| clarify("draftRef 不存在或不可解析。"))?;
@@ -385,15 +414,31 @@ impl CoordinationDomain<'_> {
             return Err(hidden());
         }
         if let Some(old_id) = req.supersedes_id.as_deref() {
-            let old = proposals::proposal(db, old_id)
+            let old = proposals::proposal(&tx, old_id)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             if !self.proposal_readable(actor, &old.prop) {
                 return Err(hidden());
             }
         }
-        let params = fingerprint(&(req, &draft))?;
-        let tx = self.begin_tx(db)?;
+        // Keep existing request fingerprints byte-compatible. A structured
+        // candidate also pins the source and target versions on every replay.
+        let params = match candidate {
+            Some((input, tools)) => {
+                // Verify identity before resolving any model-supplied reference.
+                self.check_proposal_origin(&tx, actor, &draft, now_ms)?;
+                input.prepare(self, &tx, actor, &mut draft, tools)?;
+                fingerprint(&(req, &draft, input))?
+            }
+            None => fingerprint(&(req, &draft))?,
+        };
+        let validate = || {
+            if candidate.is_some() {
+                self.validate_content(actor, &draft, now_ms)
+            } else {
+                self.validate_proposal_draft(&tx, actor, &draft, now_ms)
+            }
+        };
         match dedup_check::<ProposeCoordinationResult>(
             &tx,
             actor,
@@ -402,13 +447,29 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
+                if draft.origin_kind == "director" || draft.director_revision.is_some() {
+                    validate()?;
+                    let current = proposals::proposal(&tx, &r.proposal.id)
+                        .map_err(db_err)?
+                        .ok_or_else(hidden)?;
+                    if !self.proposal_readable(actor, &current.prop) {
+                        return Err(hidden());
+                    }
+                    if !matches!(
+                        current.prop.state.as_str(),
+                        PROP_OPEN | crate::coordination::PROP_SELECTED
+                    ) {
+                        return Err(stale("Director 提案已经失效或撤回，请重新核实。"));
+                    }
+                    r.proposal = current.prop;
+                }
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
                 return Ok(r);
             }
             Dedup::None => {}
         }
-        let validated = self.validate_proposal_draft(&tx, actor, &draft, now_ms)?;
+        let validated = validate()?;
         let result = self.insert_new_proposal_tx(&tx, req, &draft, &validated, now, now_ms)?;
         dedup_put(
             &tx,
@@ -423,3 +484,6 @@ impl CoordinationDomain<'_> {
         Ok(result)
     }
 }
+
+#[cfg(test)]
+mod tests;

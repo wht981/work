@@ -1,0 +1,18 @@
+{
+  "branch": "feature/161-director-proposals",
+  "issue": 161,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C1-01a2b329-329b-7062-a63a-2fe13b179d7a",
+  "goal": "C1 基于现有 Director 与提案事务，校验离线结构化意图、来源、角色和逐步依据，区分读取与待确认复核。",
+  "acceptance": "重放查阅、比较、请求复核、歧义与伪造授权，同输入版本最多一份有效提案，拒绝失效角色、来源和越界目标，任务、派发与新增权限均为零。",
+  "scope": [
+    "core/src/coordination/domain/director.rs",
+    "core/src/coordination/domain/proposal.rs",
+    "core/src/coordination/domain/proposal/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人已确认 #150 的 C1 #161 在线领取、隔离离线验证和本地提交。仅协调域 Director 与提案，禁止真实执行、外发和合入。"
+}

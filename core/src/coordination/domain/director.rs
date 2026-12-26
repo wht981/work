@@ -5,11 +5,43 @@ use super::{
 use crate::coordination::store::{bots, directors, proposals};
 use crate::coordination::time::parse_rfc3339_millis;
 use crate::coordination::{
-    db_err, expired, hidden, invalid, not_permitted, stale, store, ActorContext, CoordResult,
-    CoordinationDomain, SetDirectorResult, BOT_ENABLED, PROP_OPEN, PROP_SELECTED, PROP_STALE,
+    clarify, db_err, expired, hidden, invalid, not_permitted, stale, store, ActorContext,
+    CoordResult, CoordinationDomain, SetDirectorResult, BOT_ENABLED, PROP_OPEN, PROP_SELECTED,
+    PROP_STALE,
 };
 use handoff::api::coordination::{CoordinationProposal, Director, SetDirector};
 use rusqlite::{Connection, Transaction};
+
+// Draft validation, selection and Run linking must agree on the same seat.
+// Never infer it from the Bot alone: one Bot can serve several scopes.
+pub(super) fn check_seat(
+    db: &Connection,
+    user: &str,
+    scope: &str,
+    bot: Option<&str>,
+    revision: Option<i64>,
+    now_ms: i64,
+) -> CoordResult<()> {
+    let revision =
+        revision.ok_or_else(|| invalid("依赖 Director 的提议必须提供 directorRevision。"))?;
+    check_nonnegative(revision, "directorRevision")?;
+    let bot = bot.ok_or_else(|| invalid("携带 directorRevision 的提议必须同时指定 botId。"))?;
+    let seat = directors::director(db, user, scope)
+        .map_err(db_err)?
+        .ok_or_else(|| clarify("指定服务对象与范围下不存在 Director 角色记录。"))?;
+    if seat.dir.bot_id.as_deref() != Some(bot) {
+        return Err(clarify(
+            "directorRevision 对应的 Bot 与提议 botId 或服务对象不匹配。",
+        ));
+    }
+    if seat.dir.revision != revision {
+        return Err(stale("directorRevision 已失效，旧角色修订不可继续协调。"));
+    }
+    if !seat.expires_ms.is_some_and(|exp| now_ms < exp) {
+        return Err(expired("Director 角色已超过截止时间。"));
+    }
+    Ok(())
+}
 
 impl CoordinationDomain<'_> {
     pub(super) fn role_snapshot_stale(
@@ -18,25 +50,23 @@ impl CoordinationDomain<'_> {
         p: &CoordinationProposal,
         now_ms: i64,
     ) -> bool {
-        if p.director_revision.is_some() || p.origin_kind == "director" {
-            let ok = match directors::director(tx, &p.user_id, &p.scope_ref).map_err(db_err) {
-                Ok(Some(d)) => {
-                    d.dir.bot_id.is_some()
-                        && d.dir.bot_id == p.bot_id
-                        && Some(d.dir.revision) == p.director_revision
-                        && d.expires_ms.is_some_and(|exp| now_ms < exp)
-                }
-                _ => false,
-            };
-            if !ok {
-                return true;
-            }
+        if (p.director_revision.is_some() || p.origin_kind == "director")
+            && check_seat(
+                tx,
+                &p.user_id,
+                &p.scope_ref,
+                p.bot_id.as_deref(),
+                p.director_revision,
+                now_ms,
+            )
+            .is_err()
+        {
+            return true;
         }
         if let Some(bot_id) = &p.bot_id {
             let ok = match bots::bot(tx, bot_id).map_err(db_err) {
                 Ok(Some(b)) => {
-                    b.bot.state == BOT_ENABLED
-                        && p.config_version.is_none_or(|cv| b.bot.config_version == cv)
+                    b.bot.state == BOT_ENABLED && p.config_version == Some(b.bot.config_version)
                 }
                 _ => false,
             };
