@@ -1,0 +1,22 @@
+{
+  "branch": "refactor/97-dispatch-locality",
+  "issue": 97,
+  "status": "ready",
+  "base": "5f1db5ce6f592893fe123ab5365fbcaa49618b23",
+  "owner": "dispatch-97-cd83",
+  "goal": "按变化原因封装授权核销、派发、回执、审批、定向停止与工具回传",
+  "acceptance": "以过期批准、缺回执两项对照演练证明依赖收窄；合成测试验证事务回滚、写权、重启重放和停一留一，保留契约和端口",
+  "scope": [
+    "core/src/dispatch/"
+  ],
+  "depends": [
+    "5f1db5ce6f592893fe123ab5365fbcaa49618b23"
+  ],
+  "evidence": "基线 5f1db5ce6f592893fe123ab5365fbcaa49618b23，测试对照 f19db02673eef2c69fb90dfa9036acb1c8915f78，重构 47c40628f8f4e56e1b71cec5a09f5f3e7fbc68f5。见 core/src/dispatch/LOCALITY.md。原有 31 项测试体保留，新增到期边界、失联重开、停一留一、普通及 Chat 请求末段故障回滚。两版分别改错原生审批到期、unknown 核对条件，实测答复 1 应为 0、查询 0 应为 1，均已撤回。sh app/cargo.sh test --locked --offline -p records --lib dispatch:: 35/35，compose:: 28/28。git work backend、git work quality、npm run lint、离线 git work quality --app 通过，含类型、契约、工作区 Rust 514 项、无头页面与构建。旧规范 #96 单例复现，97-96-fixture-dir 已独立签回，旧版重复全套中止。共享规范 0c60eb51e8a769b5481ed5a1ab46d211cd392ecd 下 doctor、git work test 94+2 通过。未合并主线。 续交从 39047435dd4d62c048e97d01a7e14bd81e045200 合入 origin/main 9b99ac820e1631bc08d54ee9e9b5fd37e96cc256 得 60e3d2e68101a4f92d7531ec7790ef3b3d070a5c，49707b2474d9d4c8dc43ade8359826fd98453a53 仅改导航和反例，Dispatch Rust 与原交接一致。git work backend evolution 核对 11 份边界，域内实现净增 288 行，私有存储层声明仍为 70 项。backend context 分别沿 dispatch、core/src/dispatch/store/runs.rs 核对两个入口和反例。同步后 git work test 108+2 通过。49707b2 通过六项定向检查、dispatch::、compose:: 及离线 git work quality --app，含统一 lint、类型、契约、514 项 Rust 测试、无头页面和构建。",
+  "risks": "额外跨 Run 探针在基线及重构版均失败，核对 A 时端口错返另一条存在且完整匹配 B 的回执，A 不变但 B 入账 1 条，隔离预期为 0。已留可复现代码，按 #97 保持行为，真实接入前应单独明确边界。git work relay report 74 及 0 均报找不到目标任务，需主规划确定接收方。已有端口大枚举与五个测试复杂度提示，未降断言。未测真实厂商、账户、模型、进程派发、跨进程并发、掉电和原生桌面。无独立审查或本人验收。 续交已由 100-97-receipt-owner v3 记录原提交的延期共识。合入基线后在隔离副本复跑 LOCALITY.md 两条独立探针，核对 A 错返 B、发送 B 错返 A 均向另一 Run 写入 1 条，期望均为 0。两例失败另计，#107 待 #97 合入释放目录后串行处理，真实接入前必须解决。",
+  "next": "获准推送同名分支及开草稿。按最终 HEAD 独立复验 LOCALITY.md 的两项演练、事务回滚、写权释放与邻域，独立记录 dispatch 边界。两条错配探针交 #107。不转正式或合入。",
+  "rollback": "仅在授权后反向提交 47c40628f8f4e56e1b71cec5a09f5f3e7fbc68f5 恢复测试对照版，保留四项回归，无数据迁移。 同步后的导航和反例补充可单独反向提交 49707b2474d9d4c8dc43ade8359826fd98453a53，回退实现时同步核对入口。",
+  "boundary": [
+    "dispatch=拆分 审批到期由 check_pending 判断，缺回执由 needs_lookup 判断，两次改错不再碰同一文件。register_attempt 仍持有唯一登记事务，末段故障时许可与 Chat 关联一起回滚。reconcile_run_at_most_once_per_q_and_replay 验证同号只查一次，pending_approval_fences_writer_release_until_resolved 验证终态仍受未决审批约束。私有 store 不发请求，厂商协议、进程回收和跨账本互斥仍归原入口。"
+  ]
+}

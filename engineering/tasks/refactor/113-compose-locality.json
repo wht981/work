@@ -1,0 +1,22 @@
+{
+  "branch": "refactor/113-compose-locality",
+  "issue": 113,
+  "status": "ready",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "compose-locality-113",
+  "goal": "把八域接线中的身份与端口映射分开，保持可信会话入口",
+  "acceptance": "两次独立变化证明拒绝越权和错配，保持事务、重放与跨域唯一写入者，核对相邻回归",
+  "scope": [
+    "core/src/compose/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "evidence": "9b99ac8 核心库 405 过，e086ef5 新增两个反例后接线 30 过。拆分后核心库 407 过含接线 30。两版项目和材料故障演练分别失败 1、2 项，还原 30 过。92 处签名一致。backend evolution、lint 通过，保留静态提示。详见 core/src/compose/LOCALITY.md。",
+  "risks": "仅合成数据和模拟端口。测试模块路径变化。材料端口仍依赖 dispatch_grant 与 dispatch_scope。未测真实账户、桌面或外部执行。",
+  "next": "按当前提交独立复核权限、写权、原尝试核对与事务回滚，对照其他候选分支复跑。保留草稿待本人决定。",
+  "boundary": [
+    "compose=拆分 项目和材料各自集中装配，受信身份与共享事务不变。降低创建权限和放过异主体分别触发 tests/seams.rs 的两个反例。"
+  ],
+  "rollback": "按授权反向提交接线和测试迁移，保留 e086ef5 反例，复跑 records 库。无存储变更。"
+}

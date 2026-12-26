@@ -1,19 +1,27 @@
 # core/src/delivery — 交付、证据与版本验收核心（P2-K · #72）
 
-实现 `design/api/domains/delivery/contract.json` 的全部六个动作与七类对象，公共类型复用
-`handoff::api::delivery`，错误复用 `handoff::api::ApiError` 与 18 个 canonical 码（#63
-`errorMapping`）。设计语义以 `design/api/domains/delivery/README.md` 与
-`design/api/domains/delivery/check.py` 为准；`tools/api-fixtures/events/`（#65）的判断点正反例作
-为已审参照，本模块覆盖完整状态集合（含 `adopted` 与纠正链），不是其子集。
+## 模块边界
+
+- 稳定约束 本人决定须核对交付、判断点修订、目标现版和标准。旧版依据不能支持新版决定，任务集合不同不能复用依据，批内任一点被拒时整笔回滚。
+- 当前实现 record_decision 先核对本人身份，事务内由 eligibility 检查交付和报告，support 从已登记的双方交付核实任务集合并分配依据，decision::apply 写入决定、点状态和事件。
+- 演化条件 改变跨交付复用规则前，先用同目标、同版、同标准而任务不相交的例子核对证据列表、决定与报告失效传播。保留项目方的任务完成判断和现有写入事务。
+- 入口 `decision.rs#record_decision`
+- 反例 `tests.rs#frozen_method_mismatch_is_no_support`
+
+上述反例验证指定自动测试时，人工试用会被拒绝，补齐自动测试后可以验收。
+[跨任务隔离探针](LOCALITY.md#跨任务隔离探针) 对照 #109 修复前后的同目标复用行为。
+独立复验记录见 `100-102-evidence-owner`。
+
+[候选设计 #47](../../../design/api/domains/delivery/README.md) 定义六个动作与七类对象。
+[正式类型](../../../contracts/src/api/delivery.rs) 来自 `handoff::api::delivery`，错误沿用
+`handoff::api::ApiError` 和 #63 的 canonical 码。#65 的离线样例供对照。
+证据关联从 `mod.rs#link_evidence` 进入，`binding.rs` 用同一个冻结点条件核实关联并推进修订。
+`journal.rs` 统一管理五个写动作的请求重放与提交。模块职责和两次改错演练见 [LOCALITY.md](LOCALITY.md)。
 
 ## 挂载与存储
 
-- 存储全部在 `dapi_*` 表内，与 Core 共用同一 SQLite 连接；`DeliveryApi::init` 在单个事务内执行
-  幂等 DDL（`CREATE TABLE IF NOT EXISTS`），供 #74 在既有连接上挂载时调用，不另开文件或连接，
-  不触碰 `core/migrations/`。
-- 模块是子目录自治的：根注册（`core/src/lib.rs`）留给 #74。本地测试用
-  `sh core/src/delivery/run_tests.sh`，脚本临时挂载 `pub mod delivery;` 并在退出时逐字节恢复
-  lib.rs。
+- #74 已在 `core/src/lib.rs` 注册本域，11 张 `dapi_*` 表位于 `core/migrations/004.sql`。
+  `DeliveryApi::init` 在 Core 的现有连接上用一笔事务幂等初始化，不另开连接或数据库。
 - `DeliveryApi::new(owner_id)` 绑定本地本人身份；判断与纠正只接受 `Access.actor_id ==
   owner_id`，Director、模型、报告作者和 UI 不能代签。
 
@@ -33,7 +41,7 @@
 expectedRevision）→ 核心登记处 `dapi_evidence.delivery_id`（内部列，不出现在公共序列化里，有测
 试断言）→ `EvidenceChanged.deliveryId` 事件 → `ReadDeliveries` 的 `DeliveryView.evidence` 视
 图。证据必须同时绑定 `targetId / version / criterion / method / finding`；同版号不同目标、不同
-标准或不同方法不能互相套用（`WrongEvidence` / `NoSupport`）。迟到的旧版证据只归档到匹配旧版
+标准不能互相套用，验收时另按冻结方法校验（`WrongEvidence` / `NoSupport`）。迟到的旧版证据只归档到匹配旧版
 的交付记录，不推进现版判断点的修订，也不覆盖现有的人工决定。
 
 `LinkEvidence` 换新 requestId 重传同一不可变来源内容（同一交付、报告、目标、版本、标准、方法、
@@ -55,12 +63,12 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
 
 守卫（拒绝均零写入，整批回滚）：
 
-- `accept`/`adopt` 需要匹配目标、版本、标准的可查依据；`accept` 另需正向（`pass`）依据。空依据或
+- `accept`/`adopt` 需要匹配目标、版本、标准和任务集合的可查依据；`accept` 另需正向（`pass`）依据。空依据或
   无正向依据 → `NoSupport`。
 - 建点时按 `(targetId, criterion)` 从受信标准目录冻结验证方法（`register_criterion_method`，对
   应 check.py 报告的 `requiredMethod`）；`accept` 时依据集合中混入任何方法不等于冻结方法（或
   无正向方法）的依据 → `NoSupport`，整批零写入。本人试用不能满足要求自动测试的标准。
-- 存在同目标同版同标准的相反（`fail`）依据时，`accept` 必须有非空理由说明取舍 →
+- 该判断点所属交付存在同目标同版同标准的相反（`fail`）依据时，`accept` 必须有非空理由说明取舍 →
   否则 `ExplainDisagreement`。
 - `return` 必须有非空非纯空白理由；`resume` 理由必须为空。
 - 终态拒绝新 requestId 的普通决定；同一 requestId 同负载重放幂等返回原结果，异负载
@@ -78,8 +86,11 @@ returned / accepted：终态，无普通决定动作，只能显式纠正
   必须改变结论或依据；已退回不能再次退回；历史链（`Decision.supersedesId`）保留可查。
 - 依据纠正（`LinkEvidence.supersedesId` + 非空理由）只修正关联，被取代依据退出有效集，原链保
   留。
-- 批量 `RecordDecision`：各数组等长配对、点不重复、整批一种标准；共享依据池按目标分配，孤立依
-  据 `WrongEvidence`；任一行失败整批不落账。
+- 批量 `RecordDecision`：各数组等长配对、点不重复、整批一种标准；共享池中的每条依据至少要匹配一个点。
+  按目标、版本、标准和完整任务集合分配。孤立依据返回 `WrongEvidence`，任一行失败整批不落账。
+- #109 允许跨报告复用。两份登记交付的任务 ID 按集合比较，忽略顺序，两边都明确为空也相等。
+  部分重叠、真包含、不相交、仅一边为空均不匹配。来源交付缺失、任务记录损坏或含空白 ID 时返回
+  `temporarily_unavailable`。未提供依据的操作仍按原有资格与状态校验。
 
 ## 读取、分页游标与快照
 
@@ -107,17 +118,17 @@ canonical 码。
 | `Unsupported` | `invalid` | 不可支持的存储状态 |
 | `Clarify` | `target_mismatch` | 现版未知、版本不唯一、批内混合标准、跨组拆分 |
 | `SourceConflict` | `target_mismatch` | 同键异内容（报告、产物版本、标准方法、来源断言矛盾） |
-| `WrongEvidence` | `revision_mismatch` | 依据错版/异目标/异标准、孤立依据、被取代依据 |
+| `WrongEvidence` | `revision_mismatch` | 依据错版/异目标/异标准/异任务集合、孤立依据、被取代依据 |
 | `Stale` | `revision_mismatch` | 目标现版已变、行内交付/目标/版本与点不符 |
 | `RevisionConflict` | `revision_mismatch` | expectedRevision 与当前修订不一致 |
-| `Unavailable` | `temporarily_unavailable` | 引用不存在的记录、来源缺失或撤回 |
+| `Unavailable` | `temporarily_unavailable` | 引用不存在的记录、来源缺失或撤回、任务归属无法核实 |
 | `Denied` | `not_permitted` | 非本人决定、缺读/写权限 |
 | `Expired` | `authorization_expired` | 授权过期 |
 | `Revoked` | `authorization_withdrawn` | 授权或来源撤回 |
 | `RequestConflict` | `request_mismatch` | 同 requestId 异负载 |
 
 注：#63 映射未列 `Closed`（README RegroupDecisionPoints 与 #65 模拟器使用），本模块按语义归入
-`invalid`，留给 #74 汇总时核对。check.py 中 `Clarify` 还覆盖“return 空白理由 / resume 带理由”，
+`invalid`。check.py 中 `Clarify` 还覆盖“return 空白理由 / resume 带理由”，
 按 #65 已审模拟器（`record_decision:invalid`）归入 `invalid`。
 
 ## 权限与外部读取
@@ -137,24 +148,24 @@ canonical 码。
 
 ## 运行测试
 
+在仓库根运行，当前脚本走正式注册的 records 测试，不改写 lib.rs。第一条只跑上面的反例，第二条覆盖 #109，第三条覆盖本域。
+
 ```sh
-sh core/src/delivery/run_tests.sh
+sh app/cargo.sh test --locked --offline -p records --lib delivery::tests::frozen_method_mismatch_is_no_support -- --exact
+sh core/src/delivery/run_tests.sh --lib delivery::tests::scope::
+sh core/src/delivery/run_tests.sh --lib delivery::
 ```
 
-脚本在 lib.rs 不干净时拒绝运行；结束后 `git diff --exit-code core/src/lib.rs` 必须为空。
+## 未测边界
 
-## 已留给集成方（#74）与未测边界
-
-- 根注册、协商接线、与 #66–#73 同库共存时的表名/事务协调：DDL 幂等可重复执行。
 - 真实受信目录接入（E/H/F 的实际 ingest 调用方）与真实 `EvidenceSource` 实现。
 - 分页快照采用“页间有写入即失效、从头重读”的一致读策略（README:78），未实现跨页固定快照隔离；
   `includeHistory` 随交付页展开完整历史，不单独分页（开关已绑定游标）。
 - 跨进程并发写只依赖 SQLite 单写事务，未做多进程压力复验。
 
-## #74 集成后边界对齐（2026-12-25 补充，明确上文边界）
+## #74 集成后的读取与替代规则
 
-- 模块已在 `core/src/lib.rs` 注册，11 张 `dapi_*` 表已并入 `core/migrations/004.sql`，`init` 保持幂等兼容。
 - `DeliveryApi` 新增 `pub(crate)` 只读 helper（`evidence_delivery`/`evidence_points_for_criterion`/`evidence_decision_by_id`），接收当前 `&Connection`、只执行 `SELECT`、**不新开事务**，供 `project::DeliveryEvidencePort` 在 project 写事务内调用（避免 `read_deliveries` 的 `unchecked_transaction` 嵌套失败）。`check_acceptance` 核对未替代、`version`、`task_ids`、标准全覆盖与当前有效决定；`adopt`（`adopted` 仍开放）不算验收，`action='accept'` 且点状态为 `accepted` 才算 `accepted=true`。
-- **被替代交付（`supersededId` 指向它）上的写动作统一 fail-closed**：`RecordDecision`、`LinkEvidence`（新 `requestId`）和 `RegroupDecisionPoints` 一律按 `Closed` 拒绝并映射为线上 `invalid`、零写入、不制造第二结论；被替代前已提交的同 `requestId` 同内容重放因去重在状态检查之前，仍返回首次结果。`MarkReportUnavailable` 是报告来源级事实操作（`missing`/`withdrawn` 来源撤回真实发生时应记录，保留历史决定），允许 `missing ↔ withdrawn` 切换、同态重复为幂等无修订推进；它会推进仍引用该报告交付的修订并保留历史决定，被替代交付的历史决定不改写。
-- `Closed` 统一归 `invalid`（已在 #63 映射外按本文第 106 行语义归并，`events.paused` 与本域无关）。同内容新 `requestId` 的幂等判断包含 `supersedesId`；若内容曾是被纠正替代的旧依据，`LinkEvidence` 按 `CorrectionRequired`/`WrongEvidence` 拒绝（其中 `WrongEvidence` 代码函数映射 canonical `revision_mismatch`，`CorrectionRequired` 与 `Closed` 映射 `invalid`，`Clarify` 由代码函数 `clarify` 固定映射 canonical `target_mismatch`）。
+- **被替代交付（`supersedesId` 指向它）上的写动作统一 fail-closed**：`RecordDecision`、`LinkEvidence`（新 `requestId`）和 `RegroupDecisionPoints` 一律按 `Closed` 拒绝并映射为线上 `invalid`、零写入、不制造第二结论；被替代前已提交的同 `requestId` 同内容重放因去重在状态检查之前，仍返回首次结果。`MarkReportUnavailable` 是报告来源级事实操作（`missing`/`withdrawn` 来源撤回真实发生时应记录，保留历史决定），允许 `missing ↔ withdrawn` 切换、同态重复为幂等无修订推进；它会推进仍引用该报告交付的修订并保留历史决定，被替代交付的历史决定不改写。
+- `Closed` 统一归 `invalid`（已在 #63 映射外按上文错误映射归并，`events.paused` 与本域无关）。同内容新 `requestId` 的幂等判断包含 `supersedesId`；若内容曾是被纠正替代的旧依据，`LinkEvidence` 按 `CorrectionRequired`/`WrongEvidence` 拒绝（其中 `WrongEvidence` 代码函数映射 canonical `revision_mismatch`，`CorrectionRequired` 与 `Closed` 映射 `invalid`，`Clarify` 由代码函数 `clarify` 固定映射 canonical `target_mismatch`）。
 - `PointView.superseded` 仍为本地视图字段（非公共 `DecisionPoint` 字段）；分页游标 `dc1...` 为 FNV 自校验非认证 MAC，页间本域写入会使游标失效需从头重读（限制不变）。
