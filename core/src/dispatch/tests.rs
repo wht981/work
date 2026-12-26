@@ -15,8 +15,10 @@ use handoff::api::execution::{
 };
 
 mod approval;
+mod concurrent;
 mod directed;
 mod expiry;
+mod faults;
 mod grants;
 mod read_grant;
 mod receipts;
@@ -163,6 +165,10 @@ fn granted_scope_expires(
 
 #[derive(Default)]
 struct MockExec {
+    on_acquire: Option<fn(&mut Lease)>,
+    on_send: Option<Box<dyn FnOnce() + Send>>,
+    on_release: Option<Box<dyn FnOnce() + Send>>,
+    on_answer: Option<Box<dyn FnOnce() + Send>>,
     acquire_calls: usize,
     start_calls: usize,
     send_calls: usize,
@@ -206,14 +212,18 @@ impl ExecutionPort for MockExec {
         if !self.acquire_ok {
             return None;
         }
-        Some(Lease {
+        let mut lease = Lease {
             id: format!("lease-{}", request.run_id),
             source_id: request.source_id.clone(),
             account_id: request.account_id.clone(),
             profile_id: request.profile_id.clone(),
             route_id: request.route_ref.clone(),
             generation: request.generation,
-        })
+        };
+        if let Some(hook) = self.on_acquire.take() {
+            hook(&mut lease);
+        }
+        Some(lease)
     }
 
     fn start(&mut self, _lease: &Lease, _request: &StartRequest) -> StartAck {
@@ -226,6 +236,9 @@ impl ExecutionPort for MockExec {
 
     fn send(&mut self, _lease: &Lease, request: &SendRequest) -> SendAck {
         self.send_calls += 1;
+        if let Some(hook) = self.on_send.take() {
+            hook();
+        }
         if let Some(ack) = self.send_ack.clone() {
             return ack;
         }
@@ -252,11 +265,17 @@ impl ExecutionPort for MockExec {
 
     fn release(&mut self, _lease: &Lease) {
         self.release_calls += 1;
+        if let Some(hook) = self.on_release.take() {
+            hook();
+        }
     }
 
     fn answer_approval(&mut self, request: &ApprovalAnswerRequest) -> AnswerAck {
         self.answer_calls += 1;
         self.answered.push(request.clone());
+        if let Some(hook) = self.on_answer.take() {
+            hook();
+        }
         self.answer_ack.clone().unwrap_or(AnswerAck::Resolved)
     }
 

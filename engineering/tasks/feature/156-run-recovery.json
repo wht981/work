@@ -1,0 +1,16 @@
+{
+  "branch": "feature/156-run-recovery",
+  "issue": 156,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B2-01a2b329-0e75-7ea1-b00a-6faf4005842e",
+  "goal": "B2 在 dispatch 单写授权核销、尝试、动作、审批、定向停止及回执，沿用 ledger 互斥与原尝试只读核对。",
+  "acceptance": "同线程竞争发送 1，异线程并发，停 B 留 A 且租约各释放 1。撤权后发送 0，登记前后、发送后和回执写入前故障可重开，未知不补发、不接管、错回执不落库。",
+  "scope": [
+    "core/src/dispatch/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 #156 独立树在线领取、离线实现、静默验证和本地提交，仅 dispatch 与本任务记录。"
+}
