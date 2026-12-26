@@ -1,0 +1,13 @@
+# 发送与回执
+
+## 模块边界
+
+- 稳定约束 同一请求只派发一次。失联保留未知，迟到证据只能更新原尝试。换环境不改历史，也不清草稿。
+- 当前实现 [发送入口](../send.rs)先查原请求。[冻结](freeze.rs)解析一次路由，[登记](registration.rs)复核写权并提交，再调用执行端口。[回执](receipt.rs)按原快照判断是否更新。
+- 演化条件 若新增身份字段，分开核对冻结内容、回执归属与实时路由条件。不得从当前选择推断原尝试。
+- 入口 `send/receipt.rs#transition`
+- 反例 `locality_tests.rs#foreign_generation_cannot_release_writer_or_consume_evidence`
+
+[主动核对](reconcile.rs)复核请求主体，再登记查询、检查实时读权并按原快照查询。[入站](inbound.rs)按来源去重，冲突不能覆盖原消息。真实许可核销归派发域。
+
+从仓库根复跑 `sh core/src/chat/run_tests.sh --lib chat::locality_tests::`。核对[两次变更](../LOCALITY.md)与[对话模块](../README.md)的组合验证边界。

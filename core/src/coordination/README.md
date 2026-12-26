@@ -1,5 +1,17 @@
 # core/src/coordination · Bot、Director 与跨环境协作（#71 / P2-J）
 
+## 模块边界
+
+- 稳定约束 协作域独占参与关系写入。停用 Bot 仍可登记参与，旧角色和提议不能恢复执行。派发域独占许可核销和实际发送，失联未知不重发。
+- 当前实现 [参与入口](domain/participation.rs)在重放前检查管理权，和[参与者视图](domain/views/README.md)共用资格判断。工具结果另按[交还目标](domain/returns/README.md)核对。
+- 演化条件 若调整停用资格需要同时改视图和写入口，先查是否重复判断。若要改变结果核对字段，分别验证首次交还和后续核对，保留派发端写权。
+- 入口 `domain/participation.rs#set_participation`
+- 反例 `locality_tests.rs#disabled_bot_remains_eligible_for_membership_only`
+
+从仓库根运行 `sh core/src/coordination/run_tests.sh --lib disabled_bot_remains_eligible_for_membership_only`。断言停用后仍能登记、读取和重放，撤回管理权后同号重放被拒。再运行 `--lib t09_bot_disable` 验证旧提议失效。两次改错和存量错版问题见 [LOCALITY.md](LOCALITY.md)。
+
+## 契约来源
+
 设计依据 #45（`design/api/domains/coordination/README.md`、`contract.json`、`check.py`）及
 `design/api/v0.1/` 的 COORDINATION、MESSAGING、OBJECTS、LIFECYCLE、CAPABILITIES、
 COMPATIBILITY。公共类型全部复用 `handoff::api::coordination`、`handoff::api::execution`
@@ -246,35 +258,20 @@ python3 -I -B design/api/domains/coordination/check.py
 python3 -I -B design/api/domains/coordination/check.py --sources
 ```
 
-- `run_tests.sh`：核对 `lib.rs` 相对 HEAD 干净且未含 `pub mod coordination;`（否则退出不覆盖），`mktemp -d`
-  备份并 `trap` 恢复；临时追加挂载后执行 `sh app/cargo.sh test --locked --offline -p records` **重定向到临时
-  日志文件再取真实 `$?`**（不依赖 `tee`/`pipefail`），再 `cat` 输出日志，核对 `test result: ok`、无 FAILED 且
-  `coordination::tests::` 测试数 ≥25（当前 57 个 `t01..t57` 测试，加 `time` 单测共 58 个 coordination 测试、
-  `records` 库测试合计 84 passed、集成测试 2 passed，0 编译 warning）。
-- `run_core_bridge_check.sh`：在 `/tmp` 隔离副本同时挂载 `pub mod coordination;` 与 `pub mod dispatch;`，把
-  `core_bridge_tests.rs` 追加进 `tests` 模块并跑完整 `records` 测试。全部 Rust 测试与桥接器均为纯 safe Rust
-  （代码内零 `unsafe` 关键字），桥接器持有 `&mut crate::Core` 调真实 #70 方法。6 个 `real_core_safe_bridge_*`
-  测试覆盖：真实关联 T2 后拒绝向 T3 交还且外部 0 发送；交还 unknown→真实核对 received rev2 后重放原交还
-  requestId 返回 received rev2 且外发计数仍 1（F4）与 Q 重放不进桥接（N7）；撤桥接主体 `read` 权限后
-  `execution_read_run` Err → `run()` None → 接续 fail-closed 拒绝（F3）；本地提交触发器注入失败回滚后删
-  触发器重试，由 #70 去重保证外部交还计数始终为 1 且本地记录补齐；以及 F8 新增的冻结 `req` 不可替换/
-  换主体桥接零调用/commit 五元组校验与 `link` commit 步骤归属校验（共 6 个）。两模块共存时 `records` 库测试
-  **121 passed**（57 `t` + 6 真实桥接 + 1 时间 + 31 个 #70 dispatch 测试 + 26 个其他既有 records 测试）。
-  脚本随后还在 `/tmp` 副本自动执行外部 crate（`core/tests/` 集成测试视角）验证：
+- `run_tests.sh` 在本版直接运行已注册的 records 测试。加 `--lib coordination::` 可只看本域，#101 共 68 项。旧树未注册时才在临时副本挂载。
+- `run_core_bridge_check.sh` 在独占临时副本运行 records，核对 7 个 `real_core_safe_bridge_*` 用例。原有 6 项覆盖错误 Run、丢确认、只读核对、撤权、回滚重试与冻结计划。新增用例覆盖披露到期、跨档案证明及本地末笔中断。桥接器持有 `&mut crate::Core` 调真实 #70 方法，执行和核对端口均使用合成数据。
+  脚本随后还在同一副本自动执行外部 crate（`core/tests/` 集成测试视角）验证：
   - 正向公开签名与 getter 测试 `cargo test --test ext_three_phase_api` **exit 0**（1 passed）；
   - 反向私有字段字面量构造检查 `cargo check --test ext_neg_private` **预期非零退出**（实测 exit 101，3 个 `E0451` 私有字段错误）；
   - 反向给 `run_bridge` 传外部替换 `req` 检查 `cargo check --test ext_neg_arity` **预期非零退出**（实测 exit 101，2 个 `E0061` 参数个数错误）。
-  所有外部临时测试文件只在 `/tmp` 副本生成，随 `trap` 删除；工作树 `lib.rs` 全程零改动。
+  所有外部临时测试文件只在临时副本生成，随 `trap` 删除；工作树 `lib.rs` 全程零改动。
 
-## 可独立变化的职责与需保留事务（供 #89 后续评估，当前不拆分）
+## #101 协作规则与事务
 
-针对 #90 的体积参考值提示（`relay` `90-71-coordination-size`）：当前保留单文件职责集中，未新增转发层。
-后续若 #89 按职责拆分，下列块可独立搬移但**必须保留既有事务边界**：
+#90 的体积提示见 relay `90-71-coordination-size`。#101 已拆分协作规则与表访问，两个反例的复验入口见 [LOCALITY.md](LOCALITY.md)。
 
-- 可独立变化的内部职责块（在 `domain.rs` 内边界清晰）：Bot 配置版本与状态机（含 `impact` 预览计算与删除
-  守卫）、Participation 与容器清理、BotMemory 与来源撤源墓碑、Director 席位与角色快照失效、Proposal/Step
-  草稿验证与 DAG、Invitation 与提醒条件、Read 视图过滤/裁剪/分页 token 与 `allowed` 计算、三段式桥接
-  计划守卫；`store.rs` 内按表分组的行映射与 CRUD 可随各块对应迁移（均为私有 `store` 模块）。
+- `domain.rs` 保存主体、请求去重、时钟与事件的公共处理。参与资格由 `domain/participation.rs` 判断，交还目标由 `domain/returns/target.rs` 核对。各自的写入和视图依赖见演练记录。
+- `store.rs` 保留原始建表文本与序号分配。`store/` 按数据归属分组，所有函数沿用调用方连接。
 - 不可拆开的原子事务（每块必须在**同一 SQLite 写事务**内一次提交或回滚）：事实行变更 + `coordination_event`
   事件写入 + `coordination_request` 去重台账写入；`ProposeCoordination` 取代时旧提议 `stale` 与新提议/
   新步骤写入同一事务；`ChangeBotState` 停用/启停/删除时 Bot 行、Director 席位修订、受影响提议 `stale`、
@@ -292,6 +289,6 @@ python3 -I -B design/api/domains/coordination/check.py --sources
 
 ## #74 集成后状态（2026-12-25 补充）
 
-- 18 张 `coordination_*` 表（含服务端随机 token 游标表 `coordination_page_cursor`）已全部并入 `core/migrations/004.sql`（`store::apply`/`init` 保持幂等兼容）；模块已在 `core/src/lib.rs` 正式 `pub mod coordination;` 注册，`CoordinationDomain` 不持有 `Connection` 的设计使 `Core` 三段式桥接可在纯 safe Rust 下运行。`core_bridge_tests.rs` 通过 `tests.rs` 的 `#[path]` 子模块正式纳入常规 `cargo test`（`use super::*` 共享导入），`run_tests.sh` 与 `run_core_bridge_check.sh` 检测根注册后直接运行，不再与根注册冲突，脚本退出后 `lib.rs` 零变化。
+- 18 张 `coordination_*` 表（含服务端随机 token 游标表 `coordination_page_cursor`）已全部并入 `core/migrations/004.sql`（`store::apply`/`init` 保持幂等兼容）；模块已在 `core/src/lib.rs` 正式 `pub mod coordination;` 注册，`CoordinationDomain` 不持有 `Connection` 的设计使 `Core` 三段式桥接可在纯 safe Rust 下运行。`core_bridge_tests.rs` 通过 `tests.rs` 的 `#[path]` 子模块正式纳入常规 `cargo test`（`use super::*` 共享导入），`run_tests.sh` 与 `run_core_bridge_check.sh` 按根注册情况运行，脚本退出后 `lib.rs` 零变化。
 - **窄端口装配（`crate::compose`）**：`CoordFactsAdapter` 实现 `CoordinationFactsPort`（绑定当前会话 `SessionPrincipal` 并核对 `ActorContext` 一致性；`verified_user` 来自宿主核实用户表/会话本人；`container_fact` 读 `project_projects`/`chat_chats`（含墓碑）；`can_read_scope` 对 Project 容器严格看有效 `present=1` Participation 或会话直接绑定该 scope；`object_visible` 对提议 owner 本人为 `true` 以对齐 N-r2-2，并覆写 `can_read_bot_config`；`origin_run_id` 查 `dispatch_run` 的 `id`/`native_run_id`；`limit_fact` 读 `dispatch_budget_pool`/`dispatch_scope_limit`；`delivery_version` 读 `dapi_deliveries.version`；`bot_inflight_runs`/`bot_unhandled_tasks` 查真实 Run 与 TaskLink 未结任务；宿主草稿/规则表经 `CoordHostInputs` 注入，`MemoryDraft.bot_id` 必须由宿主填草稿真实归属 Bot）。`CoreExecutionBridge` 实现 `ExecutionCoordinationPort`：`run()` 把 `execution_read_run` 的 `Err`、撤读权和未命中精确 id 统一映射为 `None`；`link_run_origin` 接 `execution_link_run_origin`；`return_tool_result`/`reconcile_tool_return` 为 #70 派生 `:return`/`:reconcile-return` 子请求号避免跨动作撞 `dispatch_request`。
 - **Core 三段式门面**：`Core::compose_coord_link_step_run`、`compose_coord_return_to_origin`、`compose_coord_reconcile_tool_return` 按 `precheck(&self.db)` → 计划 `apply_bridge`/`run_bridge`（不借 `&core.db`）→ `commit(&self.db, ...)` 执行，传入同一会话主体的 `ActorContext`。`Run.chatId/sessionId` 等由 `execution_bind_run_context` 从 NULL 一次性绑定。项目成员只读投影入口为 `Core::compose_project_members`（调 `project_participation_projection` 过 `can_read_scope`），`project` 不建第二张成员表。

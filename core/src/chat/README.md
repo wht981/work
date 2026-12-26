@@ -20,22 +20,21 @@ RelocateCheckpoint。
 `CreateChatResult`、`ChangeChatResult`、`ReadChatResult` 等 14 个类型及
 `RelocateCheckpointResult` 别名，`mod.rs` 的 `RouteSnapshot`、
 `FrozenSend`、`IncomingReceipt`、`CatalogObservation`、`ChatAuth` 等）。
-这些本地类型待 #74 收口进公共契约，当前不算第二套公共输入/实体定义。
+本地类型由 #74 接线，公共契约保持不变。
 
 ## 结构
 
 - `mod.rs` — `Chat` 结构、窄端口 trait、共享类型与工具函数。
 - `store.rs` — `chat_` 前缀表的幂等 DDL、行映射、requestId 账本、事件、
   分页游标。
-- `actions.rs` — 8 个契约动作 + `open_draft` + `observe_catalog`。
-- `send.rs` — 发送门控、尝试账本、迟到回执、主动核对、入站登记。
+- [对话动作](actions/README.md)围绕草稿、目标、消息、生命周期和读取划分。打开草稿和结果类型保留在 `actions.rs`。
+- [发送与回执](send/README.md)从 `send.rs` 进入。见 [#112 两类变更实测](LOCALITY.md)及 [反例](locality_tests.rs)。
 - `tests.rs` / `scenario_tests.rs` — 单元测试与十情景/A→B→A 对照。
 - `run_tests.sh` — 独立可复跑测试入口（见下）。
 
 ## 窄端口（不实现第二套派发）
 
-- `ChatHarnessPort`：路由快照、许可查询/核销（`spend_grant` 在发送事务内
-  调用，与尝试登记同库同事务）、时钟、在线性、实时读取、材料状态。
+- `ChatHarnessPort`：路由快照、许可查询与预留（生产接线在尝试登记事务内预留，实际核销归派发域）、时钟、在线性、实时读取、材料状态。
 - `ChatExecutionPort`：`submit`（派发冻结快照）与 `reconcile`（受理查询）。
   执行派发与许可核销策略本身归 #70（`core/src/dispatch/`）；本模块在路由/
   目标/目录/许可/线程写权任一前置失败时**零外调**。
@@ -121,16 +120,15 @@ RelocateCheckpoint。
 Harness，经 `ChatHarnessPort::read_live`/`material` 窄端口按需读取。
 入站冲突留痕只记字段差异名，不复制冲突正文。
 
-## 持久化说明（供 #74 核对迁移合并）
+## 持久化说明
 
 复用同一 Core SQLite 连接，不新建库文件；`store::init` 在模块初始化事务
 内幂等建表（全部 `chat_` 前缀，含 `chat_ids` 计数器、`chat_requests`
 requestId 账本含 principal、`chat_attempts` 含 principal、`chat_events`
 事件、`chat_inbound_conflicts` 入站冲突留痕、`chat_tombstones` 删除墓碑）。
-未触碰 `core/migrations/`；若 #74 合并迁移，把这些 DDL 折算进迁移链即可，
-语义等价（全部 `IF NOT EXISTS`）。
+已有编号迁移与组合测试。#112 沿用表结构和序列化格式。
 
-## 已知契约缺口与架构缺口（留给 #70/#74）
+## 接线与本域验证边界
 
 - CreateChat 的 `referenceIds` 在公共 `Chat` 类型无落点：本模块存于
   `chat_fork_refs` 侧表，不回读进 `Chat`。
@@ -140,16 +138,11 @@ requestId 账本含 principal、`chat_attempts` 含 principal、`chat_events`
   DeleteReceipt 在公共类型中暂无对应，结果为内部 `ChangeChatResult`）。
 - 动作组合结果视图（`CreateChatResult`、`ReadChatResult` 等）、发送/回执
   端口类型、`ChatAuth` 扩展字段（account/profile/dispose/external_read）
-  尚未进入 `handoff::api` / 契约清单；#74 收口后应替换为唯一公共类型。
+  仍由本地适配层承接，见 ADR 0010。
 - 分页游标过期用 `invalid`（契约未定义专用错误码）。
 - reconcile 在 accepted 态不重复查询（终态经 `apply_receipt` 推送抵达），
   与模拟器「终态可再查一次」存在一处有意差异。
-- **并行账本缺口（#70/#74）**：本模块的 `chat_attempts`/`chat_receipts`/
-  `chat_queries`/`chat_impacts` 与执行域既有 `grants`/`attempts`/`receipts`
-  是并行账本；`GrantKey` 只有 `(harness_id, model_id, generation)`，缺
-  scope/grantId/消息/尝试维度；`spend_grant` 的生产实现与尝试登记/事务
-  一致性本模块测不到（测试替身用 RefCell 在事务外改状态）。按约定本模块
-  不新增写既有表；统一账本与端口键归 #70/#74。
+- `chat_attempts` 保存冻结请求，`compose_attempt_link` 关联 Run。实际许可和 Run 以派发账本为准。MockHarness 用 RefCell 模拟许可，跨账本一致性要另跑 `compose::`。
 - 入站冲突与回执来源不匹配的隔离留痕目前是模块内部表/返回值分类，
   契约未定义对应事件类型；如需对外事件由 #74 统一补契约。
 - 入站登记未独立建模 `source_run_id` 与尝试的强关联，仅按来源证据字段
@@ -158,13 +151,13 @@ requestId 账本含 principal、`chat_attempts` 含 principal、`chat_events`
 ## 测试
 
 ```sh
-sh core/src/chat/run_tests.sh
+sh core/src/chat/run_tests.sh --lib chat::
 ```
 
 当前模块已在核心注册。脚本直接执行测试，不修改 lib.rs。仅未注册的历史树使用临时副本。
 同时对照 `tools/api-fixtures/chat/scenarios.py --check` 的十个情景。
 
-## #74 集成后状态（2026-12-25 补充，覆盖上文“留给 #74”描述）
+## #74 集成后状态（2026-12-25）
 
 - 模块已在 `core/src/lib.rs` 正式注册；19 张 `chat_*` 表已并入 `core/migrations/004.sql`（`user_version=4`），懒建表 `store::init` 保留幂等兼容。`Chat` 改为共享借用 `&Connection`（内部事务用 safe `Transaction::new_unchecked(..., Immediate)`），可在短作用域内与 `&Core` 端口适配器共存，无 E0502；`run_tests.sh` 检测根注册后直接跑测试，不改 `lib.rs`。
 - 生产接线在 `crate::compose`：`ChatAuth` 由受信 `SessionPrincipal` 派生（真实 `account_id`/`profile_id`/`dispose`/`external_read`）；`spend_grant` 在调用方 `&Transaction` 写持久预留 `compose_key_reservation` 而不提前烧许可，`ChatExecutionPort` 调 #70 `execution_submit_run` 完成**单次** `dispatch_grant` 核销与 `dispatch_run` 登记（含 `not_sent` 也有 Run 和回执），并用 `compose_attempt_link` 持久关联 chat `requestId ↔ run_id`；跨账本单写由 `crate::ledger` 统一覆盖 `attempts`/`chat_attempts`/`dispatch_run`。
