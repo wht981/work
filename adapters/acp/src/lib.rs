@@ -198,15 +198,23 @@ impl Protocol {
         if self.phase == Phase::Lost {
             return Err(Error::Unknown);
         }
-        let frame = rpc::parse(raw)?;
-        let event = match frame.get("method") {
-            Some(m) if m == "session/update" && frame.get("id").is_none() => self.update(&frame)?,
-            Some(m) if m == "session/request_permission" && self.phase == Phase::Live => {
-                let session = self.session_id(&frame)?;
-                Event::Permission(Box::new(
-                    self.permissions.register(origin, &session, &frame)?,
-                ))
+        let frame = rpc::parse(raw).inspect_err(|_| {
+            // Reserve identifiable request ids even if envelope validation fails.
+            // This must happen only after the trusted transport check above.
+            for request in rpc::invalid_request_ids(raw) {
+                self.permissions.invalidate(request);
             }
+        })?;
+        let event = match frame.get("method") {
+            Some(_) if frame.get("id").is_some() => {
+                let live = if self.phase == Phase::Live {
+                    self.session.as_deref()
+                } else {
+                    None
+                };
+                Event::Permission(Box::new(self.permissions.register(origin, live, &frame)?))
+            }
+            Some(m) if m == "session/update" => self.update(&frame)?,
             Some(_) => return Err(Error::Unsupported),
             None => self.response(&frame)?,
         };
@@ -217,18 +225,18 @@ impl Protocol {
         })
     }
 
-    fn session_id(&self, frame: &Value) -> Result<String, Error> {
+    fn require_session(&self, frame: &Value) -> Result<(), Error> {
         let session = frame["params"]["sessionId"]
             .as_str()
             .ok_or(Error::Mismatch)?;
         if Some(session) != self.session.as_deref() {
             return Err(Error::Mismatch);
         }
-        Ok(session.to_owned())
+        Ok(())
     }
 
     fn update(&mut self, frame: &Value) -> Result<Event, Error> {
-        self.session_id(frame)?;
+        self.require_session(frame)?;
         let update = &frame["params"]["update"];
         let kind = rpc::text(&update["sessionUpdate"])?.to_owned();
         match self.phase {

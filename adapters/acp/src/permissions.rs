@@ -23,41 +23,47 @@ pub(super) struct Requests {
 }
 
 impl Requests {
+    const LIMIT: usize = 256;
+
+    fn known_or_room(&self, id: &Value) -> bool {
+        self.by_id.len() < Self::LIMIT || self.by_id.contains_key(id)
+    }
+
+    pub(super) fn invalidate(&mut self, id: Value) {
+        if rpc::request_id(&id) && self.known_or_room(&id) {
+            self.by_id.insert(id, None);
+        }
+    }
+
     pub(super) fn register(
         &mut self,
         scope: &Scope,
-        session: &str,
+        live: Option<&str>,
         frame: &Value,
     ) -> Result<Permission, Error> {
         let request = &frame["id"];
-        if !request.is_i64() && !request.as_str().is_some_and(rpc::id) {
+        if !rpc::request_id(request) {
             return Err(Error::Malformed);
         }
-        let params = &frame["params"];
-        let call = rpc::text(&params["toolCall"]["toolCallId"]);
-        let rejection = reject_option(params);
-        if let Some(slot) = self.by_id.get_mut(request) {
-            // A reused id may now name another action, or the old reject
-            // option may now mean allow. Never answer either interpretation.
-            if let Some(old) = slot {
-                if call != Ok(old.call.as_str()) || rejection != Ok(old.reject_once.as_str()) {
-                    *slot = None;
+        // At capacity new ids cannot enter. Conflicts with existing ids must
+        // still revoke their tickets even when every slot is occupied.
+        if !self.known_or_room(request) {
+            return Err(Error::Limit);
+        }
+        // Reserve before validation. Only a first valid request creates a
+        // ticket. Any ambiguity leaves a tombstone for this connection.
+        let previous = self.by_id.insert(request.clone(), None);
+        let pending = parse_permission(scope, live, frame)?;
+        if let Some(old) = previous {
+            if let Some(old) = old {
+                if old != pending {
                     return Err(Error::Mismatch);
                 }
+                // An identical replay must not replace the original ticket.
+                self.by_id.insert(request.clone(), Some(old));
             }
             return Err(Error::Duplicate);
         }
-        if self.by_id.len() >= 256 {
-            return Err(Error::Limit);
-        }
-        let pending = Permission {
-            issued: Arc::new(()),
-            scope: scope.clone(),
-            session: session.to_owned(),
-            request: request.clone(),
-            call: call?.to_owned(),
-            reject_once: rejection?.to_owned(),
-        };
         self.by_id.insert(request.clone(), Some(pending.clone()));
         Ok(pending)
     }
@@ -75,6 +81,25 @@ impl Requests {
         Ok(json!({"jsonrpc":"2.0","id":request.request,
             "result":{"outcome":{"outcome":"selected","optionId":request.reject_once}}}))
     }
+}
+
+fn parse_permission(scope: &Scope, live: Option<&str>, frame: &Value) -> Result<Permission, Error> {
+    if frame["method"] != "session/request_permission" {
+        return Err(Error::Unsupported);
+    }
+    let session = live.ok_or(Error::State)?;
+    let params = &frame["params"];
+    if params["sessionId"] != session {
+        return Err(Error::Mismatch);
+    }
+    Ok(Permission {
+        issued: Arc::new(()),
+        scope: scope.clone(),
+        session: session.to_owned(),
+        request: frame["id"].clone(),
+        call: rpc::text(&params["toolCall"]["toolCallId"])?.to_owned(),
+        reject_once: reject_option(params)?.to_owned(),
+    })
 }
 
 fn reject_option(params: &Value) -> Result<&str, Error> {

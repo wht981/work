@@ -15,9 +15,9 @@
   ],
   "depends": [],
   "authorization": "本人明确允许新增 adapters/acp Cargo 包、配套架构守卫测试与 ADR，公共层仅送离线草稿。先升级五包白名单，再于同号续单落正式清单，不更改其他保护。",
-  "evidence": "bedfb5e 可信守卫接受原五包，隔离增加第六包被拒。候选 test_backend.py 6 过，覆盖五包及只增加 mock-acp、拒绝删包、额外成员、别名越界和继承依赖调包。sh adapters/acp/verify.sh 在副本验证六包，冲突重放更换拒绝选项时曾 11 过 1 败，封存旧票据后 12 过，含来源、加载、模型、审批、失联，fmt 和严格 Clippy 通过。原基线 mock-codex 29、mock-pool 37 含 5 个本地无害子进程用例通过。git work backend、backend evolution、quality、npm run lint、主线 git work test 141+2 通过。",
-  "risks": "第一份 Refs #141，正式五包构建尚未链接 ACP。本层仅为 ACP v1 子集，单连接单会话，输入为具名模拟来源，不提供真实身份验证、正文渲染、持久许可、批准、打断或自动重连。无真实客户端、账号、模型、产品 UI 或外部执行。",
-  "next": "按本 SHA 独立检查架构守卫、旧五包和合成六包，复跑 adapters/acp/verify.sh 并核对审批冲突与加载回放。主线守卫升级后同号续单落正式成员和锁，移除临时验证脚本，完整 CI 后再评估 #142、#143。",
+  "evidence": "bedfb5e 可信五包守卫拒绝隔离第六包。候选 test_backend.py 6 过，含只允许 mock-acp、拒绝删包、额外成员和越界依赖。原基线 Codex 与进程池 66 过。140-141-approval-id-lifetime 独审探针在隔离 d53393a 三败一过，旧票据可误答、首帧残缺及加载中编号可重用。本次在合法来源内先保留编号，失败永久封存至断连。sh adapters/acp/verify.sh 在副本验证六包，17 项通过，叠加原探针 21 项通过，含错误先后顺序、错误来源、反向响应、双编号与满额冲突。fmt、严格 Clippy、git work backend、backend evolution、quality、npm run lint 和本轮 git work test 141+2 通过。",
+  "risks": "第一份 Refs #141，正式五包构建尚未链接 ACP。本层仅为 ACP v1 子集，单连接单会话，输入为具名模拟来源。超限或无法解析的帧不能可靠确定编号，需可信端终止不可靠的连接。未提供真实身份验证、正文渲染、持久许可、批准、打断或自动重连。无真实客户端、账号、模型、产品 UI 或外部执行。",
+  "next": "由 #140 在本次新 SHA 独立复验两种到达顺序、错会话、重放、异来源和异号，核对 adapters/acp/tests/protocol/lifetime.rs。主线守卫升级后同号续单落正式成员和锁，移除临时验证脚本，完整 CI 后再评估 #142、#143。",
   "rollback": "暂停后续登记，保留合成反例。若已登记正式清单须先恢复五包及锁，再按授权回退本过渡检查。",
   "compatibility": "ADR 0011 保留原五包及全部生产边界，新增离线包仅继承 serde 和 serde_json。无现有调用方、数据库迁移或桌面契约更改。"
 }

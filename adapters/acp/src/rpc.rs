@@ -80,3 +80,48 @@ pub(super) fn parse(raw: &[u8]) -> Result<Value, Error> {
     }
     Ok(v)
 }
+
+pub(super) fn request_id(value: &Value) -> bool {
+    value.is_i64() || value.as_str().is_some_and(id)
+}
+
+// On malformed envelopes inspect only the top-level request identities.
+// Duplicated ids must all be fenced, never projected to only the final value.
+// Replies use a separate id namespace. No permission is issued on this path.
+struct RequestIds;
+
+impl<'de> Visitor<'de> for RequestIds {
+    type Value = Vec<Value>;
+
+    fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("a JSON-RPC envelope")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let mut ids = Vec::new();
+        let mut request = false;
+        let mut response = false;
+        while let Some(k) = map.next_key::<String>()? {
+            match k.as_str() {
+                "id" => ids.push(map.next_value::<Value>()?),
+                key => {
+                    request |= matches!(key, "method" | "params");
+                    response |= matches!(key, "result" | "error");
+                    map.next_value::<de::IgnoredAny>()?;
+                }
+            }
+        }
+        if response && !request {
+            ids.clear();
+        }
+        Ok(ids)
+    }
+}
+
+pub(super) fn invalid_request_ids(raw: &[u8]) -> Vec<Value> {
+    if raw.len() > 1024 * 1024 {
+        return vec![];
+    }
+    let mut decoder = serde_json::Deserializer::from_slice(raw);
+    decoder.deserialize_map(RequestIds).unwrap_or_default()
+}

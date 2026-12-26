@@ -398,3 +398,6 @@ fn conflicting_replay_cannot_turn_a_previous_rejection_into_an_allow() {
     p.reject(&intact).unwrap();
     assert_eq!(p.sent()[2]["id"], 12);
 }
+
+#[path = "protocol/lifetime.rs"]
+mod lifetime;
