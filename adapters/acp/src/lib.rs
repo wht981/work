@@ -6,11 +6,13 @@ mod models;
 pub mod opencode;
 mod permissions;
 mod rpc;
+pub mod transport;
 
 pub use models::Models;
 pub use permissions::Permission;
-use permissions::Requests;
+use permissions::{Answer, Requests};
 use serde_json::{json, Value};
+use transport::{BoundFrame, Prompt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
@@ -85,16 +87,28 @@ pub enum Error {
     Mismatch,
     Duplicate,
     Limit,
+    Truncated,
     Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Initialized { load_session: bool },
+    Initialized {
+        load_session: bool,
+    },
     Opened,
-    Replay { kind: String },
-    Live { kind: String },
+    Replay {
+        kind: String,
+    },
+    Live {
+        kind: String,
+    },
     Permission(Box<Permission>),
+    /// A response to the caller's one observed prompt, never a Work receipt.
+    Prompt {
+        request: Value,
+        stop_reason: String,
+    },
     RemoteError,
 }
 
@@ -124,6 +138,7 @@ pub struct Protocol {
     session: Option<String>,
     models: Option<Models>,
     permissions: Requests,
+    prompt: Prompt,
 }
 
 impl Protocol {
@@ -138,6 +153,9 @@ impl Protocol {
         };
         if !scope.valid() {
             return Err(Error::Origin);
+        }
+        if cwd.len() > rpc::MAX_FRAME_BYTES {
+            return Err(Error::Limit);
         }
         if !cwd.starts_with('/')
             || cwd.contains('\0')
@@ -160,6 +178,7 @@ impl Protocol {
             session: None,
             models: None,
             permissions: Requests::default(),
+            prompt: Prompt::Idle,
         })
     }
 
@@ -181,25 +200,40 @@ impl Protocol {
             Open::New => "session/new",
             Open::Load { session } if load_session => {
                 params["sessionId"] = json!(session);
-                self.session = Some(session.clone());
                 "session/load"
             }
             Open::Load { .. } => return Err(Error::Unsupported),
         };
+        let frame = json!({"jsonrpc":"2.0","id":2,"method":method,"params":params});
+        // JSON escaping can expand an otherwise bounded path.
+        if serde_json::to_vec(&frame).expect("JSON value").len() > rpc::MAX_FRAME_BYTES {
+            return Err(Error::Limit);
+        }
+        if let Open::Load { session } = &self.operation {
+            self.session = Some(session.clone());
+        }
         self.phase = Phase::Opening;
-        self.pipe
-            .frames
-            .push(json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}));
+        self.pipe.frames.push(frame);
         Ok(())
     }
 
     pub fn receive(&mut self, origin: &Scope, raw: &[u8]) -> Result<Delivery, Error> {
+        self.receive_bound(origin, raw).map(|bound| bound.delivery)
+    }
+
+    fn check_origin(&self, origin: &Scope) -> Result<(), Error> {
         if origin != &self.pipe.origin {
             return Err(Error::Origin);
         }
         if self.phase == Phase::Lost {
             return Err(Error::Unknown);
         }
+        Ok(())
+    }
+
+    /// Validate and apply a whole frame once, preserving its contents for the dialect.
+    pub fn receive_bound(&mut self, origin: &Scope, raw: &[u8]) -> Result<BoundFrame, Error> {
+        self.check_origin(origin)?;
         let frame = rpc::parse(raw).inspect_err(|_| {
             // Reserve identifiable request ids even if envelope validation fails.
             // This must happen only after the trusted transport check above.
@@ -209,7 +243,7 @@ impl Protocol {
         })?;
         let event = match frame.get("method") {
             Some(_) if frame.get("id").is_some() => {
-                let live = if self.phase == Phase::Live {
+                let live = if self.phase == Phase::Live && !matches!(self.prompt, Prompt::Closed) {
                     self.session.as_deref()
                 } else {
                     None
@@ -220,11 +254,12 @@ impl Protocol {
             Some(_) => return Err(Error::Unsupported),
             None => self.response(&frame)?,
         };
-        Ok(Delivery {
+        let delivery = Delivery {
             scope: origin.clone(),
             session: self.session.clone(),
             event,
-        })
+        };
+        Ok(BoundFrame { delivery, frame })
     }
 
     fn require_session(&self, frame: &Value) -> Result<(), Error> {
@@ -259,19 +294,24 @@ impl Protocol {
         let expected = match self.phase {
             Phase::Initializing => 1,
             Phase::Opening => 2,
+            Phase::Live => return self.prompt_response(frame),
             _ => return Err(self.inactive()),
         };
         if frame["id"].as_u64() != Some(expected) {
             return Err(Error::Mismatch);
         }
+        let result = &frame["result"];
+        let session = if self.phase == Phase::Opening && self.operation == Open::New {
+            result["sessionId"].as_str()
+        } else {
+            self.session.as_deref()
+        };
+        rpc::check_response_session(frame, session)?;
         if let Some(err) = frame.get("error") {
-            if err["code"].as_i64().is_none() || !err["message"].is_string() {
-                return Err(Error::Malformed);
-            }
+            rpc::check_error(err)?;
             self.phase = Phase::Failed;
             return Ok(Event::RemoteError);
         }
-        let result = &frame["result"];
         if !result.is_object() {
             return Err(Error::Malformed);
         }
@@ -291,13 +331,8 @@ impl Protocol {
             self.phase = Phase::Negotiated(load_session);
             Ok(Event::Initialized { load_session })
         } else {
-            match &self.operation {
-                Open::New => self.session = Some(rpc::text(&result["sessionId"])?.to_owned()),
-                Open::Load { session } => {
-                    if result.get("sessionId").is_some_and(|s| s != session) {
-                        return Err(Error::Mismatch);
-                    }
-                }
+            if self.operation == Open::New {
+                self.session = Some(rpc::text(&result["sessionId"])?.to_owned());
             }
             self.models = models::discover(result);
             self.phase = Phase::Live;
@@ -307,10 +342,10 @@ impl Protocol {
 
     /// No grant path in the offline draft. Reject only a particular pending request.
     pub fn reject(&mut self, request: &Permission) -> Result<(), Error> {
-        if self.phase != Phase::Live {
+        if self.phase != Phase::Live || self.prompt.cancelling() {
             return Err(self.inactive());
         }
-        let reply = self.permissions.reject(request)?;
+        let reply = self.permissions.answer(request, Answer::RejectOnce)?;
         self.pipe.frames.push(reply);
         Ok(())
     }
@@ -326,6 +361,7 @@ impl Protocol {
     /// A possibly delivered request has no implied outcome. Never retry on loss.
     pub fn disconnect(&mut self) -> Error {
         self.phase = Phase::Lost;
+        self.prompt = Prompt::Closed;
         self.models = None;
         self.permissions = Requests::default();
         Error::Unknown

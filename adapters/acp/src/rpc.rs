@@ -4,6 +4,8 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::fmt;
 
+pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+
 pub(super) fn id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
@@ -65,7 +67,7 @@ impl<'de> Visitor<'de> for Unique {
 }
 
 pub(super) fn parse(raw: &[u8]) -> Result<Value, Error> {
-    if raw.len() > 1024 * 1024 {
+    if raw.len() > MAX_FRAME_BYTES {
         return Err(Error::Limit);
     }
     serde_json::from_slice::<Unique>(raw).map_err(|_| Error::Malformed)?;
@@ -83,6 +85,13 @@ pub(super) fn parse(raw: &[u8]) -> Result<Value, Error> {
 
 pub(super) fn request_id(value: &Value) -> bool {
     value.is_i64() || value.as_str().is_some_and(id)
+}
+
+pub(super) fn check_error(error: &Value) -> Result<(), Error> {
+    if error["code"].as_i64().is_none() || !error["message"].is_string() {
+        return Err(Error::Malformed);
+    }
+    Ok(())
 }
 
 // On malformed envelopes inspect only the top-level request identities.
@@ -119,9 +128,34 @@ impl<'de> Visitor<'de> for RequestIds {
 }
 
 pub(super) fn invalid_request_ids(raw: &[u8]) -> Vec<Value> {
-    if raw.len() > 1024 * 1024 {
+    if raw.len() > MAX_FRAME_BYTES {
         return vec![];
     }
     let mut decoder = serde_json::Deserializer::from_slice(raw);
     decoder.deserialize_map(RequestIds).unwrap_or_default()
+}
+
+/// Responses may omit the session, but no explicit ACP session id may
+/// contradict the binding, even inside a remote error. parse bounds depth.
+pub(super) fn check_response_session(value: &Value, session: Option<&str>) -> Result<(), Error> {
+    match value {
+        Value::Object(object) => {
+            for (key, item) in object {
+                if key == "sessionId" {
+                    if Some(text(item)?) != session {
+                        return Err(Error::Mismatch);
+                    }
+                } else {
+                    check_response_session(item, session)?;
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                check_response_session(item, session)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }

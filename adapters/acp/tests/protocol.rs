@@ -435,3 +435,6 @@ fn shared_frames_keep_mock_pipe_as_a_single_frame_fallback() {
     assert!(lines.next().is_none());
     assert_eq!(p.sent().len(), 3);
 }
+
+#[path = "protocol/stream.rs"]
+mod stream;
