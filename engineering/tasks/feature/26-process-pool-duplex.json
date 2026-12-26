@@ -1,0 +1,17 @@
+{
+  "branch": "feature/26-process-pool-duplex",
+  "issue": 26,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-a1-01a2b327-cc9b-7593-8707-7e6ef946ca19",
+  "goal": "在 #26 已有进程池上为自建 Codex 实例提供可撤销双向字节通道，单读者，复用与代次隔离",
+  "acceptance": "隔离回显子进程验证 8 个相容申请合并、异档案隔离、分片背压、停 B 留 A、排空、启动中退出唤醒全部等待者、旧租约零写、零残留且外部进程存活，不接 AI。",
+  "scope": [
+    "runtime/process-pool/src/",
+    "runtime/process-pool/tests/",
+    "runtime/process-pool/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ]
+}
