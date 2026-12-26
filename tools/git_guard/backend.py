@@ -40,15 +40,44 @@ def parse_toml(raw):
     return {p: tomllib.loads(s) for p, s in raw.items()}
 
 
+ACP = "adapters/acp"
+
+
+def production_edges(workspace, manifests):
+    # #141 transition: old snapshots or exactly one additional, isolated mock.
+    edges = dict(EDGES)
+    members = workspace["members"]
+    if ACP in members:
+        edges[ACP] = set()
+        require(not {"patch", "replace"}.intersection(manifests["Cargo.toml"])
+                and not {"exclude", "default-members"}.intersection(workspace),
+                "ACP 过渡阶段不接受工作区排除或依赖替换")
+        package = {"name": "mock-acp", "version": "0.1.0", "edition": "2021",
+                   "publish": False, "build": False}
+        expected = {"package": package,
+                    "dependencies": {"serde": {"workspace": True}, "serde_json": {"workspace": True}}}
+        doc = manifests.get(ACP + "/Cargo.toml")
+        require(doc == expected and doc["package"]["publish"] is False
+                and doc["package"]["build"] is False
+                and all(v["workspace"] is True for v in doc["dependencies"].values()),
+                "ACP 仅允许离线库和已核定的序列化依赖")
+        deps = workspace["dependencies"]
+        require(deps["serde_json"] == "1" and deps["serde"] == {"version": "1", "features": ["derive"]},
+                "ACP 不允许改写继承的序列化依赖")
+    require(isinstance(members, list) and len(members) == len(edges) and set(members) == set(edges),
+            "工作区成员改变须同步架构规则与 ADR")
+    require(set(manifests) == {"Cargo.toml", *(p + "/Cargo.toml" for p in edges)},
+            "产品目录清单缺失或多出未登记的包")
+    return edges
+
+
 def dependencies(manifests):
     workspace = manifests["Cargo.toml"]["workspace"]
     require("package" not in manifests["Cargo.toml"], "根 Cargo.toml 只作工作区")
-    require(set(workspace["members"]) == set(EDGES), "工作区成员改变须同步架构规则与 ADR")
-    require(set(manifests) == {"Cargo.toml", *(p + "/Cargo.toml" for p in EDGES)},
-            "产品目录清单缺失或多出未登记的包")
-    names = {manifests[p + "/Cargo.toml"]["package"]["name"]: p for p in EDGES}
-    require(len(names) == len(EDGES), "包名冲突")
-    for src, allowed in EDGES.items():
+    edges = production_edges(workspace, manifests)
+    names = {manifests[p + "/Cargo.toml"]["package"]["name"]: p for p in edges}
+    require(len(names) == len(edges), "包名冲突")
+    for src, allowed in edges.items():
         doc = manifests[src + "/Cargo.toml"]
         for table in [doc, *doc.get("target", {}).values()]:
             for kind, deps in table.items():
@@ -64,7 +93,7 @@ def dependencies(manifests):
                     error = f"{src}/Cargo.toml {kind} → {package}"
                     if "path" in dep:
                         dest = posixpath.normpath(posixpath.join("" if inherited else src, dep["path"]))
-                        require(dest in EDGES and names.get(package) == dest, error + " 路径或包名未登记")
+                        require(dest in edges and names.get(package) == dest, error + " 路径或包名未登记")
                     else:
                         dest = names.get(package)
                     if dest:

@@ -1,0 +1,23 @@
+{
+  "branch": "chore/141-acp-protocol",
+  "issue": 141,
+  "status": "ready",
+  "base": "bedfb5eea4a70c63b11ae8fae80cb44b4f831018",
+  "owner": "P2-AO-141-01a2ad3f-2924-7de1-9674-da07835a356c",
+  "goal": "建立仅离线可用的 ACP 公共协议边界与客户端兼容清单，保护先行",
+  "acceptance": "只允许五包原状或仅增加 ACP 离线包，验证协商、来源会话隔离、模型、审批防重、失联不重发，既有 Codex 和产品不变",
+  "scope": [
+    "adapters/acp/",
+    "tools/git_guard/backend.py",
+    "tools/git_guard/test_backend.py",
+    "engineering/decisions/0011-acp-boundary.md",
+    "engineering/decisions/README.md"
+  ],
+  "depends": [],
+  "authorization": "本人明确允许新增 adapters/acp Cargo 包、配套架构守卫测试与 ADR，公共层仅送离线草稿。先升级五包白名单，再于同号续单落正式清单，不更改其他保护。",
+  "evidence": "bedfb5e 可信守卫接受原五包，隔离增加第六包被拒。候选 test_backend.py 6 过，覆盖五包及只增加 mock-acp、拒绝删包、额外成员、别名越界和继承依赖调包。sh adapters/acp/verify.sh 在副本验证六包，冲突重放更换拒绝选项时曾 11 过 1 败，封存旧票据后 12 过，含来源、加载、模型、审批、失联，fmt 和严格 Clippy 通过。原基线 mock-codex 29、mock-pool 37 含 5 个本地无害子进程用例通过。git work backend、backend evolution、quality、npm run lint、主线 git work test 141+2 通过。",
+  "risks": "第一份 Refs #141，正式五包构建尚未链接 ACP。本层仅为 ACP v1 子集，单连接单会话，输入为具名模拟来源，不提供真实身份验证、正文渲染、持久许可、批准、打断或自动重连。无真实客户端、账号、模型、产品 UI 或外部执行。",
+  "next": "按本 SHA 独立检查架构守卫、旧五包和合成六包，复跑 adapters/acp/verify.sh 并核对审批冲突与加载回放。主线守卫升级后同号续单落正式成员和锁，移除临时验证脚本，完整 CI 后再评估 #142、#143。",
+  "rollback": "暂停后续登记，保留合成反例。若已登记正式清单须先恢复五包及锁，再按授权回退本过渡检查。",
+  "compatibility": "ADR 0011 保留原五包及全部生产边界，新增离线包仅继承 serde 和 serde_json。无现有调用方、数据库迁移或桌面契约更改。"
+}

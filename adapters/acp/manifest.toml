@@ -1,0 +1,10 @@
+[package]
+name = "mock-acp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+build = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
