@@ -1,0 +1,17 @@
+{
+  "branch": "integration/16-codex-read-only-native",
+  "issue": 16,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A2-01a2b327-8291-7a40-9a09-b9a9e76bcfdf",
+  "goal": "A2 在现有许可检查后接入独占原生字节流，核对只读历史、审批归属、定向中断和连接换代",
+  "acceptance": "合成回环读 1 恢复发送 0，同号审批 A 保留并定向停 B，错线程错轮次旧连接答复 0，丢回执只读核对不补发，列出兼容条件",
+  "scope": [
+    "adapters/codex/src/",
+    "adapters/codex/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮确认 #150 下 #16 的独立工作树在线领取、离线开发与验证、本地提交。禁止真实客户端、账号、模型、外部派发及推送。"
+}
