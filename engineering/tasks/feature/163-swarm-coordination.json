@@ -1,0 +1,21 @@
+{
+  "branch": "feature/163-swarm-coordination",
+  "issue": 163,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C3-01a2b329-3623-7c12-aaa6-bc62a4e6b033",
+  "goal": "C3 仅合成 Worker 逐步核权，按选定提案和图修订排他占用、限制并发并核对父子 Run 与原工具交还",
+  "acceptance": "三项并发峰值二，同步竞争唯一成功，定向停一留一，慢回执和失联冻结不重派，伪造父任务、旧版本、已结束工具与重复交还零额外副作用",
+  "scope": [
+    "core/src/coordination/domain/selection.rs",
+    "core/src/coordination/domain/link.rs",
+    "core/src/coordination/domain/returns.rs",
+    "core/src/coordination/domain/swarm.rs",
+    "core/src/coordination/domain/swarm/",
+    "core/src/coordination/store/links.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮确认 #150 的 C3 #163 在线领取、离线实现与静默验证、本地提交。仅合成执行者，无实际派发、外部客户端、公共接口或迁移改动。"
+}
