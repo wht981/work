@@ -2,7 +2,7 @@
 
 [#166](https://github.com/wht981/work/issues/166) · [#150](https://github.com/wht981/work/issues/150) · [结果清单](results.json)
 
-**当前离线结果为 10 条通过，T9 未通过。** T9 的五个恢复场景均无补发。另一次独立检查发现，Run 已失败、审批仍待答时，重开后旧入口允许了同一线程的一次模拟发送。保留这条失败，暂停相关接线。其余路径可分别复核。
+**当前离线结果为 10 条通过，T9 未通过。** T9 的五个恢复场景均无补发。Run 终止但审批未决时，重开后旧入口仍能发送，Chat 同线程仍有尝试和预留，路由别名还会派发。暂停相关接线。其余路径可分别复核。
 
 ## 在可信任务树复跑
 
@@ -11,10 +11,11 @@
 ```sh
 python3 -B -m unittest discover -s tools/runtime-acceptance -v
 python3 -B tools/runtime-acceptance/run.py --only T0 T1
+python3 -B tools/runtime-acceptance/run.py --only T9
 python3 -B tools/runtime-acceptance/run.py
 ```
 
-全量命令在本次版本应返回 1。看 `paths.T9.recovery` 与 `paths.T9.writer` 两处。单跑 Rust 的 `pending_writer_observation` 仅采集计数，断言由 [独立检查器](../../../tools/runtime-acceptance/evidence.py) 执行。该测试进程正常结束不能证明旧入口正确拒绝。T9 中原生终态、审批待答和写权分开记录。
+本次版本单跑 T9 和全量均应返回 1。分别核对 `paths.T9` 下的 `recovery`、`writer`、`chat_writer`。两个写权测试负责采集原始事实，[独立检查器](../../../tools/runtime-acceptance/evidence.py) 判定是否拒绝，缺少任一观测按失败处理。下方 Cargo 命令通过只说明采集和原有回归正常。
 
 ```sh
 sh app/cargo.sh test --locked --offline -p records --test runtime_matrix -- --nocapture
@@ -23,7 +24,9 @@ sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop
 
 ## 结果与反例
 
-统一基线 `600d0daead676b0f400b67efc5abeeef046d233b`。先交拒绝用例 `8205968`，再交 Rust 探针 `9125dbc`。清单记录驱动与实测候选 `1e744ac6f050097b83d4524988579195dcfdc54d`，后续交接提交的 SHA 用 `git rev-parse HEAD` 读取。旧清单保留原版本，复验新提交须重新采集。
+统一基线 `600d0daead676b0f400b67efc5abeeef046d233b`。先交拒绝用例 `8205968`，再交 Rust 探针 `9125dbc`。当前清单对应干净的驱动与候选 `4bf8b803d9a6f468a33bcad7121f634c176f26db`。上一版可用 `git show 3ba5d5b:engineering/runtime/acceptance/results.json` 追溯。交接提交另含文档及任务记录，新 SHA 必须重新采集。
+
+清单中 `coverage=rust_core` 的 T0、T1、T9 调用真实 Rust Core 和本地账本，端口为替身。`python_simulation` 的 T2–T8、T10 只验证 Python 场景和断言，T6 另用临时文件。
 
 | 路径 | 观察边界和结果 | 必须被拒的变化 |
 | --- | --- | --- |
@@ -33,13 +36,13 @@ sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop
 | T3 | Kimi 同号交错，A 结束后 A/B 为 1/0，B 自己结束后各一，工具仅拒绝一次 | B 在第一个采样点结束 |
 | T4 | OpenCode 写出一次，虚拟时钟推进 85 秒。30 秒预算下最后证实已提交、等首帧未知，90 秒预算下仍等待。错源、旧代次及迟到正文均不能证明完成 | 断流补发 |
 | T5 | 三个合成来源复用相同会话、轮次、条目与审批号，各自识别一次。撤销披露后零泄露、零新发 | 把 Kimi 结果归给 Codex |
-| T6 | 临时目录内实际建文件，Git 状态为替身。检出、内容、分支或槽位漂移时零提交，重新批准只创建指定对象一次，重开可读 | 旧计划写入 |
+| T6 | 临时目录内实际建文件，Git 状态为替身。检出、内容、分支或槽位漂移时零提交，重新批准只创建指定对象一次。目录编号不变但父目录改变时零创建，重开只读核对拒绝同名同内容的异址对象 | 旧计划写入 |
 | T7 | 菱形依赖和独立 E，查询和比较只读，选择后未确认零分派，峰值二，B 未决或撤销时 D 受阻，C、E 可继续 | D 提前就绪 |
 | T8 | 完整任务集合和版本匹配。C 的已验收事实留在历史，版本 D 前进但尚无替代交付时不沿用，非作者复核不代替本人验收 | 部分重叠集合复用 |
 | T9 | 真实派发账本，未获租约可证未发。登记后退出、部分写、EOF、写出后退出保持未知，错代次回执不改状态。另见下方写权失败 | 重开补发 |
 | T10 | 逐步复查来源、目标、版本和能力，等待中的原工具至多交还一次，已结束和旧版均零交还，查询不交还 | 已结束仍转投 |
 
-实测两轮采集逐字一致。11 条路径共核对 97 项观测，11 项反例均被拒绝。写权探针另有 3 项检查，其中 2 项不符。原工作区基线 657 项通过，加入 4 个采集测试后 661 项通过，独立驱动自测 18 项通过。
+实测两轮采集逐字一致。11 条路径共核对 99 项观测，11 项反例均被拒绝。旧入口 3 项检查有 2 项不符，Chat 54 项有 30 项不符。原工作区基线 657 项通过，加入 5 个采集测试后 662 项通过，驱动自测 21 项通过，包含逐一翻转 54 项观测值的拒绝对照。
 
 每条路径独立运行。驱动修改一项观测值后再跑同一组断言，反例未失败、失败字段不符、漏项、重复或零用例均不得通过。观察点见 [Rust 入口](../../../core/tests/runtime_matrix.rs)、[对话](../../../core/tests/runtime_matrix/chat.rs)、[派发与故障](../../../core/tests/runtime_matrix/dispatch.rs)、[客户端替身](../../../tools/runtime-acceptance/clients.py) 和 [协作替身](../../../tools/runtime-acceptance/workflows.py)。对照只改变脱敏观测，不改产品。独立测试另在 Rust 端注入子进程退出、断流、回执错配和重放。
 
@@ -47,7 +50,23 @@ sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop
 
 1. 用统一样例身份和同一线程受理一个 Run，登记待审批。旧入口持有单独的模拟批准，首次派发得到 `Busy`。错误轮次的失败回执被隔离。
 2. 交给原轮次正确的失败回执，关闭再重开。读回 `dispatch_run` 显示 `failed` 且 `writer_held=1`。预期旧入口仍应拒绝，发送 0 次。实测未拒绝，发送 1 次。
-3. [共享查询](../../../core/src/ledger.rs) 还要求状态为 unknown 或 accepted。[派发回执](../../../core/src/dispatch/receipt.rs) 在待审批终态仍保留写权。已登记 `165-166-pending-writer` 和 `166-156-pending-writer-legacy`，由 #165 协调共享入口。修复后按新 SHA 复跑 T0、T1、T9 及全量矩阵，保留原尝试和旧失败清单。
+3. [共享查询](../../../core/src/ledger.rs) 还要求状态为 unknown 或 accepted。[派发回执](../../../core/src/dispatch/receipt.rs) 在待审批终态仍保留写权。已登记 `166-165-t9-held-after-terminal`，由 #165 协调共享入口。修复后按新 SHA 复跑 T0、T1、T9 及全量矩阵，保留原尝试和旧失败清单。
+
+[Chat 探针](../../../core/tests/runtime_matrix/chat_writer.rs) 在独立数据库中准备两个不同动作和许可。先对原 Run 登记待审批，再接收同轮次的 `succeeded`、`failed` 或 `interrupted`。关闭数据库，查证审批未决且写权仍在，初始 Chat 尝试、预留和新增 Run 均为 0。重开后从 Chat 发送，三种终态各自得到下表结果。计数均排除原 Run。
+
+| 观察路径 | 返回 WRITE_LOCK_HELD | 新增尝试 | 预留 | 新增 Run | 申请租约 | 启动 | 发送 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 同账号预期 | 是 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 线程实测 | 否 | 1 | 1 | 0 | 0 | 0 | 0 |
+| route_id 别名实测 | 否 | 1 | 1 | 1 | 1 | 1 | 1 |
+
+每组还有两项正对照。`released` 从发送前已关闭的同一数据库副本解除原审批，确认写权释放后用新请求发送，避免错误预留污染对照。`other_account` 只更换原 Run 的账号并保持审批未决。两项各 6 次均通过，每次恰有一次尝试、预留、登记、申请、启动和发送。
+
+### 仅在临时副本做的对照
+
+- 从 `2529f4c8a84cebc420956a4afe431c352f01c81e` 导出源码，只应用参考 `ledger-fix.patch` 的 `core/src/ledger.rs` 差异。原文件 Git 对象 `6fc36b277f6217f2403515349d4a72c073008218`，实验副本 `ae677a337d7df668a1e38141620776d95c3370a2`。分别运行 `pending_writer_observation` 和 `pending_chat_writer_observation`，按同一检查器复算，3 项和 54 项均符合预期。实验未进入产品、清单或接线结论。
+- 按 `156-166-rejected-answer-terminal` 另导出 #156 的 `ed26c21073bc3d89ed7d42a1c2c81f58ce4bd1ab`，使用 D2 端口和独立临时探针。原 Run 受理后登记审批，答复一次返回 `AnswerAck::Rejected`，实得审批状态 `invalid`。原轮次收到 `failed` 后写权为 0。重开同账号同线程，换动作、许可和请求，派发申请、启动和发送各 1 次，预期均为 0。该路径在派发层已提前释放写权。
+- #156 的 `8cf8bdc11aa37235087a2c21dd0edfb9c1dee271` 上用相同临时探针独立复验。审批答复仍标记 `invalid`，写权保留为 1，同线程返回 `write_lock_held`，申请、启动和发送各 0。原审批外部解决后发送 1 次。该副本上另跑 D2 两个写权测试，旧入口 2 项和 Chat 30 项仍不符。以上两版 #156 均只加载临时测试，未合入本树。
 
 ## 故障与证据重放
 
@@ -69,7 +88,9 @@ cmp target/d2-a.json target/d2-b.json
 python3 -B tools/runtime-acceptance/run.py --verify target/d2-a.json --candidate "$(git rev-parse HEAD)"
 ```
 
-`--capture` 产生输入数组，[results.json](results.json) 是裁决后清单。每项记录固定基线、驱动 HEAD、候选完整 SHA、证据格式 `d2-offline/1`、场景、`fixture` 模式、受控命令、客户端、用例数、观察值和反例。前缀标出采集处，如 `wire` 表示出站边界，`ledger` 表示账本，`reopen` 表示重开读回。T9 另带写权探针结果。版本号仅用于本地证据。
+`--capture` 产生输入数组，[results.json](results.json) 是裁决后清单。每项记录固定基线、驱动 HEAD、候选完整 SHA、证据格式 `d2-offline/1`、场景、`fixture` 模式、受控命令、客户端、用例数、观察值和反例。前缀标出采集处，如 `wire` 表示出站边界，`ledger` 表示账本，`reopen` 表示重开读回。T9 另带旧入口和 Chat 两组写权观测。旧清单缺少 Chat 或 T6 换址字段，无法用作本次通过证据。
+
+实测用 `--only T2 --capture` 导出的同一份证据，`--only T2 --verify` 指定对应候选退出 0，指定统一基线退出 1 且仅报 `candidate`，保持正确候选但修改工作树时退出 2。用 T2 单独核对版本，以免已知 T9 失败掩盖版本错误。
 
 逐条接收候选时，限定 `--only`，从候选交付记录独立取得完整 `--candidate`。校验器核对本仓已有提交、基线祖先关系、驱动 HEAD 和每项版本及字段。外来 JSON 仅作为数据，不能触发其中的命令。重放只能证明记录符合约定，无法证明采集者身份，也不会执行其他分支。需要另在对应可信提交上核对采集过程，缺席仍为未测。
 
