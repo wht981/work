@@ -1,7 +1,7 @@
 {
   "branch": "fix/126-pool-leases",
   "issue": 126,
-  "status": "active",
+  "status": "ready",
   "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
   "owner": "pool-leases-126",
   "goal": "校验租约完整归属，阻止失效或健康不明的进程被复用",
@@ -11,5 +11,10 @@
   ],
   "depends": [
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
-  ]
+  ],
+  "evidence": "f0d0514 只有探针，原单测 18 过、14 个新例 12 败。088f817 修复，mock-pool --lib --test lease_boundaries 共 32 过，三项并发 20 轮全过。mock-codex 29、records 的 boundary/compose/dispatch/harness 106 过。临时副本 15 轮维护与 16 申请并发、1 万次连续释放换租通过。backend、evolution、npm run lint、git work test 108+2、quality 通过。详见 runtime/process-pool/README.md。",
+  "risks": "仅合成端口，未跑真实子进程、账户、模型、UI 或付费执行。存活探测不保证后续持续在线。负载总量由核心按顺序上报，在途任务须保留租约，故障按未释放租约通知。",
+  "next": "按交接 SHA 由 #106 分别复验两项阻塞反馈，非作者独立审查。待主会话按授权推送草稿，CI、合入及本人验收另核。",
+  "rollback": "需授权后逆序回退本交接和 088f817，保留 f0d0514 回归和原复现，复原缺陷时暂停接入。无迁移。",
+  "compatibility": "公开签名不变，已释放编号不再拥有一般操作权限。最后带负载释放的租约仅保留清理上报能力至清零或新申请。"
 }

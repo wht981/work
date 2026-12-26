@@ -163,7 +163,7 @@ fn exited_process_cannot_be_reused_between_maintenance_ticks() {
     fleet.child(0).lock().unwrap().exited = true;
     let next = pool.acquire(&key()).unwrap();
     assert_ne!(a.generation, next.generation);
-    assert_eq!(pool.take_exit().unwrap().affected, [a.clone()]);
+    assert_eq!(pool.take_exit().unwrap().affected, std::slice::from_ref(&a));
     pool.maintain();
     assert!(pool.take_exit().is_none());
     assert_eq!(pool.stats().starts, 2);
