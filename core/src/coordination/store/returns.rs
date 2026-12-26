@@ -1,6 +1,7 @@
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
+#[derive(Clone, Debug)]
 pub struct ReturnRow {
     pub step_id: String,
     pub return_id: String,

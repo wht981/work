@@ -30,7 +30,7 @@ impl<P, W> crate::Core<P, W> {
 
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
-        if let Some(obs) = observation {
+        if let Some(obs) = observation.filter(|obs| obs.matches_run_id(&lookup.run_id)) {
             let _ = apply_observation(&tx, now, &obs)?;
         }
         store::request_finish(&tx, &req.request_id, &ok_outcome("run", &lookup.run_id))

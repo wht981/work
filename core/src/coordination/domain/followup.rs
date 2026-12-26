@@ -61,6 +61,11 @@ impl CoordinationDomain<'_> {
 
         let ret_rec = returns::return_by_step(db, source_step_id).map_err(db_err)?;
         if let Some(ret) = &ret_rec {
+            if super::returns::verify_history(db, ret).is_err() {
+                let mut a = base(false, "历史交还凭据不足，禁止接管或补发");
+                a.unknown_blocked = true;
+                return Ok(a);
+            }
             if ret.state == "unknown" {
                 let mut a = base(false, "交还结果未知，只核对原交还，禁止补送或另派分析");
                 a.unknown_blocked = true;

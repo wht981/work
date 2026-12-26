@@ -114,3 +114,34 @@ pub fn cursor_get(db: &Connection, token: &str) -> Result<Option<CursorRow>> {
         )
         .optional()?)
 }
+
+/// Stream matching journal entries without decoding unrelated result bodies.
+/// This is a consistency check, never a cached reply to the current caller.
+pub fn check_return_results(
+    db: &Connection,
+    original: &str,
+    query: &str,
+    step_id: &str,
+    return_id: &str,
+    mut check: impl FnMut(bool, &str, &str) -> bool,
+) -> Result<bool> {
+    let mut stmt = db.prepare(
+        "SELECT action=?1, params, result_json
+         FROM coordination_request
+         WHERE action IN (?1,?2) AND CASE WHEN json_valid(params) THEN
+              (action=?1 AND json_extract(params,'$[0]')=?3)
+           OR (action=?2 AND json_extract(params,'$.returnId')=?4)
+         ELSE 0 END",
+    )?;
+    let mut rows = stmt.query(params![original, query, step_id, return_id])?;
+    while let Some(row) = rows.next()? {
+        if !check(
+            row.get(0)?,
+            row.get_ref(1)?.as_str()?,
+            row.get_ref(2)?.as_str()?,
+        ) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

@@ -90,3 +90,74 @@ fn failed_receipt_insert_rolls_back_state_and_writer() {
         ReceiptVerdict::Applied(AttemptState::Succeeded)
     );
 }
+
+#[test]
+fn reconcile_a_cannot_consume_b_receipt() {
+    check_directed_reconcile("A");
+}
+
+#[test]
+fn reconcile_b_cannot_consume_a_receipt() {
+    check_directed_reconcile("B");
+}
+
+fn check_directed_reconcile(request: &str) {
+    use super::tests::{create, observe, route, save_msg, select_target};
+
+    let mut db = crate::storage::memory().unwrap();
+    let mut chat = rig(&mut db);
+    let (a, m, _) = send_ready(&mut chat, "first");
+    let b = create(&mut chat, "another-chat", "B").id;
+    chat.harness_mut()
+        .add_route(route("route-B", &b, "B", Some("m7"), 1));
+    let (rev, selection, _) = select_target(&mut chat, "other-s", &b, 1, "route-B");
+    chat.harness_mut().add_grant("B", Some("m7"), 1);
+    assert!(observe(&mut chat, &b, "route-B", selection, 1, &["m7"]));
+    let n = save_msg(&mut chat, "other-m", &b, rev, "other").message.id;
+    let unknown = SendVerdict::Attempt(AttemptState::Unknown);
+    assert_eq!(send(&mut chat, "A", &a, &m).unwrap(), unknown);
+    assert_eq!(send(&mut chat, "B", &b, &n).unwrap(), unknown);
+    let first = receipt(&chat, "A", &a, &m, 1, ReceiptKind::Succeeded, "done-A");
+    let mut second = receipt(&chat, "B", &b, &n, 1, ReceiptKind::Succeeded, "done-B");
+    second.harness_id = "B".into();
+    second.source_id = "vendor-B".into();
+    let (own, other) = if request == "A" {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let before = ["A", "B"].map(|id| chat.attempt(id).unwrap().unwrap());
+    assert!(before.iter().all(|attempt| attempt.writer));
+
+    chat.exec_mut().proof = Some(other.clone());
+    let result = chat.reconcile(&auth(), request, "Q").unwrap();
+    assert!(result.queried);
+    assert_eq!(result.state, AttemptState::Unknown);
+    assert_eq!(
+        ["A", "B"].map(|id| chat.attempt(id).unwrap().unwrap()),
+        before
+    );
+    assert_eq!(send(&mut chat, "A", &a, &m).unwrap(), unknown);
+    assert_eq!(send(&mut chat, "B", &b, &n).unwrap(), unknown);
+
+    // 原核对号已使用。新核对号可收原请求的回执，另一份仍能独立入账。
+    chat.exec_mut().proof = Some(own);
+    let repeated = chat.reconcile(&auth(), request, "Q").unwrap();
+    assert!(!repeated.queried);
+    assert_eq!(repeated.state, AttemptState::Unknown);
+    let matched = chat.reconcile(&auth(), request, "next").unwrap();
+    assert!(matched.queried);
+    assert_eq!(matched.state, AttemptState::Succeeded);
+    assert!(!chat.attempt(request).unwrap().unwrap().writer);
+    assert!(chat.attempt(&other.request_id).unwrap().unwrap().writer);
+    assert_eq!(
+        chat.apply_receipt(&other).unwrap(),
+        ReceiptVerdict::Applied(AttemptState::Succeeded)
+    );
+    assert_eq!(
+        chat.apply_receipt(&other).unwrap(),
+        ReceiptVerdict::Duplicate
+    );
+    assert_eq!(chat.exec().queries, ["Q", "next"]);
+    assert_eq!(chat.exec().sends.len(), 2);
+}
