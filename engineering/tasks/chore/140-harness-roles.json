@@ -1,0 +1,20 @@
+{
+  "branch": "chore/140-harness-roles",
+  "issue": 140,
+  "status": "ready",
+  "base": "bedfb5eea4a70c63b11ae8fae80cb44b4f831018",
+  "owner": "planning-p2-roles",
+  "goal": "接续 #138，补齐回执与多客户端分工及其依赖",
+  "acceptance": "既有标题保持不变，七项新角色与对应工单和里程碑一致，明确接入边界",
+  "scope": [
+    "engineering/STAGES.md"
+  ],
+  "depends": [
+    "bedfb5eea4a70c63b11ae8fae80cb44b4f831018"
+  ],
+  "authorization": "本人明确同意保留 #138 并另建维护单送审，新增 ACP 公共层与两个后续适配的分工。不改保护代码、业务、UI 或账户。",
+  "evidence": "bedfb5e 主线规范 git work test 141 项与 Node 2 项通过。候选表 test_thread_titles 6 项通过，已有 60 行完整保留。新增七项分别按真实工单与里程碑校验开发和独立审查标题共 14 个，原聊天标题审计 27 个通过。#142、#143 的 GitHub 阻塞项均复核为 #141。",
+  "risks": "仅维护分工表，主线仍用旧版直到合入。#138 原分支与复验保留。未接入产品、真实账户或 UI。",
+  "next": "按本次提交独立复核并开草稿。#141 先验证公共接口，待正式合入后再按依赖领取 #142 和 #143。",
+  "rollback": "若有冲突保留原分工，获准后仅反向本单文档和任务记录。"
+}
