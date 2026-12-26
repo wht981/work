@@ -1,0 +1,22 @@
+{
+  "branch": "fix/107-directed-receipts",
+  "issue": 107,
+  "status": "ready",
+  "base": "7dce5e36c3f6cec0f465d47551348b945bdf28fa",
+  "owner": "P2-X-107-01a2ad3f-2924-7de1-9674-da07835a356c",
+  "goal": "发送与只读核对仅能将定向回执登记到请求原 Run",
+  "acceptance": "发 B 错返 A 和查 A 错返 B 均不改他方状态、写权、修订、回执和事件，合法结果与独立观测仍可入账，未知不重发，撤权零新外调",
+  "scope": [
+    "core/src/dispatch/"
+  ],
+  "depends": [
+    "7dce5e36c3f6cec0f465d47551348b945bdf28fa"
+  ],
+  "evidence": "基线 7dce5e3 的独立 git archive 仅叠加 tests.rs 和 tests/directed.rs，sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::directed 原 3 过 2 败，修复后 5/5。错返原会将另一 Run 从 unknown/1 改为 accepted/2，修复后两 Run 仍 unknown/1 且持写权，错记 0，重放后发送或查询仍各仅 1 次。保留独立观测、匹配核对、撤权和两处 SQLite 注入回滚。dispatch:: 40/40，records --lib 414/414 含 Compose 闭环，handoff 32、mock-codex 29、mock-pool 18 全过。git work backend、backend evolution、quality、npm run lint、git work test 109+2 通过。",
+  "risks": "仅离线合成端口与 SQLite，未接真实服务、账号或 UI，未测多进程和掉电。#133 待 #107 和 #113 释放目录后解决同 Run 原生标识替换及兼容样例，107-113-native-attempt-sample v3 同意延期。port.rs 两条既有枚举大小提示未改。",
+  "next": "非作者按最新 SHA 复核 LOCALITY.md 中 #107 反例和独立观测，再跑 dispatch:: 与 compose:: 相邻用例。核对回执错配不改另一 Run、写权与事件，落账失败不重发。草稿等独立复核、CI 和本人授权。",
+  "boundary": [
+    "dispatch=保留 原定向发送与只读核对各以请求 Run 比对回执，复用同一私有谓词，receipt.rs 仍独占观测入账。双向错配均零错记，独立观测正常，Compose 与厂商端口不变。"
+  ],
+  "rollback": "获准后单独反向提交本次修复，无表或契约迁移。反向后重现定向错记，需恢复 #107 阻塞并暂停真实接入。"
+}
