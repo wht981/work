@@ -1,0 +1,23 @@
+{
+  "branch": "feature/155-chat-lifecycle",
+  "issue": 155,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-b1-01a2b329-10c5-7ce3-943c-f3085226684e",
+  "goal": "普通 Chat 不依赖 Bot，保留发送快照与原请求关联，切换 Session 后按原发送定位回复。",
+  "acceptance": "离线 Kimi→Codex→Kimi，重开保留草稿与原消息。双击只提交一次，同号异文拒绝，错路由和迟到证据不改当前稿，Run 仅引用执行域。",
+  "scope": [
+    "core/src/chat/mod.rs",
+    "core/src/chat/lifecycle_tests.rs",
+    "core/src/chat/send/inbound.rs",
+    "core/src/chat/actions/targets.rs",
+    "core/src/chat/actions/read.rs",
+    "core/src/chat/send/freeze.rs",
+    "core/src/chat/send/reconcile.rs",
+    "core/src/chat/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 B1 #155 单独在线领取、离线开发验证和本地提交，限 Chat 及任务记录。"
+}
