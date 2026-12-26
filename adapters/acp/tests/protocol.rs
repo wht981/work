@@ -401,3 +401,37 @@ fn conflicting_replay_cannot_turn_a_previous_rejection_into_an_allow() {
 
 #[path = "protocol/lifetime.rs"]
 mod lifetime;
+
+/// Shared synthetic inbound transcript. The caller opens explicitly after line 1,
+/// observes an existing prompt 3 after line 2 and may reject 7 after line 5.
+const SHARED: &str = include_str!("protocol/shared.jsonl");
+
+#[test]
+fn shared_frames_keep_mock_pipe_as_a_single_frame_fallback() {
+    let s = scope("fixture");
+    let mut p = Protocol::start(grant(&s, Open::New), || MockPipe::new(s.clone())).unwrap();
+    let mut lines = SHARED.lines().map(str::as_bytes);
+    let mut next = |p: &mut Protocol| p.receive(&s, lines.next().unwrap()).map(|d| d.event);
+    assert_eq!(next(&mut p), Ok(Event::Initialized { load_session: true }));
+    p.open().unwrap();
+    assert_eq!(next(&mut p), Ok(Event::Opened));
+    for kind in ["agent_message_chunk", "tool_call"] {
+        assert_eq!(next(&mut p), Ok(Event::Live { kind: kind.into() }));
+    }
+    let Event::Permission(ticket) = next(&mut p).unwrap() else {
+        panic!("expected permission");
+    };
+    assert_eq!(p.sent().len(), 2);
+    p.reject(&ticket).unwrap();
+    assert_eq!(
+        p.sent()[2],
+        reply(
+            7,
+            json!({"outcome":{"outcome":"selected","optionId":"deny"}})
+        )
+    );
+    // No prompt is registered by the original single-frame API.
+    assert_eq!(next(&mut p), Err(Error::State));
+    assert!(lines.next().is_none());
+    assert_eq!(p.sent().len(), 3);
+}

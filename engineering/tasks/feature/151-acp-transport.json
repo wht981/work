@@ -1,0 +1,22 @@
+{
+  "branch": "feature/151-acp-transport",
+  "issue": 151,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-a3-01a2b329-0661-7743-b852-28bc2305f059",
+  "goal": "在 mock-acp 增量实现来源绑定的 ACP 字节分帧、请求关联、定向取消与一次性权限拒绝编码，交付两客户端共用合成帧",
+  "acceptance": "离线内存流粘包分片与跨字节 UTF-8 各事件一次，同号审批隔离，超长截断、旧代次、重放拒绝，误归属与自动发送均零。保留 MockPipe 回归且不接生产。",
+  "scope": [
+    "adapters/acp/src/lib.rs",
+    "adapters/acp/src/rpc.rs",
+    "adapters/acp/src/permissions.rs",
+    "adapters/acp/src/transport/",
+    "adapters/acp/tests/protocol.rs",
+    "adapters/acp/tests/protocol/",
+    "adapters/acp/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 A3 #151 专属树在线领取、离线开发和验证、本地提交，仅 mock-acp 公共层，禁止外发与生产接线。"
+}
