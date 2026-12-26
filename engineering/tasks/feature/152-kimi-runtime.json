@@ -1,7 +1,7 @@
 {
   "branch": "feature/152-kimi-runtime",
   "issue": 152,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-A4-01a2b329-1d9b-7823-8475-159b2cdb045a",
   "goal": "在 #143 离线适配上解释 Kimi 兼容快照、会话文本及对应提示的唯一结束信号，复用 ACP 的来源、配置与拒绝票据。",
@@ -15,5 +15,9 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人确认 #150 下 A4 #152 独占领取、隔离离线开发验证与本地提交。只用合成数据，未授权真实接入、推送或合入。"
+  "authorization": "本人确认 #150 下 A4 #152 独占领取、隔离离线开发验证与本地提交。只用合成数据，未授权真实接入、推送或合入。",
+  "evidence": "600d0da 上 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_code 基线 19 项。扩展会话号冲突的反例原先返回消息摘要，98a3d6b4d4ad7d41e6ef08e19aab5cc0ee2ca7cb 改为 Mismatch 且回调零次。Kimi 24 项（replay:: 新增 5），同号双连接文本分离，结束依次 1/0、1/1，重复票据仅显式拒绝 1 次，缺末帧后换异源、代次或档案均成功 0、重发 0。整包 sh app/cargo.sh test --locked --offline -p mock-acp 合计 57 项，严格 Clippy、npm run lint、backend、evolution、quality 通过。#151 dbb4928 共用六帧仅握手补 Kimi 身份，正常及异源末帧分别结束 1、0。内存编译 #151 7283e99 与本单 Kimi，24 项兼容通过，另测 Stream 848 个切点、同号单拒和冲突 session_id 先拒后收。#166 1e744ac 的 T3 替身 8 项及 4 个改错对照通过。独立临时探针已清理。git work test 首轮临时仓库同步检查 4 项失败，原规范定向 4 项全过，完整重跑 144+2 全过。",
+  "risks": "仅 mock-acp 与脱敏合成版本，未测真实 Kimi 发行版、认证、模型调用、进程或 UI。每连接只观察一个原生会话和一个已发提示。只交付实时普通文本块，带未知限制或扩展的内容降级为摘要。票据仅限既有待审 Bash 合成格式，不能批准或自动回复。#151 独立复验不代表已接入其 Stream，三端真实组合、跨进程恢复、整单独立审查与本人验收仍未测。",
+  "next": "从 adapters/acp/src/kimi_code/README.md 与 adapters/acp/tests/kimi_code/replay.rs 复核，运行 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_code replay::。合入 #151 后经 D1 装配改用一次校验的 BoundFrame，不能把已交付帧再送 receive。D2 分别核对 T3 两个取样时点和 T5 三方同号隔离。无新增本人决策。",
+  "rollback": "保留 #143 摘要入口。若需停用 Kimi，仅停该路由并保留原会话、历史与尝试。无迁移和生产接线，本轮只复测旧入口与断线失效。"
 }
