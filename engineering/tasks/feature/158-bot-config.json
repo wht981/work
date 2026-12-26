@@ -1,0 +1,17 @@
+{
+  "branch": "feature/158-bot-config",
+  "issue": 158,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B4-01a2b329-1b42-7052-a2f1-bb0751592324",
+  "goal": "B4 按不可变 Bot 配置版本、角色工具上限和 A6 核实的目标模型能力给出可选交集与拒绝原因，保留历史和停用边界。",
+  "acceptance": "同一 Bot 两环境能力不同，模型收窄即收窄。旧版本冲突、无管理权零写；停用和复启均不能用旧提议新增运行，原运行仍引用旧版本，普通 Chat 回归通过。",
+  "scope": [
+    "core/src/coordination/domain/bots.rs",
+    "core/src/coordination/domain/bots/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 B4 #158 独立领取、隔离离线测试与本地提交。无真实客户端、账号、模型或推送，公共接线和跨域样例留 D1、D2。"
+}
