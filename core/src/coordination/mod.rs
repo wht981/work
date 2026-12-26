@@ -486,35 +486,4 @@ impl<'f> CoordinationDomain<'f> {
     pub fn set_impact_ttl_ms(&mut self, ttl_ms: i64) {
         self.impact_ttl_ms = ttl_ms.max(1);
     }
-
-    /// Events persisted in the caller's transaction; exact four contract
-    /// kinds and exact field sets (no body, reason or memory content).
-    pub fn events(&self, db: &Connection) -> CoordResult<Vec<StoredCoordinationEvent>> {
-        init(db).map_err(db_err)?;
-        let rows = store::event_rows(db).map_err(db_err)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (seq, kind, payload) in rows {
-            let event = match kind.as_str() {
-                "ParticipantChanged" => CoordinationEvent::ParticipantChanged(
-                    serde_json::from_str(&payload).map_err(db_err)?,
-                ),
-                "DirectorChanged" => CoordinationEvent::DirectorChanged(
-                    serde_json::from_str(&payload).map_err(db_err)?,
-                ),
-                "CoordinationChanged" => CoordinationEvent::CoordinationChanged(
-                    serde_json::from_str(&payload).map_err(db_err)?,
-                ),
-                "InvitationChanged" => CoordinationEvent::InvitationChanged(
-                    serde_json::from_str(&payload).map_err(db_err)?,
-                ),
-                other => return Err(invalid(format!("未知协调事件类别 {other}"))),
-            };
-            out.push(StoredCoordinationEvent { seq, event });
-        }
-        Ok(out)
-    }
-
-    pub fn cached_memory_count(&self, db: &Connection, bot_id: Option<&str>) -> CoordResult<i64> {
-        store::cache_count(db, bot_id).map_err(db_err)
-    }
 }
