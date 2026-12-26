@@ -1,0 +1,20 @@
+{
+  "branch": "feature/153-opencode-runtime",
+  "issue": 153,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A5-01a2b329-23aa-7742-adf4-81e8b4e79d9e",
+  "goal": "A5 在既有 OpenCode 方言上观测脱敏时序，隔离父子会话、审批及原尝试，定位首更新超时。",
+  "acceptance": "虚拟时钟与合成帧复现正常五阶段和 85 秒静默，业务发送 1、补发 0、成功 0，迟到更新保持未知，仅原尝试匹配终态给候选。子审批不改父状态。",
+  "scope": [
+    "adapters/acp/src/opencode/mod.rs",
+    "adapters/acp/src/opencode/timing.rs",
+    "adapters/acp/src/opencode/README.md",
+    "adapters/acp/tests/opencode/main.rs",
+    "adapters/acp/tests/opencode/timing.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 A5 #153 独立工作树在线领取、离线开发、验证及本地提交。仅虚拟时钟和合成帧，不接真实客户端、账号或模型，不外发。"
+}
