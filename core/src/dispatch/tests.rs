@@ -23,6 +23,7 @@ mod grants;
 mod read_grant;
 mod receipts;
 mod reconcile;
+mod reconnect;
 mod recovery;
 mod scope;
 mod stop;

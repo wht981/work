@@ -63,10 +63,7 @@ impl<P, W> crate::Core<P, W> {
                 "审批必须绑定已受理且路由、代次、范围一致的尝试。",
             ));
         }
-        let current = store::generation(&tx, &obs.route_id)
-            .map_err(db_err)?
-            .unwrap_or(run.generation);
-        if current != obs.generation {
+        if store::generation(&tx, &obs.route_id).map_err(db_err)? != Some(obs.generation) {
             return Err(stale("审批属于旧连接代次。"));
         }
         if let Some(existing) = store::approval_by_key(
@@ -178,11 +175,14 @@ impl<P, W> crate::Core<P, W> {
             AnswerAck::Unknown => APPROVAL_UNKNOWN,
             AnswerAck::Rejected => APPROVAL_INVALID,
         };
-        if state != APPROVAL_UNKNOWN {
+        // The native side may have resolved the approval during the call.
+        // Only the still-outstanding reservation can consume this reply.
+        if current.state == APPROVAL_UNKNOWN && state != APPROVAL_UNKNOWN {
             let revision = current.revision + 1;
             let decision = (state == APPROVAL_RESOLVED).then_some(req.decision.as_str());
             store::approval_update(&tx, &current.id, state, revision, decision).map_err(db_err)?;
             emit_approval_changed(&tx, now, &current.id, &answer.run_id, state, revision)?;
+            store::release_writer_if_idle(&tx, &answer.run_id).map_err(db_err)?;
         }
         store::request_finish(
             &tx,
@@ -190,14 +190,10 @@ impl<P, W> crate::Core<P, W> {
             &ok_outcome("approval", &answer.approval_id),
         )
         .map_err(db_err)?;
-        if state != APPROVAL_UNKNOWN {
-            store::release_writer_if_idle(&tx, &answer.run_id).map_err(db_err)?;
-        }
-        tx.commit().map_err(db_err)?;
-        let mut updated = store::approval(&self.db, &answer.approval_id)
+        let updated = store::approval(&tx, &answer.approval_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        updated.state = state.to_string();
+        tx.commit().map_err(db_err)?;
         Ok(AnswerView {
             approval: approval_to_public(&updated),
             replayed: false,
@@ -233,7 +229,7 @@ fn reserve_answer(
         return Err(hidden());
     }
 
-    check_authority(&tx, &run, now_ms)?;
+    let scope = check_authority(&tx, &run, now_ms)?;
     let params = fingerprint(&serde_json::json!({
         "approvalId": req.approval_id,
         "expectedRevision": req.expected_revision,
@@ -254,12 +250,19 @@ fn reserve_answer(
     }
 
     check_pending(&approval, req.expected_revision, now_ms)?;
-    let generation = store::generation(&tx, &approval.route_id)
+    if run.state != RUN_ACCEPTED || !run.writer_held || approval.scope_id != scope.id {
+        return Err(target_mismatch("原尝试已结束或不再持有该范围的写权。"));
+    }
+    if store::target_version(&tx, &scope.target_id)
         .map_err(db_err)?
-        .unwrap_or(run.generation);
+        .as_deref()
+        != Some(run.target_version.as_str())
+    {
+        return Err(stale("原审批的目标版本已变化或无法核实。"));
+    }
     if approval.generation != run.generation
         || approval.route_id != run.route_ref
-        || generation != approval.generation
+        || store::generation(&tx, &approval.route_id).map_err(db_err)? != Some(approval.generation)
     {
         return Err(target_mismatch(
             "审批属于旧连接或旧代次，禁止转给当前窗口。",
@@ -299,7 +302,11 @@ fn reserve_answer(
 }
 
 /// Check the underlying execution grant and scope even for local replays.
-fn check_authority(tx: &Transaction<'_>, run: &store::RunRow, now_ms: i64) -> Result<(), ApiError> {
+fn check_authority(
+    tx: &Transaction<'_>,
+    run: &store::RunRow,
+    now_ms: i64,
+) -> Result<store::ScopeRow, ApiError> {
     let grant = store::grant(tx, &run.grant_id)
         .map_err(db_err)?
         .ok_or_else(hidden)?;
@@ -316,7 +323,7 @@ fn check_authority(tx: &Transaction<'_>, run: &store::RunRow, now_ms: i64) -> Re
         return Err(expired("执行范围已过有效期，不答复审批。"));
     }
 
-    Ok(())
+    Ok(scope)
 }
 
 /// Fresh answers only. Never extend a native deadline to the grant's TTL.
