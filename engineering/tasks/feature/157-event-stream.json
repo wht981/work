@@ -1,7 +1,7 @@
 {
   "branch": "feature/157-event-stream",
   "issue": 157,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-B3-01a2b329-131e-77b2-bcab-751226b6175b",
   "goal": "在已归属的 Work 消息流上按序补缺、去重并按当前权限同步订阅读视图，保留原有快照与事务语义",
@@ -17,5 +17,12 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人确认 #150 下 B3 #157 在线领取、独立离线开发、静默验证及本地提交。仅事件域和本单记录，无外部接入及推送。"
+  "authorization": "本人确认 #150 下 B3 #157 在线领取、独立离线开发、静默验证及本地提交。仅事件域和本单记录，无外部接入及推送。",
+  "evidence": "基线 600d0da，代码 dcfb9e9，固定序列复核 a3e12b01abdc154d4b1404c002fa26d2f3f6b026。sh app/cargo.sh test --locked --offline -p records --lib events:: 基线 63/63。先加反例观察到顺序 1、3、2 和缺日志时跳过首行，改后 72/72。events::tests::stream:: 新增 9 项，逐次 1、3、2、2 交付 [1]、空、[2,3]、空，3 条日志，重复显示 0。旧代次、错主体、撤权后补缺合计快照端口调用 0。另用同一命令 --lib -- compose::tests::subscriptions:: compose::tests::chat_flow:: compose::tests::history:: 通过 6/6。受控替身和独占 SQLite，静默临时目录已清理。npm ci --offline、npm run lint、git work backend evolution、git work quality 通过。git work test 首轮临时仓库更新钩子和不完整更新两例失败，其中后者退回离线快照，未改规则完整重跑 144 项 Python 与 2 项 Node 通过。",
+  "risks": "消息流按单写、连续序号和可信 Run 归属设计，暂存至多提前 64 个序号，不持久化在途通知。通用 ingest_events 仍按到达次序。D1 尚未装配 crate 内 message_stream，Clippy 的 4 项 dead_code 提示留待接线复核。真实 Chat 增量与重建快照尚不等价，relay 157-165-chat-snapshot 已按 695938c8 核对并同意延期。未测真实客户端、账户、模型、UI、跨进程并发、D2 的 T1–T5 与 T9 组合。无独立审查、CI 或本人验收。",
+  "next": "非作者从 sh app/cargo.sh test --locked --offline -p records --lib events::tests::stream:: 复核实际 HEAD。B2 供已验证的 Run，D1 核对来源、代次、流序号与快照截点并单写装配，A6 保管原生观察句柄，D2 做组合验收。接线前按 #165 补验同 Chat 消息摄入后重建不漏行、撤权零外查。",
+  "boundary": [
+    "events=保留 事件域仍是投影、去重、队列与订阅进度的唯一写入者。stream.rs 在原 Batch 事务前按可信流序号暂存，changes.rs 在同一订阅核权后核对进度和原日志。pending_conflict_and_failed_flush_keep_the_original_gap_for_retry 注入第二行中断后无半批，missing_cached_log_resets_instead_of_skipping_a_visible_message 缺原日志拒跳批。未改变 Chat、Run、权限裁决和公共契约。"
+  ],
+  "rollback": "暂停增量，丢弃失效流，仅在当前读权有效且有完整快照时按 rebuild_view 重建，取完分页后用新请求号重订阅。不能证明快照完整则保持暂停。不得重发或据展示进度判定执行完成。"
 }
