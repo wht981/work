@@ -44,14 +44,14 @@ ACP = "adapters/acp"
 
 
 def production_edges(workspace, manifests):
-    # #141 transition: old snapshots or exactly one additional, isolated mock.
+    # Keep the original five-package shape readable for historical snapshots.
     edges = dict(EDGES)
     members = workspace["members"]
     if ACP in members:
         edges[ACP] = set()
         require(not {"patch", "replace"}.intersection(manifests["Cargo.toml"])
                 and not {"exclude", "default-members"}.intersection(workspace),
-                "ACP 过渡阶段不接受工作区排除或依赖替换")
+                "ACP 不接受工作区排除或依赖替换")
         package = {"name": "mock-acp", "version": "0.1.0", "edition": "2021",
                    "publish": False, "build": False}
         expected = {"package": package,
@@ -215,8 +215,23 @@ def selected_sources(ref, roots, include, navigation=False):
     return files
 
 
-def check(ref=None, *, strict=False, details=False):
+def check_acp_registration(files, ref, base):
+    manifest = ACP + "/Cargo.toml"
+    if manifest in files:
+        return
+    # Compare against the actual range/merge base, not an unrelated current
+    # checkout. A committed deletion also has to fail standalone inspection.
+    reason = "禁止删除已登记的 ACP 工作区成员"
+    if base:
+        require(not exists(f"{base}:{manifest}"), reason)
+    commit = ref or "HEAD"
+    if exists(commit + "^{commit}"):
+        require(not git("log", "--full-history", "-1", "--format=%H", commit, "--", manifest), reason)
+
+
+def check(ref=None, *, base=None, strict=False, details=False):
     files = sources(ref)
+    check_acp_registration(files, ref, base)
     if modules.MAP not in files and modules.BUDGET not in files:
         # Policy snapshots can inspect trees predating the first index. Only
         # those histories may omit both files. HEAD covers the index and disk.

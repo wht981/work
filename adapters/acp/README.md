@@ -1,13 +1,25 @@
-# ACP v1 离线协议草稿
+# ACP v1 离线协议
 
-[工单 #141](https://github.com/wht981/work/issues/141) 的第一份交付。按 [ADR 0011](../../engineering/decisions/0011-acp-boundary.md) 先升级白名单。当前工作树仍是五个 Cargo 成员，产品和普通工作区测试均未链接本目录。独立复核请在可信任务树根目录运行以下两条命令。
+按 [ADR 0011](../../engineering/decisions/0011-acp-boundary.md) 和 [#141](https://github.com/wht981/work/issues/141) 登记第六个工作区成员 [mock-acp](Cargo.toml)。仅依赖已有 serde 与 serde_json。其余五包不得依赖该模拟库，产品没有接线。工作区测试直接运行 [协议反例](tests/protocol.rs)，不再临时生成清单。
 
 ```sh
 python3 -EsB -m unittest discover -s tools/git_guard -p test_backend.py
-sh adapters/acp/verify.sh
+sh app/cargo.sh test --locked --offline -p mock-acp
+sh app/cargo.sh clippy --locked --offline -p mock-acp --all-targets -- -D warnings
 ```
 
-[验证脚本](verify.sh) 复制候选源码和已有锁到临时目录，才将 [清单草案](manifest.toml) 写为该副本的 Cargo.toml，给原工作区加入唯一的新成员。先运行候选静态检查，再离线执行格式、[协议反例](tests/protocol.rs) 和 Clippy。要求已有 Work Rust 工具链、Cargo 离线缓存和 Python 的 TOML 解析支持。临时编译目标和新增锁记录随副本销毁。五包守卫合入过渡版后，须同号接续正式清单和锁，移除这个临时脚本，改用全工作区锁定检查。
+旧五包提交可独立复核。正式登记后，即使同时删除根成员、子清单和锁记录，暂存、提交与范围检查也须拒绝回退。若将来获准移除，须先评审回退规则和独立证据。
+
+## 两条离线适配线
+
+| 负责人 | 实现范围 | 独立测试入口 |
+| --- | --- | --- |
+| #142 OpenCode | [src/opencode/](src/opencode/mod.rs) | tests/opencode/main.rs |
+| #143 Kimi Code | [src/kimi_code/](src/kimi_code/mod.rs) | tests/kimi_code/main.rs |
+
+当前两个模块只有文档。后续各线从同一合入版本领取，测试按各自目录由 Cargo 自动发现。示例用例与核对记录各自保存。共享的 lib.rs、协议、清单、锁和兼容表由集成方协调，发现共同缺口先登记反馈。
+
+Delivery 只标明事件种类和归属。RemoteError 不能证明限流。公共层没有批准、取消或发消息能力，适配器不得据此推断操作成功或补发请求。
 
 ## 模块边界
 

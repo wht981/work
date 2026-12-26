@@ -1,0 +1,26 @@
+{
+  "branch": "chore/141-acp-workspace",
+  "issue": 141,
+  "status": "ready",
+  "base": "f4d07095a5caadff0707d79fb77a632c6d7aaa77",
+  "owner": "P2-AO-141-01a2ad3f-2924-7de1-9674-da07835a356c",
+  "goal": "按 ADR 0011 正式登记唯一的 mock-acp 第六成员并防止删除回退，保留两个客户端独立入口",
+  "acceptance": "仅新增一个锁记录，不改变原五包依赖。旧五包快照可读，正式登记后回退在工作树、暂存及范围核对被拒绝。模拟协议与邻域回归、两处独立空入口核对，无真实接入。",
+  "scope": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "adapters/acp/",
+    "tools/git_guard/backend.py",
+    "tools/git_guard/guard.py",
+    "tools/git_guard/test_backend.py"
+  ],
+  "depends": [
+    "f4d07095a5caadff0707d79fb77a632c6d7aaa77"
+  ],
+  "authorization": "本人明确允许 ACP 唯一新增包及对应保护测试与 ADR，#145 已合入。本单仅续接 ADR 0011 正式清单与定向回退检查，留两个空入口。无客户端实现、真实调用及其他保护改动。",
+  "evidence": "f4d0709 正式登记 mock-acp。旧锁配新清单 --locked 先报错，offline check 只增加 8 行，直接依赖仍为工作区 serde 和 serde_json。候选 test_backend.py 旧守卫五处漏拦，修后 8 项及相邻 Git 3 项通过。含旧快照、删包磁盘与索引、磁盘六包暂存五包 pre-commit、已删提交、范围检查、额外成员和越权依赖。主线 git work test 142+2 通过，git work backend、backend evolution、quality、候选静态检查、npm run lint、fmt 通过。sh app/cargo.sh test --workspace --exclude work-desktop --locked --offline 622 项过，含 ACP 17 项。严格 Clippy -p mock-acp --all-targets 通过。",
+  "risks": "仅离线草稿。未运行桌面应用、真实客户端、账号、外部模型、UI 或产品接线。预留两个空模块不表明客户端已适配。旧树通过检查不代表拥有第六包。历史回退检测需要真实 Git 历史，CI 保留完整历史。原导航索引暂无 ACP 独立项，入口见 adapters/acp/README.md。",
+  "next": "按本 SHA 独立核对 Cargo.lock、架构回退和两个仅文档入口。合入后 #142、#143 分别只写对应 src 与 tests 的 opencode 和 kimi_code 子目录，沿用同一锁与协议。Delivery 只给类型和归属，RemoteError 不得判定限流。无批准、取消或发消息能力。",
+  "rollback": "暂停后续适配并保留合成证据。若确需删除第六包，须先另行授权、评审回退规则，再按 ADR 0011 恢复清单和锁，不能直接绕过历史检查。",
+  "compatibility": "按既有 ADR 0011 升级。原五包独立快照仍可核查，六包仅新增隔离的 mock-acp，原五包无新增依赖或调用。无命令、数据库或桌面契约更改。"
+}
