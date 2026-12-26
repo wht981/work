@@ -1,7 +1,7 @@
 {
   "branch": "feature/164-review-loop",
   "issue": 164,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-C4-01a2b329-3de5-7650-bac4-77040a9f5dab",
   "goal": "C4 复用交付域版本、任务集合与证据判断，生成只读独立复核、返工、复验清单及去重提醒。",
@@ -22,5 +22,13 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人本轮授权 #150 下 #164 独立树在线领取、离线开发、静默验证与本地提交，公共接线由 D1 负责，不推送或合入。"
+  "authorization": "本人本轮授权 #150 下 #164 独立树在线领取、离线开发、静默验证与本地提交，公共接线由 D1 负责，不推送或合入。",
+  "evidence": "基线 600d0daead676b0f400b67efc5abeeef046d233b。静默隔离运行 sh app/cargo.sh test --locked --offline -p records --lib 加下列过滤名，基线 delivery:: 53、coordination:: 73。基线仅加 old_acceptance_is_history_even_before_a_replacement_delivery_exists 失败，C 已验收而现版变 D、未登记替代交付时误判 C 仍有效。实现 b8da0261cf368646da06a6af8ff32cce203c631b 同测通过。交付 58、协调 74、project::tests:: 43、e2e_loop2_material_version_delivery_acceptance_version_rules_and_revoke 与 coord_three_phase_link_return_reconcile_bridge_on_real_core 各 1 通过。最小入口 delivery::tests::recheck:: 5、coordination::domain::followup::tests:: 1 均含在前述结果。T8 两份交付，AB 对 BA 同集复用，对 BC 或 DE 均拒绝。跨集、自审、代签、旧版放行均 0，独立通过只待本人判断，系统验收和外调均 0。B 单独变更只复验 B，完整证据仍重核。重复提醒 1，已看重报 0，暂缓无提醒，显式退回不增决定，旧记录可读。git work backend、git work backend evolution、git work quality、npm ci --offline --no-audit --no-fund、npm run lint 及 npm run lint:rust -- --report 通过，无新增阻断，存量提示保留。git work test 首轮过期缓存恢复与不完整更新两项失败，原因未确认，原命令完整重跑 144 加 2 全过。relay 复验 C2 15021a0c 就绪 5 项和 C3 006aef40 交还 1 项通过，D2 1e744ac6 的 T8 替身 review() 两次核对七项输出一致。",
+  "risks": "只在本地受控端口与替身验证。未接真实客户端、账号、模型、外发通知、UI 或公共入口，未验证多进程并发、联合装配与远端 CI。作者、复核身份和结论须由宿主核实，已看键由调用方按档案保留，缺任务修订对照则复验全组，部分修订拒绝。冻结交付清单不能单独证明目标现版。D2 的 relay 仍绑定旧提交 d88bbe83，等目标按新版本更新后再正式回签。",
+  "next": "在实际最终 HEAD 由非作者复跑 README 的两条入口，另列本人验收。D1 #165 登记延后接入可信身份、权限、真实复核结果、C2 #162 完整任务修订和目标现版，D2 #166 负责组合验证。新交还还须核对当前目标及实际等待状态。保留 #109 状态。",
+  "boundary": [
+    "delivery=保留 交付域独占版本、任务集合、依据和决定有效性，项目在原事务复用核对。old_acceptance_is_history_even_before_a_replacement_delivery_exists 验证现版 D 已生效时 C 只留历史。",
+    "coordination=保留 跟进仅读交付清单，原交还与执行路径独立。repeated_review_request_is_one_reminder_and_only_unresolved_tasks_need_recheck 验证两次输入只提醒一次，已读保留待办，零写入。"
+  ],
+  "rollback": "停用 review_checklist 和 review_followups 两个只读建议入口，保留手工复核、历史决定和有效性核对。无需迁移，已验证清单零写入、原决定与历史仍可读。"
 }
