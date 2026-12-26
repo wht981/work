@@ -59,7 +59,7 @@ python3 -IB "$tool" preview "$root/local" "$root/pair"
 | --- | --- |
 | schemaVersion、generatedAt、baseSha | 数字 1、UTC ISO 8601 时间、40 位 main SHA |
 | candidates、excluded、pending | 有序候选含 branch、sha、source（local 或 pr）、pr（正整数或 null），另列排除范围及待确认项 |
-| checks、evidence、status | 每步含 name/status，对应非空脱敏证据字符串。所有规定步骤和证据齐全、来源可信且版本未变化才可通过 |
+| checks、evidence、status | 每步含 name/status，对应非空脱敏证据字符串。第 N 条候选对应第 N 个检查 merge-N，其 branch、right 必须分别等于候选的 branch、sha。缺项、调序或错配即使校验和正确也不能通过或打开预览。所有规定步骤和证据齐全、来源可信且版本未变化才可通过 |
 | selectors、dependencies、treeSha、combinationSha | 重跑选择、依赖边、组合内容及临时提交。生成失败时可能没有树或提交 |
 | eligibility | 独立列出每份可见同库 PR 的草稿、同步、CI、审查记录、relay、讨论和授权，建议始终保留人工核对 |
 

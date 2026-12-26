@@ -1,4 +1,5 @@
 """Offline, disposable repositories only."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from rehearsal import engine
+from rehearsal.repository import environment
 
 
 class Rehearsal(unittest.TestCase):
@@ -24,7 +26,9 @@ class Rehearsal(unittest.TestCase):
         old = Path.cwd()
         os.chdir(self.repo)
         self.addCleanup(os.chdir, old)
-        env = patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        # A Git alias in a linked worktree exports repository selectors.
+        # Start from an allowlist before the first Git subprocess, even init.
+        env = patch.dict(os.environ, environment(self.root), clear=True)
         env.start()
         self.addCleanup(env.stop)
         self.git("init", "-q", "-b", "main")
@@ -214,6 +218,52 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(report["status"], "stale")
         self.assertNotIn("preview", report)
 
+    def test_merge_evidence_bound_to_each_candidate_and_position(self):
+        tree = self.run_plan(self.a, self.b)["treeSha"]
+        with patch.object(engine.validation, "run_command", return_value=0):
+            good = self.run_plan(self.a, self.b, trusted=tree)
+        self.assertEqual(engine.check(self.state)["status"], "passed")
+        self.assertTrue(engine.store.valid_pass(good))
+        pair = self.root / "denied"
+        mutations = {
+            "candidate order": lambda r: r["candidates"].reverse(),
+            "step order": lambda r: r["checks"].__setitem__(slice(2), r["checks"][1::-1]),
+            "duplicate step": lambda r: r["checks"][1].update(name="merge-1"),
+            "wrong right": lambda r: r["checks"][0].update(right=r["candidates"][1]["sha"]),
+            "wrong branch": lambda r: r["checks"][0].update(branch=self.b),
+            "missing branch": lambda r: r["checks"][1].pop("branch"),
+            "missing right": lambda r: r["checks"][0].pop("right"),
+            "missing candidate sha": lambda r: r["candidates"][0].pop("sha"),
+            "missing source": lambda r: r["candidates"][0].pop("source"),
+            "wrong pr": lambda r: r["candidates"][1].update(pr=42),
+            "missing step": lambda r: r["checks"].pop(1),
+            "boolean exit code": lambda r: r["checks"][-1].update(exitCode=False),
+            "missing exit code": lambda r: r["checks"][2].pop("exitCode"),
+            "wrong architecture": lambda r: r["checks"][2].update(commit=self.base),
+            "wrong base": lambda r: r["checks"][0].update(left=tree),
+            "wrong build": lambda r: r["checks"][-1].update(tree=self.base),
+            "failure": lambda r: r["checks"][1].update(status="failed"),
+            "missing evidence": lambda r: r["evidence"].pop(),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                bad = json.loads(json.dumps(good))
+                mutate(bad)
+                self.assertFalse(engine.store.valid_pass(bad))
+                # Simulate both a producer bug and an older file with a valid checksum.
+                engine.store.save(self.state, bad)
+                checked = engine.check(self.state)
+                self.assertIn(checked["status"], ("incomplete", "stale"))
+                self.assertNotIn("preview", checked)
+                raw = engine.store.serial(bad)
+                checksum = hashlib.sha256(raw).hexdigest()
+                (self.state / "report.json").write_bytes(engine.store.serial(dict(bad, checksum=checksum)))
+                with self.assertRaises(ValueError):
+                    engine.check(self.state)
+                with self.assertRaises(ValueError):
+                    engine.rebuild(self.state, pair)
+                self.assertFalse(pair.exists())
+
     def test_v1_example(self):
         raw = (Path(__file__).parent / "rehearsal/example-v1.json").read_text(encoding="utf-8")
         item = json.loads(raw)
@@ -224,3 +274,31 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(item["status"], "incomplete")
         self.assertEqual(item["candidates"][0]["source"], "pr")
         self.assertTrue(all({"status", "name"} <= set(x) for x in item["checks"]))
+
+
+class InheritedGit(unittest.TestCase):
+    def test_outer_alias_environment_and_cleanup(self):
+        # Use invalid paths here. A regression must not point Git at a real repo.
+        cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            poison = {key: str(Path(tmp) / "missing" / key) for key in (
+                "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                "GIT_EXEC_PATH", "GIT_CONFIG", "GIT_TEMPLATE_DIR", "GIT_PREFIX")}
+            poison.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.bare",
+                          GIT_CONFIG_VALUE_0="true", WORK_REHEARSAL_CACHE=tmp)
+            with patch.dict(os.environ, poison):
+                outer = dict(os.environ)
+                case = Rehearsal()
+                try:
+                    case.setUp()
+                    self.assertFalse(poison.keys() & os.environ.keys())
+                    self.assertEqual(Path(case.git("rev-parse", "--show-toplevel")), case.repo)
+                    self.assertEqual(Path(os.environ["HOME"]), case.root)
+                    self.assertEqual(case.git("status", "--porcelain"), "")
+                finally:
+                    case.doCleanups()
+                self.assertEqual(dict(os.environ), outer)
+                self.assertEqual(Path.cwd(), cwd)
+                self.assertFalse(case.root.exists())
+                self.assertFalse(list(Path(tmp).iterdir()))

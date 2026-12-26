@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 
-from .repository import local, require, command, environment
+from .repository import BRANCH, SHA, command, environment, local, require
 from .validation import POLICY, STEPS
 
 
@@ -64,6 +64,9 @@ def locked(state, create=False):
 
 
 def save(state, report):
+    if report.get("status") == "passed" and not valid_pass(report):
+        report = dict(report, status="incomplete", pending=["inconsistent check evidence"])
+        report.pop("preview", None)
     # Single atomic checkpoint. The checksum detects torn or edited output,
     # not impersonation. Only operate on a directory created by this operator.
     checksum = hashlib.sha256(serial(report)).hexdigest()
@@ -72,15 +75,50 @@ def save(state, report):
 
 
 def valid_pass(report):
-    required = {"architecture", *STEPS}
-    required.update(f"merge-{i+1}" for i in range(len(report["candidates"])))
-    checks = report["checks"]
-    return (report["candidates"] and not report["pending"] and report.get("treeSha")
-            and report.get("trustedTree") == report["treeSha"]
-            and len(checks) == len(required) and {c["name"] for c in checks} == required
-            and len(report["evidence"]) == len(checks)
-            and all(c["status"] == "passed" for c in checks)
-            and all(isinstance(e, str) and e.strip() for e in report["evidence"]))
+    """Check semantics before granting a preview, independently of the checksum."""
+    candidates = report.get("candidates")
+    checks = report.get("checks")
+    evidence = report.get("evidence")
+    tree = report.get("treeSha")
+    if (not isinstance(candidates, list) or not candidates or report.get("pending") != []
+            or not isinstance(checks, list) or not isinstance(evidence, list)
+            or not valid_sha(tree) or report.get("trustedTree") != tree
+            or not valid_sha(report.get("baseSha")) or not valid_sha(report.get("combinationSha"))):
+        return False
+
+    count = len(candidates)
+    names = [f"merge-{i+1}" for i in range(count)] + ["architecture", *STEPS]
+    if (len(checks) != len(names) or len(evidence) != len(names)
+            or any(not isinstance(e, str) or not e.strip() for e in evidence)
+            or any(not isinstance(c, dict) or c.get("name") != name or c.get("status") != "passed"
+                   for c, name in zip(checks, names))):
+        return False
+
+    seen = set()
+    for candidate, step in zip(candidates, checks):
+        if not isinstance(candidate, dict) or not valid_source(candidate):
+            return False
+        branch, sha = candidate.get("branch"), candidate.get("sha")
+        if (not isinstance(branch, str) or not BRANCH.fullmatch(branch) or branch in seen
+                or not valid_sha(sha) or step.get("branch") != branch or step.get("right") != sha
+                or not valid_sha(step.get("left")) or step.get("paths") != []):
+            return False
+        seen.add(branch)
+    return (checks[0]["left"] == report["baseSha"]
+            and checks[count].get("commit") == report["combinationSha"]
+            and all(type(c.get("exitCode")) is int and c["exitCode"] == 0 for c in checks[count:])
+            and all(c.get("tree") == tree for c in checks[count+1:]))
+
+
+def valid_source(candidate):
+    if candidate.get("source") == "local":
+        return "pr" in candidate and candidate["pr"] is None
+    pr = candidate.get("pr")
+    return candidate.get("source") == "pr" and type(pr) is int and pr > 0
+
+
+def valid_sha(value):
+    return isinstance(value, str) and SHA.fullmatch(value) is not None and value != "0" * 40
 
 
 def load(state):
