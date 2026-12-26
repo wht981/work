@@ -1,0 +1,15 @@
+{
+  "branch": "fix/126-pool-leases",
+  "issue": 126,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "pool-leases-126",
+  "goal": "校验租约完整归属，阻止失效或健康不明的进程被复用",
+  "acceptance": "错误代次和未知租约拒绝零副作用，待审批不被提前回收，崩溃逐条通知且清理一次，合成并发与邻域回归",
+  "scope": [
+    "runtime/process-pool/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ]
+}
