@@ -1,0 +1,19 @@
+{
+  "branch": "feature/152-kimi-runtime",
+  "issue": 152,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A4-01a2b329-1d9b-7823-8475-159b2cdb045a",
+  "goal": "在 #143 离线适配上解释 Kimi 兼容快照、会话文本及对应提示的唯一结束信号，复用 ACP 的来源、配置与拒绝票据。",
+  "acceptance": "合成新旧版本双会话交错，每方只收到自己的文本和一次终态，重复工具请求仅拒绝一次。缺终帧和异源同号响应成功零、重发零，未知降级。",
+  "scope": [
+    "adapters/acp/src/kimi_code/mod.rs",
+    "adapters/acp/src/kimi_code/README.md",
+    "adapters/acp/tests/kimi_code/main.rs",
+    "adapters/acp/tests/kimi_code/replay.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 A4 #152 独占领取、隔离离线开发验证与本地提交。只用合成数据，未授权真实接入、推送或合入。"
+}
