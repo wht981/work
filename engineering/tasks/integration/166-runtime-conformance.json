@@ -1,0 +1,19 @@
+{
+  "branch": "integration/166-runtime-conformance",
+  "issue": 166,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-d2-01a2b329-0393-7972-95a6-d663ee402bc5",
+  "goal": "D2 离线验证 T0–T10，独立采集跨模块样例、故障对照、逐路径证据和变更影响",
+  "acceptance": "固定样例两轮相同，11 路径各有拒绝对照，补发、串审、零用例、漂移逐项拒绝，三方缺失未测且不影响无关路径",
+  "scope": [
+    "core/tests/runtime_matrix.rs",
+    "core/tests/runtime_matrix/",
+    "engineering/runtime/acceptance/",
+    "tools/runtime-acceptance/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 #166 独立工作树在线领取、离线样例及隔离测试和本地提交，不改产品、依赖、公共契约、流水线或保护，不做真实接入。"
+}
