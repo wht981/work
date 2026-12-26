@@ -1,0 +1,19 @@
+{
+  "branch": "integration/165-runtime-contracts",
+  "issue": 165,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-d1-01a2b328-f379-7672-81a9-32afb83aa7f8",
+  "goal": "登记 #150 下 16 项分工，交付默认关闭的离线端口样例与兼容矩阵",
+  "acceptance": "分工表只增 #151 至 #166。桌面四命令与端口同编译，手选零启动零派发，旧路由、越权、重复核销及越界依赖均拒绝，ACP 隔离。",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/RUNTIME-PLAN.md",
+    "core/src/compose/mod.rs",
+    "core/src/compose/runtime/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮明确授权 #165 的 D1 在独立树在线领取、将已核验的 #150 下 #151 至 #166 原样登记至 engineering/STAGES.md（沿用 #16、#26），离线样例、验证和本地提交。禁止修改保护机制、正式契约、依赖及桌面，不开放真实能力。"
+}
