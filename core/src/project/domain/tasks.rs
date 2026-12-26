@@ -4,7 +4,7 @@ use super::{
     TaskRow, TaskView, PHASE_PENDING,
 };
 use handoff::api::project::{CreateGoal, CreateTask, Goal, ReadTask, Task};
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 
 impl ProjectDomain<'_> {
     fn task_view(&self, row: TaskRow) -> PortResult<TaskView> {
@@ -108,6 +108,14 @@ impl ProjectDomain<'_> {
     }
 
     pub fn create_task(&self, actor: &str, req: &CreateTask) -> PortResult<Task> {
+        let draft = Self::prepare_task(req)?;
+        self.write(actor, "CreateTask", req, |tx| {
+            Self::check_task_references(tx, &draft)?;
+            Self::insert_task(tx, &draft)
+        })
+    }
+
+    pub(super) fn prepare_task(req: &CreateTask) -> PortResult<CreateTask> {
         let title = check_id(&req.title, "title")?;
         let criteria = check_id(&req.criteria, "criteria")?;
         if req.parent_id.is_some() != req.parent_revision.is_some() {
@@ -128,62 +136,74 @@ impl ProjectDomain<'_> {
             .as_deref()
             .map(|s| check_id(s, "parentId"))
             .transpose()?;
-        self.write(actor, "CreateTask", req, |tx| {
-            for goal in &goal_ids {
-                let exists: Option<i64> = tx
-                    .query_row(
-                        "SELECT revision FROM project_goals WHERE id = ?1",
-                        [goal],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(db_err)?;
-                if exists.is_none() {
-                    return Err(Failure::TargetMissing(format!("目标 {goal} 不存在")));
-                }
+        Ok(CreateTask {
+            title,
+            criteria,
+            goal_ids,
+            parent_id,
+            ..req.clone()
+        })
+    }
+
+    pub(super) fn check_task_references(tx: &Connection, draft: &CreateTask) -> PortResult<()> {
+        for goal in &draft.goal_ids {
+            let exists: Option<i64> = tx
+                .query_row(
+                    "SELECT revision FROM project_goals WHERE id = ?1",
+                    [goal],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+            if exists.is_none() {
+                return Err(Failure::TargetMissing(format!("目标 {goal} 不存在")));
             }
-            let mut parent_revision = None;
-            if let Some(parent_id) = &parent_id {
-                let parent = Self::live_task(tx, parent_id)?;
-                if parent.task.revision != req.parent_revision.unwrap_or_default() {
-                    return conflict("父项修订已变化");
-                }
-                parent_revision = Some(parent.task.revision + 1);
+        }
+        if let Some(parent_id) = &draft.parent_id {
+            let parent = Self::live_task(tx, parent_id)?;
+            if parent.task.revision != draft.parent_revision.unwrap_or_default() {
+                return conflict("父项修订已变化");
             }
-            let id = store::next_id(tx, "task").map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// 所有草案先按同一初始父项修订核对，再逐项推进树修订。
+    pub(super) fn insert_task(tx: &Connection, draft: &CreateTask) -> PortResult<Task> {
+        let id = store::next_id(tx, "task").map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO project_tasks(id, title, revision, phase, criteria, review_required,
+                    paused, archived, returned, parent_id)
+             VALUES(?1, ?2, 1, ?3, ?4, ?5, 0, 0, 0, ?6)",
+            rusqlite::params![
+                id,
+                draft.title,
+                PHASE_PENDING,
+                draft.criteria,
+                draft.review_required as i64,
+                draft.parent_id
+            ],
+        )
+        .map_err(db_err)?;
+        for goal in &draft.goal_ids {
             tx.execute(
-                "INSERT INTO project_tasks(id, title, revision, phase, criteria, review_required,
-                        paused, archived, returned, parent_id)
-                 VALUES(?1, ?2, 1, ?3, ?4, ?5, 0, 0, 0, ?6)",
-                rusqlite::params![
-                    id,
-                    title,
-                    PHASE_PENDING,
-                    criteria,
-                    req.review_required as i64,
-                    parent_id
-                ],
+                "INSERT INTO project_task_goals(task_id, goal_id) VALUES(?1, ?2)",
+                rusqlite::params![id, goal],
             )
             .map_err(db_err)?;
-            for goal in &goal_ids {
-                tx.execute(
-                    "INSERT INTO project_task_goals(task_id, goal_id) VALUES(?1, ?2)",
-                    rusqlite::params![id, goal],
-                )
-                .map_err(db_err)?;
-            }
-            if let (Some(parent_id), Some(revision)) = (&parent_id, parent_revision) {
-                // 拆分：同事务核实父项并更新其树修订。
-                tx.execute(
-                    "UPDATE project_tasks SET revision = ?2 WHERE id = ?1",
-                    rusqlite::params![parent_id, revision],
-                )
-                .map_err(db_err)?;
-                Self::emit_task(tx, parent_id, revision, "split")?;
-            }
-            Self::emit_task(tx, &id, 1, "create")?;
-            let row = Self::load_task(tx, &id)?.expect("created task");
-            Ok(row.task)
-        })
+        }
+        if let Some(parent_id) = &draft.parent_id {
+            let revision = Self::live_task(tx, parent_id)?.task.revision + 1;
+            // 拆分：同事务核实父项并更新其树修订。
+            tx.execute(
+                "UPDATE project_tasks SET revision = ?2 WHERE id = ?1",
+                rusqlite::params![parent_id, revision],
+            )
+            .map_err(db_err)?;
+            Self::emit_task(tx, parent_id, revision, "split")?;
+        }
+        Self::emit_task(tx, &id, 1, "create")?;
+        let row = Self::load_task(tx, &id)?.expect("created task");
+        Ok(row.task)
     }
 }
