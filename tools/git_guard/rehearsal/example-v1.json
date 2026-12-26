@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-26T04:00:00Z",
+  "baseSha": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "candidates": [
+    {
+      "branch": "chore/106-stage-table",
+      "sha": "8eae9296d0954ddc2667106aa4aff81e70069ff3",
+      "source": "pr",
+      "pr": 117
+    }
+  ],
+  "excluded": [
+    {
+      "branch": "integration/50-delivery-alignment",
+      "source": "pr",
+      "pr": 53,
+      "reason": "not-selected"
+    }
+  ],
+  "status": "incomplete",
+  "checks": [
+    {"name": "merge", "status": "incomplete"},
+    {"name": "build", "status": "incomplete"}
+  ],
+  "evidence": [
+    "格式样例，未执行，不用于放行"
+  ]
+}

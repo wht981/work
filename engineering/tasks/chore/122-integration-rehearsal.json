@@ -1,0 +1,23 @@
+{
+  "branch": "chore/122-integration-rehearsal",
+  "issue": 122,
+  "status": "ready",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "rehearsal-122-634a",
+  "goal": "按依赖固定多分支集成预演和可复建预览，提供仪表盘 v1 证据",
+  "acceptance": "隔离重放正常组合、文本冲突、单绿组合红、增量去重、过期和中断恢复，分列合入缺项",
+  "scope": [
+    "tools/git_guard/rehearsal/",
+    "tools/git_guard/test_rehearsal.py",
+    "engineering/REHEARSAL.md",
+    "engineering/REVIEW.md"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "authorization": "用户授权启动 #122 和 #123 作为全项目开发规范，限本单开发工具、文档、测试及本地交付，保持保护与合入权限不变",
+  "evidence": "基线 9b99ac820e1631bc08d54ee9e9b5fd37e96cc256。先复现缺模块。python3 -B -m unittest discover -s tools/git_guard -v 118 过，含新测 10 项。离线 npm 合成单支均全绿并重建两份副本，组合在 cross-module 红。另测文本冲突、缺证据、去重与单项增量、强制重跑、主线和来源漂移、断点重放、拒绝软链及篡改、PR 资格未知。git work test 108+2、npm run lint、git work quality 通过。按 engineering/REHEARSAL.md 顺序 #117、116、115、120、121、119、114、118、124 实跑，Git 及主线 backend 通过，组合树 54156a19c395795bea69d78555cb964e4f3fde4a，check/replay 一致，重复 run 复用，incomplete 拒绝预览。#53 排除且落后。#123 未提交解析器快照 report.py 98aad0ed、common.py 13403b06（SHA-256 前缀）在独立副本读取本单 v1 样例及九项真实 JSON，可信 incomplete、未确认 unknown。",
+  "risks": "未确认无凭据运行环境，真实九项未运行安装、契约、构建、跨模块及回归，无可见窗口。只执行可信合成脚本，隔离目录不是安全沙箱。未验掉电、真实授权、CI 提供者或审查身份。十份仍草稿，#124 审查记录格式已 relay 122-113-review-by-format 提醒。主线 lint 原提示保留。#123 最终提交待对照。",
+  "next": "在工程指引中复跑选组及故障样例。按最终版本核对 #123 消费端与真实审查证据，可信隔离后再跑整组动态验证。提醒主规划会话在 #117 后落表 P2-AE 多分支集成预演 #122 和 P2-AF 全局开发仪表盘 #123，主线 title --live 尚未登记。未获准推送、建 PR 或合入。",
+  "rollback": "停用预演入口，保留脱敏报告。获授权后另做反向提交回退本单工具、测试及文档，协调 #123 保留缺报告为未知。无数据迁移和保护变更。"
+}
