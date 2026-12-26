@@ -1,9 +1,24 @@
 # core/src/dispatch · 授权、单写与尝试回执（#70 / P2-I）
 
+## 模块边界
+
+- 稳定约束 核销许可、扣减额度、占用写权、登记尝试和关联请求必须一起提交或回滚。已发但缺回执时保留写权，不自动重发。
+- 当前实现 Core 经 `register_attempt` 登记后才调用执行端口。主动核对先查独立读权，重放只读本地，只有已登记的新查询才可按原尝试调用只读端口一次。
+- 演化条件 若新增回执来源会改变授权核销或写权释放，先核对定向响应和独立观察的归属，再复验事务回滚与审批未决时的互斥。厂商协议和进程回收仍由相邻模块负责。
+- 入口 `reconcile.rs#execution_reconcile_run`
+- 反例 `tests/reconcile.rs#reconcile_run_at_most_once_per_q_and_replay`
+
+从 [#97 变化演练](LOCALITY.md) 查审批到期、缺回执的前后对照和两项仍待解决的定向错配。写权释放见[存储层说明](store/README.md)。
+
 设计依据 #43（`design/api/domains/execution/README.md`、`contract.json`、
 `test_execution.py`、`rehearsal.py`），公共类型复用
 `handoff::api::execution` 与 `handoff::api::ApiError`（ADR 0009），不另建
 第二套公共类型，不改 `contracts/`。
+
+审批到期从 `approval.rs` 的
+`check_pending` 进入，缺回执核对从 `reconcile.rs` 的 `needs_lookup` 进入。
+提交路径为 `mod.rs` → `submit.rs`（同一事务借给 `authority.rs`）→
+`send.rs`（只接收新登记结果）。公共方法仍在 Core 上。
 
 ## 覆盖
 
@@ -26,17 +41,14 @@
 ## 运行测试
 
 ```sh
-sh core/src/dispatch/run_tests.sh
+sh app/cargo.sh test --locked --offline -p records --lib reconcile_run_at_most_once_per_q_and_replay
+sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 ```
 
-脚本备份 `core/src/lib.rs`（`mktemp` + `trap` 恢复，开头非干净则拒绝，
-避免重复挂载），临时追加 `pub mod dispatch;` 后执行
-`sh app/cargo.sh test --locked --offline -p records`，打印真实测试函数数并
-以测试退出码退出。31 个本模块测试、57 个 `records` 库测试及既有
-`interruption` 测试全部通过。测试只用合成数据与纯模拟端口，不读取真实
-账户、模型或子进程；F5/M4 用文件数据库第二连接在回调中注入竞态与可见性探针。
+当前树已注册 Dispatch。也可运行 `sh core/src/dispatch/run_tests.sh --lib dispatch::`。
+只用合成数据和模拟端口。文件库探针在独立临时目录中验证重开、第二连接可见性与竞态。
 
-## 类型复用与契约缺口（交 #74）
+## 类型复用与契约缺口
 
 - 输入/输出中的公共对象、动作输入和事件全部复用 `handoff::api::execution`；
   模块内结果视图（`SubmitView`、`ReconcileView`、`ScopeView` 等）与内部
@@ -55,18 +67,16 @@ sh core/src/dispatch/run_tests.sh
   `permission=disclose`、未撤回、未过期、其范围 `targetId=reviewRunId`、
   `targetVersion=version`，且范围与批准主体（source/account/profile/actor
   与 `authorityId`）均与等待 Run 主体一致”的许可作为精确披露依据；跨档案、
-  跨账户、跨来源、跨主体或许可主体不符一律拒绝且零外调（F3）。#74 需把真实
-  披露许可来源（#47/#66）接到该冻结范围语义。
+  跨账户、跨来源、跨主体或许可主体不符一律拒绝且零外调（F3）。真实披露许可来源由集成方核实。
 - `ExecutionScope` 契约没有来源/代次字段。内部表 `dispatch_scope` 额外保存
   `source_id` 与冻结 `generation`，`Run`/`ReceiptObservation` 按此核验。
 - `Run.messageId/chatId/sessionId/harnessId/botId/parentRunId/retryOf/deliveryIds`
-  在冻结范围与纯合成路径中暂无来源字段，当前留空；#74 接线时由 #66/#69/#71
-  的可信上下文补入，并可用 `execution_set_target_version` 接真实目标版本。
+  由可信的 Chat 桥接或上下文绑定提供，缺少来源时留空。可用 `execution_set_target_version` 接真实目标版本。
   `parentRunId`/`retryOf` 不由任何公开动作接受，由可信缝
   `execution_link_run_origin(child, parent, retryOf)` 在来源已登记后冻结并
   校验同来源/账户/档案、自指与重复绑定；测试不直接改 SQL。
 - `RequestExecutionApproval` 没有“缩小范围”字段；预览不可变，缩小范围由调用
-  方生成新 scopeId 再申请/批准，旧批准不沿用；该入口留 #74 与 #66 接线。
+  方生成新 scopeId 再申请/批准，旧批准不沿用。
 - 主体与 manager 语义（F1）：manager 仅可读与撤回（read/write/revoke），不得
   代他人执行或披露；`StopRun` 与 `ReturnToolResult` 均要求 `caller.actorId`
   等于原 Run/等待 Run 的 `actorId`，跨主体拒绝且零外调零写入。
@@ -76,11 +86,11 @@ sh core/src/dispatch/run_tests.sh
 - `ExecutionPort`（`port.rs`）：“申请实例（`acquire` 返回 `None` 即可信零
   发送）→ 启动（`ZeroSend` 零发送）→ 发送一次（`send`）→ 释放租约”；以及
   `answer_approval`、`stop`、`return_result`。每次登记只调用一次；不自动
-  重试、不重发。端口实现由 #16/#26 在 #74 装配。
+  重试、不重发。本域仅依赖端口。
 - `ReconcilePort`：“`supports_reconcile`/`supports_return` 必须纯检查，未
   通过时零查询”；真正外调 `lookup`/`lookup_return` 在核对标识 Q 持久登记
   之后至多一次。`ReconcileToolReturn` 走专用 `lookup_return`，不接受 Run
-  回执替代。端口实现由 #16 提供。
+  回执替代。真实接入另验。
 - 除 `SubmitRun` / `StopRun` / `AnswerRunApproval` / `ReturnToolResult` 这些
   独立动作外，本模块没有任何第二条外部发送入口；`Reconcile*` 永不发送。
 
@@ -119,8 +129,10 @@ sh core/src/dispatch/run_tests.sh
   nativeObjectId 非空；observedAt 为合法时间戳；kind 合法；若携带
   `runRevision` 必须等于当前 Run 修订（旧/未来修订拒绝）。
 - 同事件同内容忽略（内容比较含 runId、targetVersion、kind、evidenceId、
-  observedAt、nativeRunId，F4）；同事件不同内容或归属冲突隔离；错配一律
-  `recorded=false` 且零写入（记录/事件/修订不变），拒绝原因区分重复与冲突。
+  observedAt、nativeRunId，F4）；同事件不同内容或与所报 Run 冻结事实冲突时，
+  `recorded=false` 且不写回执、事件或修订。
+- 已知限制 `100-97-receipt-owner`。发送或核对返回另一条已存在 Run 的完整回执时，
+  当前按回执所报的 Run 入账，缺少与本次请求目标的比对。真实接入前须另单修复。
 - 状态机：`unknown → not_sent|accepted|succeeded|failed|interrupted`；
   `accepted → progress（状态不变，修订+1）|succeeded|failed|interrupted`；
   `not_sent` 与终态不可覆盖；已受理不重复受理/回退；`not_sent` 后受理隔离。
@@ -149,47 +161,11 @@ sh core/src/dispatch/run_tests.sh
   `ReconcileToolReturn` 仅按 returnId 走专用只读路径，完全匹配的证明才改
   `received`，不改 Run/写权、不恢复交还资格、不补送。
 
-## 与既有 Core / 其他域的接线（交 #74）
+## 与既有 Core 和其他域的边界
 
-- 存储：`init` 即 `store::ensure(&Connection)`，幂等 DDL，所有表以
-  `dispatch_` 前缀，使用 Core 同一 SQLite 连接/事务，不新开数据库或连接，
-  不 bump `PRAGMA user_version`，不改 `core/migrations/`。#74 应把这些表
-  并入编号迁移（建议新 004.sql）。
-- 与 #13 `core/src/execution.rs`：本模块是 #13 唯一派发入口之上的新授权/
-  代次/尝试/回执规则实现，不新增第二套外部发送路径。当前 #13 的
-  `grants`/`attempts`/`receipts` 表与 `Outcome` 模拟入口仍保留未接线；
-  #74 应让桌面/应用经本模块（或把 #13 入口委托到本模块）并统一单写事实，
-  不要同时运行两套许可/写账本。
-- 单写账本缺口（合并 origin/main 后核对）：#66 chat 的
-  `chat_attempts`/`chat_receipts`/`chat_queries`/`chat_impacts` 与 `GrantKey`
-  `(harness_id, model_id, generation)` 仍是并行账本，缺 scope/grantId/消息/
-  尝试维度；必须改用本模块的 `dispatch_one_writer` 与统一 grant/attempt/
-  receipt 事实（或删除其独立放行路径），不得让 chat 与 dispatch 各自放行
-  同一线程/动作；#69 harness 的 `harness_writer` 也应并入同一写权判断。
-- 许可维度缺口：harness 用 `(source, account, profile)` 读权 + 自己的
-  `harness_read_grant`；本模块另设 `dispatch_read_grant` 与
-  `dispatch_generation`；#66 chat 的 `spend_grant` 仍是测试端口替身且未接
-  生产实现。#74 应统一读权/代次/核销来源（例如由 harness 的代次事件推进
-  `execution_advance_route_generation`，由本模块统一核销尝试），避免两套
-  代次与许可判断。
-- 目标版本：当前 `dispatch_target` 为空时回退读取既有 `tasks.current_version`
-  （#13 事实）；#66 消息修订、#68 材料版本、#47 交付版本应通过
-  `execution_set_target_version` 写入。
-- #72 delivery：本模块只产生 `Run`/`Receipt` 事实和 `ToolReturn` 引用；
-  交付版本、报告与验收仍归 #72，迟到回执仅按 Run/版本入账，不改人工决定。
-
-## 未测边界
-
-- 真实厂商协议/进程池/账户/并发多进程/磁盘掉电未验证；仅合成端口。
-- 申请/启动期间异步撤销/过期/换代/换版由文件数据库第二连接在端口回调中
-  注入验证（F5），核对 Q 先落 pending 也由第二连接在 lookup 回调验证（M4）；
-  未覆盖多进程并发写与真实网络，SQLite 串行事务边界仍由单连接/文件锁假设。
-- 回执 `dispatch_receipt` 新增内部列 `native_run_id` 用于 F4 内容比较；
-  #74 并入编号迁移时需带上该列。
-- 未接产品入口、未生成桌面 IPC/能力协商；#74 需补接线与旧端兼容回归。
-- 契约缺口（action/decision/kind 枚举、ReturnToolResult 无 scopeId、
-  ExecutionScope 无 source/generation、真实目标版本来源）留待 #74 与设计
-  补齐，本模块未改 `contracts/` 或 `design/`。
+- 目标版本优先读 `dispatch_target`，无记录时回退到 `tasks.current_version`。
+- 本模块只产生 Run、Receipt 事实和 ToolReturn 引用。报告、交付版本与人工验收仍归交付域。
+- 真实厂商协议、账户、进程池、网络、并发多进程与掉电恢复均未验证。未改桌面 IPC、契约、迁移或共享装配。
 
 ## #74 集成后接线与补强（2026-12-25 补充）
 
