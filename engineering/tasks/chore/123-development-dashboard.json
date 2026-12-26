@@ -16,8 +16,8 @@
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
   ],
   "authorization": "用户授权启动 #122 和 #123 作为全项目开发规范，限本单开发工具、文档、测试及本地交付，保持保护与合入权限不变",
-  "evidence": "基线 9b99ac8。入口 python3 -B tools/git_guard/dashboard，见 engineering/DASHBOARD.md。git work test 108+2、候选 unittest discover 122 项、收紧检查后 dashboard 14 项、npm run lint、git work quality 通过，保留存量提示。临时库验证 squash 后续、脏树、重叠、错版、单绿组合红、脱敏及断线恢复。在线核对 44 份主线记录、69 张工单、10 份草稿，#114 至 #121 和 #124 可提请预演，#53 单列且 SHA 不同。读取 #122 bedff78807541cbcb72d806b28cf01119416f41a 的 example-v1.json，#117 匹配、排除 #53、结果 incomplete。断线旧快照不判通过，第二次增量为空。",
-  "risks": "本机分支和公开到本仓的状态可见，其他克隆未推送工作不可见。未实测九项联合运行、真实独立审查、本人验收和跨机使用。文本脱敏有局限，摘要留在本机。#124 的审查记录格式问题已登记 123-113-review-by-format，待原方核对。",
-  "next": "在当前 HEAD 独立运行 DASHBOARD.md 的离线和受控只读例子，复核 #122 的实际报告摘要、顺序、版本和检查，再查 relay。主线未登记 #123 标题，由主会话维护。仅本地交付，推送和合入另需授权。",
-  "rollback": "停止调用，保留私有快照。获准后回退本单提交，无主线安装、产品迁移或外部服务变更。"
+  "evidence": "入口 python3 -B tools/git_guard/dashboard。原交付 2a6e5cf 对照 44 份主线记录、69 张工单、10 份草稿和 #122 示例，详见原提交和 DASHBOARD.md。返工 106-123-merge-binding 在原版复现 10 个误绿，按序绑定 merge-N 分支与完整 right，另核对主线、组合、构建树及退出码。git work test 108+2、候选 unittest discover 124、专项 test_dashboard.py 16、npm run lint、git work quality 通过。一次性仓库只取 #122 生成器，模拟五步命令成功。bedff78 旧输出的错配均被拦截。与 #122 暂存 store.py f58745b 联测正常对照及 16 种异常，JSON 和增量一致。未在真实工作树运行旧预演测试。#124 正文按 a7945f3 独立复验格式后已回执。",
+  "risks": "仅核对报告及已知来源，未实跑九分支联合构建、预览或跨机验证。模拟命令成功不代表真实检查通过。#122 暂存版本曾接受布尔退出码，已记 123-122-exit-code-type，复验按该台账的最终 SHA。#106 未签回前保持 changes-requested。",
+  "next": "由 #106 对最终 HEAD 独立执行 python3 -B -m unittest discover -s tools/git_guard -p test_dashboard.py，核对重新计算校验值后换序、错分支、错 SHA 和缺项不通过，并对照 #122 最终版本。全部阻塞复验后主会话统一处理送审。",
+  "rollback": "如需撤回，按授权回退本次数据检查和测试提交。旧版不能用于确认组合通过。"
 }

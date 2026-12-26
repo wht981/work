@@ -1,4 +1,6 @@
 """Offline dashboard proofs. Never access the developer's Git, cache or network."""
+from copy import deepcopy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,10 +24,15 @@ NOW = 1767225600
 
 def sample():
     steps = ["merge-1", "architecture", "install", "contract", "build", "cross-module", "regression"]
-    return dict(schemaVersion=1, generatedAt="2026-01-01T00:00:00Z", baseSha=BASE,
+    checks = [dict(name=name, status="passed") for name in steps]
+    checks[0].update(branch=BRANCH, left=BASE, right=HEAD, paths=[])
+    checks[1].update(commit="d"*40, exitCode=0)
+    for step in checks[2:]:
+        step.update(tree=HEAD, exitCode=0)
+    return dict(schemaVersion=1, generatedAt="2026-01-01T00:00:00Z", baseSha=BASE, pending=[],
+                combinationSha="d"*40, treeSha=HEAD, trustedTree=HEAD,
                 candidates=[dict(branch=BRANCH, sha=HEAD, pr=17, source="pr")],
-                excluded=[], status="passed", checks=[dict(name=name, status="passed") for name in steps],
-                evidence=steps)
+                excluded=[], status="passed", checks=checks, evidence=steps)
 
 
 class Reports(unittest.TestCase):
@@ -63,6 +70,68 @@ class Reports(unittest.TestCase):
         data = dict(sample(), evidence=["private-long-log"], checks=[dict(name="/private/path", status="failed")],
                     excluded=[dict(branch=BRANCH, reason="token=private")], extra="private")
         self.assertNotIn("private", json.dumps(parse_report(json.dumps(data).encode())))
+
+    def test_merge_steps_bound_to_ordered_candidates_before_projection(self):
+        second = "fix/943-next"
+        data = sample()
+        data["candidates"].append(dict(branch=second, sha=OTHER, source="local", pr=None))
+        data["checks"].insert(1, dict(name="merge-2", branch=second, left="e"*40, right=OTHER,
+                                     paths=[], status="passed"))
+        data["evidence"].insert(1, "merge-2 passed")
+
+        def verify(payload):
+            # The mismatch predates serialization. Both checksum and live tips are valid.
+            raw = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode()
+            signed = dict(payload, checksum=hashlib.sha256(raw).hexdigest())
+            report = parse_report(json.dumps(signed).encode())
+            result = assess(report, BASE, {second: dict(sha=OTHER)},
+                            {BRANCH: dict(number=17, sha=HEAD)}, NOW, 24, True)
+            self.assertEqual(set(result["checks"][0]), {"name", "status"})
+            return result["status"]
+
+        self.assertEqual(verify(data), "passed")
+        for field in ("candidates", "checks"):
+            with self.subTest(reversed=field):
+                bad = deepcopy(data)
+                bad[field][:2] = reversed(bad[field][:2])
+                self.assertEqual(verify(bad), "incomplete")
+        for i in (0, 1):
+            for key in ("branch", "right", "name"):
+                with self.subTest(index=i, field=key):
+                    bad = deepcopy(data)
+                    step = bad["checks"][i]
+                    step[key] = bad["checks"][1-i][key]
+                    self.assertEqual(verify(bad), "incomplete")
+                if key != "name":
+                    with self.subTest(index=i, missing=key):
+                        bad = deepcopy(data)
+                        step = bad["checks"][i]
+                        del step[key]
+                        self.assertEqual(verify(bad), "incomplete")
+        data["checks"][1]["status"] = "failed"
+        self.assertEqual(verify(data), "incomplete")
+        data["status"] = "failed"
+        self.assertEqual(verify(data), "failed")
+
+    def test_merge_base_combination_and_build_agree(self):
+        for index, key, wrong in [(0, "left", OTHER), (0, "paths", ["conflict"]), (1, "commit", OTHER),
+                                  (1, "exitCode", 1), (-1, "tree", OTHER), (-1, "exitCode", False)]:
+            for missing in (False, True):
+                with self.subTest(index=index, field=key, missing=missing):
+                    checks = sample()["checks"]
+                    if missing:
+                        del checks[index][key]
+                    else:
+                        checks[index][key] = wrong
+                    self.assertEqual(self.result(checks=checks), "incomplete")
+        checks = sample()["checks"]
+        checks[0], checks[1] = checks[1], checks[0]
+        self.assertEqual(self.result(checks=checks), "incomplete")
+        for field in ("treeSha", "trustedTree", "pending", "combinationSha"):
+            with self.subTest(missing=field):
+                data = sample()
+                del data[field]
+                self.assertFalse(parse_report(json.dumps(data).encode())["checksComplete"])
 
 
 def options(**kwargs):

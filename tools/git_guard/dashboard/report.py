@@ -14,6 +14,32 @@ def candidate(item):
                 source=caption(source, 24), pr=number)
 
 
+def complete_checks(data, items, evidence):
+    """Verify #122's ordered inputs and outputs before dropping raw metadata."""
+    steps = data["checks"]
+    count = len(items)
+    names = [f"merge-{i+1}" for i in range(count)]
+    names.extend(("architecture", "install", "contract", "build", "cross-module", "regression"))
+    if (not items or data.get("pending") != [] or len(data["evidence"]) != evidence
+            or evidence != len(names) or [step["name"] for step in steps] != names
+            or any(step["status"] != "passed" for step in steps)):
+        return False
+    try:
+        tree = sha(data.get("treeSha"))
+        commit = sha(data.get("combinationSha"))
+        for item, step in zip(items, steps):
+            sha(step.get("left"))
+            if (step.get("branch") != item["branch"] or step.get("right") != item["sha"]
+                    or step.get("paths") != []):
+                return False
+    except ValueError:
+        return False
+    return (steps[0]["left"] == data["baseSha"] and steps[count].get("commit") == commit
+            and tree == data.get("trustedTree")
+            and all(type(step.get("exitCode")) is int and step["exitCode"] == 0 for step in steps[count:])
+            and all(step.get("tree") == tree for step in steps[count+1:]))
+
+
 def parse_report(raw):
     data = decode(raw)
     require(isinstance(data, dict) and type(data.get("schemaVersion")) is int and data["schemaVersion"] == 1)
@@ -26,12 +52,11 @@ def parse_report(raw):
         require(isinstance(data.get(key), list))
     items = [candidate(item) for item in data["candidates"]]
     require(len({item["branch"] for item in items}) == len(items))
-    checks = []
+    base = sha(data.get("baseSha"))
     for check in data["checks"]:
         require(isinstance(check, dict))
         for key in ("name", "status"):
             require(isinstance(check.get(key), str) and check[key].strip())
-        checks.append(dict(name=caption(check["name"]), status=caption(check["status"])))
     epoch(data.get("generatedAt"))
     excluded = []
     for item in data["excluded"]:
@@ -45,15 +70,9 @@ def parse_report(raw):
     pending = data.get("pending", [])
     require(isinstance(pending, list))
     evidence = sum(isinstance(item, str) and bool(item.strip()) for item in data["evidence"])
-    # One nonempty entry per required #122 step. The compatibility example
-    # demonstrates the shape only and cannot confer a successful rehearsal.
-    steps = {"architecture", "install", "contract", "build", "cross-module", "regression"}
-    steps.update(f"merge-{i+1}" for i in range(len(items)))
-    complete = (bool(items) and not pending and len(steps) == len(checks) == evidence == len(data["evidence"])
-                and steps == {c["name"] for c in checks} and all(c["status"] == "passed" for c in checks))
-    if data["status"] == "passed" and any(key in data for key in ("toolDigest", "treeSha", "trustedTree")):
-        complete = complete and sha(data.get("treeSha")) == data.get("trustedTree")
-    return dict(generatedAt=data["generatedAt"], baseSha=sha(data.get("baseSha")), candidates=items,
+    complete = complete_checks(data, items, evidence)
+    checks = [dict(name=caption(step["name"]), status=caption(step["status"])) for step in data["checks"]]
+    return dict(generatedAt=data["generatedAt"], baseSha=base, candidates=items,
                 checks=checks, excluded=excluded, evidence=evidence, declared=data["status"],
                 checksComplete=complete, pending=len(pending),
                 digest=hashlib.sha256(raw).hexdigest())
@@ -88,5 +107,5 @@ def assess(report, base, local, prs, now, hours, trusted):
                 status, reason = "stale", "候选版本或 PR 已变化"
                 break
         if status == "passed" and not report["checksComplete"]:
-            status, reason = "incomplete", "检查或证据不足"
+            status, reason = "incomplete", "检查、候选对应关系或证据不完整"
     return dict(report, status=status, reason=reason)
