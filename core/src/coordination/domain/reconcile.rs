@@ -1,4 +1,4 @@
-use super::returns::{advance_mirror, refresh_result};
+use super::returns::{advance_mirror, matches_record, refresh_result, verify_history};
 use super::{
     check_id, check_nonnegative, check_plan_actor, decode_replay, dedup_put, fingerprint,
     now_millis, principal_key,
@@ -12,16 +12,20 @@ use crate::coordination::{
 use handoff::api::execution::{ReconcileToolReturn, ToolReturn};
 use rusqlite::Connection;
 
-const ACTION: &str = "CoordinationReconcileReturn";
+pub(super) const ACTION: &str = "CoordinationReconcileReturn";
 
 fn replay(
     db: &Connection,
     saved: journal::RequestRow,
     principal: &str,
     params: &str,
+    expected_id: &str,
     reason: &str,
 ) -> CoordResult<ReconcileReturnView> {
     let mut view: ReconcileReturnView = decode_replay(&saved, ACTION, principal, params, reason)?;
+    if view.tool_return.id != expected_id {
+        return Err(clarify("核对缓存的交还标识与请求不符。"));
+    }
     view.replayed = true;
     view.queried = false;
     refresh_result(db, &mut view.tool_return)?;
@@ -30,9 +34,7 @@ fn replay(
 
 impl ReconcileReturnQueryPlan {
     fn matches(&self, result: &ToolReturn) -> bool {
-        result.id == self.req.return_id
-            && result.run_id == self.run_id
-            && result.call_id == self.call_id
+        result.id == self.req.return_id && matches_record(&self.original, result)
     }
 
     pub fn run_bridge(
@@ -85,14 +87,15 @@ impl CoordinationDomain<'_> {
                 saved,
                 &principal_key(actor),
                 &params,
+                &req.return_id,
                 "同一核对 requestId 已绑定其他参数或主体。",
             )?;
             return Ok(ReconcileReturnPlan::Replay(view));
         }
 
+        verify_history(db, &rec)?;
         Ok(ReconcileReturnPlan::Query(ReconcileReturnQueryPlan {
-            run_id: rec.run_id,
-            call_id: rec.call_id,
+            original: Box::new(rec),
             params,
             req: req.clone(),
             principal_key: principal_key(actor),
@@ -113,7 +116,7 @@ impl CoordinationDomain<'_> {
 
         if !plan.matches(tr) {
             return Err(clarify(
-                "核对结果目标与预检冻结 returnId/runId/callId 不一致，拒绝写入。",
+                "核对结果目标与预检冻结的交还标识或目标不一致，拒绝写入。",
             ));
         }
         if fingerprint(&plan.req)? != plan.params {
@@ -126,14 +129,20 @@ impl CoordinationDomain<'_> {
                 saved,
                 &plan.principal_key,
                 &plan.params,
+                &plan.req.return_id,
                 "并发写入了不同的核对去重记录，整笔回滚。",
             )?;
             tx.commit().map_err(db_err)?;
             return Ok(view);
         }
-        if let Some(local) = returns::return_by_id(&tx, &tr.id).map_err(db_err)? {
-            advance_mirror(&tx, &local, tr)?;
+        let local = returns::return_by_id(&tx, &tr.id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        if local.step_id != plan.original.step_id || local.proposal_id != plan.original.proposal_id
+        {
+            return Err(clarify("核对期间原交还归属已变化。"));
         }
+        advance_mirror(&tx, &local, tr)?;
         let view = ReconcileReturnView {
             tool_return: tr.clone(),
             queried: outcome.queried,
