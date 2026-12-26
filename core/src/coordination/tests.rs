@@ -10,6 +10,8 @@ use rusqlite::Connection;
 use super::domain::principal_key;
 use super::*;
 
+mod return_history;
+
 struct FactsState {
     users: HashMap<String, User>,
     invisible_bots_for: HashMap<String, HashSet<String>>,

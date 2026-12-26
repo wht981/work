@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-26T09:03:15Z",
+  "baseSha": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "candidates": [
+    {
+      "branch": "chore/106-stage-table",
+      "sha": "8eae9296d0954ddc2667106aa4aff81e70069ff3",
+      "source": "pr",
+      "pr": 117
+    }
+  ],
+  "excluded": [
+    {
+      "branch": "integration/50-delivery-alignment",
+      "source": "pr",
+      "pr": 53,
+      "reason": "not-selected"
+    }
+  ],
+  "status": "incomplete",
+  "checks": [
+    {
+      "name": "merge-1",
+      "status": "passed",
+      "branch": "chore/106-stage-table",
+      "left": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+      "right": "8eae9296d0954ddc2667106aa4aff81e70069ff3",
+      "result": "28becb2a97997668b25cef52fb3884bad85688af",
+      "paths": []
+    },
+    {
+      "name": "architecture",
+      "status": "passed",
+      "commit": "28becb2a97997668b25cef52fb3884bad85688af",
+      "exitCode": 0
+    },
+    {
+      "name": "install",
+      "status": "incomplete",
+      "reason": "tree-not-trusted"
+    },
+    {
+      "name": "contract",
+      "status": "incomplete",
+      "reason": "tree-not-trusted"
+    },
+    {
+      "name": "build",
+      "status": "incomplete",
+      "reason": "tree-not-trusted"
+    },
+    {
+      "name": "cross-module",
+      "status": "incomplete",
+      "reason": "tree-not-trusted"
+    },
+    {
+      "name": "regression",
+      "status": "incomplete",
+      "reason": "tree-not-trusted"
+    }
+  ],
+  "evidence": [
+    "merge-1 passed branch=chore/106-stage-table left=9b99ac820e1631bc08d54ee9e9b5fd37e96cc256 right=8eae9296d0954ddc2667106aa4aff81e70069ff3 result=28becb2a97997668b25cef52fb3884bad85688af",
+    "architecture passed commit=28becb2a97997668b25cef52fb3884bad85688af exitCode=0",
+    "install incomplete reason=tree-not-trusted",
+    "contract incomplete reason=tree-not-trusted",
+    "build incomplete reason=tree-not-trusted",
+    "cross-module incomplete reason=tree-not-trusted",
+    "regression incomplete reason=tree-not-trusted"
+  ],
+  "pending": [],
+  "fixture": "offline replay of historical PR commit, not live eligibility",
+  "individual": [
+    {
+      "sha": "8eae9296d0954ddc2667106aa4aff81e70069ff3",
+      "status": "passed",
+      "paths": [],
+      "reused": false
+    }
+  ],
+  "treeSha": "b6ba787cf92f0a0f7d926e5ed8dc0005e029e530",
+  "combinationSha": "28becb2a97997668b25cef52fb3884bad85688af"
+}
