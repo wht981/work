@@ -134,8 +134,10 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 - 定向回执（#107）。`send.rs` 和 `reconcile.rs` 用 `ReceiptObservation::matches_run_id`
   比对本次请求的 Run，错配不入账，不重发。匹配结果和独立观测仍由
   `receipt.rs::apply_observation` 在事务内统一核验。反例见 [定向回执测试](tests/directed.rs)。
-- 遗留风险。同一 Run 的不同事件仍可能用不同 `nativeRunId` 覆盖原生轮次并错误释放写权。
-  由 #133 在 #107 和 #113 释放目录后核对原生身份、旧协议省略标识和成功样例，真实接入前须复验。见 `107-113-native-attempt-sample`。
+- 原生运行标识（#133）。在同一个 Run 内，`receipt.rs::apply_observation` 只接受首次有效的
+  `nativeRunId` 或与它完全相同的值。省略字段的旧版回执仍可入账，保留已有标识。
+  以后可凭有效证据补入缺失标识。空白或冲突的标识不消耗事件编号，不释放写权。
+  见[同一 Run 的错配与补录测试](tests/directed.rs)和[成功接续样例](../compose/tests/chat_flow.rs)。
 - 状态机：`unknown → not_sent|accepted|succeeded|failed|interrupted`；
   `accepted → progress（状态不变，修订+1）|succeeded|failed|interrupted`；
   `not_sent` 与终态不可覆盖；已受理不重复受理/回退；`not_sent` 后受理隔离。

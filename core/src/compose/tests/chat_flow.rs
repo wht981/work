@@ -173,6 +173,7 @@ fn e2e_loop1_chat_draft_grant_attempt_receipt_replay_and_events_query() {
         .unwrap()
         .runs[0]
         .clone();
+    assert_eq!(r_row.native_run_id.as_deref(), Some("native-run-1"));
     let outcome = core
         .execution_observe_receipt(
             &now_iso(),
@@ -184,7 +185,7 @@ fn e2e_loop1_chat_draft_grant_attempt_receipt_replay_and_events_query() {
                 route_id: r_row_request_route(&core, &run_id),
                 generation: 1,
                 native_object_id: "native-term".into(),
-                native_run_id: Some("nr-1".into()),
+                native_run_id: r_row.native_run_id.clone(),
                 event_id: "ev-term-succ".into(),
                 target_version: r_row.target_version.clone(),
                 kind: "succeeded".into(),
@@ -197,6 +198,7 @@ fn e2e_loop1_chat_draft_grant_attempt_receipt_replay_and_events_query() {
     assert!(outcome.recorded);
     let final_run = outcome.run.unwrap();
     assert_eq!(final_run.state, crate::dispatch::RUN_SUCCEEDED);
+    assert_eq!(final_run.native_run_id, r_row.native_run_id);
     let receipts = core.execution_receipts(&run_id).unwrap();
     let succ_receipt = receipts
         .iter()

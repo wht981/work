@@ -105,6 +105,20 @@ pub(super) fn apply_observation(
         }
         return isolate("同一来源事件身份出现不同内容或归属，冲突隔离。");
     }
+    // Older adapters may omit the native ID. Once present it binds this
+    // attempt, even if a different event carries a newer observation.
+    if let Some(native_id) = obs.native_run_id.as_deref() {
+        if native_id.trim().is_empty() {
+            return isolate("回执提供的原生运行标识为空。");
+        }
+        if run
+            .native_run_id
+            .as_deref()
+            .is_some_and(|bound| bound != native_id)
+        {
+            return isolate("回执与本次尝试已绑定的原生运行标识不符。");
+        }
+    }
     if run.state == RUN_NOT_SENT || is_terminal(&run.state) {
         return isolate("已确定未发或终态不可被新回执覆盖。");
     }
