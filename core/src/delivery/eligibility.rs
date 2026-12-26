@@ -2,11 +2,13 @@
 //! transition or supplied evidence. Check reports even for evidence-free actions.
 use super::errors::{clarify, closed, internal, revision_conflict, stale, unavailable};
 use super::rows::{
-    current_version_of, delivery_is_superseded, get_delivery, get_point, get_report, PointRow,
+    current_version_of, delivery_is_superseded, get_decision, get_delivery, get_point, get_report,
+    PointRow,
 };
-use handoff::api::delivery::RecordDecision;
+use super::support;
+use handoff::api::delivery::{DecisionPoint, Delivery, RecordDecision};
 use handoff::api::ApiError;
-use rusqlite::Transaction;
+use rusqlite::{Connection, Transaction};
 
 pub(super) fn current_point(
     tx: &Transaction,
@@ -38,7 +40,15 @@ pub(super) fn current_point(
         )));
     }
 
-    require_delivery(tx, &point.delivery_id)?;
+    require_current(tx, point)?;
+    Ok(row)
+}
+
+pub(super) fn require_current(
+    tx: &Connection,
+    point: &DecisionPoint,
+) -> Result<Delivery, ApiError> {
+    let delivery = require_delivery(tx, &point.delivery_id)?;
     // The point judges its frozen target version; once the target
     // moved on, only a new point on the new version is decidable.
     let current = current_version_of(tx, &point.target_id)?;
@@ -58,10 +68,10 @@ pub(super) fn current_point(
         _ => {}
     }
 
-    Ok(row)
+    Ok(delivery)
 }
 
-fn require_delivery(tx: &Transaction, delivery_id: &str) -> Result<(), ApiError> {
+fn require_delivery(tx: &Connection, delivery_id: &str) -> Result<Delivery, ApiError> {
     // The delivery's own reports must still be verifiable; a missing
     // or withdrawn source stops every decision on its points.
     let delivery = get_delivery(tx, delivery_id)?.ok_or_else(|| internal("delivery lost"))?;
@@ -86,5 +96,37 @@ fn require_delivery(tx: &Transaction, delivery_id: &str) -> Result<(), ApiError>
         }
     }
 
-    Ok(())
+    Ok(delivery)
+}
+
+/// A journal pointer survives a change of target version or loss of evidence.
+/// Keep that history, but never use the pointer alone as current support.
+pub(super) fn verify_decision(
+    db: &Connection,
+    row: &PointRow,
+    decision_id: &str,
+) -> Result<(), ApiError> {
+    let point = &row.point;
+    let d = get_decision(db, decision_id)?.ok_or_else(|| unavailable("判断记录缺失。"))?;
+    if point.decision_id.as_deref() != Some(decision_id)
+        || d.point_id != point.id
+        || d.delivery_id != point.delivery_id
+        || d.target_id != point.target_id
+        || d.version != point.version
+        || d.criterion != point.criterion
+        || !matches!(
+            (point.state.as_str(), d.action.as_str()),
+            ("accepted", "accept") | ("returned", "return") | ("adopted", "adopt")
+        )
+    {
+        return Err(stale("决定与当前判断点不符。"));
+    }
+    support::check_basis(db, row, &d.evidence_ids, &d.action, &d.reason)
+}
+
+pub(super) fn decision_is_current(db: &Connection, point_id: &str, decision_id: &str) -> bool {
+    let Ok(Some(row)) = get_point(db, point_id) else {
+        return false;
+    };
+    require_current(db, &row.point).is_ok() && verify_decision(db, &row, decision_id).is_ok()
 }

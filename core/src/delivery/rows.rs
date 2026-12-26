@@ -4,9 +4,9 @@ use handoff::api::delivery::{
     Artifact, ArtifactVersion, Decision, DecisionPoint, Delivery, Evidence, Report,
 };
 use handoff::api::ApiError;
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
-pub(super) fn get_artifact(tx: &Transaction, id: &str) -> Result<Option<Artifact>, ApiError> {
+pub(super) fn get_artifact(tx: &Connection, id: &str) -> Result<Option<Artifact>, ApiError> {
     tx.query_row(
         "SELECT id, current_version, revision FROM dapi_artifacts WHERE id=?1",
         [id],
@@ -44,7 +44,7 @@ pub(super) fn get_artifact_version(
     .map_err(internal)
 }
 
-pub(super) fn get_report(tx: &Transaction, id: &str) -> Result<Option<Report>, ApiError> {
+pub(super) fn get_report(tx: &Connection, id: &str) -> Result<Option<Report>, ApiError> {
     tx.query_row(
         "SELECT id, source_id, account_id, external_id, event_id,
                 observed_at, recorded_at, text_ref, state, revision
@@ -69,7 +69,7 @@ pub(super) fn get_report(tx: &Transaction, id: &str) -> Result<Option<Report>, A
     .map_err(internal)
 }
 
-pub(super) fn get_delivery(tx: &Transaction, id: &str) -> Result<Option<Delivery>, ApiError> {
+pub(super) fn get_delivery(tx: &Connection, id: &str) -> Result<Option<Delivery>, ApiError> {
     let row = tx
         .query_row(
             "SELECT id, version, revision, artifact_version_ids, report_ids,
@@ -147,7 +147,7 @@ pub(super) const POINT_COLS: &str =
     "id, group_id, delivery_id, target_id, version, criterion, required_method,
      revision, state, decision_id";
 
-pub(super) fn get_point(tx: &Transaction, id: &str) -> Result<Option<PointRow>, ApiError> {
+pub(super) fn get_point(tx: &Connection, id: &str) -> Result<Option<PointRow>, ApiError> {
     tx.query_row(
         &format!("SELECT {POINT_COLS} FROM dapi_points WHERE id=?1"),
         [id],
@@ -174,7 +174,7 @@ pub(super) fn points_of_delivery(
     Ok(rows)
 }
 
-pub(super) fn get_decision(tx: &Transaction, id: &str) -> Result<Option<Decision>, ApiError> {
+pub(super) fn get_decision(tx: &Connection, id: &str) -> Result<Option<Decision>, ApiError> {
     let row = tx
         .query_row(
             "SELECT id, point_id, delivery_id, target_id, version, criterion,
@@ -282,7 +282,7 @@ fn evidence_from_row(r: &rusqlite::Row) -> rusqlite::Result<EvidenceRow> {
 const EVIDENCE_COLS: &str = "id, report_id, delivery_id, target_id, version, criterion, method,
      finding, supersedes_id, revision";
 
-pub(super) fn get_evidence(tx: &Transaction, id: &str) -> Result<Option<EvidenceRow>, ApiError> {
+pub(super) fn get_evidence(tx: &Connection, id: &str) -> Result<Option<EvidenceRow>, ApiError> {
     tx.query_row(
         &format!("SELECT {EVIDENCE_COLS} FROM dapi_evidence WHERE id=?1"),
         [id],
@@ -314,10 +314,7 @@ pub(super) fn valid_evidence_of_delivery(
     Ok(rows)
 }
 
-pub(super) fn evidence_is_superseded(
-    tx: &Transaction,
-    evidence_id: &str,
-) -> Result<bool, ApiError> {
+pub(super) fn evidence_is_superseded(tx: &Connection, evidence_id: &str) -> Result<bool, ApiError> {
     let count: i64 = tx
         .query_row(
             "SELECT count(*) FROM dapi_evidence WHERE supersedes_id=?1",
@@ -331,10 +328,7 @@ pub(super) fn evidence_is_superseded(
 /// A delivery stops being the current record once a corrected delivery
 /// supersedes it. Derived from the registry, so chains of any depth work
 /// without extra schema.
-pub(super) fn delivery_is_superseded(
-    tx: &Transaction,
-    delivery_id: &str,
-) -> Result<bool, ApiError> {
+pub(super) fn delivery_is_superseded(tx: &Connection, delivery_id: &str) -> Result<bool, ApiError> {
     let count: i64 = tx
         .query_row(
             "SELECT count(*) FROM dapi_deliveries WHERE supersedes_id=?1",
@@ -349,7 +343,7 @@ pub(super) fn delivery_is_superseded(
 /// trusted `currentVersion`, or the delivery's own frozen version when the
 /// delivery itself is the target (no artifacts).
 pub(super) fn current_version_of(
-    tx: &Transaction,
+    tx: &Connection,
     target_id: &str,
 ) -> Result<Option<String>, ApiError> {
     if let Some(artifact) = get_artifact(tx, target_id)? {

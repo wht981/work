@@ -1,0 +1,26 @@
+{
+  "branch": "feature/164-review-loop",
+  "issue": 164,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C4-01a2b329-3de5-7650-bac4-77040a9f5dab",
+  "goal": "C4 复用交付域版本、任务集合与证据判断，生成只读独立复核、返工、复验清单及去重提醒。",
+  "acceptance": "两个交付与三组任务集合覆盖 T8，部分重叠、自审和旧 SHA 放行均为 0，重复提醒合并，历史可追，新增本人验收、执行及外发均为 0，回归 T10 交还边界。",
+  "scope": [
+    "core/src/delivery/mod.rs",
+    "core/src/delivery/support.rs",
+    "core/src/delivery/eligibility.rs",
+    "core/src/delivery/project_evidence.rs",
+    "core/src/delivery/rows.rs",
+    "core/src/delivery/recheck.rs",
+    "core/src/delivery/tests.rs",
+    "core/src/delivery/tests/recheck.rs",
+    "core/src/delivery/README.md",
+    "core/src/coordination/domain/followup.rs",
+    "core/src/coordination/domain/followup/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 #164 独立树在线领取、离线开发、静默验证与本地提交，公共接线由 D1 负责，不推送或合入。"
+}

@@ -2,17 +2,18 @@
 //! before per-point method, positive finding and disagreement rules.
 use super::errors::{explain_disagreement, internal, no_support, unavailable, wrong_evidence};
 use super::rows::{
-    evidence_is_superseded, get_delivery, get_evidence, get_report, EvidenceRow, PointRow,
+    delivery_is_superseded, evidence_is_superseded, get_delivery, get_evidence, get_report,
+    EvidenceRow, PointRow,
 };
 use handoff::api::delivery::{DecisionPoint, Evidence, RecordDecision};
 use handoff::api::ApiError;
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Resolve each registered delivery once within the decision transaction.
 // Only an explicit empty list represents a delivery without tasks.
 fn task_scopes<'a>(
-    tx: &Transaction,
+    tx: &Connection,
     pool: &'a [EvidenceRow],
     rows: &'a [PointRow],
 ) -> Result<BTreeMap<&'a str, BTreeSet<String>>, ApiError> {
@@ -28,21 +29,21 @@ fn task_scopes<'a>(
         }
         let delivery =
             get_delivery(tx, id)?.ok_or_else(|| unavailable("无法核实依据或判断点所属交付。"))?;
-        if delivery.task_ids.iter().any(|task| task.trim().is_empty()) {
-            return Err(unavailable("无法核实交付关联的任务。"));
-        }
-        scopes.insert(id, delivery.task_ids.into_iter().collect());
+        scopes.insert(id, task_set(delivery.task_ids)?);
     }
     Ok(scopes)
 }
 
-pub(super) fn allocate(
-    tx: &Transaction,
-    input: &RecordDecision,
-    rows: &[PointRow],
-) -> Result<Vec<Vec<String>>, ApiError> {
+pub(super) fn task_set(tasks: Vec<String>) -> Result<BTreeSet<String>, ApiError> {
+    if tasks.iter().any(|task| task.trim().is_empty()) {
+        return Err(unavailable("无法核实交付关联的任务。"));
+    }
+    Ok(tasks.into_iter().collect())
+}
+
+fn load_pool(tx: &Connection, ids: &[String]) -> Result<Vec<EvidenceRow>, ApiError> {
     let mut pool = Vec::new();
-    for evidence_id in &input.evidence_ids {
+    for evidence_id in ids {
         let ev = get_evidence(tx, evidence_id)?
             .ok_or_else(|| unavailable(format!("依据 {evidence_id} 不存在。")))?;
         let report = get_report(tx, &ev.evidence.report_id)?
@@ -61,9 +62,17 @@ pub(super) fn allocate(
         pool.push(ev);
     }
 
-    let scopes = task_scopes(tx, &pool, rows)?;
+    Ok(pool)
+}
+
+fn partition<'a>(
+    tx: &Connection,
+    pool: &'a [EvidenceRow],
+    rows: &[PointRow],
+) -> Result<Vec<Vec<&'a Evidence>>, ApiError> {
+    let scopes = task_scopes(tx, pool, rows)?;
     let mut bases = vec![Vec::new(); rows.len()];
-    for ev in &pool {
+    for ev in pool {
         let evidence = &ev.evidence;
         let source = &scopes[ev.delivery_id.as_str()];
         let mut matched = false;
@@ -83,30 +92,71 @@ pub(super) fn allocate(
             ));
         }
     }
+    Ok(bases)
+}
+
+pub(super) fn allocate(
+    tx: &Transaction,
+    input: &RecordDecision,
+    rows: &[PointRow],
+) -> Result<Vec<Vec<String>>, ApiError> {
+    let pool = load_pool(tx, &input.evidence_ids)?;
+    let bases = partition(tx, &pool, rows)?;
     rows.iter()
         .zip(bases)
         .map(|(row, basis)| {
-            require_support(tx, input, row, &basis)?;
+            require_support(tx, &input.action, &input.reason, row, &basis)?;
             Ok(basis.iter().map(|e| e.id.clone()).collect())
         })
         .collect()
 }
 
+/// Re-evaluate a single frozen basis on the caller's snapshot, without
+/// constructing a decision request or opening a nested transaction.
+pub(super) fn check_basis(
+    db: &Connection,
+    row: &PointRow,
+    ids: &[String],
+    action: &str,
+    reason: &str,
+) -> Result<(), ApiError> {
+    let pool = load_pool(db, ids)?;
+    let bases = partition(db, &pool, std::slice::from_ref(row))?;
+    require_support(db, action, reason, row, &bases[0])
+}
+
+/// Suggestions cannot explain away contrary findings on the owner's behalf.
+pub(super) fn review_basis(
+    db: &Connection,
+    row: &PointRow,
+    ids: &[String],
+) -> Result<(), ApiError> {
+    let pool = load_pool(db, ids)?;
+    let bases = partition(db, &pool, std::slice::from_ref(row))?;
+    for source in &pool {
+        if delivery_is_superseded(db, &source.delivery_id)? || source.evidence.finding != "pass" {
+            return Err(no_support("复验依据已被替代或存在未通过项。"));
+        }
+    }
+    require_support(db, "accept", "", row, &bases[0])
+}
+
 fn require_support(
-    tx: &Transaction,
-    input: &RecordDecision,
+    tx: &Connection,
+    action: &str,
+    reason: &str,
     row: &PointRow,
     basis: &[&Evidence],
 ) -> Result<(), ApiError> {
     let point = &row.point;
-    if matches!(input.action.as_str(), "adopt" | "accept") && basis.is_empty() {
+    if matches!(action, "adopt" | "accept") && basis.is_empty() {
         return Err(no_support(format!(
             "判断点 {} 没有匹配的可查依据。",
             point.id
         )));
     }
 
-    if input.action != "accept" {
+    if action != "accept" {
         return Ok(());
     }
     if let Some(required) = &row.required_method {
@@ -125,7 +175,7 @@ fn require_support(
         )));
     }
 
-    if has_opposite(tx, point)? && input.reason.trim().is_empty() {
+    if has_opposite(tx, point)? && reason.trim().is_empty() {
         return Err(explain_disagreement(format!(
             "判断点 {} 存在相反结论的依据，验收必须说明取舍。",
             point.id
@@ -135,7 +185,7 @@ fn require_support(
     Ok(())
 }
 
-fn has_opposite(tx: &Transaction, point: &DecisionPoint) -> Result<bool, ApiError> {
+fn has_opposite(tx: &Connection, point: &DecisionPoint) -> Result<bool, ApiError> {
     let opposite: Option<String> = tx
         .query_row(
             "SELECT e.id FROM dapi_evidence e

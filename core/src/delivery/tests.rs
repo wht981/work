@@ -2,6 +2,7 @@
 //! full decision-point state machine, corrections, evidence binding across
 //! target/version/criterion/method, idempotent replay and batch atomicity.
 mod locality;
+mod recheck;
 mod scope;
 
 use super::{
