@@ -99,8 +99,8 @@ impl<P, W> crate::Core<P, W> {
         Ok(approval_to_public(&row))
     }
 
-    /// Trusted seam: the native side resolved an approval before the user's
-    /// answer arrived. Records the resolved key; replays never answer again.
+    /// Trusted observation for the original local approval ID, including
+    /// native resolution after a rejected answer. Never sends an answer.
     pub fn execution_resolve_approval_externally(
         &self,
         now: &str,
@@ -116,7 +116,7 @@ impl<P, W> crate::Core<P, W> {
         let approval = store::approval(&tx, approval_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if approval.state == APPROVAL_RESOLVED || approval.state == APPROVAL_INVALID {
+        if approval.state == APPROVAL_RESOLVED {
             tx.commit().map_err(db_err)?;
             return Ok(approval_to_public(&approval));
         }

@@ -127,8 +127,8 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconn
   查在途同类动作。原始操作 `originId` 或目标 `targetId` 相同、旧范围缺失时仍阻止改派。
   独立消息的来源操作和目标均不同时，两个线程可以并发执行相同的 `send`。
   装配方应提供稳定的操作、目标和线程引用。材料分支与目录是否重叠仍由材料域核对。
-- `unknown` 保留写权；`not_sent` 释放；终态仅当没有 `pending`/`unknown`
-  审批时释放（未决审批栅栏），审批解决/外部解决后再释放（不推进 Run 修订）。
+- `unknown` 保留写权，`not_sent` 释放。已受理的 Run 进入终态后，只有原审批全部
+  `resolved` 才释放写权。审批解决时释放写权不推进 Run 修订。
 - `SubmitRun` 在同一事务内完成：权限/可见性/目标版本/许可（未撤回、未过期、
   未耗、目的 execute）/限额/写者检查 → 条件核销许可 `spent_by=runId` →
   限额扣减 → 登记 `Run=unknown` 与 `RunChanged` → 登记 `requestId` 账本。
@@ -181,10 +181,11 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconn
   路由/代次/范围/期限并去重；`AnswerRunApproval` 先占用路由与请求（状态转
   `unknown`、请求 pending）后调用一次端口；`Resolved` → `resolved`，
   `Unknown` 保留 `unknown`（重放不重答、新请求拒绝），`Rejected` → `invalid`。
+  路由拒收后禁止重答，原审批仍未决，写权继续保留。
   新答复前重查原尝试仍受理、持有写权且目标版本未变。答复期间如果对端先解决，
   迟到响应不能覆盖已有决定或重复推进修订。
-  已解决/过期/撤权/旧代次/非本人均拒绝且零外调零状态变化。对端先解决经
-  `execution_resolve_approval_externally` 记录。
+  已解决/过期/撤权/旧代次/非本人均拒绝且零外调零状态变化。对端解决后由受信适配器
+  核实原归属，按本地审批 ID 经 `execution_resolve_approval_externally` 记录。
 - `StopRun` 只对已受理且连接代次当前的目标定向停止；先登记 `requested` 再
   至多一次端口；确认/拒绝/失联分别记 `confirmed`/`rejected`/`unknown`；
   不改变 Run 状态与写权，重复/新号不再发送。

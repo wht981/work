@@ -187,16 +187,15 @@ pub fn writer_by_action(db: &Connection, scope: &super::ScopeRow) -> Result<bool
         ])?)
 }
 
+/// A rejected answer becomes invalid for retries, but the native approval
+/// remains outstanding until its resolution is observed.
 pub fn pending_approval(db: &Connection, run_id: &str) -> Result<bool> {
     Ok(db
-        .prepare(
-            "SELECT 1 FROM dispatch_approval WHERE run_id=? AND state IN ('pending','unknown')",
-        )?
+        .prepare("SELECT 1 FROM dispatch_approval WHERE run_id=? AND state <> 'resolved'")?
         .exists([run_id])?)
 }
 
-/// Release the logical writer once the run is terminal and no approval is
-/// still pending or unknown.
+/// Release the logical writer once the run is terminal and all approvals are resolved.
 pub fn release_writer_if_idle(db: &Connection, run_id: &str) -> Result<()> {
     let Some(run) = run(db, run_id)? else {
         return Ok(());
