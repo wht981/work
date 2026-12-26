@@ -121,7 +121,12 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                 queried: false,
             });
         }
-        if let Some(receipt) = self.exec.reconcile(&frozen, query_id) {
+        // 定向核对只接收原请求的回执。其他请求的证据留给独立观测或其自身核对。
+        if let Some(receipt) = self
+            .exec
+            .reconcile(&frozen, query_id)
+            .filter(|receipt| receipt.request_id == request_id)
+        {
             self.apply_receipt(&receipt)?;
         }
         let (state, _, _) = self.attempt_state(request_id)?.expect("attempt exists");
