@@ -62,7 +62,6 @@ impl<P, W> crate::Core<P, W> {
         })();
         port.release(&lease);
         match lease_result? {
-            SendAck::Unknown => {}
             SendAck::ZeroSend(reason) => {
                 let reason = if reason.trim().is_empty() {
                     "send-refused-zero-send".to_string()
@@ -71,9 +70,10 @@ impl<P, W> crate::Core<P, W> {
                 };
                 return self.finish_not_sent(&acquire.run_id, now, &reason);
             }
-            SendAck::Observed(obs) => {
+            SendAck::Observed(obs) if obs.matches_run_id(&acquire.run_id) => {
                 self.execution_observe_receipt(now, &obs)?;
             }
+            SendAck::Unknown | SendAck::Observed(_) => {}
         }
         let current = store::run(&self.db, &acquire.run_id)
             .map_err(db_err)?

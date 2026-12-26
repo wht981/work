@@ -3,10 +3,12 @@
 ## 模块边界
 
 - 稳定约束 接线层维护会话主体与共享事务，领域规则由各自模块裁决，禁止另建写入账本。
-- 当前实现 从 mod.rs 的项目读取入口核对身份和下游调用，ports.rs 适配各域能力。
+- 当前实现 mod.rs 持有受信身份，各域入口绑定当前调用所需的端口。项目读写共用 with_project，材料共用 with_materials。
 - 演化条件 若接入一个领域需要改动无关端口或重复权限判断，按域复核接线职责。
-- 入口 `mod.rs#compose_read_project`
-- 反例 `tests.rs#project_confirm_expired_replay_snapshot_conflict_blocked_and_endpoint_filters`
+- 入口 `project.rs#compose_create_project`
+- 反例 `tests/seams.rs#read_only_actor_cannot_consume_a_create_request`
+
+从 [端口映射](ports/README.md) 查找授权与核对路径。[拆分与复验](LOCALITY.md) 记录两处可以独立演练的变化。
 
 本目录是 Epic #62 唯一集成点（工单 #74，ADR [0010](../../../engineering/decisions/0010-api-core-integration-v01.md)）的窄端口适配层与受信会话门面。八个公共 API 模块全部在 `core/src/lib.rs` 正式注册，共用 Core 的**同一个 SQLite `Connection` 与文件**，不开第二套数据库或连接。公共执行域目录是 `core/src/dispatch/`（Rust 模块 `dispatch`），原内部模块 `mod execution;`（#13 的 `Outcome`/`Core::dispatch`）保持私有路径不变。
 
@@ -109,7 +111,7 @@
 
 ## 6. 三套闭环与 #71 预留点测试索引
 
-全部在 `core/src/compose/tests.rs`（纯合成数据、内存/临时 SQLite、模拟端口，零真实模型/账户/子进程/外网）：
+用例在 `core/src/compose/tests/`，共享夹具在 `tests.rs`（纯合成数据、内存/临时 SQLite、模拟端口，零真实模型/账户/子进程/外网）：
 
 | 验收路径 | 测试函数 | 覆盖的关键断言 |
 | --- | --- | --- |
@@ -130,7 +132,7 @@
   - B3：`b3_query_view_and_rebuild_view_no_cross_anchor_or_unanchored_leak_with_positive_views`（P2 的 links/`RebuildView` 不含 P1 的 TaskLink/T1 或无归属 `t_unl`，非参与者 user-2 查 P1 拒绝，查不存在 `prj-does-not-exist` 拒绝且无 P1 行，P1/P2 合法参与者正向视图均非空）；`b3_participation_revoke_hides_project_rows_and_helpers_preserve_envelopes`（撤销 Participation 后同 `query_view` 拒绝，信封转换 helper 保持契约字段）。
   - N1/N5/N4：`n1_dispatch_reconcile_uses_effective_read_grant_live_over_revoked_long_ttl`（长 TTL 已撤行与短 TTL 有效行并存时 reconcile 外查 1 次成功，主体全撤后 0 外查并返回撤权码）；`n5_subscribe_view_rejects_mismatched_query_spec`（匹配 spec 订阅成功，同 `queryId` 改 `limit` 或改 `query.id` 拒绝 `invalid`）；`n4_external_can_construct_public_adapters_without_raw_connection`。
 - 外部 crate materials 门面与真实 `ProjectFactPort`（`core/tests/materials_facade.rs`）：`external_materials_facade_register_browse_revoke_and_permission_denial`、`external_materials_inspect_location_uses_real_project_fact_port_and_zero_calls_on_revoke`（关联 P1 成功外查 1 次、未关联 P2 由真实 `ProjectFactPort` 返回 `Range` 而非 `Unavailable` 且 0 外查、撤源后 `Revoked` 且 0 外查、撤会话 `external_read` 后 `Denied` 且 0 外查）。
-- 内部故障注入与细粒度权限测试（`core/src/compose/tests.rs`）：`n2_chat_link_trigger_failure_rolls_back_spend_run_and_link`（SQLite `RAISE(FAIL)` 触发器注入 link 失败 → `temporarily_unavailable`、0 Run、0 link、`spent_by IS NULL`、0 `acquire/send`；删触发器后**同一 requestId 同一许可**提交成功且 `chat_id/message_id/harness_id` 同事务落库）；`n2_chat_link_conflicting_run_rejected_and_rolls_back`（不同 Run 争同一 `chat_request_id` 返回 `request_mismatch` 且第二许可未耗、Run 未建、原 link 不变）；`n3_materials_access_scope_target_isolation_and_revoke_no_global_poison`；`n6_repeat_revoke_keeps_revision_and_envelope_helpers_preserve_contract_fields`。
+- 内部故障注入与细粒度权限测试（`tests/rollback.rs` 和 `tests/scope.rs`）：`n2_chat_link_trigger_failure_rolls_back_spend_run_and_link`（SQLite `RAISE(FAIL)` 触发器注入 link 失败 → `temporarily_unavailable`、0 Run、0 link、`spent_by IS NULL`、0 `acquire/send`；删触发器后**同一 requestId 同一许可**提交成功且 `chat_id/message_id/harness_id` 同事务落库）；`n2_chat_link_conflicting_run_rejected_and_rolls_back`（不同 Run 争同一 `chat_request_id` 返回 `request_mismatch` 且第二许可未耗、Run 未建、原 link 不变）；`n3_materials_access_scope_target_isolation_and_revoke_no_global_poison`；`n6_repeat_revoke_keeps_revision_and_envelope_helpers_preserve_contract_fields`。
 
 ### R2 复验窄修回归测试索引（F-R2-1、N6-r、Mut2a/Mut2b/Mut3）
 
@@ -141,7 +143,7 @@
   - Mut2a：`b1_manageable_containers_other_container_only_cannot_manage_target`（`manageable_containers` 非空但只含另一项目时对目标项目自加/加人/移除均 `not_permitted`，对自身可管理项目正向成功）。
   - Mut2b：`b1_in_scope_and_participants_view_require_binding_not_scope_wildcard`（`in_scope` 直接断言与 `participants` 视图在无绑定时按 `session.scope` 收缩、有显式绑定且种类精确匹配时正确返回）。
   - Mut3：`core/src/events/tests.rs` 的 `view_visible_enforces_row_anchor_and_scope_bindings` 新增 `row.anchor_id=None`、`row.scope_id=None`、两者同 `None` 对 `Some` 查询恒 `false` 断言。
-- 内部残留与端口纵深测试（`core/src/compose/tests.rs`）：`r2_f_r2_1_internal_events_projection_zero_residue_and_current_tombstones`（直接核对 `events_projection` 无该链接残留行，并用内存 `RowFact` 断言解绑后旧活行 `row_permitted=false` 而 `row_permitted_for_removal=true`）。
+- 内部残留与端口纵深测试（`tests/projection.rs`）：`r2_f_r2_1_internal_events_projection_zero_residue_and_current_tombstones`（直接核对 `events_projection` 无该链接残留行，并用内存 `RowFact` 断言解绑后旧活行 `row_permitted=false` 而 `row_permitted_for_removal=true`）。
 
 ## 7. 非阻塞项处理与公共契约取舍
 
