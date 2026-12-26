@@ -1,7 +1,7 @@
 {
   "branch": "feature/159-workspace-effects",
   "issue": 159,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-B5-01a2b329-261e-7e71-b508-a9e723420905",
   "goal": "B5 #159 材料域只读预览、工作位置与版本校验、受限工作树新建及原 Run 核对（仅替身）",
@@ -22,5 +22,13 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人确认 #150 下 #159 独立工作树在线领取、离线替身开发、验证与本地提交。禁止真实项目或外部 Git 执行、修改公共契约、推送或建 PR。"
+  "authorization": "本人确认 #150 下 #159 独立工作树在线领取、离线替身开发、验证与本地提交。禁止真实项目或外部 Git 执行、修改公共契约、推送或建 PR。",
+  "evidence": "在 600d0da 基线上运行 sh app/cargo.sh test --locked --offline -p records --lib materials:: 通过 38 项。先加测试复现越界计划、换计划重复创建、串号回执 3 项失败。实现 0d0b948936b14ec43ca1e656a07fa443d3dd2bad 同命令通过 48 项，去掉过滤条件通过 472 项。按 core/src/materials/README.md 单跑新建 9 项和无 Git 读取 1 项均通过。预览只记本地计划，目标写入 0。HEAD、分支、内容、登记或越界链接变化时派发 0。重做计划并重新批准后仅指定目标 1 个，原分支不变。SQLite 重开后补发 0，显式核对原 Run 1 次，回执落库故障后保留占用。npm run lint 通过，核对提示未见本次新增。git work quality、backend evolution、api --peers 通过。git work test 首轮 143/144，临时仓库 test_actual_hook_updates_without_switching_task 未拦下测试提交，原因未定。单项复跑通过，整套复跑 Python 144/144、Node 2/2 通过。 relay 独立复验 #156 的 3163fb3 中断与并发 7 项、#166 的 d88bbe8 样例 T6 四项及污染反例。#165 的 695938c 延后真实接线。",
+  "risks": "只测端口替身和隔离 SQLite。未运行真实 Git、系统链接竞态、真实账号、跨客户端 T5 或跨域装配 T6，未做非作者复核、CI 或本人验收。可信端口须保证 content_id 覆盖索引、工作文件及未跟踪内容，绑定空槽位身份并在写入点原子复查。已派发、在途或未知的创建保留同仓库目标和分支占用，核对不会自动释放。",
+  "next": "非作者按交接 HEAD 从 core/src/materials/README.md 复跑，核对拒绝时零派发和中断后只查原 Run。#165 获独立授权后在一次性仓库注入可信位置和快照，#156 提供写权、一次性许可和原 Run 核对，#166 再验 T5、T6。",
+  "boundary": [
+    "materials=保留 文件读取和 Git 计划仍由材料域校验，创建复核集中在 git_plan/create.rs，SubmitGit 独占本地登记和派发。create_after_preview_rejects_live_head_ref_dirty_and_path_drift_without_submit 验证快照漂移零派发，plain_material_reads_only_the_bound_location_and_relative_file 验证无 Git 读取。"
+  ],
+  "rollback": "不注入创建能力，保留只读、预览和原有尝试记录。已创建对象按原 Run 列出核对，无法核实保持未知，禁止自动重发或清理。",
+  "compatibility": "公共请求、门面及表结构不变。GitRunPort 增加默认拒绝的 prepare_create，缺实现时旧端口在批准后仍返回 Unsupported，测试确认创建尝试 0。"
 }
