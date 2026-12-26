@@ -1,0 +1,132 @@
+"""Isolated workspace, scheduling and review fixtures. No Git mutation or agent call."""
+from dataclasses import dataclass, replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+@dataclass(frozen=True)
+class Checkout:
+    head: str
+    content: str = "tree"
+    branch: str = "topic"
+    same_root: bool = True
+    empty: bool = True
+
+
+def workspace():
+    with TemporaryDirectory(prefix="d2-workspace-") as root:
+        target = Path(root) / "only.txt"
+        original = Checkout("A")
+        current = Checkout("B")
+        approvals = {original}
+        attempts = {}
+
+        def submit(request, frozen, observed):
+            if request in attempts:
+                return attempts[request]
+            if (observed != frozen or frozen not in approvals or not observed.same_root
+                    or not observed.empty):
+                return None
+            attempts[request] = "unknown"
+            with target.open("x", encoding="utf-8") as handle:
+                handle.write(observed.head)
+            return attempts[request]
+
+        for drift in (None, current, replace(original, branch="other"),
+                      replace(original, content="other"), replace(original, empty=False),
+                      replace(original, same_root=False)):
+            submit("old", original, drift)
+        submit("new", current, current)
+        stale = len(attempts)
+        approvals.add(current)
+        submit("new", current, current)
+        submit("new", current, current)
+        objects = list(Path(root).iterdir())
+        return {"workspace.stale_writes": stale, "workspace.creates": len(attempts),
+                "workspace.other": len(set(objects) - {target}),
+                "reopen.object": target.name + "@" + target.read_text(encoding="utf-8")}
+
+
+def schedule():
+    graph = {"A": set(), "B": {"A"}, "C": {"A"}, "D": {"B", "C"}, "E": set()}
+    done, occupied, started = {"A"}, {}, []
+
+    def ready(task):
+        return graph[task] <= done and task not in done and task not in occupied
+
+    def claim(task, agent, confirmed):
+        if (confirmed and ready(task) and agent not in occupied.values()
+                and len(occupied) < 2):
+            occupied[task] = agent
+            started.append(task)
+
+    claim("B", 1, False)
+    unconfirmed = len(started)
+    for task, agent in (("B", 1), ("C", 1), ("B", 2), ("C", 2), ("E", 3)):
+        claim(task, agent, True)
+    peak = len(occupied)
+    unknown = {"B"}
+    done.add("C")
+    del occupied["C"]
+    claim("D", 3, True)
+    blocked = int(ready("D") or "D" in occupied)
+    claim("E", 3, True)
+    independent = int(occupied.get("E") == 3)
+    # Same graph revision, new acceptance facts. A late old owner cannot release B.
+    if occupied["B"] == 2:
+        del occupied["B"]
+    retained = int(occupied.get("B") == 1)
+    del occupied["B"]
+    done.add("B")
+    was_ready = ready("D")
+    done.remove("B")
+    return {"scheduler.unconfirmed": unconfirmed, "scheduler.peak": peak,
+            "scheduler.duplicate": len(started) - len(set(started)),
+            "scheduler.D_ready": blocked, "scheduler.B": "unknown" if "B" in unknown else "done",
+            "scheduler.C": "done" if "C" in done else "pending",
+            "scheduler.E": independent, "scheduler.retained": retained,
+            "scheduler.revoked": int(was_ready and not ready("D") and "D" not in started)}
+
+
+def review():
+    history = [(frozenset("AB"), "C", "human")]
+    tasks, old, _ = history[0]
+
+    def accepted(group, version):
+        return sum(t == group and v == version and reviewer == "human" for t, v, reviewer in history)
+
+    reused = accepted(frozenset("BC"), old)
+    before, after = {"A": 1, "B": 1}, {"A": 1, "B": 2}
+    retested = sorted(task for task in after if before.get(task) != after[task])
+    current = "D"
+    # Before any superseding delivery exists, the old decision becomes historical.
+    current_acceptances = accepted(tasks, current)
+    author = "writer"
+    for reviewer, version in ((author, current), ("peer", old), ("peer", current)):
+        if reviewer != author and version == current:
+            history.append((tasks, version, reviewer))
+    return {"review.cross_set": reused, "review.self": sum(r == author for _, _, r in history),
+            "review.human": sum(v == current and r == "human" for _, v, r in history),
+            "review.window": current_acceptances, "review.retested": "".join(retested),
+            "review.history": accepted(frozenset("BA"), old),
+            "review.independent": history.count((tasks, current, "peer"))}
+
+
+def tool_return():
+    sent, reads, returned = [], [], set()
+    for state in ("waiting", "ended"):
+        binding = ("original", "call-7", "D")
+        for action, version in (("read", "D"), ("return", "C"), ("return", "D"), ("return", "D")):
+            if action == "read":
+                reads.append(state)
+                continue
+            key = (binding[0], binding[1], version)
+            if state == "waiting" and key == binding and key not in returned:
+                sent.append((state, key, action))
+                returned.add(key)
+        returned.clear()
+    return {"wire.waiting": sum(state == "waiting" for state, _, _ in sent),
+            "wire.ended": sum(state == "ended" for state, _, _ in sent),
+            "wire.stale": sum(key[2] != "D" for _, key, _ in sent),
+            "lookup.returns": sum(action == "read" for _, _, action in sent),
+            "lookup.reads": len(reads), "wire.target": sent[0][1][0]}

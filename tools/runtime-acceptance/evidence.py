@@ -4,6 +4,8 @@ CLIENTS = ("codex", "kimi", "opencode")
 REQUIRED = {"T2": CLIENTS[:1], "T3": CLIENTS[1:2], "T4": CLIENTS[2:], "T5": CLIENTS}
 PROBES = {"T0": "manual_reopen", "T1": "message_replay", "T9": "crash_recovery"}
 CARGO = "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix"
+WRITER = {"ledger.held": 1, "legacy.busy": 1, "wire.sends": 0}
+WRITER_COMMAND = f"{CARGO} pending_writer_observation -- --exact --nocapture"
 DRIVER = "python3 -B tools/runtime-acceptance/run.py"
 
 # Counts are qualified by their observation point. Strings are exact fixture facts.
@@ -15,27 +17,30 @@ CASES = {
     "T2": {"wire.handshake": "initialize/initialized", "wire.answer_thread": "A",
            "wire.answer_id": 7, "wire.answers": 1, "wire.interrupt": "B",
            "wire.stops": 1, "wire.stale": 0, "wire.read": 1, "wire.resume": 0,
-           "wire.resends": 0, "ack.terminal": 0, "session.B": "interrupted"},
-    "T3": {"kimi.A.end": 1, "kimi.B.end": 0, "kimi.A.chunks": 1, "kimi.B.chunks": 1,
+           "wire.resends": 0, "wire.other": 0, "ack.terminal": 0, "session.B": "interrupted"},
+    "T3": {"kimi.final": 2, "kimi.A.end": 1, "kimi.B.end": 0, "kimi.A.chunks": 1, "kimi.B.chunks": 1,
            "wire.denials": 1, "wire.other": 0, "wire.resends": 0},
     "T4": {"wire.sends": 1, "wire.resends": 0, "clock.seconds": 85,
+           "clock.before": "pending", "clock.budget": 30, "clock.long_budget": "pending",
+           "session.last": "Submitted",
            "session.stage": "await_first_frame", "session.state": "unknown",
            "session.foreign_receipts": 0},
     "T5": {"route.misattributed": 0, "wire.cross_answers": 0, "wire.disclosures": 0,
            "wire.new": 0, "route.stale": 0, "codex.owner": "codex", "kimi.owner": "kimi",
-           "opencode.owner": "opencode", "route.same_ids": 3},
+           "opencode.owner": "opencode", "route.same_ids": 3, "manifest.before": 1, "route.own_answers": 3},
     "T6": {"workspace.stale_writes": 0, "workspace.creates": 1, "workspace.other": 0,
            "reopen.object": "only.txt@B"},
     "T7": {"scheduler.unconfirmed": 0, "scheduler.peak": 2, "scheduler.duplicate": 0,
+           "scheduler.E": 1, "scheduler.retained": 1, "scheduler.revoked": 1,
            "scheduler.D_ready": 0, "scheduler.B": "unknown", "scheduler.C": "done"},
-    "T8": {"review.cross_set": 0, "review.self": 0, "review.human": 0,
+    "T8": {"review.window": 0, "review.cross_set": 0, "review.self": 0, "review.human": 0,
            "review.retested": "B", "review.history": 1, "review.independent": 1},
     "T9": {"ledger.orphans": 0, "ledger.runs": 5, "wire.registered": 0, "wire.before": 0, "wire.partial": 1,
            "wire.eof": 1, "wire.exit": 1, "wire.replays": 0, "reopen.before": "not_sent",
            "reopen.registered": "unknown", "reopen.partial": "unknown", "reopen.eof": "unknown", "reopen.exit": "unknown",
            "ledger.wrong_changes": 0},
     "T10": {"wire.waiting": 1, "wire.ended": 0, "wire.stale": 0, "lookup.returns": 0,
-            "lookup.reads": 1, "wire.target": "original"},
+            "lookup.reads": 2, "wire.target": "original"},
 }
 
 # Deliberately corrupt one fact, leaving all other facts intact.
@@ -59,10 +64,13 @@ def command(case):
     return f"{DRIVER} --only {case}"
 
 
-def record(case, facts, version):
+def record(case, facts, version, writer=None):
     field, bad = FAULTS[case]
-    return dict(version, case=case, tests=1, clients=list(REQUIRED.get(case, ())),
-                command=command(case), observed=facts, control={**facts, field: bad})
+    row = dict(version, case=case, tests=1, clients=list(REQUIRED.get(case, ())),
+               command=command(case), observed=facts, control={**facts, field: bad})
+    if case == "T9":
+        row.update(writer=writer, writer_command=WRITER_COMMAND)
+    return row
 
 
 def differences(expected, actual):
@@ -76,14 +84,22 @@ def differences(expected, actual):
 
 
 def check(case, row, version):
-    errors = differences({**version, "case": case, "tests": 1, "command": command(case)},
-                         {k: v for k, v in row.items() if k not in ("observed", "control", "clients")})
+    meta = dict(version, case=case, tests=1, command=command(case))
+    excluded = {"observed", "control", "clients"}
+    if case == "T9":
+        meta["writer_command"] = WRITER_COMMAND
+        excluded.add("writer")
+    errors = differences(meta, {k: v for k, v in row.items() if k not in excluded})
     required = set(REQUIRED.get(case, ()))
     clients = row.get("clients")
     if (type(clients) is not list or not all(isinstance(c, str) for c in clients)
             or len(set(clients)) != len(clients) or set(clients) - required):
         return ["clients", *errors], []
     missing = sorted(required - set(clients))
+    if missing and row.get("observed") is None and row.get("control") is None:
+        if row.get("tests") == 0 and type(row["tests"]) is int:
+            errors.remove("tests")
+        return errors, missing
     expected = CASES[case]
     errors.extend(differences(expected, row.get("observed")))
     field, bad = FAULTS[case]
@@ -120,9 +136,22 @@ def evaluate(rows, version, selected=None):
         if verdict == "pass":
             result.update(facts=entries[0]["observed"], tests=1, assertions=len(CASES[case]),
                           rejected_control=FAULTS[case][0])
+        if case == "T9" and len(entries) == 1:
+            writer = entries[0].get("writer")
+            problems = differences(WRITER, writer)
+            result["recovery"] = verdict
+            result["writer"] = dict(command=WRITER_COMMAND, expected=WRITER, assertions=len(WRITER),
+                                    verdict="fail" if problems else "pass", errors=problems)
+            if type(writer) is dict and all(type(writer.get(k)) is int for k in WRITER):
+                result["writer"]["observed"] = {k: writer[k] for k in WRITER}
+            if problems:
+                result["verdict"] = "fail"
+                result["errors"].append("pending_writer")
         paths[case] = result
     states = {path["verdict"] for path in paths.values()}
     offline = ("fail" if invalid or "fail" in states else "untested" if "untested" in states
                else "partial" if "not_applicable" in states else "pass")
-    return dict(version, offline=offline, invalid_suite=invalid, paths=paths,
+    summary = {state: sum(path["verdict"] == state for path in paths.values())
+               for state in ("pass", "fail", "untested", "not_applicable")}
+    return dict(version, offline=offline, invalid_suite=invalid, summary=summary, paths=paths,
                 unverified=dict.fromkeys(("composition", "binary", "account", "review", "human"), "untested"))

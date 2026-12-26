@@ -2,13 +2,13 @@
 import copy
 import unittest
 
-from evidence import BASE, CASES, CLIENTS, FAULTS, evaluate, record, versions
+from evidence import BASE, CASES, CLIENTS, FAULTS, WRITER, evaluate, record, versions
 
 VERSION = versions("1" * 40, "2" * 40)
 
 
 def sample():
-    return [record(case, expected.copy(), VERSION) for case, expected in CASES.items()]
+    return [record(case, expected.copy(), VERSION, WRITER.copy()) for case, expected in CASES.items()]
 
 
 class Reject(unittest.TestCase):
