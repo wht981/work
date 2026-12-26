@@ -1142,3 +1142,101 @@ fn real_core_safe_bridge_f8_link_commit_integrity_and_reconcile_principal() {
         ReconcileReturnPlan::Replay(_)
     ));
 }
+
+#[test]
+fn real_core_safe_bridge_expiry_wrong_profile_and_late_rollback() {
+    let env = Env::new();
+    let mut core = crate::Core::memory().unwrap();
+    let parts = rc_new_parts(&env, &mut core);
+    let dom = CoordinationDomain::new(&env.facts);
+    rc_link_safe(&dom, &mut core, &parts, &parts.t2.id);
+    let mut exec_p = RcExecPort {
+        return_calls: 0,
+        send_accept: false,
+        return_ack: Some(ReturnAck::Received(ReturnProof {
+            source_id: "srcA".into(),
+            account_id: "acct".into(),
+            profile_id: "other".into(),
+            route_id: "route-1".into(),
+            generation: 1,
+            run_id: parts.t1.id.clone(),
+            call_id: "call-1".into(),
+            review_run_id: parts.t2.id.clone(),
+            delivery_id: "delivery-1".into(),
+            version: "C".into(),
+        })),
+    };
+    let mut rec_p = RcRecPort {
+        return_capable: false,
+        return_proof: None,
+        return_calls: 0,
+    };
+    let prepare = |core: &crate::Core| {
+        dom.return_to_origin_precheck(
+            &core.db,
+            &parts.actor,
+            RC_NOW,
+            &parts.step_id,
+            &parts.ret_req,
+        )
+        .unwrap()
+    };
+    let ReturnOriginPlan::Ready(plan) = prepare(&core) else {
+        panic!("unexpected replay")
+    };
+    // The frozen request cannot extend a disclosure permit.
+    {
+        let mut bridge = RcCoreBridge {
+            core: &mut core,
+            dc: parts.dc.clone(),
+            exec_p: &mut exec_p,
+            rec_p: &mut rec_p,
+        };
+        assert_eq!(
+            plan.run_bridge(&parts.actor, RC_EXP, &mut bridge)
+                .unwrap_err()
+                .code,
+            code::AUTHORIZATION_EXPIRED
+        );
+    }
+    assert_eq!(exec_p.return_calls, 0);
+    // Independent valid-time control. Only the profile on the receipt is wrong.
+    let result = plan
+        .run_bridge(
+            &parts.actor,
+            RC_NOW,
+            &mut RcCoreBridge {
+                core: &mut core,
+                dc: parts.dc.clone(),
+                exec_p: &mut exec_p,
+                rec_p: &mut rec_p,
+            },
+        )
+        .unwrap();
+    assert_eq!(result.state, "unknown");
+    core.db
+        .execute_batch(
+            "CREATE TEMP TRIGGER interrupt_request BEFORE INSERT ON coordination_request
+        WHEN EXISTS(SELECT 1 FROM coordination_return)
+        BEGIN SELECT RAISE(ABORT,'late interrupt'); END;",
+        )
+        .unwrap();
+    let commit = || dom.return_to_origin_commit(&core.db, &parts.actor, RC_NOW, &plan, &result);
+    assert_eq!(commit().unwrap_err().code, code::TEMPORARILY_UNAVAILABLE);
+    assert!(super::store::return_by_step(&core.db, &parts.step_id)
+        .unwrap()
+        .is_none());
+    assert!(super::store::request(&core.db, &parts.ret_req.request_id)
+        .unwrap()
+        .is_none());
+    core.db
+        .execute_batch("DROP TRIGGER interrupt_request")
+        .unwrap();
+    assert_eq!(commit().unwrap().tool_return.state, "unknown");
+    let ReturnOriginPlan::Replay(view) = prepare(&core) else {
+        panic!("lost replay")
+    };
+    assert_eq!(view.tool_return.state, "unknown");
+    assert_eq!(exec_p.return_calls, 1);
+    assert_eq!(rec_p.return_calls, 0);
+}
