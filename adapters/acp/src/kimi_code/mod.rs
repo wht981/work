@@ -70,13 +70,12 @@ enum Watch {
     Closed,
 }
 
-// Explicit session evidence in a prompt response or message extension
-// must not contradict the session established by the protocol.
+// An alias can contradict a binding, never establish it.
 // The common JSON parser bounds frame size and nesting before this walk.
-fn session_matches(value: &Value, session: &str) -> bool {
+fn session_matches(value: &Value, session: Option<&str>) -> bool {
     match value {
         Value::Object(map) => map.iter().all(|(key, item)| match key.as_str() {
-            "sessionId" | "session_id" => item.as_str() == Some(session),
+            "sessionId" | "session_id" => session.is_some() && item.as_str() == session,
             _ => session_matches(item, session),
         }),
         Value::Array(items) => items.iter().all(|item| session_matches(item, session)),
@@ -90,9 +89,6 @@ fn agent_message(
     session: &str,
     on_text: impl FnOnce(TextDelta<'_>),
 ) -> Result<Update, Error> {
-    if !session_matches(frame, session) {
-        return Err(Error::Mismatch);
-    }
     let body = &frame["params"]["update"];
     let message_id = body.get("messageId").map(rpc::text).transpose()?;
     let content = &body["content"];
@@ -202,11 +198,7 @@ impl Kimi {
         let Watch::Waiting(request) = &self.prompt else {
             return Err(Error::State);
         };
-        let session = self.link.session.as_deref().ok_or(Error::State)?;
-        if frame.get("method").is_some()
-            || &frame["id"] != request
-            || !session_matches(frame, session)
-        {
+        if frame.get("method").is_some() || &frame["id"] != request {
             return Err(Error::Mismatch);
         }
         let stop = if frame["result"]["stopReason"] == "end_turn" {
@@ -233,6 +225,34 @@ impl Kimi {
         self.receive_with_text(origin, raw, |_| {})
     }
 
+    // On the pinned ACP baseline, receive can commit an open or a model
+    // change before it returns. Check the same bytes before that mutation.
+    fn inspect_frame(&mut self, origin: &Scope, raw: &[u8]) -> Result<Value, Error> {
+        if origin != &self.link.pipe.origin {
+            return Err(Error::Origin);
+        }
+        if self.link.phase == Phase::Lost {
+            return Err(Error::Unknown);
+        }
+        let frame = rpc::parse(raw).inspect_err(|_| {
+            // Malformed requests must still fence every identifiable id.
+            let _ = self.link.receive(origin, raw);
+            self.tools.forget(&rpc::invalid_request_ids(raw));
+        })?;
+        // Check permission aliases after the ledger has fenced conflicting ids.
+        if frame.get("method").is_some() && frame.get("id").is_some() {
+            return Ok(frame);
+        }
+        let session = match self.link.phase {
+            Phase::Opening if self.link.session.is_none() => frame["result"]["sessionId"].as_str(),
+            _ => self.link.session.as_deref(),
+        };
+        if !session_matches(&frame, session) {
+            return Err(Error::Mismatch);
+        }
+        Ok(frame)
+    }
+
     /// Consume the frame once, optionally delivering live agent text alongside
     /// the usual metadata. Text belongs to the session, even after end_turn.
     pub fn receive_with_text(
@@ -241,29 +261,22 @@ impl Kimi {
         raw: &[u8],
         on_text: impl FnOnce(TextDelta<'_>),
     ) -> Result<Observation, Error> {
-        // Never pre-filter permission frames. The common ledger must see all
-        // conflicting IDs, including malformed requests and load-time replays.
-        // The common receiver validates the envelope, including duplicate keys.
-        // Project only when additional dialect fields are needed.
-        let project = || serde_json::from_slice::<Value>(raw).map_err(|_| Error::Malformed);
+        let frame = self.inspect_frame(origin, raw)?;
         let delivery = match self.link.receive(origin, raw) {
             Ok(delivery) => delivery,
             Err(Error::State) if self.link.phase == Phase::Live => {
-                return self.prompt_response(&project()?);
+                return self.prompt_response(&frame);
             }
             Err(Error::Duplicate) => {
                 // A question may reuse the same id, tool id and reject option.
                 // Its ambiguity is Kimi-specific, invisible to the common ledger.
-                let frame = project()?;
                 if !self.tools.same_replay(&frame) {
                     self.link.permissions.invalidate(frame["id"].clone());
                 }
                 return Err(Error::Duplicate);
             }
             Err(e) => {
-                if !matches!(e, Error::Origin | Error::Unknown) {
-                    self.tools.forget(&rpc::invalid_request_ids(raw));
-                }
+                self.tools.forget(&rpc::invalid_request_ids(raw));
                 return Err(e);
             }
         };
@@ -274,7 +287,6 @@ impl Kimi {
         } = delivery;
         let signal = match event {
             Event::Initialized { load_session } => {
-                let frame = project()?;
                 let info = &frame["result"]["agentInfo"];
                 if info["name"] != "Kimi Code CLI" || info["version"] != self.version {
                     self.disconnect();
@@ -284,7 +296,6 @@ impl Kimi {
                 Signal::Acp(event)
             }
             Event::Live { kind } => {
-                let frame = project()?;
                 let body = &frame["params"]["update"];
                 Signal::Session(match kind.as_str() {
                     "config_option_update" => Update::Config,
@@ -299,7 +310,12 @@ impl Kimi {
                 })
             }
             Event::Permission(ticket) => {
-                let frame = project()?;
+                // Fence only this request. A stale alias on a different id
+                // must not close a live tool that happens to share its name.
+                if !session_matches(&frame, Some(&ticket.session)) {
+                    self.link.permissions.invalidate(ticket.request);
+                    return Err(Error::Mismatch);
+                }
                 if !self.tools.reserve(&ticket, &frame) {
                     self.link.permissions.invalidate(ticket.request);
                     return Err(Error::Unsupported);

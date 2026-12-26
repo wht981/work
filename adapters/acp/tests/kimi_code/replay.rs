@@ -68,6 +68,106 @@ fn conflicting_session_in_message_cannot_expose_foreign_text() {
 }
 
 #[test]
+fn conflicting_alias_cannot_consume_new_or_load_response() {
+    let s = scope();
+    for operation in [
+        Open::New,
+        Open::Load {
+            session: SESSION.into(),
+        },
+    ] {
+        let mut k = start(&s, operation.clone());
+        receive(&mut k, &s, hello()).unwrap();
+        k.open().unwrap();
+        if operation == Open::New {
+            let alias_only = reply(2, json!({"session_id":SESSION}));
+            assert_eq!(receive(&mut k, &s, alias_only), Err(Error::Mismatch));
+        } else {
+            let mut history = message("stale");
+            history["params"]["session_id"] = json!("old");
+            assert_eq!(receive(&mut k, &s, history), Err(Error::Mismatch));
+        }
+        let mut response = reply(2, json!({"sessionId":SESSION,"_meta":{"session_id":"old"}}));
+        assert_eq!(receive(&mut k, &s, response.clone()), Err(Error::Mismatch));
+        assert!(k.compatibility().is_none());
+        response["result"]["_meta"]["session_id"] = json!(SESSION);
+        assert_eq!(
+            receive(&mut k, &s, response),
+            Ok(Signal::Acp(Event::Opened))
+        );
+        assert_eq!(k.sent().len(), 2);
+    }
+}
+
+#[test]
+fn mixed_updates_cannot_replace_models_or_supply_tool_evidence() {
+    let s = scope();
+    let mut k = ready(&s);
+    let config = update(json!({
+        "sessionUpdate":"config_option_update","configOptions":options("stale"),
+        "_meta":[{"session_id":"old"}]
+    }));
+    assert_eq!(receive(&mut k, &s, config), Err(Error::Mismatch));
+    assert_eq!(k.models().unwrap().selected, "initial");
+    let mut pending = tool();
+    pending["params"]["_meta"] = json!({"session_id":"old"});
+    assert_eq!(receive(&mut k, &s, pending), Err(Error::Mismatch));
+    assert_eq!(receive(&mut k, &s, approval(7)), Err(Error::Unsupported));
+    assert_eq!(k.sent().len(), 2);
+}
+
+#[test]
+fn mixed_tool_completion_preserves_original_ticket_for_one_denial() {
+    let s = scope();
+    let mut k = ready(&s);
+    let original = ticket(&mut k, &s);
+    let stale = update(json!({
+        "sessionUpdate":"tool_call_update","toolCallId":"tool-1","status":"completed",
+        "_meta":{"session_id":"old"}
+    }));
+    assert_eq!(receive(&mut k, &s, stale), Err(Error::Mismatch));
+    assert_eq!(receive(&mut k, &s, approval(7)), Err(Error::Duplicate));
+    k.reject(&original).unwrap();
+    assert!(k.reject(&original).is_err());
+    assert_eq!(k.sent().len(), 3);
+}
+
+#[test]
+fn mixed_permission_for_another_request_cannot_retire_the_live_tool() {
+    let s = scope();
+    let mut k = ready(&s);
+    let original = ticket(&mut k, &s);
+    let mut stale = approval(8);
+    stale["params"]["_meta"] = json!({"session_id":"old"});
+    assert_eq!(receive(&mut k, &s, stale), Err(Error::Mismatch));
+    assert_eq!(receive(&mut k, &s, approval(8)), Err(Error::Duplicate));
+    k.reject(&original).unwrap();
+    assert_eq!(k.sent().len(), 3);
+    assert_eq!(k.sent()[2]["id"], 7);
+}
+
+#[test]
+fn conflicting_and_malformed_permission_replays_still_revoke_the_original() {
+    let s = scope();
+    let mut k = ready(&s);
+    let original = ticket(&mut k, &s);
+    let mut conflict = approval(7);
+    conflict["params"]["_meta"] = json!({"session_id":"old"});
+    assert!(receive(&mut k, &s, conflict).is_err());
+    assert!(receive(&mut k, &s, approval(7)).is_err());
+    assert!(k.reject(&original).is_err());
+    assert_eq!(k.sent().len(), 2);
+
+    let mut k = ready(&s);
+    let original = ticket(&mut k, &s);
+    let duplicate_id =
+        br#"{"jsonrpc":"2.0","id":7,"id":8,"method":"session/request_permission","params":{}}"#;
+    assert_eq!(k.receive(&s, duplicate_id), Err(Error::Malformed));
+    assert!(k.reject(&original).is_err());
+    assert_eq!(k.sent().len(), 2);
+}
+
+#[test]
 fn interleaved_versions_isolate_text_end_and_one_denial_with_identical_ids() {
     // A3 shared.jsonl semantics on the new connection, plus a replay of request 7.
     let a = scope();
@@ -140,13 +240,16 @@ fn missing_end_then_foreign_same_id_keeps_unknown_and_never_resends() {
     }));
     trace.read(&mut k, &s, completed).unwrap();
     assert_eq!(trace.text, "end_turn");
-    for coordinate in 0..4 {
+    for coordinate in 0..7 {
         let mut other = s.clone();
         match coordinate {
             0 => other.client = "opencode".into(),
             1 => other.connection += 1,
             2 => other.generation += 1,
-            _ => other.profile = "other".into(),
+            3 => other.profile = "other".into(),
+            4 => other.account = "other".into(),
+            5 => other.instance = "other".into(),
+            _ => other.chat = "other".into(),
         }
         assert_eq!(trace.read(&mut k, &other, end()), Err(Error::Origin));
     }
@@ -155,6 +258,37 @@ fn missing_end_then_foreign_same_id_keeps_unknown_and_never_resends() {
     assert_eq!(trace.read(&mut k, &s, end()), Err(Error::Unknown));
     assert_eq!(trace.ends, 0);
     assert_eq!(k.sent(), before);
+}
+
+#[test]
+fn late_frames_and_old_ticket_cannot_spend_a_reconnected_prompt() {
+    let s = scope();
+    let mut previous = watching(&s, OLD);
+    let expired = ticket(&mut previous, &s);
+    assert_eq!(previous.disconnect(), Error::Unknown);
+    let mut current = s.clone();
+    current.connection += 1;
+    let mut k = watching(&current, NEW);
+    let fresh = ticket(&mut k, &current);
+    let mut trace = Trace::default();
+    for frame in [approval(7), end(), message("late")] {
+        assert_eq!(trace.read(&mut k, &s, frame), Err(Error::Origin));
+    }
+    assert!(k.reject(&expired).is_err());
+    let mixed = reply(
+        3,
+        json!({"stopReason":"end_turn","sessionId":SESSION,"_meta":{"session_id":"old"}}),
+    );
+    assert_eq!(trace.read(&mut k, &current, mixed), Err(Error::Mismatch));
+    assert!(trace.text.is_empty());
+    assert_eq!(
+        (trace.ends, k.sent().len(), previous.sent().len()),
+        (0, 2, 2)
+    );
+    k.reject(&fresh).unwrap();
+    trace.read(&mut k, &current, end()).unwrap();
+    assert!(trace.read(&mut k, &current, end()).is_err());
+    assert_eq!((trace.ends, k.sent().len()), (1, 3));
 }
 
 #[test]
