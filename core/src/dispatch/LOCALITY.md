@@ -63,16 +63,16 @@ npm_config_offline=true CARGO_NET_OFFLINE=true git work quality --app
 
 存储沿用同一 Core 连接。私有 `store/` 按许可、尝试和回执、控制记录、读权和版本、请求和事件拆分。未改表、索引、迁移、端口、对外方法或共享接线。整组实现可通过反向提交回到对照版本，无数据迁移。测试不接真实账户、模型、厂商、进程池或网络，未模拟断电与跨进程并发。
 
-## 已有的定向回执错配，真实接入前另单修复
+## #97 留存的定向回执错配与 #107 复验
 
-协作记录 `100-97-receipt-owner` 的 v3 同意将此缺陷与行为保持重构分开。两条路径均按观测所报的 run_id 查冻结事实。已有的错配测试使用不存在的 other-run，不能证明两个真实存在的 Run 之间能隔离。
+协作记录 `100-97-receipt-owner` 的 v3 同意将此缺陷与行为保持重构分开。修复前两条路径均按观测所报的 run_id 查冻结事实。已有的错配测试使用不存在的 other-run，不能证明两个真实存在的 Run 之间能隔离。
 
-| 定向操作 | 端口错返 | 当前结果 | 独立缺陷的验收条件 |
+| 定向操作 | 端口错返 | #97 合入时 | #107 验收条件 |
 | --- | --- | --- | --- |
 | `reconcile.rs` 核对 A | B 的完整受理回执 | A 仍未知，B 入账 1 条 | B 新增 0 条，不补发 A |
 | `send.rs` 发送 B | A 的完整受理回执 | B 仍未知，A 入账 1 条 | A 新增 0 条，不补发 B |
 
-后续修复需同时复验正常匹配回执与独立观察。此处仅保留复现证据。在隔离副本的 `tests.rs` 末尾追加以下两例，运行 `sh app/cargo.sh test --locked --offline -p records --lib foreign_existing_`。两项预期隔离的断言在当前版本均失败，独立探针不计入上述通过数。
+历史探针仅作对照。在隔离副本的 `tests.rs` 末尾追加以下两例，运行 `sh app/cargo.sh test --locked --offline -p records --lib foreign_existing_`。两项预期隔离的断言在 #97 合入版本均失败，独立探针不计入上述通过数。
 
 ```rust
 #[test]
@@ -106,3 +106,9 @@ fn foreign_existing_send_probe() {
     assert_eq!(core.execution_receipts(&a.id).unwrap().len(), 0);
 }
 ```
+
+### #107 从 `7dce5e3` 复验
+
+直接运行 `sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::directed`，无需追加代码。修复前两例都把另一条 Run 从 unknown 修订 1 推到 accepted 修订 2。修复后，两条 Run 均保留 unknown、修订 1 和写权，错配回执新增 0 条。重放后发送 B 仍共 1 次，核对 A 仍共 1 次。被隔离的事件随后可由正确的独立观测或对 B 的新核对登记一次。
+
+其余三例验证撤权后零新外调、核对回执插入失败和发送回执事件写入失败。落账失败保留写权，已发不重发，未完成的核对保持结果未知。未变更公共契约、存储、独立观测或重试策略。

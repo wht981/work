@@ -1,0 +1,23 @@
+{
+  "branch": "chore/123-development-dashboard",
+  "issue": 123,
+  "status": "ready",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "dashboard-123-codex",
+  "goal": "汇总全仓主线、未合入任务与实际预演，提供本地只读总览和增量摘要",
+  "acceptance": "离线和来源故障保留脱敏快照，核对版本漂移、squash、积压、冲突、阻塞与审查归属，缺证据不判通过",
+  "scope": [
+    "tools/git_guard/dashboard/",
+    "tools/git_guard/test_dashboard.py",
+    "engineering/DASHBOARD.md",
+    "engineering/COLLABORATION.md"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "authorization": "用户授权启动 #122 和 #123 作为全项目开发规范，限本单开发工具、文档、测试及本地交付，保持保护与合入权限不变",
+  "evidence": "入口 python3 -B tools/git_guard/dashboard，见 engineering/DASHBOARD.md。a3a0dbe 上用 #122 952741f 合成双候选复现 AB 和 BA 树相同、组合不同，混用仍误绿。另复现 left 回指、假组合、证据调序与替换。修后专项 18、候选完整 unittest discover 126、主线 a7ba571 git work test 109+2、quality 通过。缺 Biome 后按锁离线 npm ci 重跑 lint 通过，保留存量提示。按约定合成新版 v1，正常 AB、BA 各过，混用与旧报告均 incomplete，重复增量为空，缓存不含证据行。已对 #122 952741f 的退出码独立复验签回。",
+  "risks": "本单只验证报告内部对应关系及来源版本，不能证明生成者身份或实际执行。联测旧版 #122 仅用一次性仓库和模拟成功命令，新格式生成端在本次交接时尚未提交，须对照双方最终 SHA。未跑真实组合构建、预览或产品服务。",
+  "next": "由 #138 独立复验 138-123-rehearsal-chain，#106 复验换版后的 106-123-merge-binding。按 test_dashboard.py 核对链断裂、缺 result、同树换序与证据错配。在两端最新 HEAD 复测新报告，主会话负责同步 main 和草稿更新。",
+  "rollback": "停止采用有疑问的报告并保留原件，按授权回退本轮读取器及其测试、文档。旧读取器的通过结论不可用于放行。"
+}

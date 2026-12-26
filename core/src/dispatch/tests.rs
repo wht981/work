@@ -15,6 +15,7 @@ use handoff::api::execution::{
 };
 
 mod approval;
+mod directed;
 mod expiry;
 mod grants;
 mod read_grant;
