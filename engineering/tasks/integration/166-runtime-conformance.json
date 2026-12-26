@@ -1,7 +1,7 @@
 {
   "branch": "integration/166-runtime-conformance",
   "issue": 166,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-d2-01a2b329-0393-7972-95a6-d663ee402bc5",
   "goal": "D2 离线验证 T0–T10，独立采集跨模块样例、故障对照、逐路径证据和变更影响",
@@ -15,5 +15,8 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人确认 #150 下 #166 独立工作树在线领取、离线样例及隔离测试和本地提交，不改产品、依赖、公共契约、流水线或保护，不做真实接入。"
+  "authorization": "本人确认 #150 下 #166 独立工作树在线领取、离线样例及隔离测试和本地提交，不改产品、依赖、公共契约、流水线或保护，不做真实接入。",
+  "evidence": "600d0da 基线 sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop 657 项通过，加入 Rust 隔离探针 661 项通过。先交 8205968 拒绝对照。1e744ac6f050097b83d4524988579195dcfdc54d 两轮 python3 -B tools/runtime-acceptance/run.py --capture 逐字一致，--verify 复算 97 项观测和 3 项写权检查，11 个反例均被拒，10 路通过，T9 恢复通过但跨账本写权失败，见 engineering/runtime/acceptance/results.json。18 项 unittest 通过，串审、补发、空集、漂移、缺客户端和影响选择均覆盖。D1 695938c 隔离副本 compose::runtime:: 5 项通过。npm run lint、git work backend、quality 通过，Clippy 无新增路径提示。git work test 首轮临时库更新钩子 1 项失败，隔离复跑及第二轮全量 144+2 通过。临时档案、数据库及子进程由测试回收。",
+  "risks": "T9 已复现待审批 failed Run 的 writer_held=1 但旧 dispatch 仍模拟外发 1。已按 165-166-pending-writer 和 166-156-pending-writer-legacy 保留接线限制。工具仅验离线事实，T2–T8 和 T10 为替身，未验证真实三客户端、账号模型、真实 Git 操作、其他线最终实现组合、#17 或本人验收。首轮守卫临时库失败原因未确认，保护未改。未接 CI。",
+  "next": "从 engineering/runtime/acceptance/README.md 复跑。当前全量应返回 1 且仅 T9.writer 失败。#165 协调共享账本后按新 SHA 验零外发并重跑受影响项，再逐条接收候选。使用旧清单只追溯原 SHA，不代替新版本。故障保留原尝试及失败记录，暂停受影响接线，沿用原工作区基线。非作者按最终提交独立复验，禁用真实接入及推送。"
 }

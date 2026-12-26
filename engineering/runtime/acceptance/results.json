@@ -1,0 +1,265 @@
+{
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "candidate": "1e744ac6f050097b83d4524988579195dcfdc54d",
+  "dirty": false,
+  "head": "1e744ac6f050097b83d4524988579195dcfdc54d",
+  "interface": "d2-offline/1",
+  "invalid_suite": false,
+  "mode": "fixture",
+  "offline": "fail",
+  "paths": {
+    "T0": {
+      "assertions": 6,
+      "command": "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix manual_reopen -- --exact --nocapture",
+      "errors": [],
+      "facts": {
+        "control.sends": 1,
+        "core.denials": 2,
+        "pool.starts": 0,
+        "reopen.decision": "defer",
+        "reopen.draft": 1,
+        "wire.sends": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "pool.starts",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T1": {
+      "assertions": 7,
+      "command": "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix message_replay -- --exact --nocapture",
+      "errors": [],
+      "facts": {
+        "ledger.links": 1,
+        "ledger.runs": 1,
+        "ledger.spends": 1,
+        "reopen.messages": 1,
+        "reopen.state": "succeeded",
+        "wire.replays": 0,
+        "wire.sends": 1
+      },
+      "missing_clients": [],
+      "rejected_control": "ledger.spends",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T10": {
+      "assertions": 7,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T10",
+      "errors": [],
+      "facts": {
+        "lookup.reads": 2,
+        "lookup.returns": 0,
+        "proposal.invalid": 0,
+        "wire.ended": 0,
+        "wire.stale": 0,
+        "wire.target": "original",
+        "wire.waiting": 1
+      },
+      "missing_clients": [],
+      "rejected_control": "wire.ended",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T2": {
+      "assertions": 13,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T2",
+      "errors": [],
+      "facts": {
+        "ack.terminal": 0,
+        "session.B": "interrupted",
+        "wire.answer_id": 7,
+        "wire.answer_thread": "A",
+        "wire.answers": 1,
+        "wire.handshake": "initialize/initialized",
+        "wire.interrupt": "B",
+        "wire.other": 0,
+        "wire.read": 1,
+        "wire.resends": 0,
+        "wire.resume": 0,
+        "wire.stale": 0,
+        "wire.stops": 1
+      },
+      "missing_clients": [],
+      "rejected_control": "wire.answer_thread",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T3": {
+      "assertions": 8,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T3",
+      "errors": [],
+      "facts": {
+        "kimi.A.chunks": 1,
+        "kimi.A.end": 1,
+        "kimi.B.chunks": 1,
+        "kimi.B.end": 0,
+        "kimi.final": 2,
+        "wire.denials": 1,
+        "wire.other": 0,
+        "wire.resends": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "kimi.B.end",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T4": {
+      "assertions": 10,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T4",
+      "errors": [],
+      "facts": {
+        "clock.before": "pending",
+        "clock.budget": 30,
+        "clock.long_budget": "pending",
+        "clock.seconds": 85,
+        "session.foreign_receipts": 0,
+        "session.last": "Submitted",
+        "session.stage": "await_first_frame",
+        "session.state": "unknown",
+        "wire.resends": 0,
+        "wire.sends": 1
+      },
+      "missing_clients": [],
+      "rejected_control": "wire.resends",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T5": {
+      "assertions": 11,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T5",
+      "errors": [],
+      "facts": {
+        "codex.owner": "codex",
+        "kimi.owner": "kimi",
+        "manifest.before": 1,
+        "opencode.owner": "opencode",
+        "route.misattributed": 0,
+        "route.own_answers": 3,
+        "route.same_ids": 3,
+        "route.stale": 0,
+        "wire.cross_answers": 0,
+        "wire.disclosures": 0,
+        "wire.new": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "kimi.owner",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T6": {
+      "assertions": 4,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T6",
+      "errors": [],
+      "facts": {
+        "reopen.object": "only.txt@B",
+        "workspace.creates": 1,
+        "workspace.other": 0,
+        "workspace.stale_writes": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "workspace.stale_writes",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T7": {
+      "assertions": 10,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T7",
+      "errors": [],
+      "facts": {
+        "proposal.read_actions": 0,
+        "scheduler.B": "unknown",
+        "scheduler.C": "done",
+        "scheduler.D_ready": 0,
+        "scheduler.E": 1,
+        "scheduler.duplicate": 0,
+        "scheduler.peak": 2,
+        "scheduler.retained": 1,
+        "scheduler.revoked": 1,
+        "scheduler.unconfirmed": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "scheduler.D_ready",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T8": {
+      "assertions": 7,
+      "command": "python3 -B tools/runtime-acceptance/run.py --only T8",
+      "errors": [],
+      "facts": {
+        "review.cross_set": 0,
+        "review.history": 1,
+        "review.human": 0,
+        "review.independent": 1,
+        "review.retested": "B",
+        "review.self": 0,
+        "review.window": 0
+      },
+      "missing_clients": [],
+      "rejected_control": "review.cross_set",
+      "tests": 1,
+      "verdict": "pass"
+    },
+    "T9": {
+      "assertions": 14,
+      "command": "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix crash_recovery -- --exact --nocapture",
+      "errors": [
+        "pending_writer"
+      ],
+      "facts": {
+        "ledger.orphans": 0,
+        "ledger.runs": 5,
+        "ledger.wrong_changes": 0,
+        "reopen.before": "not_sent",
+        "reopen.eof": "unknown",
+        "reopen.exit": "unknown",
+        "reopen.partial": "unknown",
+        "reopen.registered": "unknown",
+        "wire.before": 0,
+        "wire.eof": 1,
+        "wire.exit": 1,
+        "wire.partial": 1,
+        "wire.registered": 0,
+        "wire.replays": 0
+      },
+      "missing_clients": [],
+      "recovery": "pass",
+      "rejected_control": "wire.replays",
+      "tests": 1,
+      "verdict": "fail",
+      "writer": {
+        "assertions": 3,
+        "command": "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix pending_writer_observation -- --exact --nocapture",
+        "errors": [
+          "legacy.busy",
+          "wire.sends"
+        ],
+        "expected": {
+          "ledger.held": 1,
+          "legacy.busy": 1,
+          "wire.sends": 0
+        },
+        "observed": {
+          "ledger.held": 1,
+          "legacy.busy": 0,
+          "wire.sends": 1
+        },
+        "verdict": "fail"
+      }
+    }
+  },
+  "summary": {
+    "fail": 1,
+    "not_applicable": 0,
+    "pass": 10,
+    "untested": 0
+  },
+  "unverified": {
+    "account": "untested",
+    "binary": "untested",
+    "composition": "untested",
+    "human": "untested",
+    "review": "untested"
+  }
+}
