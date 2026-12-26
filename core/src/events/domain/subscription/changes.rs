@@ -32,6 +32,7 @@ impl StoredBatch {
         if self.batch.subscription_id != sub_id
             || self.batch.from_cursor_id != from.id
             || self.batch.next_cursor_id != next.id
+            || self.batch.as_of != next.as_of
             || next.position <= from.position
             || self.changes.is_empty()
             || !self
@@ -169,6 +170,7 @@ impl EventsDomain<'_> {
         // 之后被隐藏的行不再从旧游标/缓存泄露正文或存在性。
         let mut changes: Vec<ViewChanged> = Vec::new();
         let mut rows: Vec<ViewRow> = Vec::new();
+        let mut cached_rows = stored.rows.iter();
         let mut previous = from.position;
         for change in &stored.changes {
             let seq = change
@@ -181,10 +183,27 @@ impl EventsDomain<'_> {
                 .filter(|log| log.txn_seq == txn && log.row_id == change.row_id)
                 .ok_or_else(|| reset("批次的原变更缺失或不匹配"))?;
             previous = seq;
+            // 依照原批的 upsert 顺序取行。当前已隐藏的行也占原位置，但绝不从缓存交付。
+            let cached_row = match (change.op.as_str(), change.value_id.as_deref()) {
+                ("upsert", Some(id)) if id == change.row_id => Some(
+                    cached_rows
+                        .next()
+                        .filter(|row| row.id == id)
+                        .ok_or_else(|| reset("缓存批次缺行或行引用不匹配"))?,
+                ),
+                ("remove", None) => None,
+                _ => return Err(reset("缓存批次变更类型或引用不匹配")),
+            };
             if let Some((current_change, maybe_row)) = self.change_for_log(reader, query, &log) {
+                if &current_change != change || maybe_row.as_ref() != cached_row {
+                    return Err(reset("同一批次的可见变更内容不一致"));
+                }
                 changes.push(current_change);
                 rows.extend(maybe_row);
             }
+        }
+        if cached_rows.next().is_some() {
+            return Err(reset("缓存批次含未引用的行"));
         }
         let filtered = changes.len() != stored.changes.len();
         let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();

@@ -14,12 +14,14 @@
 
 ## 缺口与恢复
 
-重放先核对缓存的订阅、起止游标、进度和原事务，再按当前可见性过滤。缓存提及的日志缺失、顺序错误或下一位置无法核对时返回 `reset`，不交付半批。行仍存在但已无权读取时过滤该行，`more` 也要复核后续可见性。
+重放先核对缓存的订阅、起止游标、截点、进度和原事务，再按当前可见性过滤。按原批次顺序核对每个 `upsert` 的行引用。已隐藏的行仍占原位置，返回值只从当前获准的日志生成。可见变更及行内容须与原批一致。缺少引用行、含未引用行、内容不一致、日志缺失、顺序错误或下一位置无法核对时返回 `reset`，不交付半批。`more` 也要复核后续可见性。
 
 遇到 `reset` 停止使用旧增量，经 `rebuild_view` 重新核权、取完整快照并读完分页，以末页的变更游标和新请求号订阅。重建失败保持暂停。收到 `denied` 不补查，重授后重新取页。来源投递的缺号由[消息流](../ingest/README.md)处理，订阅不按日志序号猜测被过滤的行。
 
 运行 `sh app/cargo.sh test --locked --offline -p records --lib events::tests::stream::`。
 其中 `missing_cached_log_resets_instead_of_skipping_a_visible_message` 删除已成批的首条日志，
+`changed_visible_log_cannot_replace_an_already_delivered_batch` 隐藏首行后改写第二行的同修订摘要，
+`cached_batch_requires_matching_change_metadata_and_exact_row_references` 验证批次截点、修订、行引用和内容，
 `expired_cursor_rebuilds_filtered_snapshot_and_rejects_delayed_old_stream` 验证过期后重建、过滤与重订阅。
 
 [返回 Events](../../README.md)

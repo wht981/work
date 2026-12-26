@@ -129,6 +129,58 @@ fn missing_cached_log_resets_instead_of_skipping_a_visible_message() {
 }
 
 #[test]
+fn changed_visible_log_cannot_replace_an_already_delivered_batch() {
+    let (mut rig, sub, start) = setup();
+    rig.ingest(vec![message(1), message(2)]).unwrap();
+    let first = rig.read(&sub, &start).unwrap();
+    assert_eq!(first.rows.len(), 2);
+    // 第一行已隐藏。仍要按原位置核对第二行，不能用相同行键和修订掩盖摘要变化。
+    rig.access.hidden.insert("Message:m1".into());
+    let replay = rig.read(&sub, &start).unwrap();
+    assert_eq!(replay.rows, first.rows[1..]);
+    assert_eq!(replay.batch.next_cursor_id, first.batch.next_cursor_id);
+    rig.db
+        .execute(
+            "UPDATE events_log SET new_fact=json_set(new_fact,'$.summary','changed')
+             WHERE row_id='Message:m2'",
+            [],
+        )
+        .unwrap();
+    assert_failure(rig.read(&sub, &start), "reset");
+    assert_eq!(rig.table_count("events_batches"), 1);
+    assert_eq!(rig.table_count("events_subscription_progress"), 2);
+    rig.access.allowed = false;
+    assert_failure(rig.read(&sub, &start), "denied");
+    assert_eq!(rig.snap.total_calls(), 2);
+}
+
+#[test]
+fn cached_batch_requires_matching_change_metadata_and_exact_row_references() {
+    for mutation in [
+        "json_set(batch_json,'$.batch.asOf','2000-01-01T00:00:00Z')",
+        "json_set(batch_json,'$.changes[0].revision',2)",
+        "json_set(batch_json,'$.changes[0].valueId','Message:m2')",
+        "json_set(batch_json,'$.rows[0].summary','changed')",
+        "json_remove(batch_json,'$.rows[0]')",
+        "json_insert(batch_json,'$.rows[#]',json_extract(batch_json,'$.rows[0]'))",
+    ] {
+        let (mut rig, sub, start) = setup();
+        rig.ingest(vec![message(1)]).unwrap();
+        let first = rig.read(&sub, &start).unwrap();
+        assert_eq!(first.rows.len(), 1);
+        rig.db
+            .execute(
+                &format!("UPDATE events_batches SET batch_json={mutation}"),
+                [],
+            )
+            .unwrap();
+        assert_failure(rig.read(&sub, &start), "reset");
+        assert_eq!(rig.table_count("events_batches"), 1);
+        assert_eq!(rig.table_count("events_subscription_progress"), 2);
+    }
+}
+
+#[test]
 fn old_epoch_wrong_owner_and_revoked_gap_fill_never_reach_snapshot_port() {
     let (mut rig, sub, start) = setup();
     let mut stream = rig
