@@ -1,0 +1,20 @@
+{
+  "branch": "feature/143-kimi-code-acp",
+  "issue": 143,
+  "status": "ready",
+  "base": "6f4f48ad9fb63662e10ad54cca09090dc096b0d3",
+  "owner": "P2-AQ-143-fresh-harness",
+  "goal": "复用 mock-acp 实现 Kimi Code 的离线适配和归属验证",
+  "acceptance": "隔离账号档案及版本，模型读取不授予使用权，区分工具审批与问题，重放及错配零误答。历史和后台消息不归已结束尝试，断线未知不重发，跨 OpenCode 同号隔离。",
+  "scope": [
+    "adapters/acp/src/kimi_code/",
+    "adapters/acp/tests/kimi_code/"
+  ],
+  "depends": [
+    "6f4f48ad9fb63662e10ad54cca09090dc096b0d3"
+  ],
+  "evidence": "6f4f48a 公共 17 过，587fe90 首版已修同号审批变更。返工 142-143-pending-action 及 142-143-prompt-session，隔离旧版跑原四探针两败，旧票仍发第三帧、错会话误记 Ended。新树同四探针全过。sh app/cargo.sh test --locked --offline -p mock-acp 含 Kimi 19 项、公共层 17 项过。五项新增冲突回归覆盖同工具动作变化的先后次序、歧义、邻项独立、错误和正常结果中的显式会话错配、无字段兼容、未知不重发。严格 ACP Clippy、npm run lint、backend、backend evolution、quality、git work test 144+2 通过。",
+  "risks": "仅 mock 传输与合成版本，未启动厂商程序、访问真实账号档案、模型、桌面或验证跨进程。单连接单会话，额外观察一个已发模拟提示。仅明确英文 Bash 样例可手动拒绝，不支持同意或答题。动作只在待审内存中精确比对且限 4096 字节。扩展数据其它会话编号按不可信拒绝。OpenCode 对照仅同名来源的公共协议端点，未验证真实互通。",
+  "next": "由 #142 在本提交隔离复验两项反馈。入口 adapters/acp/src/kimi_code/README.md 与 adapters/acp/tests/kimi_code/conflicts.rs，执行 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_code。检查冲突仅使对应工具失效，错会话不消耗原观察，正确迟到响应仍可用。草稿 PR 由集成会话处理，未授权真实接入或替本人验收。",
+  "rollback": "无锁、迁移或既有协议改动。若需回退，经授权恢复两个专属目录到 6f4f48a 的占位状态。"
+}
