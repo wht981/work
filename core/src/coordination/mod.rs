@@ -428,8 +428,7 @@ pub enum ReturnOriginPlan {
 
 #[derive(Clone, Debug)]
 pub struct ReconcileReturnQueryPlan {
-    run_id: String,
-    call_id: String,
+    original: Box<store::returns::ReturnRow>,
     params: String,
     req: ReconcileToolReturn,
     principal_key: String,

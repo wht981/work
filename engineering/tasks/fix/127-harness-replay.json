@@ -1,0 +1,22 @@
+{
+  "branch": "fix/127-harness-replay",
+  "issue": 127,
+  "status": "ready",
+  "base": "ee7e55e9f084834b8318b74757bb445e058bbc73",
+  "owner": "P2-AI-127-01a2ad3f-2924-7de1-9674-da07835a356c",
+  "goal": "已绑定意图重放只认原 Run、原线程和原 Session 的唯一证据",
+  "acceptance": "合法重放返回原 Session，错线程、错 Run、证据缺失冲突或重复均拒绝。旧库重开、异来源和未知路径不产生额外写入。",
+  "scope": [
+    "core/src/harness/"
+  ],
+  "depends": [
+    "ee7e55e9f084834b8318b74757bb445e058bbc73"
+  ],
+  "evidence": "ee7e55e 旧实现隔离副本原五项新增反例均失败，A 与 Run one 携 thread-two 实得 hsession-2，SQLite 增量 0。127-witness.rs 独立核对绑定顺序相反时 12 张表含 rowid 逐行一致。候选再补拒绝空白分叉依据和冲突会话。sh core/src/harness/run_tests.sh --lib bound_replay 8/8，Harness 51/51，含 Chat、Compose、Dispatch 153/153，records --lib 423/423。旧实现写库，新实现重开，可区分者原绑定重放，错线程、错 Run 及同 Run 两个相同来源的新建均拒，零写。git work backend、backend evolution、quality、npm run lint、git work test 109+2 通过。",
+  "risks": "旧事件缺意图标识。同 Run 同 Chat 同环境且同来源截止点的多条绑定无法唯一认领，拒绝重放并保留原行。需扫描意图和绑定事件，无新增索引；记录不可解码可能使核对失败。仅离线合成数据，未接账号、真实模型、UI、进程或原生协议，未测多进程掉电。",
+  "next": "非作者按最新 SHA 查看 LOCALITY.md 和 tests/bound_replay.rs，核对原生键与原 Session、Run、唯一创建证据、分叉及旧库兼容。错误路径零写，合法重放不恢复失联。待独立复核、CI 和本人授权。",
+  "boundary": [
+    "harness=保留 claim.rs 裁决重放，store/sessions.rs 在原事务内读持久证据，harness_bind_session 仍独占新绑定写入。错线程和同 Run 不可区分均拒，独立来源可重放。进程分配和实际执行不变。"
+  ],
+  "rollback": "无公共类型、表、索引或迁移改变。获准后可单独反向提交，需重新阻塞 #127 并暂停真实接入。"
+}
