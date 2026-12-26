@@ -1,7 +1,7 @@
 {
   "branch": "feature/163-swarm-coordination",
   "issue": 163,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-C3-01a2b329-3623-7c12-aaa6-bc62a4e6b033",
   "goal": "C3 仅合成 Worker 逐步核权，按选定提案和图修订排他占用、限制并发并核对父子 Run 与原工具交还",
@@ -17,5 +17,11 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人本轮确认 #150 的 C3 #163 在线领取、离线实现与静默验证、本地提交。仅合成执行者，无实际派发、外部客户端、公共接口或迁移改动。"
+  "authorization": "本人本轮确认 #150 的 C3 #163 在线领取、离线实现与静默验证、本地提交。仅合成执行者，无实际派发、外部客户端、公共接口或迁移改动。",
+  "evidence": "C3 #163，基线 600d0daead676b0f400b67efc5abeeef046d233b，实现 1ceaf3befec201d722a4264d5737cf9aa96a850a。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 基线 73/73，现 82/82。新增 9 项，三 Worker 峰值 2，停 A 留 B 后 C 才能领取，C2 未给就绪的 D 拒绝；两连接同一步抢占额外 20 轮均唯一成功。失联、慢回执、未关联重开不补发，伪造父任务、错会话、旧图与授权失效零占用，写入注错可回滚。首次交还核对原调用、当前目标及核实交付，已结束或旧版发送 0，合法交还含重放共 1 次合成发送。相同测试二进制另跑 compose::tests::tool_return、dispatch::tests::tool_return、dispatch::tests::tool_lookup 共 6/6。git work backend、backend evolution、npm run lint、git diff --cached --check 通过。临时 SQLite 独占，清理测试备份；无界面，无真实外发。B4 在实现提交独立复验 10 项见 158-163-stale-selection。",
+  "risks": "合成环境，未测真实客户端、账号、模型、派发或整链 T7/T10。原 Chat 的独立 Session 由受信事实给出，仅验证绑定。每个提案使用其受信并发上限，终态释放名额，旧步骤不可自动重派。旧选择缺版本仅可重放；占用后未关联 Run 保持未知，须由 B2 按原请求查证。占用扫描历史未压测。D1 未装配，非测试构建留 12 项 dead_code 提示，link 两处参数数目为既有接口。D1 父 Run 同号消歧、现版证明和装配已登记 163-165-origin-ambiguity、163-165-swarm-current-version、163-165-swarm-registration。未做最终 HEAD 独立审查、本人验收或远程交付。",
+  "next": "从 core/src/coordination/domain/swarm.rs 的 reserve_swarm_step 开始，复跑 sh app/cargo.sh test --locked --offline -p records --lib coordination::domain::link::swarm::tests::。D1 从已有 link::swarm 装配，避免重复注册；C1 提供确认依据，C2 只提供就绪和图修订，B4 提供可用执行者及能力，B2 复核、核销、写权、停止和回执，D2 联验 T7/T10。旧版无证明须重新确认。失败停止新分配，按占用的原请求与 Run 逐项核对，未知保持占用并交人工判断，禁止补发或改投。由非作者按最终 SHA 独立复核。",
+  "boundary": [
+    "coordination=保留 协作域独占已选步骤与执行者绑定，复用同一 SQLite 请求账本和现有交还镜像。私有 swarm 在事务内核对选择版本、就绪事实与唯一占用，运行时写权和额度核销仍归派发域。two_connections_race_for_one_step_only_one_claim_succeeds 与 lost_node_unlinked_attempt_and_slow_receipt_freeze_across_reopen 验证争抢和失联，原交还、只读核对及角色失效回归通过。"
+  ]
 }
