@@ -29,12 +29,16 @@ def catalog(text):
         cells = [cell.strip() for cell in line.split("|")]
         require(len(cells) == 7 and not cells[0] and not cells[-1], "分工列数错误")
         _, code, goal, link, _, alias, _ = cells
-        match = re.fullmatch(r"(P[0-4])-([A-Z])", code)
+        match = re.fullmatch(r"(P[0-4])-([A-Z]+)", code)
         issue = LINK.fullmatch(link)
         require(match and issue, f"{code} 分工编号或工单链接错误")
-        phase, letter = match.groups()
-        require(ord(letter) == last.get(phase, 64) + 1, f"{code} 重复或未按顺序登记")
-        last[phase] = ord(letter)
+        phase, letters = match.groups()
+        # Spreadsheet order: A=1, Z=26, AA=27. Each phase starts at A.
+        position = 0
+        for letter in letters:
+            position = position * 26 + ord(letter) - ord("A") + 1
+        require(position == last.get(phase, 0) + 1, f"{code} 重复或未按顺序登记")
+        last[phase] = position
         number = int(issue[1])
         require(number not in result, f"#{number} 重复登记")
         name = goal if alias == "=" else alias
