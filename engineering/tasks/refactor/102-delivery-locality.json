@@ -1,0 +1,22 @@
+{
+  "branch": "refactor/102-delivery-locality",
+  "issue": 102,
+  "status": "ready",
+  "base": "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd",
+  "owner": "delivery-102-8a9f",
+  "goal": "按变化原因隔离交付、依据、报告失效与决定，保留权限、格式和事务",
+  "acceptance": "公开入口两版同测，分别改错证据版本和报告失效决定条件并撤回，验证跨任务、过期、重复、注入失败和重开，记录依赖与相邻回归",
+  "scope": [
+    "core/src/delivery/"
+  ],
+  "depends": [
+    "0c60eb51e8a769b5481ed5a1ab46d211cd392ecd"
+  ],
+  "evidence": "行为对照 3af387503fd7a144fa2b935796956c533e7dd61a，重构 c4f706215c501f51db4f6bf42b68a1524cab28a3。core/src/delivery/LOCALITY.md 两项脚本在两版独立副本实跑，错版关联 2 败，缺失报告恢复 1 败，每次撤回均 45/45。原 40 个测试体未改。两次 SQLite 事件中止均无部分写入，重开重试和重放通过。两版互开 7 请求重放零外查，11 张表逐行相同。临时副本已清理。sh core/src/delivery/run_tests.sh --lib -- delivery:: compose:: project:: events:: 171/171，sh app/cargo.sh test --locked --offline --workspace 515/515。git work backend、npm run lint、git work test 94+2、git work quality、CARGO_NET_OFFLINE=true npm_config_offline=true git work quality --app 均通过，含类型、契约、无头页面和构建。 #105 同步 9b99ac8 至 1f71cac。两版隔离复跑 cross_task_same_target_probe 均失败，任务 2 引用任务 1 的 ev-6，实际 accepted。#47 离线 16/16 未建模任务集合。重跑反例、45 项、相邻合计 171 项和统一 lint 通过，backend evolution 仅 delivery。 同步后 git work test 108+2 通过。独立补丁 c25ca89926a9ff0d95e330c1981c04ca2fa5878f 处理 #109。bc3f9c8 上 scope 七项六败，同目标异任务探针 pending 1 变 accepted 2，SQLite 变更 6。修复后原探针通过，pending 1、变更 0，两版决定阶段无新增外查。sh core/src/delivery/run_tests.sh --lib delivery::tests::scope:: 7/7，域 52/52，含相邻 178/178，离线 Rust 工作区 522/522。backend、evolution、npm run lint、quality、guard range 通过。",
+  "risks": "100-102-evidence-owner 须由原提出方复验最终 SHA，之前保持 changes-requested。#109 不重算历史决定，跨交付引用后报告失效传播未调整。read.rs 原嵌套及取余提示保留。仅合成单写，未测多进程、掉电、真实来源、模型、原生桌面。",
+  "next": "原提出方在独立副本复跑 LOCALITY.md 跨任务探针和 tests::scope，核对完整 HEAD。复验通过再查 gate、范围和工单后送草稿。独立审查另按最终 SHA 核对两次变化演练、权限、事务和恢复。",
+  "rollback": "获准后单独反向提交 c4f706215c501f51db4f6bf42b68a1524cab28a3，保留行为回归。无迁移、公共类型和接线变化。 当前版本须先单独反向提交 c25ca89 才能退回原重构行为，此举会重现 #109，应恢复阻塞。",
+  "boundary": [
+    "delivery=拆分 binding 核实冻结点，eligibility 核实报告，support 统一按登记任务集合分配依据，decision::apply 独占决定写入。冻结方法反例与混合依据零写通过，执行、项目关系和事件消费者不变。"
+  ]
+}
