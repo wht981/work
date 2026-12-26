@@ -48,7 +48,15 @@ python3 -B tools/git_guard/dashboard --online --report "$report"
 python3 -B tools/git_guard/dashboard --online --report "$report" --trust-report "$expected_sha256"
 ```
 
-将 `report` 指到 #122 的 UTF-8 v1 JSON 普通文件，最大 1 MiB。第一条查看来源待确认的内容。由集成方独立核对 #122 的生成来源、报告摘要与原证据，再将已核对的完整 SHA-256 赋给 `expected_sha256`。不能用陌生文件自算的值证明来源。摘要只绑定文件字节，不证明作者。无报告、来源未确认、候选缺失、未来时间或只剩旧快照均无法判通过。基线、PR 编号、对应来源 HEAD 变更或超时须重新向 #122 取证。PR 来源需本次联网核对。报告按原顺序展示，每个候选都要有顺序对应的 merge 检查，并有 architecture、install、contract、build、cross-module、regression 六步和逐项非空证据。缺步骤、校验不符或有未决输入不能判通过。查看失败细节时按报告摘要和检查名回原文件，本工具不会读取证据指向的文件、执行命令或另做预演。
+将 `report` 指到 #122 的 UTF-8 v1 JSON 普通文件，最大 1 MiB。第一条查看来源待确认的内容。由集成方独立核对 #122 的生成来源、报告摘要与原证据，再将已核对的完整 SHA-256 赋给 `expected_sha256`。不能用陌生文件自算的值证明来源。摘要只绑定文件字节，不证明作者。无报告、来源未确认、候选缺失、未来时间或只剩旧快照均无法判通过。基线、PR 编号、对应来源 HEAD 变更或超时须重新向 #122 取证。PR 来源需本次联网核对。
+
+即使两个合并顺序生成相同的文件树，也必须核对每次合并产生的提交。仪表盘在脱敏前按以下顺序核对 `schemaVersion: 1` 的成功报告。
+
+1. 第 N 个 `merge-N` 的 `branch`、`right` 与第 N 个候选的分支和完整 SHA 一致。首步 `left` 等于 `baseSha`，之后每步 `left` 等于上一步 `result`。每个 `result` 都是完整提交 SHA，末步同时等于 `combinationSha` 和 `architecture.commit`。
+2. 随后依次核对 architecture、install、contract、build、cross-module、regression。退出码必须为整数零，构建和测试检查指向已确认的同一棵树。
+3. `evidence` 与检查一一按序对应。每行先写步骤名和 `passed`，再以单个空格分隔 `字段=值`。合并依次写 `branch left right result`，省略 `paths`。架构写 `commit exitCode`，其余写 `exitCode tree`。乱序、占位符和替换身份均不能通过。
+
+原始声明见 `declared`，以 `rehearsal.status` 为本次核对结果。旧 v1 即使自报通过，缺少逐步结果或对应证据也只可追溯。在来源和当前版本已确认时显示 `incomplete`，请让 #122 按同一顺序重新预演并提供新报告，禁止手填缺项。本工具只核对数据间的一致性，不执行报告内容、不打开证据路径，也不重建临时提交。
 
 可提请预演仅供挑选，顺序由 #122 确定。只提示有已提交 ready、存在新增提交、无已知版本差异、积压、重叠或阻塞等警示的分支。离线本地建议未核对远端；联网要求本次取得工单和 PR，匹配的 PR 还需检查成功及关联明确。独立审查单列。#53 和该交付分支单列，不默认参加。未提交修改从不计入预演。实际覆盖以报告列明的版本与检查为准。
 

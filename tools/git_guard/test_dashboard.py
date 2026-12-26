@@ -22,17 +22,41 @@ BRANCH = "feature/942-demo"
 NOW = 1767225600
 
 
+def records(checks):
+    # Mirror the producer's insertion order without importing the other branch.
+    return [" ".join([step["name"], step["status"]] +
+                     [f"{k}={v}" for k, v in step.items() if k not in ("name", "status", "paths")])
+            for step in checks]
+
+
 def sample():
     steps = ["merge-1", "architecture", "install", "contract", "build", "cross-module", "regression"]
     checks = [dict(name=name, status="passed") for name in steps]
-    checks[0].update(branch=BRANCH, left=BASE, right=HEAD, paths=[])
+    checks[0].update(branch=BRANCH, left=BASE, right=HEAD, result="d"*40, paths=[])
     checks[1].update(commit="d"*40, exitCode=0)
     for step in checks[2:]:
-        step.update(tree=HEAD, exitCode=0)
+        step.update(exitCode=0, tree=HEAD)
     return dict(schemaVersion=1, generatedAt="2026-01-01T00:00:00Z", baseSha=BASE, pending=[],
                 combinationSha="d"*40, treeSha=HEAD, trustedTree=HEAD,
                 candidates=[dict(branch=BRANCH, sha=HEAD, pr=17, source="pr")],
-                excluded=[], status="passed", checks=checks, evidence=steps)
+                excluded=[], status="passed", checks=checks, evidence=records(checks))
+
+
+def pair(reverse=False):
+    data = sample()
+    data["candidates"].append(dict(branch="fix/943-next", sha=OTHER, source="local", pr=None))
+    middle, last = "e"*40, "d"*40
+    if reverse:
+        data["candidates"].reverse()
+        middle, last = "1"*40, "2"*40
+    data["combinationSha"] = last
+    data["checks"][1]["commit"] = last
+    data["checks"][:1] = [
+        dict(name=f"merge-{i}", status="passed", branch=item["branch"], left=left,
+             right=item["sha"], result=result, paths=[])
+        for i, (item, left, result) in enumerate(zip(data["candidates"], (BASE, middle), (middle, last)), 1)]
+    data["evidence"] = records(data["checks"])
+    return data
 
 
 class Reports(unittest.TestCase):
@@ -73,11 +97,7 @@ class Reports(unittest.TestCase):
 
     def test_merge_steps_bound_to_ordered_candidates_before_projection(self):
         second = "fix/943-next"
-        data = sample()
-        data["candidates"].append(dict(branch=second, sha=OTHER, source="local", pr=None))
-        data["checks"].insert(1, dict(name="merge-2", branch=second, left="e"*40, right=OTHER,
-                                     paths=[], status="passed"))
-        data["evidence"].insert(1, "merge-2 passed")
+        data = pair()
 
         def verify(payload):
             # The mismatch predates serialization. Both checksum and live tips are valid.
@@ -112,6 +132,56 @@ class Reports(unittest.TestCase):
         self.assertEqual(verify(data), "incomplete")
         data["status"] = "failed"
         self.assertEqual(verify(data), "failed")
+
+    def test_equal_tree_does_not_bind_different_merge_orders(self):
+        def verify(data):
+            # Reissue every evidence line and checksum after the mutation.
+            data["evidence"] = records(data["checks"])
+            raw = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
+            signed = dict(data, checksum=hashlib.sha256(raw).hexdigest())
+            report = parse_report(json.dumps(signed).encode())
+            return assess(report, BASE, {"fix/943-next": dict(sha=OTHER)},
+                          {BRANCH: dict(number=17, sha=HEAD)}, NOW, 24, True)["status"]
+
+        ab, ba = pair(), pair(reverse=True)
+        self.assertEqual(ab["treeSha"], ba["treeSha"])
+        self.assertNotEqual(ab["combinationSha"], ba["combinationSha"])
+        self.assertEqual(verify(ab), "passed")
+        self.assertEqual(verify(ba), "passed")
+        mixed = deepcopy(ab)
+        mixed["candidates"] = ba["candidates"]
+        mixed["checks"][:2] = ba["checks"][:2]
+        self.assertEqual(verify(mixed), "incomplete")
+        fake = pair()
+        fake["combinationSha"] = fake["checks"][2]["commit"] = BASE
+        self.assertEqual(verify(fake), "incomplete")
+        for field in ("left", "result"):
+            for i in (0, 1):
+                for bad in (None, BASE if i or field == "result" else HEAD, "short", "0"*40):
+                    with self.subTest(field=field, index=i, value=bad):
+                        data = pair()
+                        if bad is None:
+                            del data["checks"][i][field]
+                        else:
+                            data["checks"][i][field] = bad
+                        self.assertEqual(verify(data), "incomplete")
+        legacy = pair()
+        for step in legacy["checks"][:2]:
+            del step["result"]
+        self.assertEqual(verify(legacy), "incomplete")
+
+    def test_evidence_matches_each_step_and_identity(self):
+        lines = sample()["evidence"]
+        for i, line in enumerate(lines):
+            for token in line.split():
+                with self.subTest(index=i, token=token):
+                    bad = lines.copy()
+                    bad[i] = line.replace(token, "-", 1)
+                    self.assertEqual(self.result(evidence=bad), "incomplete")
+        for bad in (lines[::-1], ["-"]*len(lines), [lines[0].replace(HEAD, OTHER), *lines[1:]],
+                    [lines[0]+" paths=[]", *lines[1:]], [*lines[:-1], lines[-2]]):
+            with self.subTest(first=bad[0][:20]):
+                self.assertEqual(self.result(evidence=bad), "incomplete")
 
     def test_merge_base_combination_and_build_agree(self):
         for index, key, wrong in [(0, "left", OTHER), (0, "paths", ["conflict"]), (1, "commit", OTHER),

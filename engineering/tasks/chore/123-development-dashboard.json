@@ -16,8 +16,8 @@
     "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
   ],
   "authorization": "用户授权启动 #122 和 #123 作为全项目开发规范，限本单开发工具、文档、测试及本地交付，保持保护与合入权限不变",
-  "evidence": "入口 python3 -B tools/git_guard/dashboard。原交付 2a6e5cf 对照 44 份主线记录、69 张工单、10 份草稿和 #122 示例，详见原提交和 DASHBOARD.md。返工 106-123-merge-binding 在原版复现 10 个误绿，按序绑定 merge-N 分支与完整 right，另核对主线、组合、构建树及退出码。git work test 108+2、候选 unittest discover 124、专项 test_dashboard.py 16、npm run lint、git work quality 通过。一次性仓库只取 #122 生成器，模拟五步命令成功。bedff78 旧输出的错配均被拦截。与 #122 暂存 store.py f58745b 联测正常对照及 16 种异常，JSON 和增量一致。未在真实工作树运行旧预演测试。#124 正文按 a7945f3 独立复验格式后已回执。",
-  "risks": "仅核对报告及已知来源，未实跑九分支联合构建、预览或跨机验证。模拟命令成功不代表真实检查通过。#122 暂存版本曾接受布尔退出码，已记 123-122-exit-code-type，复验按该台账的最终 SHA。#106 未签回前保持 changes-requested。",
-  "next": "由 #106 对最终 HEAD 独立执行 python3 -B -m unittest discover -s tools/git_guard -p test_dashboard.py，核对重新计算校验值后换序、错分支、错 SHA 和缺项不通过，并对照 #122 最终版本。全部阻塞复验后主会话统一处理送审。",
-  "rollback": "如需撤回，按授权回退本次数据检查和测试提交。旧版不能用于确认组合通过。"
+  "evidence": "入口 python3 -B tools/git_guard/dashboard，见 engineering/DASHBOARD.md。a3a0dbe 上用 #122 952741f 合成双候选复现 AB 和 BA 树相同、组合不同，混用仍误绿。另复现 left 回指、假组合、证据调序与替换。修后专项 18、候选完整 unittest discover 126、主线 a7ba571 git work test 109+2、quality 通过。缺 Biome 后按锁离线 npm ci 重跑 lint 通过，保留存量提示。按约定合成新版 v1，正常 AB、BA 各过，混用与旧报告均 incomplete，重复增量为空，缓存不含证据行。已对 #122 952741f 的退出码独立复验签回。",
+  "risks": "本单只验证报告内部对应关系及来源版本，不能证明生成者身份或实际执行。联测旧版 #122 仅用一次性仓库和模拟成功命令，新格式生成端在本次交接时尚未提交，须对照双方最终 SHA。未跑真实组合构建、预览或产品服务。",
+  "next": "由 #138 独立复验 138-123-rehearsal-chain，#106 复验换版后的 106-123-merge-binding。按 test_dashboard.py 核对链断裂、缺 result、同树换序与证据错配。在两端最新 HEAD 复测新报告，主会话负责同步 main 和草稿更新。",
+  "rollback": "停止采用有疑问的报告并保留原件，按授权回退本轮读取器及其测试、文档。旧读取器的通过结论不可用于放行。"
 }

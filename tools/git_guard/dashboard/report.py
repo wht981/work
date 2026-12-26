@@ -24,17 +24,26 @@ def complete_checks(data, items, evidence):
             or evidence != len(names) or [step["name"] for step in steps] != names
             or any(step["status"] != "passed" for step in steps)):
         return False
+    # A content tree can be shared by different merge orders. Follow commit
+    # identities and compare evidence as inert text in #122's v1 field order.
+    parent = data["baseSha"]
+    expected = []
     try:
         tree = sha(data.get("treeSha"))
         commit = sha(data.get("combinationSha"))
         for item, step in zip(items, steps):
-            sha(step.get("left"))
-            if (step.get("branch") != item["branch"] or step.get("right") != item["sha"]
-                    or step.get("paths") != []):
+            result = sha(step.get("result"))
+            if (step.get("left") != parent or step.get("branch") != item["branch"]
+                    or step.get("right") != item["sha"] or step.get("paths") != []):
                 return False
+            expected.append(f"{step['name']} passed branch={item['branch']} left={parent} "
+                            f"right={item['sha']} result={result}")
+            parent = result
     except ValueError:
         return False
-    return (steps[0]["left"] == data["baseSha"] and steps[count].get("commit") == commit
+    expected.append(f"architecture passed commit={commit} exitCode=0")
+    expected.extend(f"{name} passed exitCode=0 tree={tree}" for name in names[count+1:])
+    return (parent == commit == steps[count].get("commit") and data["evidence"] == expected
             and tree == data.get("trustedTree")
             and all(type(step.get("exitCode")) is int and step["exitCode"] == 0 for step in steps[count:])
             and all(step.get("tree") == tree for step in steps[count+1:]))
@@ -107,5 +116,5 @@ def assess(report, base, local, prs, now, hours, trusted):
                 status, reason = "stale", "候选版本或 PR 已变化"
                 break
         if status == "passed" and not report["checksComplete"]:
-            status, reason = "incomplete", "检查、候选对应关系或证据不完整"
+            status, reason = "incomplete", "检查、合并提交或证据未能逐项核对，请用新版 #122 重跑"
     return dict(report, status=status, reason=reason)
