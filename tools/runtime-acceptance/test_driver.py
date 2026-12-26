@@ -60,6 +60,29 @@ class Driver(unittest.TestCase):
             self.assertEqual(report["paths"]["T9"]["errors"], ["pending_writer"])
             self.assertEqual(report["paths"]["T1"]["verdict"], "pass")
 
+    def test_each_chat_write_and_control_is_required_for_every_terminal(self):
+        for key in ("thread", "route_id"):
+            for terminal in ("succeeded", "failed", "interrupted"):
+                for field in ("locked", "attempts", "reservations", "runs", "acquires",
+                              "starts", "sends", "released", "other_account"):
+                    name = f"{key}.{terminal}.{field}"
+                    rows = sample()
+                    facts = rows[9]["chat_writer"]
+                    facts[name] = 1 - facts[name]
+                    report = evaluate(rows, VERSION)
+                    self.assertEqual(report["summary"]["pass"], 10)
+                    self.assertEqual(report["paths"]["T9"]["errors"], ["pending_chat_writer"])
+                    self.assertEqual(report["paths"]["T9"]["chat_writer"]["errors"], [name])
+
+    def test_chat_probe_failure_preserves_legacy_observation(self):
+        legacy = {**WRITER, "legacy.busy": 0, "wire.sends": 1}
+        with patch("run.probe", side_effect=[CASES["T9"], legacy, ValueError]), patch("run.sys.stderr"):
+            rows = collect(["T9"], VERSION)
+        result = evaluate(rows, VERSION, ["T9"])["paths"]["T9"]
+        self.assertEqual(result["errors"], ["pending_writer", "pending_chat_writer"])
+        self.assertEqual(result["writer"]["observed"], legacy)
+        self.assertEqual(result["recovery"], "pass")
+
     def test_selection_is_not_confirmation_and_review_rechecks_each_step(self):
         rows = collect(["T7", "T10"], VERSION)
         self.assertEqual(rows[0]["observed"]["scheduler.unconfirmed"], 0)

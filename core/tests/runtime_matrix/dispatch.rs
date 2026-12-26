@@ -3,9 +3,9 @@ use handoff::api::execution::{
 };
 use records::compose::SessionPrincipal;
 use records::dispatch::{
-    AcquireRequest, AnswerAck, ApprovalAnswerRequest, ExecutionPort, Lease, ReceiptObservation,
-    ReturnAck, RunApprovalObservation, SendAck, SendRequest, StartAck, StartRequest, StopAck,
-    StopRequest, ToolReturnRequest,
+    AcquireRequest, AnswerAck, ApprovalAnswerRequest, DispatchCaller, ExecutionPort, Lease,
+    ReceiptObservation, ReturnAck, RunApprovalObservation, SendAck, SendRequest, StartAck,
+    StartRequest, StopAck, StopRequest, ToolReturnRequest,
 };
 use records::{Core, Outcome};
 use rusqlite::{Connection, OpenFlags};
@@ -44,23 +44,39 @@ pub fn session() -> SessionPrincipal {
 pub fn approve(core: &Core) -> String {
     let s = session();
     let caller = s.dispatch_caller(s.source_id());
+    approve_for(
+        core,
+        &caller,
+        "scope",
+        "execute",
+        &handoff::sample().request.thread,
+    )
+}
+
+pub fn approve_for(
+    core: &Core,
+    caller: &DispatchCaller,
+    scope: &str,
+    action: &str,
+    route: &str,
+) -> String {
     let r = handoff::sample().request;
     core.execution_set_target_version(&r.target, &r.version)
         .unwrap();
     core.execution_freeze_scope(
-        &caller,
+        caller,
         &ExecutionScope {
-            id: "scope".into(),
+            id: scope.into(),
             revision: 1,
             actor_id: caller.actor_id.clone(),
             origin_id: "local".into(),
-            action: "execute".into(),
-            account_id: r.account,
+            action: action.into(),
+            account_id: caller.account_id.clone(),
             profile_id: r.profile,
             target_id: r.target,
             target_version: r.version,
             content_ref: "message".into(),
-            route_ref: r.thread,
+            route_ref: route.into(),
             capability_revision: 1,
             limits_ref: "limit".into(),
             expires_at: EXP.into(),
@@ -69,22 +85,22 @@ pub fn approve(core: &Core) -> String {
     )
     .unwrap();
     core.execution_request_approval(
-        &caller,
+        caller,
         NOW,
         &RequestExecutionApproval {
-            request_id: "approve".into(),
+            request_id: format!("{scope}-approve"),
             expected_revision: 1,
-            scope_id: "scope".into(),
+            scope_id: scope.into(),
         },
     )
     .unwrap();
     core.execution_decide_grant(
-        &caller,
+        caller,
         NOW,
         &DecideExecutionGrant {
-            request_id: "decide".into(),
+            request_id: format!("{scope}-decide"),
             expected_revision: 1,
-            scope_id: "scope".into(),
+            scope_id: scope.into(),
             decision: "allow".into(),
         },
     )
@@ -119,6 +135,7 @@ pub struct Port<'a> {
     cut: &'a str,
     pub calls: Vec<String>,
     pub acquired: usize,
+    pub starts: usize,
 }
 
 impl ExecutionPort for Port<'_> {
@@ -139,9 +156,10 @@ impl ExecutionPort for Port<'_> {
         })
     }
     fn start(&mut self, _: &Lease, _: &StartRequest) -> StartAck {
+        self.starts += 1;
         StartAck::Started
     }
-    fn send(&mut self, _: &Lease, request: &SendRequest) -> SendAck {
+    fn send(&mut self, lease: &Lease, request: &SendRequest) -> SendAck {
         self.calls.push(request.run_id.clone());
         if !self.cut.is_empty() {
             let bytes: &[u8] = if self.cut == "partial" {
@@ -160,7 +178,12 @@ impl ExecutionPort for Port<'_> {
             }
             return SendAck::Unknown;
         }
-        SendAck::Observed(receipt(&request.run_id, "accepted"))
+        SendAck::Observed(ReceiptObservation {
+            account_id: lease.account_id.clone(),
+            route_id: lease.route_id.clone(),
+            event_id: format!("{}-accepted", request.run_id),
+            ..receipt(&request.run_id, "accepted")
+        })
     }
     fn release(&mut self, _: &Lease) {}
     fn answer_approval(&mut self, _: &ApprovalAnswerRequest) -> AnswerAck {

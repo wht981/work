@@ -2,6 +2,8 @@
 //! fixture database, read-only, to count durable effects.
 #[path = "runtime_matrix/chat.rs"]
 mod chat;
+#[path = "runtime_matrix/chat_writer.rs"]
+mod chat_writer;
 #[path = "runtime_matrix/dispatch.rs"]
 mod dispatch;
 
@@ -130,4 +132,10 @@ fn pending_writer_observation() {
         "D2 {}",
         dispatch::pending_writer(&workspace.0.join("core.db"))
     );
+}
+
+#[test]
+fn pending_chat_writer_observation() {
+    let workspace = Scratch::new("pending-chat");
+    println!("D2 {}", chat_writer::observe(&workspace.0));
 }

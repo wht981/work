@@ -14,7 +14,7 @@ use records::Core;
 use serde_json::{json, Value};
 use std::path::Path;
 
-const CLOCK: i64 = 1_798_156_800;
+pub(super) const CLOCK: i64 = 1_798_156_800;
 
 struct Catalog;
 impl HarnessPort for Catalog {
@@ -43,7 +43,7 @@ impl HarnessPort for Catalog {
     }
 }
 
-fn prepare(core: &mut Core) -> (SendRequest, String, i64) {
+pub(super) fn prepare(core: &mut Core) -> (SendRequest, String, i64) {
     let s = session();
     let auth = s.chat_auth();
     let chat = core.with_chat(&s, CLOCK, None, None, |c| {

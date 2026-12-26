@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from clients import codex, handoff, kimi, timeouts
-from evidence import (BASE, CASES, CLIENTS, FAULTS, PROBES, REQUIRED, WRITER_COMMAND,
+from evidence import (BASE, CASES, CLIENTS, FAULTS, PROBES, REQUIRED, WRITER_PROBES,
                       command, evaluate, record, versions)
 from impact import impact
 from workflows import review, schedule, tool_return, workspace
@@ -71,8 +71,15 @@ def collect(selected, version, absent=()):
             continue
         try:
             facts = probe(command(case)) if case in PROBES else SIMULATIONS[case]()
-            writer = probe(WRITER_COMMAND) if case == "T9" else None
-            rows.append(record(case, facts, version, writer))
+            writers = {}
+            if case == "T9":
+                for name, (cmd, _) in WRITER_PROBES.items():
+                    try:
+                        writers[name] = probe(cmd)
+                    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                        # Keep the other observations. Missing writer facts fail independently.
+                        print(f"{case}: {type(exc).__name__} in {cmd}", file=sys.stderr)
+            rows.append(record(case, facts, version, **writers))
         except (OSError, ValueError, AssertionError, LookupError, subprocess.CalledProcessError) as exc:
             print(f"{case}: {type(exc).__name__} in {command(case)}", file=sys.stderr)
             # Preserve the remaining paths. The mandatory missing case fails closed.
@@ -97,7 +104,7 @@ def main():
     if len(set(selected)) != len(selected) or (args.inject and args.inject not in selected):
         parser.error("select distinct paths including the injected path")
     version = revision(args.candidate)
-    dirty = bool(git("status", "--porcelain"))
+    dirty = bool(git("status", "--porcelain", "--untracked-files=normal"))
     if args.verify:
         rows = json.loads(args.verify.read_text(encoding="utf-8"), object_pairs_hook=unique)
     else:
@@ -108,7 +115,7 @@ def main():
                     key, value = FAULTS[args.inject]
                     row["observed"][key] = value
     report = evaluate(rows, version, selected)
-    report["dirty"] = dirty or bool(git("status", "--porcelain"))
+    report["dirty"] = dirty or bool(git("status", "--porcelain", "--untracked-files=normal"))
     if git("rev-parse", "HEAD") != version["head"]:
         raise ValueError("HEAD changed while running")
     if report["dirty"] and (args.capture or args.verify):

@@ -6,6 +6,17 @@ PROBES = {"T0": "manual_reopen", "T1": "message_replay", "T9": "crash_recovery"}
 CARGO = "sh app/cargo.sh test --locked --offline -p records --test runtime_matrix"
 WRITER = {"ledger.held": 1, "legacy.busy": 1, "wire.sends": 0}
 WRITER_COMMAND = f"{CARGO} pending_writer_observation -- --exact --nocapture"
+CHAT_WRITER = {
+    f"{key}.{terminal}.{field}": expected
+    for key in ("thread", "route_id")
+    for terminal in ("succeeded", "failed", "interrupted")
+    for field, expected in {"locked": 1, "attempts": 0, "reservations": 0, "runs": 0,
+                            "acquires": 0, "starts": 0, "sends": 0, "released": 1, "other_account": 1}.items()
+}
+WRITER_PROBES = {
+    "writer": (WRITER_COMMAND, WRITER),
+    "chat_writer": (f"{CARGO} pending_chat_writer_observation -- --exact --nocapture", CHAT_WRITER),
+}
 DRIVER = "python3 -B tools/runtime-acceptance/run.py"
 
 # Counts are qualified by their observation point. Strings are exact fixture facts.
@@ -64,12 +75,14 @@ def command(case):
     return f"{DRIVER} --only {case}"
 
 
-def record(case, facts, version, writer=None):
+def record(case, facts, version, writer=None, chat_writer=None):
     field, bad = FAULTS[case]
     row = dict(version, case=case, tests=1, clients=list(REQUIRED.get(case, ())),
                command=command(case), observed=facts, control={**facts, field: bad})
     if case == "T9":
-        row.update(writer=writer, writer_command=WRITER_COMMAND)
+        row.update(writer=writer, chat_writer=chat_writer)
+        for name, (cmd, _) in WRITER_PROBES.items():
+            row[f"{name}_command"] = cmd
     return row
 
 
@@ -87,8 +100,9 @@ def check(case, row, version):
     meta = dict(version, case=case, tests=1, command=command(case))
     excluded = {"observed", "control", "clients"}
     if case == "T9":
-        meta["writer_command"] = WRITER_COMMAND
-        excluded.add("writer")
+        for name, (cmd, _) in WRITER_PROBES.items():
+            meta[f"{name}_command"] = cmd
+            excluded.add(name)
     errors = differences(meta, {k: v for k, v in row.items() if k not in excluded})
     required = set(REQUIRED.get(case, ()))
     clients = row.get("clients")
@@ -133,20 +147,22 @@ def evaluate(rows, version, selected=None):
             errors, missing = check(case, entries[0], version)
         verdict = "fail" if errors else "untested" if missing else "pass"
         result = dict(verdict=verdict, errors=errors, missing_clients=missing, command=command(case))
+        result["coverage"] = "rust_core" if case in PROBES else "python_simulation"
         if verdict == "pass":
             result.update(facts=entries[0]["observed"], tests=1, assertions=len(CASES[case]),
                           rejected_control=FAULTS[case][0])
         if case == "T9" and len(entries) == 1:
-            writer = entries[0].get("writer")
-            problems = differences(WRITER, writer)
             result["recovery"] = verdict
-            result["writer"] = dict(command=WRITER_COMMAND, expected=WRITER, assertions=len(WRITER),
+            for name, (cmd, expected) in WRITER_PROBES.items():
+                observed = entries[0].get(name)
+                problems = differences(expected, observed)
+                result[name] = dict(command=cmd, expected=expected, assertions=len(expected),
                                     verdict="fail" if problems else "pass", errors=problems)
-            if type(writer) is dict and all(type(writer.get(k)) is int for k in WRITER):
-                result["writer"]["observed"] = {k: writer[k] for k in WRITER}
-            if problems:
-                result["verdict"] = "fail"
-                result["errors"].append("pending_writer")
+                if type(observed) is dict and all(type(observed.get(k)) is int for k in expected):
+                    result[name]["observed"] = {k: observed[k] for k in expected}
+                if problems:
+                    result["verdict"] = "fail"
+                    result["errors"].append(f"pending_{name}")
         paths[case] = result
     states = {path["verdict"] for path in paths.values()}
     offline = ("fail" if invalid or "fail" in states else "untested" if "untested" in states
