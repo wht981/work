@@ -50,10 +50,25 @@ sh core/src/harness/run_tests.sh --lib -- harness:: chat:: compose:: dispatch::
 
 ## 额外探针 · 同一 Chat 多线程重放
 
-`106-110-bound-thread` 已登记为待处理问题。两版另用隔离副本复现，独立于上面通过的测试。用同一 Chat W 和环境 A 登记两个 new 意图 a、b，分别冻结 Run one、two。先成功绑定 a 到 thread-one，b 到 thread-two，再调用：
+`106-110-bound-thread` 由 #127 接续。#110 的两版另用隔离副本复现，独立于上面通过的测试。用同一 Chat W 和环境 A 登记两个 new 意图 a、b，分别冻结 Run one、two。先成功绑定 a 到 thread-one，b 到 thread-two，再调用：
 
 ```rust
 core.harness_bind_session(&a, "thread-two", "one", true)
 ```
 
-期望拒绝错配。两版均返回第二条 Session。已绑定分支只核验 Run 和查到的原生线程是否属于同一 Chat，无法据此确认该线程就是原意图绑定的线程。本单保留 #69 的原行为。真实接入前需另行核对持久化对应关系，复验原绑定、同参重放、错配零写与重启恢复。未验证真实账户、外部进程或原生协议。
+期望拒绝错配。两版均返回第二条 Session。已绑定分支只核验 Run 和查到的原生线程是否属于同一 Chat，无法据此确认该线程就是原意图绑定的线程。#110 保留 #69 的原行为。未验证真实账户、外部进程或原生协议。
+
+## #127 原线程与会话重放
+
+从 `ee7e55e` 复验，旧版实际返回 `hsession-2`，SQLite 变更 0 次。零写入仍可能交回错误会话，须同时断言返回的 Session 身份。新版从仓库根运行以下命令。
+
+```sh
+sh core/src/harness/run_tests.sh --lib bound_replay
+sh core/src/harness/run_tests.sh --lib -- harness:: chat:: compose:: dispatch::
+```
+
+[重放裁决](claim.rs)先核对调用方的 Run 和原生证明。[持久证据核对](store/sessions.rs)在同一事务内比对已绑定意图、SessionBound 事件和会话。只接受能够按 Chat、环境、Run、源 Session 和截止点唯一对应的记录。重放还须命中同一原生键和同一 Session。失联只读原状态，冲突时拒绝重放。
+
+- 旧表的 SessionBound 不含意图标识。同一 Run 的两个新建意图只交换绑定顺序，保留其余输入，逐行对照含 rowid 的 12 张 Harness 表，两份数据相同。不能按插入顺序推断归属。
+- 同一 Run 的两条分叉可凭不同源 Session 或不同截止点区分。不同环境即使同线程名和 Run，也应重放各自的会话。目标不符、证据缺失、矛盾或重复时拒绝，原行与事件不变。
+- 独立副本用 `ee7e55e` 先写入两个可区分的绑定、两个同 Run 同来源的新建绑定。新版重开后前者按原绑定重放，错线程和错 Run 被拒，后两者保持不可判定。无新增表、索引、契约或数据修订。
