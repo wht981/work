@@ -1,0 +1,15 @@
+{
+  "branch": "fix/125-codex-grants",
+  "issue": 125,
+  "status": "active",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "events_review",
+  "goal": "校验 Codex 已签发许可、审批连接与路由、回执归属",
+  "acceptance": "用离线模拟验证错配零发送，审批不跨路由复用，冲突保留首证及未决，失联不重发，执行相邻回归",
+  "scope": [
+    "adapters/codex/"
+  ],
+  "depends": [
+    "d7f239b7352b3f59ca3b6957467935166061663b"
+  ]
+}

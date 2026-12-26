@@ -510,6 +510,7 @@ impl<T: Transport> Session<T> {
 
 #[cfg(test)]
 mod tests {
+    mod regression;
     use super::*;
     use crate::json::Value;
     use crate::transport::Scripted;
