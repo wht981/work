@@ -94,7 +94,7 @@ impl Protocol {
         if &frame["id"] != request {
             return Err(Error::Mismatch);
         }
-        rpc::check_response_session(frame, self.session.as_deref())?;
+        rpc::check_session_hints(frame, self.session.as_deref())?;
         let event = if let Some(error) = frame.get("error") {
             rpc::check_error(error)?;
             Event::RemoteError

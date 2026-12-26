@@ -269,7 +269,7 @@ impl Protocol {
         if Some(session) != self.session.as_deref() {
             return Err(Error::Mismatch);
         }
-        Ok(())
+        rpc::check_session_hints(frame, Some(session))
     }
 
     fn update(&mut self, frame: &Value) -> Result<Event, Error> {
@@ -306,7 +306,7 @@ impl Protocol {
         } else {
             self.session.as_deref()
         };
-        rpc::check_response_session(frame, session)?;
+        rpc::check_session_hints(frame, session)?;
         if let Some(err) = frame.get("error") {
             rpc::check_error(err)?;
             self.phase = Phase::Failed;

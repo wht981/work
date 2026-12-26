@@ -489,3 +489,44 @@ fn already_pending_or_late_permissions_do_not_attach_to_a_watched_turn() {
     );
     assert_eq!(link.sent().len(), 3);
 }
+
+#[test]
+fn conflicting_session_alias_cannot_consume_a_prompt_or_expose_a_message() {
+    let s = scope("kimi-code");
+    let mut link = live(&s);
+    for wrong in [
+        reply(
+            3,
+            json!({"_meta":{"session_id":"other"},"stopReason":"end_turn"}),
+        ),
+        json!({"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"busy","data":{"_meta":{"session_id":null}}}}),
+        update(
+            "thread-7",
+            json!({"sessionUpdate":"agent_message_chunk","_meta":{"session_id":"other"},"content":{"type":"text","text":"wrong"}}),
+        ),
+    ] {
+        assert_eq!(
+            one(&mut link, &s, &bytes(wrong)).unwrap_err(),
+            Error::Mismatch
+        );
+    }
+    assert!(matches!(
+        one(&mut link, &s, line(6)).unwrap().delivery().event,
+        Event::Prompt { .. }
+    ));
+    assert_eq!(link.sent().len(), 2);
+}
+
+#[test]
+fn a_session_alias_has_no_authority_and_conflicting_replays_revoke_the_ticket() {
+    let s = scope("kimi-code");
+    let mut opening = setup(&s, Open::New);
+    assert!(send(&mut opening, &s, reply(2, json!({"session_id":"thread-7"}))).is_err());
+    opening.receive(&s, line(2)).unwrap();
+    let t = take(&mut opening, &s, json!(7));
+    let mut changed = permission(json!(7));
+    changed["params"]["toolCall"]["_meta"] = json!({"session_id":"other"});
+    assert_eq!(send(&mut opening, &s, changed), Err(Error::Mismatch));
+    assert!(opening.reject(&t).is_err());
+    assert_eq!(opening.sent().len(), 2);
+}

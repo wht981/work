@@ -135,24 +135,25 @@ pub(super) fn invalid_request_ids(raw: &[u8]) -> Vec<Value> {
     decoder.deserialize_map(RequestIds).unwrap_or_default()
 }
 
-/// Responses may omit the session, but no explicit ACP session id may
-/// contradict the binding, even inside a remote error. parse bounds depth.
-pub(super) fn check_response_session(value: &Value, session: Option<&str>) -> Result<(), Error> {
+/// Reject contradictions even inside error or update metadata. The alias
+/// observed in tests/kimi_code/conflicts.rs can veto, never establish, a
+/// session. The required canonical field is checked separately. parse bounds depth.
+pub(super) fn check_session_hints(value: &Value, session: Option<&str>) -> Result<(), Error> {
     match value {
         Value::Object(object) => {
             for (key, item) in object {
-                if key == "sessionId" {
-                    if Some(text(item)?) != session {
+                if matches!(key.as_str(), "sessionId" | "session_id") {
+                    if session.is_none() || item.as_str() != session {
                         return Err(Error::Mismatch);
                     }
                 } else {
-                    check_response_session(item, session)?;
+                    check_session_hints(item, session)?;
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                check_response_session(item, session)?;
+                check_session_hints(item, session)?;
             }
         }
         _ => {}

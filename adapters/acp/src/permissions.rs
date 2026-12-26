@@ -110,6 +110,7 @@ fn parse_permission(scope: &Scope, live: Option<&str>, frame: &Value) -> Result<
     if params["sessionId"] != session {
         return Err(Error::Mismatch);
     }
+    rpc::check_session_hints(frame, Some(session))?;
     Ok(Permission {
         issued: Arc::new(()),
         scope: scope.clone(),
