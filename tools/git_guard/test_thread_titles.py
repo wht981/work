@@ -19,6 +19,17 @@ class ThreadTitles(unittest.TestCase):
         self.assertEqual(expected(self.table, 91, True), "P2-P · 材料模块深化独立审查 #91")
         self.assertEqual(expected(self.table, 102), "P2-U · 交付模块深化 #102")
 
+    def test_rollover_and_phase_reset(self):
+        self.assertEqual(expected(self.table, 104), "P2-V · 模块演化与 README 检查 #104")
+        self.assertEqual(expected(self.table, 110), "P2-AA · Harness 模块深化 #110")
+        self.assertEqual(expected(self.table, 113, True), "P2-AD · 八域集成模块深化独立审查 #113")
+        self.assertEqual(self.table[17][0], "P3-A")
+        verify_remote("P2-AA", {"title": "[P2-AA] Harness 模块深化",
+                                "milestone": {"title": "P2 · 模块实现"}})
+        for label in ("A", "Z", "AB", "Aa", "AA1", "AAA"):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                catalog(self.plan.replace("| P2-AA |", f"| P2-{label} |"))
+
     def test_table_errors(self):
         for before, after in [
             ("| P2-R |", "| P2-Q |"), ("| P2-R |", "| P2-Z |"),
