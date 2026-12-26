@@ -1,4 +1,4 @@
-# 首次交还的目标核对
+# 交还与后续核对的目标归属
 
 ## 模块边界
 
@@ -10,6 +10,6 @@
 
 从仓库根运行 `sh core/src/coordination/run_tests.sh --lib version_alone_invalidates_bridge_and_commit`。只把版本 C 换成 B，桥接和直接提交均应拒绝，正确结果仍可提交并重放。
 
-[后续核对](../reconcile.rs)当前只核对 returnId、runId、callId。模拟端口错返其他版本时可能推进原结果的状态。见 [100-101-return-version 复现](../../LOCALITY.md#存量反例)，真实接入前另单处理。
+[后续核对](../reconcile.rs)校验 returnId，并复用 Target 比对 Run、调用、复核 Run、交付及版本。预检后原记录变动时，提交前重新核对。重放须有[一致的历史证据](history.rs)，旧缓存错版或缺证时保留原记录，不补送，不代为纠正。参见[历史反例](../../LOCALITY.md#存量反例)与[恢复测试](../../tests/return_history.rs)。
 
 [返回协作域](../../README.md)

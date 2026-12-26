@@ -8,7 +8,7 @@
 - 入口 `domain/participation.rs#set_participation`
 - 反例 `locality_tests.rs#disabled_bot_remains_eligible_for_membership_only`
 
-从仓库根运行 `sh core/src/coordination/run_tests.sh --lib disabled_bot_remains_eligible_for_membership_only`。断言停用后仍能登记、读取和重放，撤回管理权后同号重放被拒。再运行 `--lib t09_bot_disable` 验证旧提议失效。两次改错和存量错版问题见 [LOCALITY.md](LOCALITY.md)。
+从仓库根运行 `sh core/src/coordination/run_tests.sh --lib disabled_bot_remains_eligible_for_membership_only`。断言停用后仍能登记、读取和重放，撤回管理权后同号重放被拒。再运行 `--lib t09_bot_disable` 验证旧提议失效。两次改错和 #108 错版回归见 [LOCALITY.md](LOCALITY.md)。
 
 ## 契约来源
 
@@ -109,10 +109,10 @@ CoordinationDomain::reconcile_tool_return_commit(&self, db: &Connection, actor: 
    `query.run_bridge(actor, now, &mut bridge)`。`run_bridge` 第一行先核 `principal_key(actor)` 与计划冻结
    主体一致且主体 `verified`、含所需本地权限（`read`），不符立即返回 `not_permitted` 且桥接零调用；随后
    只用内置 `&self.req` 调桥接，并在返回后核对五元组（交还的 `runId`/`callId`/`reviewRunId`/`deliveryId`/
-   `version`）或 `returnId`+`runId`+`callId`（核对）一致，不符在本地写之前报错。`apply_bridge` 保留
+   `version`）一致，核对时另验 `returnId`，不符在本地写之前报错。`apply_bridge` 保留
    `already_linked` 幂等短路，只用计划冻结的 `(child_run_id, parent_run_id)` 参数顺序调 `link_run_origin`。
 3. **commit**（重新短借 `&core.db`）：第一行同样核当前 `actor` 与计划 `principal_key` 一致、有效权限与
-   返回目标五元组/`returnId+runId+callId` 与冻结 `req` 一致（不满足直接拒绝，0 行写入、台账不污染）；
+   返回目标五元组（核对时还含 `returnId`）与预检冻结值一致（不满足直接拒绝，0 行写入、台账不污染）；
    随后在一个 SQLite 写事务内校验归属与 CAS（`link_step_run_commit` 核 `step` 存在、`step.proposal_id
    == plan.proposal_id`、提议存在及 `child_run_id` CAS；`return` 核 `return_by_call` CAS；`reconcile` 核
    `params`/指纹一致）后，用冻结 `self.req.request_id` 与 `self.params` 写入台账（键与哈希同源，绝不
@@ -188,6 +188,9 @@ trait 方法保持不变：`run(&self, run_id) -> Option<Run>`、`link_run_origi
   - **F4 重放不倒退**：命中本地交还去重后，重读 `coordination_return` 当前镜像，核对冻结字段一致后用
     较新的 `state`/`revision` 刷新返回视图（如已核对到 `received` rev2 则返回 `received` rev2），保持
     `replayed=true` 且零桥接调用、零外部发送。
+- **历史交还核对（#108）**。首次交还和后续核对共用 [Target](domain/returns/target.rs) 的五元组。核对另验交还标识，并在提交事务内重读本地交还的步骤、提议与目标。旧实现可能留下 C 的镜像和 D 的收到证明，不能凭修订号直接恢复。
+  - 重放、核对和评估接管前，[历史校验](domain/returns/history.rs)比对原请求、步骤与提议归属、交还结果和当前修订对应的状态。缺少原始记录、没有当前状态依据或发现错版时，保留原行，不补写、不重发、不接管。
+  - 现有表没有按交还标识建的请求索引。SQLite 扫描台账，按步骤和交还标识筛出候选请求，Rust 逐条验证相关结果。读取成本随记录数增长，未新增索引或迁移。只核实本地留存的证据，无法还原已删除的历史。
 - `reconcile_tool_return`（N7）：本地先核 `read` 权限与本人可见性；命中本地 `coordination_request` 台账
   时**不再进入桥接**，直接反序列化台账存的完整 `ReconcileReturnView`（合并当前镜像的单调状态、置
   `replayed=true`、`queried=false`）返回；未命中才返回 `Query` 计划调用桥接。`return_to_origin` 与

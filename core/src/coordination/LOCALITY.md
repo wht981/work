@@ -39,7 +39,7 @@ sh core/src/coordination/run_core_bridge_check.sh
 
 两版改错各 **67 过、1 失败**。`version_alone_invalidates_bridge_and_commit` 第 93 行期望拒绝，实际收到 `Ok`，其中只有版本从 C 变成了 B。各自撤回后 **68 过**。恢复版同时验证直接提交错版被拒，未占用去重位，正确版本可提交并重放。这个反例先在桥接处失败，不能单凭它断言重放也走到了错版分支。
 
-改匹配条件无需同时维护请求和 SQLite 镜像两套比较，也无需了解查询视图包装。`refresh_result` 只在目标相同且镜像修订不旧时刷新状态和修订。[只读核对](domain/reconcile.rs)仍以 returnId、runId、callId 识别查询目标，桥接和提交共用 `matches`，重放标记 queried=false。它和首次交还共用 `advance_mirror`。各动作自行核对授权，公共 `decode_replay` 在反序列化前核对动作、主体和参数。
+改匹配条件无需同时维护请求和 SQLite 镜像两套比较，也无需了解查询视图包装。`refresh_result` 只在目标相同且镜像修订不旧时刷新状态和修订。在 #101 版本，[只读核对](domain/reconcile.rs)仍以 returnId、runId、callId 识别查询目标，桥接和提交共用 `matches`，重放标记 queried=false。它和首次交还共用 `advance_mirror`。各动作自行核对授权，公共 `decode_replay` 在反序列化前核对动作、主体和参数。
 
 ## 相邻规则与中断恢复
 
@@ -95,4 +95,17 @@ let got = replay.tool_return;
 assert_eq!((got.version.as_str(), got.state.as_str(), got.revision), ("C", "unknown", 1));
 ```
 
-在副本根运行 `sh app/cargo.sh test --locked --offline -p records --lib coordination::tests::t56_`。原测试通过，探针末行实际为 `("C", "received", 2)`，累计发送一次。该失败独立于上面的 68 项常规回归。按 #101 原范围保留，真实接入前须另单复核完整归属、错版零写和合法核对。
+在副本根运行 `sh app/cargo.sh test --locked --offline -p records --lib coordination::tests::t56_`。原测试通过，探针末行实际为 `("C", "received", 2)`，累计发送一次。该失败独立于上面的 68 项常规回归。上述步骤仅用于 #101 的旧版对照。
+
+## #108 工具交还核对
+
+在 `47bc003` 的协作域上只加入[回归测试](tests/return_history.rs)，错版桥接与直接提交可使 SQLite 多出两次变更。预检后目标变化和重开旧库时错版成功证据都能误通过。复跑当前版本无需改测试。
+
+```sh
+sh core/src/coordination/run_tests.sh --lib return_history::
+sh core/src/coordination/run_tests.sh --lib coordination::
+```
+
+- 核对响应须匹配交还标识与 [Target](domain/returns/target.rs) 的五个字段。版本 C 收到 D 的成功回执时，本地仍为 C、unknown、修订 1。桥接和直接提交都拒绝，不写台账。正确版本可继续按原号核对，进入 received 修订 2，重放零新外调。
+- 旧库同时保留原交还和核对记录。重开后分别验证未知、已收到、错版和缺证。只在证据一致时采用成功状态，矛盾时连新核对也不访问端口。
+- 大表用例放入 8,192 条无关的原交还和核对记录。无关结果不可解码仍能复用正确记录，追加相同交还的错版证明后拒绝采用。两次读取均零改写。此例验证筛选范围，未给出性能指标。

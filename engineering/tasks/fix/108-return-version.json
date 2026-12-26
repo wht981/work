@@ -1,0 +1,22 @@
+{
+  "branch": "fix/108-return-version",
+  "issue": 108,
+  "status": "ready",
+  "base": "47bc0036b1d537d485efdbf9eca0daf83fb97a91",
+  "owner": "P2-Y-108-01a2ad3f-2924-7de1-9674-da07835a356c",
+  "goal": "工具交还核对以最初交还的版本为准，错版与归属不明不推进",
+  "acceptance": "交还 C 未知时 D 的较新成功回执不改状态和修订，重放零增发，旧库重开与合法回执可核清；核对目标变更与多条历史",
+  "scope": [
+    "core/src/coordination/"
+  ],
+  "depends": [
+    "47bc0036b1d537d485efdbf9eca0daf83fb97a91"
+  ],
+  "evidence": "47bc003 隔离副本新增 tests/return_history.rs 五项在原实现全败。D 错版回执使 SQLite 增加 2 次变更。新版 sh core/src/coordination/run_tests.sh --lib return_history:: 5/5，错版、错目标和预检后目标改动零改写，保留 C/unknown/1。合法核对推进 received/2，原交还仅发 1 次，重放零新外调。真实旧版程序配合模拟端口写入未知、已收到、错版三份 SQLite，换新实现重开均符合预期，零外调零改写。8192 条无关请求不阻塞合法读取，后置冲突仍拒绝。coordination:: 73/73，records --lib 418/418 含相邻域，git work backend、backend evolution、quality、npm run lint、git work test 109+2 通过。",
+  "risks": "无新增索引，需扫描请求台账，读取成本随记录数增长。无法恢复已丢失记录。仅离线合成端口，未测真实执行、账户、UI、多进程或掉电。followup.rs 原参数个数提示仍在。",
+  "next": "非作者按新 SHA 复核 LOCALITY.md 和 tests/return_history.rs，验证目标、重放、接管、旧库、合法成功及错版零写。确认 #70 许可与外发仍归派发域。保持草稿，待独立复核、CI 与本人授权。",
+  "boundary": [
+    "coordination=保留 原 Target 复用到后续核对，returns/history.rs 独占台账一致性判断，journal.rs 只筛选读取。错版 C 与 D、失配旧记录均拒绝，合法核对和重放通过。派发许可、外调和公共契约不变。"
+  ],
+  "rollback": "无公共类型、表结构或迁移变动。获准后可单独反向提交，需重新阻塞 #108，保留旧库，暂停真实接入。"
+}
