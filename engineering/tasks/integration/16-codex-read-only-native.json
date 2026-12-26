@@ -1,7 +1,7 @@
 {
   "branch": "integration/16-codex-read-only-native",
   "issue": 16,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-A2-01a2b327-8291-7a40-9a09-b9a9e76bcfdf",
   "goal": "A2 在现有许可检查后接入独占原生字节流，核对只读历史、审批归属、定向中断和连接换代",
@@ -13,5 +13,10 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人本轮确认 #150 下 #16 的独立工作树在线领取、离线开发与验证、本地提交。禁止真实客户端、账号、模型、外部派发及推送。"
+  "authorization": "本人本轮确认 #150 下 #16 的独立工作树在线领取、离线开发与验证、本地提交。禁止真实客户端、账号、模型、外部派发及推送。",
+  "evidence": "A2 / #150，统一基线 600d0daead676b0f400b67efc5abeeef046d233b，代码候选 6e73374ff356fb43533ac24958a5d5c807205eac。工作树根运行 sh app/cargo.sh test --locked --offline -p mock-codex，基线 53/53，外来档案反例先失败，af5bca6 后 54/54。新驱动 3 个先失败的乱序反例修复后全包 68/68，其中 native::tests 14 项另串行复跑 3 轮。UnixStream 匿名回环，无厂商进程、账户、模型或历史写入。对端见 initialize、initialized 后 thread/read 1，订阅、恢复和执行 0。同号审批停 B 1，A 原数字请求 7 答复 1，错线程、错轮次、旧连接和跨实例 0。初始回执丢失仍只发 1 次，授权读原线程 1 次并保持未知。有原生绑定只查轮次头，错配无结论。注入 5 字节部分写入，无补写重放。npm ci --offline、npm run lint、git work backend、backend evolution、quality、git diff --cached --check 通过。跨线独立复验详见 relay，#26 fe39dd3 内存进程替身，#165 695938c 隔离副本 compose::runtime:: 5/5，#166 d88bbe8 的 T2 和 6 个错误对照通过。各临时根已清理。",
+  "risks": "证据仅覆盖 Unix 合成帧与默认关闭的离线能力。真实厂商版本、客户端、账号、模型、网络、实际工具副作用、真实进程池组合、跨客户端 T5、独立代码审查、CI 和本人验收均未验证。原生审批只实现一次拒绝，不开放批准执行、文件审批或恢复。核心须确认身份与启动隔离、持久绑定本地尝试和原生轮次。缺少原生轮次或写入不确定不能猜测成功或重发。统一 lint 的既有规模、嵌套、冗余借用等为提示。仓库规则 git work test 已启动，交接时仍运行，不计通过。",
+  "next": "从 adapters/codex/src/native/README.md 开始，用 sh app/cargo.sh test --locked --offline -p mock-codex native::tests 复跑。D1 #165 接可信端口与 A1 #26 有效租约，B2 #156 负责许可核销、写权和回执持久化，D2 #166 负责 T2/T5 组合。四条接口说明已登记 relay。由非作者按最终 HEAD 复核，真实接入和推送另需本人授权。",
+  "rollback": "撤下 NativeSession 装配并停止使用对应通道，未决尝试按原键保留未知，旧模拟和本地记录仍可使用。无迁移。",
+  "compatibility": "Wire、Approvals、Scripted、Session 及 handoff 公共接口保留。仅适配器内增量，未改契约、清单、锁或 IPC。复用 Gate 和 Routing 校验，模拟 request/status 不上原生线路。版本配置的能力上限、账户、档案、启动引用和连接代次必须匹配。"
 }
