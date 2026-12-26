@@ -1,13 +1,10 @@
-use super::access::{
-    hidden, invalid, offline, outcome_uncertain, parse_now, require_grant, stale, unsupported,
-};
+use super::access::{hidden, invalid, offline, outcome_uncertain, parse_now, require_grant, stale};
 use super::journal::{
     dedup_err, dedup_finish, dedup_lookup, dedup_ok, dedup_register, fingerprint, replay_as, Dedup,
 };
 use super::read::caps_to_public;
 use super::store::registry;
-use super::time::parse_rfc3339_millis;
-use super::{store, CatalogRequest, HarnessPort, RefreshOutcome, ScopeFacts};
+use super::{catalog, store, CatalogRequest, HarnessPort, RefreshOutcome};
 use handoff::api::harness::{HarnessCapabilitiesChanged, RefreshHarnessCapabilities};
 use handoff::api::ApiError;
 use rusqlite::TransactionBehavior;
@@ -18,6 +15,7 @@ pub(super) fn scope_key(scope: &registry::ScopeRow) -> String {
         "scopeId": scope.id,
         "chatId": scope.chat_id,
         "harnessId": scope.harness_id,
+        "locationId": scope.location_id,
         "selection": scope.selection,
         "generation": scope.generation,
         "facts": serde_json::from_str::<serde_json::Value>(&scope.facts).unwrap_or_default(),
@@ -28,13 +26,12 @@ pub(super) fn scope_key(scope: &registry::ScopeRow) -> String {
 /// Union two capability lists, keeping the established order and dropping
 /// duplicates (design: 数组去重).
 fn merge_unique(base: &[String], extra: &[String]) -> Vec<String> {
-    let mut merged = base.to_vec();
-    for item in extra {
-        if !merged.contains(item) {
-            merged.push(item.clone());
-        }
-    }
-    merged
+    let mut seen = std::collections::HashSet::new();
+    base.iter()
+        .chain(extra)
+        .filter(|id| seen.insert(*id))
+        .cloned()
+        .collect()
 }
 
 impl<P, W> crate::Core<P, W> {
@@ -82,23 +79,11 @@ impl<P, W> crate::Core<P, W> {
             else {
                 return Err(stale("刷新的范围快照不存在或已失效。"));
             };
-            let latest =
-                registry::scope_latest(&tx, &scope.chat_id).map_err(|e| invalid(e.to_string()))?;
-            if scope.harness_id != req.harness_id
-                || scope.selection != req.selection
-                || scope.generation != env.generation
-                || latest.map(|l| l.selection) != Some(scope.selection)
-            {
+            catalog::current_scope(&tx, &env, &scope.chat_id, &scope.id)?;
+            if scope.selection != req.selection {
                 return Err(stale("刷新依据或选择序号已过期，重读或重定位。"));
             }
-            let facts: ScopeFacts =
-                serde_json::from_str(&scope.facts).map_err(|e| invalid(e.to_string()))?;
-            if !facts.online {
-                return Err(offline());
-            }
-            if !facts.compatible || !facts.bounded {
-                return Err(unsupported("环境实例与登记不兼容或宿主不可约束。"));
-            }
+            catalog::online(&scope)?;
             dedup_register(&tx, &req.request_id, "RefreshHarnessCapabilities", &params)?;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
             (env, scope)
@@ -117,33 +102,43 @@ impl<P, W> crate::Core<P, W> {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| invalid(e.to_string()))?;
-        let Some(page) = page else {
-            let err = offline();
-            dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
-            tx.commit().map_err(|e| invalid(e.to_string()))?;
-            return Err(err);
-        };
-        // Late or wrong-generation responses are dropped without touching
-        // the current catalog; a lower revision never rolls back a newer
-        // accepted snapshot.
-        let current = registry::caps_current(&tx, &req.harness_id, &req.scope_id)
-            .map_err(|e| invalid(e.to_string()))?;
-        let current_env = registry::env(&tx, &req.harness_id)
-            .map_err(|e| invalid(e.to_string()))?
-            .ok_or_else(|| hidden())?;
-        if page.scope_key != scope_key(&scope) || page.generation != current_env.generation {
-            let err = stale("迟到或错代次的目录响应已丢弃，当前目录保持不变。");
-            dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
-            tx.commit().map_err(|e| invalid(e.to_string()))?;
-            return Err(err);
-        }
-        if let Some(current) = &current {
-            if page.revision < current.revision {
-                let err = stale("目录响应修订低于已接纳版本，已丢弃。");
+        let checked = (|| {
+            // A selection, permission or installation may have changed
+            // while the read-only adapter was out of the transaction.
+            let current_env = registry::env(&tx, &env.id)
+                .map_err(|e| invalid(e.to_string()))?
+                .ok_or_else(hidden)?;
+            if current_env.generation != env.generation {
+                return Err(stale("读取期间环境已换代，丢弃原响应。"));
+            }
+            require_grant(&tx, &current_env, now_ms)?;
+            catalog::current_scope(&tx, &env, &scope.chat_id, &scope.id)?;
+            let latest = registry::latest_refresh(&tx, &scope.id, None)
+                .map_err(|e| invalid(e.to_string()))?;
+            if latest.map(|(id, _)| id) != Some(req.request_id.clone()) {
+                return Err(stale("已有更新的目录请求，迟到响应已丢弃。"));
+            }
+            let page = page.ok_or_else(offline)?;
+            if page.scope_key != scope_key(&scope) || page.generation != env.generation {
+                return Err(stale("迟到或错代次的目录响应已丢弃，当前目录保持不变。"));
+            }
+            let current = registry::caps_current(&tx, &env.id, &scope.id)
+                .map_err(|e| invalid(e.to_string()))?;
+            if current.as_ref().is_some_and(|c| page.revision < c.revision) {
+                return Err(stale("目录响应修订低于已接纳版本，已丢弃。"));
+            }
+            let deadline = catalog::validate_page(&page)?;
+            Ok((page, current, deadline))
+        })();
+        let (page, current, mut expires_at_ms) = match checked {
+            Ok(value) => value,
+            Err(err) => {
                 dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
                 tx.commit().map_err(|e| invalid(e.to_string()))?;
                 return Err(err);
             }
+        };
+        if let Some(current) = &current {
             if page.revision == current.revision {
                 let outcome = RefreshOutcome {
                     capabilities: caps_to_public(current),
@@ -159,25 +154,28 @@ impl<P, W> crate::Core<P, W> {
                 return Ok(outcome);
             }
         }
-        // A page without a parseable deadline can never back a decision;
-        // drop it with zero side effects, leaving the current catalog.
-        let Some(expires_at_ms) = parse_rfc3339_millis(&page.expires_at) else {
-            let err = invalid("目录响应有效期不是合法 RFC3339 时间戳，已丢弃。");
-            dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
-            tx.commit().map_err(|e| invalid(e.to_string()))?;
-            return Err(err);
-        };
         // 补页另验，范围内合并: a supplementary page extends the same
         // scope's not-yet-complete catalog; a page arriving over a complete
         // catalog starts a new series and replaces it wholesale, so
         // withdrawn capabilities never survive a full refresh and pages
         // from older revisions or other scopes never mix in.
+        let mut expires_at = page.expires_at;
         let (model_ids, actions) = match &current {
-            Some(current) if !current.complete => (
-                merge_unique(&current.model_ids, &page.model_ids),
-                merge_unique(&current.actions, &page.actions),
+            Some(current) if !current.complete => {
+                // A supplement cannot extend the life of an earlier page.
+                if current.expires_at_ms < expires_at_ms {
+                    expires_at_ms = current.expires_at_ms;
+                    expires_at = current.expires_at.clone();
+                }
+                (
+                    merge_unique(&current.model_ids, &page.model_ids),
+                    merge_unique(&current.actions, &page.actions),
+                )
+            }
+            _ => (
+                merge_unique(&[], &page.model_ids),
+                merge_unique(&[], &page.actions),
             ),
-            _ => (page.model_ids.clone(), page.actions.clone()),
         };
         let row = registry::CapsRow {
             id: store::next_id(&tx, "caps", "hcaps").map_err(|e| invalid(e.to_string()))?,
@@ -185,9 +183,9 @@ impl<P, W> crate::Core<P, W> {
             scope_id: req.scope_id.clone(),
             revision: page.revision,
             selection: req.selection,
-            generation: current_env.generation,
+            generation: env.generation,
             observed_at: page.observed_at.clone(),
-            expires_at: page.expires_at.clone(),
+            expires_at,
             expires_at_ms,
             complete: page.complete,
             missing: page.missing.clone(),

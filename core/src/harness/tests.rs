@@ -1,8 +1,10 @@
 //! Tests use fixed clocks, local SQLite and a scripted read-only port.
 mod binding;
 mod bound_replay;
+mod catalog;
 mod clock;
 mod directory;
+mod discovery;
 mod locality;
 mod observation;
 mod pagination;
@@ -27,6 +29,7 @@ const PAST: &str = "2026-12-24T00:00:00Z";
 #[derive(Default)]
 struct MockPort {
     catalog_calls: usize,
+    before_catalog_reply: Option<Box<dyn FnOnce()>>,
     inspect_calls: usize,
     subscribe_calls: usize,
     unsubscribed: Vec<String>,
@@ -38,6 +41,9 @@ struct MockPort {
 impl HarnessPort for MockPort {
     fn read_catalog(&mut self, _request: &CatalogRequest) -> Option<CatalogPage> {
         self.catalog_calls += 1;
+        if let Some(change) = self.before_catalog_reply.take() {
+            change();
+        }
         self.page.clone()
     }
     fn inspect(&mut self, _request: &InspectRequest) -> Option<NativeObservation> {

@@ -1,0 +1,36 @@
+{
+  "branch": "feature/154-harness-catalog",
+  "issue": 154,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A6-01a2b329-093e-7082-98a1-e572be954725",
+  "goal": "在既有 Harness 路由中核实客户端来源与安装位置，隔离账号档案、会话、目录快照和能力有效期。",
+  "acceptance": "静态同名模型按档案独立可见，换账号旧 Session 只按原归属查，旧路由不可用。伪造目录、离线或撤权不改选、不请求模型、不留凭据。",
+  "scope": [
+    "core/src/harness/README.md",
+    "core/src/harness/mod.rs",
+    "core/src/harness/mode.rs",
+    "core/src/harness/discovery.rs",
+    "core/src/harness/environments.rs",
+    "core/src/harness/read.rs",
+    "core/src/harness/route.rs",
+    "core/src/harness/refresh.rs",
+    "core/src/harness/catalog.rs",
+    "core/src/harness/store/registry.rs",
+    "core/src/harness/inspection.rs",
+    "core/src/harness/subscriptions.rs",
+    "core/src/harness/tests.rs",
+    "core/src/harness/tests/discovery.rs",
+    "core/src/harness/tests/catalog.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 P2-AU #154 由本会话独立领取、受控离线验证与本地提交，未授权真实接入与外发。",
+  "evidence": "P2-AU #154，基线 600d0daead676b0f400b67efc5abeeef046d233b，静态目录、固定时钟、独占临时库和计数替身。sh app/cargo.sh test --locked --offline -p records --lib harness:: 从 52 项到 67 项通过，新增 15 项。初版 5 个反例均复现。再用 --lib -- harness:: chat:: compose:: dispatch:: 共 182 项通过，修正同主体别名预览后原失败的 compose 单次核销回归通过。两个同名模型独立显示，切换后旧路由拒绝，同号线程各归原账号。伪造、离线、撤权时申请和发送均 0，拒绝样例未入记录，迟到读取 1 重放 0，旧订阅释放 1。npm run lint、git work backend evolution、git work quality 通过。git work test 首轮临时仓库更新钩子断言 1 项失败，单测重跑及整套 144+2 复跑通过。无窗口、真实客户端或账号。自建临时样本已清理。",
+  "risks": "仅离线模块，宿主须在边界核实真实安装路径、来源、无凭据引用、单模型动作和当前授权对。展示不核销，执行前仍须实时复核。未验证真实安装、厂商、账号、模型、线上授权和 T1–T5、T7、T9、T10 组合，未独立审查或本人验收。D1 仍待获准接线，旧 compose/ports 查询不能放行新动作，见 154-165-route-freshness。统一 lint 仍有存量警告。",
+  "next": "从 core/src/harness/README.md 和 discovery.rs 的 harness_discover 复核。sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery 应通过 15 项。B4 按 158-154-model-actions 独立复验，D1 核对当前 Chat、选择、账号档案、模型与授权，D2 接组合样例。失败停用发现，仅显示有权查看的标时目录并显式重选，禁止复用旧许可。",
+  "boundary": [
+    "harness=保留 环境、原生归属和能力快照仍由 Harness 写入，catalog.rs 共用当前选择和失效判断，discovery.rs 只组合可信宿主与单模型证据。account_switch_invalidates_route_even_after_switching_back 和 model_actions_require_exact_evidence_and_expire_at_earliest_deadline 拒绝旧路由与错模型。保留别名预览，绑定不改属。未新增授权账本、派发、进程或跨域依赖。"
+  ]
+}

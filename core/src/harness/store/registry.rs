@@ -201,16 +201,16 @@ pub fn caps_current(db: &Connection, harness_id: &str, scope_id: &str) -> Result
         .optional()?)
 }
 
-/// The newest accepted snapshot for one harness regardless of scope, used
-/// for the local read view and expiry sweeps.
-pub fn caps_latest(db: &Connection, harness_id: &str) -> Result<Option<CapsRow>> {
-    Ok(db
-        .query_row(
-            &format!("SELECT {CAPS_COLS} FROM harness_caps WHERE harness_id=? ORDER BY revision DESC LIMIT 1"),
-            [harness_id],
-            caps_row,
-        )
-        .optional()?)
+/// Revision is local to a scope. Another Chat with a higher revision
+/// must not hide an expiry or a generation change.
+pub fn latest_per_scope(db: &Connection, harness_id: Option<&str>) -> Result<Vec<CapsRow>> {
+    let mut stmt = db.prepare(&format!(
+        "SELECT {CAPS_COLS} FROM harness_caps WHERE (?1 IS NULL OR harness_id=?1)
+         AND (scope_id,revision) IN (SELECT scope_id,MAX(revision) FROM harness_caps GROUP BY scope_id)
+         ORDER BY rowid"
+    ))?;
+    let rows = stmt.query_map([harness_id], caps_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn caps_insert(db: &Connection, row: &CapsRow) -> Result<()> {
@@ -234,4 +234,45 @@ pub fn caps_insert(db: &Connection, row: &CapsRow) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+/// Journal order tracks the start of a read, even when a previous response
+/// arrives late. Local preview can ignore malformed pages. Pending and
+/// offline refreshes always block reuse, including after a restart.
+pub fn latest_refresh(
+    db: &Connection,
+    scope_id: &str,
+    ignore_error: Option<&str>,
+) -> Result<Option<(String, Option<String>)>> {
+    Ok(db.query_row(
+        "SELECT request_id, CASE WHEN json_valid(outcome) THEN json_extract(outcome,'$.ok.capabilities.id') END
+         FROM harness_read_log WHERE action='RefreshHarnessCapabilities'
+         AND json_extract(params, '$.scopeId')=?1
+         AND (?2 IS NULL OR CASE WHEN json_valid(outcome) THEN json_extract(outcome,'$.err') END IS NOT ?2)
+         ORDER BY rowid DESC LIMIT 1",
+        params![scope_id, ignore_error],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?)
+}
+
+/// Registered choices for this Chat, including environments that have no
+/// native session yet. Never enumerate other Chats' candidates.
+pub fn choices(db: &Connection, chat_id: &str) -> Result<Vec<String>> {
+    let mut stmt = db.prepare(
+        "SELECT harness_id FROM harness_scope WHERE chat_id=? GROUP BY harness_id ORDER BY MIN(selection)",
+    )?;
+    let rows = stmt.query_map([chat_id], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Source revisions are comparable only inside one scope. Keep the latest
+/// observed selection for display even if a newer selection is offline.
+pub fn caps_for_chat(db: &Connection, chat_id: &str, harness_id: &str) -> Result<Option<CapsRow>> {
+    Ok(db.query_row(
+        &format!("SELECT {CAPS_COLS} FROM harness_caps
+            WHERE harness_id=? AND scope_id IN (SELECT id FROM harness_scope WHERE chat_id=? AND harness_id=?)
+            ORDER BY selection DESC, revision DESC LIMIT 1"),
+        params![harness_id, chat_id, harness_id],
+        caps_row,
+    ).optional()?)
 }
