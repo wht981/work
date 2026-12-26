@@ -5,9 +5,9 @@ use super::tests::{
 };
 use super::{
     AttemptState, CatalogObservation, ChatHarnessPort, FrozenSend, ReadChatResult, ReceiptKind,
-    ReceiptVerdict, RegisterInbound, SaveMessageResult, SendVerdict,
+    ReceiptVerdict, RegisterInbound, SaveCheckpointResult, SaveMessageResult, SendVerdict,
 };
-use handoff::api::chat::{ReadChat, SaveMessage, SelectChatTarget};
+use handoff::api::chat::{Message, ReadChat, SaveMessage, SelectChatTarget};
 use handoff::api::code;
 use handoff::api::execution::Run;
 
@@ -247,6 +247,33 @@ fn kimi_codex_kimi_reopen_preserves_each_reply_and_the_current_draft() {
     );
     assert_eq!(chat.attempt("request-1").unwrap().unwrap().state, "unknown");
     assert_eq!(linked_reply(&mut chat, &codex, &b), reply_b);
+    assert_reopened_chat(
+        &mut chat,
+        saved,
+        [
+            first.message,
+            second.message,
+            reply_b.message,
+            reply_a.message,
+        ],
+    );
+    assert_eq!(
+        send(&mut chat, "request-2", &id, &codex.message_id).unwrap(),
+        SendVerdict::Attempt(AttemptState::Succeeded)
+    );
+    assert!(chat.exec().sends.is_empty());
+    assert!(chat.exec().queries.is_empty());
+    drop(chat);
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn assert_reopened_chat(
+    chat: &mut TestChat<'_>,
+    saved: SaveCheckpointResult,
+    history: [Message; 4],
+) {
+    let id = saved.draft.chat_id.clone();
     assert_eq!(chat.open_draft(&auth(), &id).unwrap(), saved.draft);
     let ReadChatResult::Restore(view) = chat
         .read_chat(
@@ -262,6 +289,8 @@ fn kimi_codex_kimi_reopen_preserves_each_reply_and_the_current_draft() {
         panic!("restore")
     };
     assert_eq!((view.anchor, view.focus, view.scroll_top), (7, 1, 63.0));
+    assert_eq!(view.mode, "restore");
+    assert_eq!(view.text, saved.draft.text);
     let ReadChatResult::Messages(page) = chat
         .read_chat(
             &auth(),
@@ -274,28 +303,11 @@ fn kimi_codex_kimi_reopen_preserves_each_reply_and_the_current_draft() {
     else {
         panic!("messages")
     };
-    assert_eq!(
-        page.messages,
-        [
-            first.message,
-            second.message,
-            reply_b.message,
-            reply_a.message
-        ]
-    );
+    assert_eq!(page.messages, history);
     assert_eq!(page.messages[0].route_id.as_deref(), Some("Kimi"));
     assert_eq!(page.messages[1].route_id.as_deref(), Some("Codex"));
     assert_eq!(page.messages[2].source_run_id.as_deref(), Some("run-b"));
     assert_eq!(page.messages[3].source_run_id.as_deref(), Some("run-a"));
-    assert_eq!(
-        send(&mut chat, "request-2", &id, &codex.message_id).unwrap(),
-        SendVerdict::Attempt(AttemptState::Succeeded)
-    );
-    assert!(chat.exec().sends.is_empty());
-    assert!(chat.exec().queries.is_empty());
-    drop(chat);
-    drop(db);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -310,54 +322,26 @@ fn wrong_run_or_principal_cannot_consume_an_inbound_event() {
     let before = chat.events(0).unwrap();
     let mut other = auth();
     other.profile_id = "other".into();
-    for (caller, request, wrong) in [
-        (other, "send", run.clone()),
-        (auth(), "absent", run.clone()),
-        (
-            auth(),
-            "send",
-            Run {
-                id: "other".into(),
-                ..run.clone()
-            },
-        ),
-        (
-            auth(),
-            "send",
-            Run {
-                chat_id: None,
-                ..run.clone()
-            },
-        ),
-        (
-            auth(),
-            "send",
-            Run {
-                message_id: Some("other".into()),
-                ..run.clone()
-            },
-        ),
-        (
-            auth(),
-            "send",
-            Run {
-                harness_id: Some("other".into()),
-                ..run.clone()
-            },
-        ),
-        (
-            auth(),
-            "send",
-            Run {
-                state: "not_sent".into(),
-                ..run.clone()
-            },
-        ),
-    ] {
+    let mut reject = |caller: &super::ChatAuth, request: &str, wrong: &Run| {
         let err = chat
-            .register_inbound_with_origin(&caller, &reply, Some((request, &wrong)))
+            .register_inbound_with_origin(caller, &reply, Some((request, wrong)))
             .unwrap_err();
         assert_eq!(err.code, code::TARGET_MISMATCH);
+    };
+    reject(&other, "send", &run);
+    reject(&auth(), "absent", &run);
+    let mismatches: [fn(&mut Run); 6] = [
+        |r| r.id = "other".into(),
+        |r| r.actor_id = "other".into(),
+        |r| r.chat_id = None,
+        |r| r.message_id = Some("other".into()),
+        |r| r.harness_id = Some("other".into()),
+        |r| r.state = "not_sent".into(),
+    ];
+    for change in mismatches {
+        let mut wrong = run.clone();
+        change(&mut wrong);
+        reject(&auth(), "send", &wrong);
     }
     assert_eq!(chat.events(0).unwrap(), before);
     let good = linked_reply(&mut chat, &frozen, &run);
