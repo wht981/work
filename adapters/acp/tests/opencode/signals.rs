@@ -18,11 +18,6 @@ fn directory_mismatch_requires_the_correct_operation_and_never_redirects() {
             json!({"sessionId":ROOT,"cwd":CWD}),
             Refusal::OtherDirectory,
         ),
-        (
-            load(),
-            json!({"sessionId":"wrong","cwd":CWD}),
-            Refusal::Unclassified,
-        ),
         (load(), json!({"cwd":CWD}), Refusal::Unclassified),
         (
             Open::New,
@@ -85,5 +80,83 @@ fn retries_are_scoped_observations_not_actions() {
     assert_eq!(c.sent().len(), 2);
     assert_eq!(c.disconnect(), Error::Unknown);
     assert_eq!(c.receive(&s, &retry), Err(Error::Unknown));
+    assert_eq!(c.sent().len(), 2);
+}
+
+fn require_clean_parent(s: &Scope, mut c: Client, wrong: Value) {
+    let foreign = Scope {
+        connection: s.connection + 1,
+        ..s.clone()
+    };
+    let bytes = raw(wrong);
+    assert_eq!(c.receive(&foreign, &bytes), Err(Error::Origin));
+    assert_eq!(c.receive(s, &bytes), Err(Error::Mismatch));
+    assert!(c.models(s, CWD).is_none());
+    assert_eq!(c.sent().len(), 2);
+    let valid = c.receive(s, &raw(opened())).unwrap();
+    assert_eq!(valid.session.as_deref(), Some(ROOT));
+    assert_eq!(c.models(s, CWD).unwrap().selected, "mock/one");
+    assert_eq!(c.sent().len(), 2);
+}
+
+#[test]
+fn response_metadata_must_not_seed_the_parent_catalogue() {
+    let s = scope("opencode");
+    for operation in [load(), Open::New] {
+        for on_result in [true, false] {
+            let mut wrong = opened();
+            wrong["result"]["configOptions"] = config("mock/child");
+            let body = if on_result {
+                &mut wrong["result"]
+            } else {
+                &mut wrong
+            };
+            body["_meta"] = child();
+            require_clean_parent(&s, opening(&s, operation.clone()), wrong);
+        }
+    }
+}
+
+#[test]
+fn mismatched_result_coordinates_cannot_consume_the_expected_reply() {
+    let s = scope("opencode");
+    for (field, val) in [
+        ("sessionId", "other"),
+        ("cwd", "/other"),
+        ("directory", "/other"),
+    ] {
+        let mut wrong = opened();
+        wrong["result"][field] = json!(val);
+        require_clean_parent(&s, opening(&s, load()), wrong);
+    }
+    let mut wrong = opened();
+    wrong["sessionId"] = json!("another");
+    require_clean_parent(&s, opening(&s, Open::New), wrong);
+}
+
+#[test]
+fn only_correlated_limits_may_stop_an_open() {
+    let s = scope("opencode");
+    for data in [
+        json!({"sessionId":"another","errorName":"provider.quota"}),
+        json!({"sessionId":"wrong","cwd":CWD}),
+        json!({"cwd":"/other","errorName":"provider.rate-limit"}),
+        json!({"directory":"/other","errorName":"provider.quota"}),
+        json!({"sessionId":ROOT,"cwd":CWD,"errorName":"provider.quota","_meta":child()}),
+    ] {
+        for code in [-32000, -32602] {
+            let mut wrong = failure(data.clone());
+            wrong["error"]["code"] = json!(code);
+            require_clean_parent(&s, opening(&s, load()), wrong);
+        }
+    }
+    let mut c = opening(&s, load());
+    let mut correlated = failure(json!({"sessionId":ROOT,"cwd":CWD,"errorName":"provider.quota"}));
+    correlated["error"]["code"] = json!(-32000);
+    assert_eq!(
+        c.receive(&s, &raw(correlated)).unwrap().refusal,
+        Some(Refusal::ProviderLimit)
+    );
+    assert!(c.open().is_err());
     assert_eq!(c.sent().len(), 2);
 }

@@ -96,16 +96,70 @@ fn retry_status(info: &Value) -> Result<Retry, Error> {
     })
 }
 
+fn provider_limit(data: &Value) -> bool {
+    matches!(
+        data["errorName"].as_str(),
+        Some("provider.rate-limit" | "provider.quota")
+    )
+}
+
+/// Before Protocol changes phase or adopts any models, verify every explicit
+/// owner on the envelope, payload and error data. Missing hints stay optional.
+pub(super) fn check_response(frame: &Value, operation: &Open, cwd: &str) -> Result<(), Error> {
+    let result = &frame["result"];
+    let error = &frame["error"];
+    let data = &error["data"];
+    let session = match operation {
+        _ if frame["id"] != 2 => None,
+        Open::Load { session } => Some(session.as_str()),
+        Open::New => result["sessionId"].as_str(),
+    };
+    for part in [frame, result, error, data] {
+        let meta = &part["_meta"];
+        if meta.get(CHILD).is_some() || meta.get(RETRY).is_some() {
+            return Err(Error::Mismatch);
+        }
+        check_owner(part, session, cwd)?;
+        check_owner(meta, session, cwd)?;
+        check_directory(meta, cwd)?;
+    }
+    for part in [frame, result, error] {
+        check_directory(part, cwd)?;
+    }
+    // Only error.data.directory on an invalid-params refusal can describe
+    // the server's *other* directory. It cannot also prove a provider limit.
+    if data.get("directory").is_some() && (provider_limit(data) || error["code"] != -32602) {
+        return Err(Error::Mismatch);
+    }
+    Ok(())
+}
+
+fn check_owner(hint: &Value, session: Option<&str>, cwd: &str) -> Result<(), Error> {
+    if let Some(value) = hint.get("sessionId") {
+        if Some(text(value)?) != session {
+            return Err(Error::Mismatch);
+        }
+    }
+    if hint.get("cwd").is_some_and(|s| s != cwd) {
+        return Err(Error::Mismatch);
+    }
+    Ok(())
+}
+
+fn check_directory(hint: &Value, cwd: &str) -> Result<(), Error> {
+    if hint.get("directory").is_some_and(|s| s != cwd) {
+        return Err(Error::Mismatch);
+    }
+    Ok(())
+}
+
 pub(super) fn refusal(frame: &Value, operation: &Open, cwd: &str) -> Refusal {
-    let code = frame["error"]["code"].as_i64();
     let data = &frame["error"]["data"];
     if let Open::Load { session } = operation {
-        if frame["id"] == 2 && code == Some(-32602) {
+        if frame["id"] == 2 && frame["error"]["code"] == -32602 {
             let current = data["directory"]
                 .as_str()
-                .is_some_and(|s| s.starts_with('/') && s != cwd)
-                && data.get("sessionId").is_none_or(|s| s == session)
-                && data.get("cwd").is_none_or(|s| s == cwd);
+                .is_some_and(|s| s.starts_with('/') && s != cwd);
             let legacy = data.as_object().is_some_and(|s| s.len() == 2)
                 && data["sessionId"] == *session
                 && data["cwd"] == cwd;
@@ -114,10 +168,7 @@ pub(super) fn refusal(frame: &Value, operation: &Open, cwd: &str) -> Refusal {
             }
         }
     }
-    if matches!(
-        data["errorName"].as_str(),
-        Some("provider.rate-limit" | "provider.quota")
-    ) {
+    if provider_limit(data) {
         return Refusal::ProviderLimit;
     }
     Refusal::Unclassified

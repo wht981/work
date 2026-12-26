@@ -78,6 +78,9 @@ impl Client {
                 return Err(error);
             }
         };
+        if frame.get("method").is_none() {
+            extensions::check_response(&frame, &p.operation, &p.cwd)?;
+        }
         let details = extensions::read(&frame).inspect_err(|_| {
             // A conflicting child identity may otherwise look like an identical
             // replay of an outstanding parent request to the generic validator.

@@ -13,8 +13,8 @@
   "depends": [
     "6f4f48ad9fb63662e10ad54cca09090dc096b0d3"
   ],
-  "evidence": "基线 6f4f48a，直接走 Protocol 的 child_must_not_overwrite_parent_models 反例先失败，父模型从 mock/one 被覆盖成 mock/other。OpenCode 入口先校验子归属后拒绝，父目录不变。sh app/cargo.sh test --locked --offline -p mock-acp 专项 13 项与公共 17 项通过，覆盖同名 Kimi 来源、账号和档案切换、目录错配、版本和能力、模型更新、子审批错误先后顺序、限流、定向取消零帧、断线不重发。严格 ACP Clippy、npm run lint、git work backend、backend evolution、quality、git work test 144 项及 Node 2 项通过。",
+  "evidence": "基线 6f4f48a，直接走 Protocol 的子配置更新先覆盖父目录，OpenCode 专属预检后隔离。a65eae3 叠加两条反馈的五项独审探针 2 过 3 败，本版同探针 5 项通过。新增响应回归 3 项先失败再通过，错会话、子元数据或目录冲突不改父模型、不归错限流，原号合法响应仍可用。sh app/cargo.sh test --locked --offline -p mock-acp 专项 16 项及公共 17 项通过，含同名 Kimi 来源、模型更新、子审批同号错误、限流、定向取消零帧、断线不重发。严格 ACP Clippy、npm run lint、backend、backend evolution、quality、git work test 144 项及 Node 2 项通过。",
   "risks": "仅 ACP v1 与合成 MockPipe。只判断直属子会话，缺证和更深层拒绝。目录按原文比对，解析方言与公共校验各读取原帧。未启用真实取消、批准、自动恢复、账号、外部进程、模型、UI、跨端接线或其他客户端实现。统一静态检查有既有范围外提示。",
-  "next": "按本次 SHA 独立检查 adapters/acp/src/opencode/README.md 与 tests/opencode/，重跑离线包和严格 Clippy，复验子元数据、前缀及同号错配不发帧、Kimi 同名隔离与原票据单次拒绝。由集成方办理草稿和 CI，实际接入须另行确认。",
+  "next": "由 #143 对本次提交独立复验 143-142-response-child-metadata 与 143-142-response-refusal-scope。查 tests/opencode/signals.rs 在结果、外层及错误数据处的归属校验，重跑临时独审探针。原验收按 src/opencode/README.md 与 tests/opencode/ 复跑，集成方办理草稿和 CI，实际接入须另行确认。",
   "rollback": "无公共清单、依赖、数据和共享协议改动。获准后仅反向本单提交，恢复空入口，停用该配置。"
 }
