@@ -1,0 +1,22 @@
+{
+  "branch": "refactor/112-chat-locality",
+  "issue": 112,
+  "status": "ready",
+  "base": "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256",
+  "owner": "chat-112-locality",
+  "goal": "拆分对话发送冻结、请求登记、迟到回执与草稿动作，保留单写与原尝试归属",
+  "acceptance": "同一公开入口两版故障演练，验证草稿修订与切换、跨目标回执隔离、失联不重发和相邻回归",
+  "scope": [
+    "core/src/chat/"
+  ],
+  "depends": [
+    "9b99ac820e1631bc08d54ee9e9b5fd37e96cc256"
+  ],
+  "evidence": "主线 9b99ac8 原 39 项。对照 70ae9a9，重构 cb32bc2，入口 core/src/chat/LOCALITY.md。两版各 chat 42、compose 28、dispatch 31、harness 41 全过。仅引用消息丢失引用、错误代次终态两次各 41 过 1 失败，撤回各 42 过。实测写入证据中断状态和写权一起回滚、草稿修订、切换、未知不重发。离线情景 13 项及 5 故障。git work doctor、backend、backend evolution 12 份、npm run lint、git work test 108+2、git work quality 通过。",
+  "risks": "仅合成端口及 SQLite，未测真实账户、模型、原生通道、可见桌面、掉电和多进程。实现净增 149 行，最大 493，保留存量规模与复杂度提示。未实测 token，未独立审查或本人验收。",
+  "next": "从 LOCALITY.md 按实际 HEAD 对照两次演练、登记顺序与回执中断。核对最新主线、独立复验和 CI，草稿不合入。",
+  "boundary": [
+    "chat=拆分 发送冻结只接收一次路由解析，登记不持派发端口，迟到回执按冻结代次拒绝。故意丢引用或跳过代次检查时两版各仅对应反例失败。"
+  ],
+  "rollback": "获准后反向提交 cb32bc2 并回退 a78465d 的导航，保留回归和账本，无迁移。"
+}
