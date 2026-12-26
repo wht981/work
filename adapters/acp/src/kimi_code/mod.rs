@@ -51,6 +51,20 @@ enum Watch {
     Closed,
 }
 
+// A prompt reply is correlated by request id. Explicit session evidence
+// anywhere in its result or extension data must not contradict that origin.
+// The common JSON parser bounds frame size and nesting before this walk.
+fn session_matches(value: &Value, session: &str) -> bool {
+    match value {
+        Value::Object(map) => map.iter().all(|(key, item)| match key.as_str() {
+            "sessionId" | "session_id" => item.as_str() == Some(session),
+            _ => session_matches(item, session),
+        }),
+        Value::Array(items) => items.iter().all(|item| session_matches(item, session)),
+        _ => true,
+    }
+}
+
 /// A single mock connection, an exact caller-pinned release and one session.
 /// No executable discovery, authentication, prompt submission or retry path.
 pub struct Kimi {
@@ -125,7 +139,11 @@ impl Kimi {
         let Watch::Waiting(request) = &self.prompt else {
             return Err(Error::State);
         };
-        if frame.get("method").is_some() || &frame["id"] != request {
+        let session = self.link.session.as_deref().ok_or(Error::State)?;
+        if frame.get("method").is_some()
+            || &frame["id"] != request
+            || !session_matches(frame, session)
+        {
             return Err(Error::Mismatch);
         }
         let stop = if frame["result"]["stopReason"] == "end_turn" {

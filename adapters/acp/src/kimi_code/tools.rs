@@ -15,7 +15,7 @@ pub enum ToolStatus {
 }
 
 enum Call {
-    Pending,
+    Pending(Option<Box<str>>),
     Reserved { request: Value, intent: Intent },
     Closed,
 }
@@ -40,19 +40,11 @@ struct Intent {
     allow_id: Box<str>,
 }
 
-fn denial(frame: &Value) -> Option<Intent> {
-    if !fields(frame, &["jsonrpc", "id", "method", "params"]) {
-        return None;
-    }
-    let params = &frame["params"];
-    let tool = &params["toolCall"];
+fn action_text(tool: &Value) -> Option<&str> {
     let [action] = tool["content"].as_array()?.as_slice() else {
         return None;
     };
-    if !fields(params, &["sessionId", "toolCall", "options"])
-        || !pending_shell(tool)
-        || !fields(tool, &["toolCallId", "kind", "title", "status", "content"])
-        || !fields(action, &["type", "content"])
+    if !fields(action, &["type", "content"])
         || action["type"] != "content"
         || !fields(&action["content"], &["type", "text"])
         || action["content"]["type"] != "text"
@@ -62,9 +54,62 @@ fn denial(frame: &Value) -> Option<Intent> {
     let text = action["content"]["text"]
         .as_str()?
         .strip_prefix("Requesting approval to ")?;
-    if text.trim().is_empty() || text.len() > 4096 {
+    (!text.trim().is_empty() && text.len() <= 4096).then_some(text)
+}
+
+impl Call {
+    fn observe(body: &Value) -> Self {
+        if body["sessionUpdate"] != "tool_call"
+            || !pending_shell(body)
+            || !fields(
+                body,
+                &[
+                    "sessionUpdate",
+                    "toolCallId",
+                    "kind",
+                    "title",
+                    "status",
+                    "content",
+                ],
+            )
+        {
+            return Self::Closed;
+        }
+        // An omitted action supplies no evidence. An explicit but ambiguous
+        // action conflicts with the narrow approval form we support.
+        match body.get("content") {
+            None => Self::Pending(None),
+            Some(_) => match action_text(body) {
+                Some(text) => Self::Pending(Some(text.into())),
+                None => Self::Closed,
+            },
+        }
+    }
+
+    fn refresh(&mut self, update: Self) {
+        match (&*self, &update) {
+            (Self::Closed, _) | (_, Self::Pending(None)) => {}
+            (Self::Pending(None), _) => *self = update,
+            (Self::Pending(Some(old)), Self::Pending(Some(new))) if old == new => {}
+            (Self::Reserved { intent, .. }, Self::Pending(Some(new))) if intent.action == *new => {}
+            _ => *self = Self::Closed,
+        }
+    }
+}
+
+fn denial(frame: &Value) -> Option<Intent> {
+    if !fields(frame, &["jsonrpc", "id", "method", "params"]) {
         return None;
     }
+    let params = &frame["params"];
+    let tool = &params["toolCall"];
+    if !fields(params, &["sessionId", "toolCall", "options"])
+        || !pending_shell(tool)
+        || !fields(tool, &["toolCallId", "kind", "title", "status", "content"])
+    {
+        return None;
+    }
+    let text = action_text(tool)?;
     // The common ledger already requires a unique reject_once and unique ids.
     let options = params["options"].as_array()?;
     if options.len() != 2
@@ -98,17 +143,14 @@ impl Tools {
         };
         // Input while running may be streamed arguments. Never infer output,
         // exit code, approval or attempt completion from text or rawOutput.
-        let start = body["sessionUpdate"] == "tool_call" && pending_shell(body);
+        let update = Call::observe(body);
         if let Some(slot) = self.0.get_mut(id) {
-            if !start {
-                *slot = Call::Closed;
-            }
+            slot.refresh(update);
         } else {
             if self.0.len() >= 256 {
                 return Err(Error::Limit);
             }
-            self.0
-                .insert(id.into(), if start { Call::Pending } else { Call::Closed });
+            self.0.insert(id.into(), update);
         }
         Ok(Update::Tool {
             call: id.into(),
@@ -120,7 +162,14 @@ impl Tools {
         let Some(slot) = self.0.get_mut(&ticket.call) else {
             return false;
         };
-        if let (Call::Pending, Some(intent)) = (&*slot, denial(frame)) {
+        if let (Call::Pending(observed), Some(intent)) = (&*slot, denial(frame)) {
+            if observed
+                .as_ref()
+                .is_some_and(|action| *action != intent.action)
+            {
+                *slot = Call::Closed;
+                return false;
+            }
             *slot = Call::Reserved {
                 request: ticket.request.clone(),
                 intent,

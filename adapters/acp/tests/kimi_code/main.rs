@@ -334,3 +334,5 @@ fn same_chat_thread_and_request_with_opencode_stay_independent() {
     assert_eq!(peer.models().unwrap().selected, "peer");
     assert_eq!(k.models().unwrap().selected, "initial");
 }
+
+mod conflicts;
