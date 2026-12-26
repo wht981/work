@@ -67,36 +67,37 @@ fn reordered_messages_fill_gap_once_then_resubscribe_at_snapshot() {
         .domain()
         .message_stream(&rig.reader, "messages", "run", 0)
         .unwrap();
-    let mut displayed = vec![];
-    for n in [1, 3, 2, 2] {
+    // 输入序号、当前批可见行、首个缺号和累计快照读取次数。
+    let replay: [(u64, &[&str], Option<u64>, usize); 4] = [
+        (1, &["m1"], None, 1),
+        (3, &[], Some(2), 1),
+        (2, &["m2", "m3"], None, 3),
+        (2, &[], None, 3),
+    ];
+    for (n, expected, gap, calls) in replay {
         let outcomes = stream
             .ingest(&rig.domain(), &rig.reader, "run", n, message(n))
             .unwrap();
         let batch = rig.read(&sub, &cursor).unwrap();
         assert_eq!(rig.read(&sub, &cursor).unwrap(), batch);
-        if n == 3 {
-            assert!(outcomes.is_empty());
-            assert_eq!(stream.gap(), Some(2));
-            assert_eq!(rig.snap.total_calls(), 1);
-            assert_eq!(batch.batch.next_cursor_id, cursor);
-        } else if displayed.len() == 3 {
-            assert_eq!(outcomes, [IngestOutcome::Replayed]);
-            assert!(batch.rows.is_empty());
-            assert_eq!(batch.batch.next_cursor_id, cursor);
-        } else if n == 2 {
-            assert_eq!(stream.gap(), None);
-            assert_eq!(batch.changes.len(), 2);
-            assert!(
-                matches!(&outcomes[..], [IngestOutcome::Applied { txn: a, .. }, IngestOutcome::Applied { txn: b, .. }] if a == b && *a > 0)
-            );
+        let ids: Vec<_> = batch.rows.iter().map(|r| r.source_id.as_str()).collect();
+        assert_eq!(ids, expected);
+        assert_eq!(batch.changes.len(), expected.len());
+        assert_eq!(batch.batch.next_cursor_id == cursor, expected.is_empty());
+        assert_eq!(stream.gap(), gap);
+        assert_eq!(rig.snap.total_calls(), calls);
+        match (n, expected.len()) {
+            (3, 0) => assert!(outcomes.is_empty()),
+            (2, 0) => assert_eq!(outcomes, [IngestOutcome::Replayed]),
+            (2, 2) => assert!(matches!(&outcomes[..], [
+                IngestOutcome::Applied { txn: a, .. }, IngestOutcome::Applied { txn: b, .. }
+            ] if a == b && *a > 0)),
+            _ => assert!(matches!(&outcomes[..], [IngestOutcome::Applied { .. }])),
         }
-        displayed.extend(batch.rows.into_iter().map(|row| row.source_id));
         cursor = batch.batch.next_cursor_id;
     }
-    assert_eq!(displayed, ["m1", "m2", "m3"]);
     assert_eq!(rig.log_count(), 3);
     assert_eq!(rig.table_count("events_seen"), 3);
-    assert_eq!(rig.snap.total_calls(), 3);
     rig.cancel(&sub).unwrap();
     let page = rig.query(&chat_query(), None).unwrap();
     assert_eq!(
