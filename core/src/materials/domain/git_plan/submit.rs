@@ -118,8 +118,9 @@ impl MaterialsDomain<'_> {
             ApprovalVerdict::Expired => return Err(Failure::Expired),
         }
         if plan.operation == "create" {
+            let approved_slot = run.approved_create_slot(&self.actor, &plan, &approval_id)?;
             let (live, slot) = run.prepare_create(&self.actor, &plan, &approval_id, &request_id)?;
-            create::verify_create(&tx, &repo, &plan, &live, &slot)?;
+            create::verify_create(&tx, &repo, &plan, &approved_slot, &live, &slot)?;
             let current = self.authorize(
                 "SubmitGit",
                 "execute",

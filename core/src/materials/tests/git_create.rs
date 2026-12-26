@@ -4,8 +4,8 @@ use super::git_fixture::{
 };
 use super::{dir_fact, open_db, TestAccess, TestScope};
 use crate::materials::{
-    ApprovalVerdict, Failure, GitRunPort, InspectOutcome, MaterialsDomain, PortResult, RunReply,
-    SubmitOutcome, WorktreeFact,
+    ApprovalVerdict, DirFact, Failure, GitRunPort, InspectOutcome, MaterialsDomain, PortResult,
+    RunReply, SubmitOutcome, WorktreeFact,
 };
 use handoff::api::files::{GitPlan, InspectGit, InspectLocation, PreviewGit};
 use rusqlite::Connection;
@@ -148,6 +148,9 @@ fn create_reconcile_rejects_foreign_receipts() {
 fn create_requires_fresh_evidence_even_with_approval() {
     struct ApprovalOnly;
     impl GitRunPort for ApprovalOnly {
+        fn approved_create_slot(&self, _: &str, _: &GitPlan, _: &str) -> PortResult<DirFact> {
+            Ok(dir_fact("new-slot", "/work/root/new-slot"))
+        }
         fn authorize(&self, _: &str, _: &GitPlan, _: &str) -> ApprovalVerdict {
             ApprovalVerdict::Approved
         }
@@ -297,6 +300,33 @@ fn create_after_preview_rejects_live_head_ref_dirty_and_path_drift_without_submi
 }
 
 #[test]
+fn create_recheck_same_slot_cannot_move_under_authorized_root() {
+    let db = open_db();
+    seed(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let plan = domain.preview_git(&intent()).unwrap();
+    let req = create_request(&plan);
+    let mut repo = RepositoryDouble::new(&plan);
+    repo.slot.resolved_path = "/work/root/other/new-slot".into();
+    assert!(matches!(
+        domain.submit_git(&req, &repo),
+        Err(Failure::Stale(_))
+    ));
+    assert_eq!(repo.submits.get(), 0);
+    assert!(repo.created.borrow().is_empty());
+    let fresh = domain.preview_git(&intent()).unwrap();
+    let next = create_request(&fresh);
+    assert_eq!(domain.submit_git(&next, &repo), Err(Failure::Denied));
+    repo.approve(fresh);
+    let sent = domain.submit_git(&next, &repo).unwrap();
+    assert!(matches!(sent, SubmitOutcome::Dispatched { .. }));
+    assert_eq!(domain.submit_git(&next, &repo), Ok(sent));
+    assert_eq!(repo.submits.get(), 1);
+    assert_eq!(repo.created.borrow().len(), 1);
+}
+
+#[test]
 fn create_repreview_requires_new_grant_and_preserves_source_branch() {
     let db = open_db();
     let mut inspect = seed(&db);
@@ -335,7 +365,7 @@ fn create_repreview_requires_new_grant_and_preserves_source_branch() {
     assert_eq!(domain.submit_git(&req, &repo), Err(Failure::Denied));
     assert_eq!(repo.submits.get(), 0);
     assert!(repo.created.borrow().is_empty());
-    repo.approved = plan;
+    repo.approve(plan);
     for _ in 0..2 {
         assert!(
             matches!(domain.submit_git(&req, &repo), Ok(SubmitOutcome::Dispatched {run_id, ..}) if run_id == "run-one")
@@ -350,8 +380,9 @@ fn create_repreview_requires_new_grant_and_preserves_source_branch() {
     assert_eq!(repo.live, updated);
 }
 
-#[test]
-fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
+fn with_reopened_attempt(
+    check: impl FnOnce(&MaterialsDomain<'_>, &mut RepositoryDouble, &InspectGit, &TestScope),
+) {
     let dir = std::env::temp_dir().join(format!(
         "work-create-{}-{}",
         std::process::id(),
@@ -366,7 +397,7 @@ fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
     let unknown = SubmitOutcome::Unknown {
         run_id: Some("run-one".into()),
     };
-    let (repo, req, mut inspect) = {
+    let (mut repo, req, mut inspect) = {
         let db = Connection::open(&path).unwrap();
         super::init(&db).unwrap();
         let inspect = seed(&db);
@@ -412,19 +443,44 @@ fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
         Err(Failure::Denied)
     );
     assert_eq!(repo.queries.get(), 0);
-    for _ in 0..2 {
-        let outcome = domain
-            .inspect_git("verify", &inspect, &scope, None, Some(&repo))
-            .unwrap();
-        assert!(
-            matches!(outcome, InspectOutcome::Run(state) if state.run_id == "run-one"
-            && state.state == "verified" && state.receipt.as_deref() == Some("new-registration"))
-        );
-    }
+    check(&domain, &mut repo, &inspect, &scope);
     assert_eq!(repo.queries.get(), 1);
     assert_eq!(repo.submits.get(), 1);
     assert_eq!(repo.created.borrow().len(), 1);
     drop(db);
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
+    with_reopened_attempt(|domain, repo, inspect, scope| {
+        for _ in 0..2 {
+            let outcome = domain
+                .inspect_git("verify", inspect, scope, None, Some(repo))
+                .unwrap();
+            assert!(
+                matches!(outcome, InspectOutcome::Run(state) if state.run_id == "run-one"
+                && state.state == "verified" && state.receipt.as_deref() == Some("new-registration"))
+            );
+        }
+    });
+}
+
+#[test]
+fn create_recheck_path_rebound_after_partial_cannot_verify() {
+    with_reopened_attempt(|domain, repo, inspect, scope| {
+        repo.slot.resolved_path = "/work/root/other/new-slot".into();
+        for _ in 0..2 {
+            assert!(matches!(
+                domain.inspect_git("moved", inspect, scope, None, Some(repo)),
+                Err(Failure::Stale(_))
+            ));
+        }
+        let next = create_request(&domain.preview_git(&intent()).unwrap());
+        assert!(matches!(
+            domain.submit_git(&next, repo),
+            Err(Failure::Busy(_))
+        ));
+    });
 }

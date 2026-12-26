@@ -23,12 +23,12 @@
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
   "authorization": "本人确认 #150 下 #159 独立工作树在线领取、离线替身开发、验证与本地提交。禁止真实项目或外部 Git 执行、修改公共契约、推送或建 PR。",
-  "evidence": "在 600d0da 基线上运行 sh app/cargo.sh test --locked --offline -p records --lib materials:: 通过 38 项。先加测试复现越界计划、换计划重复创建、串号回执 3 项失败。实现 0d0b948936b14ec43ca1e656a07fa443d3dd2bad 同命令通过 48 项，去掉过滤条件通过 472 项。按 core/src/materials/README.md 单跑新建 9 项和无 Git 读取 1 项均通过。预览只记本地计划，目标写入 0。HEAD、分支、内容、登记或越界链接变化时派发 0。重做计划并重新批准后仅指定目标 1 个，原分支不变。SQLite 重开后补发 0，显式核对原 Run 1 次，回执落库故障后保留占用。npm run lint 通过，核对提示未见本次新增。git work quality、backend evolution、api --peers 通过。git work test 首轮 143/144，临时仓库 test_actual_hook_updates_without_switching_task 未拦下测试提交，原因未定。单项复跑通过，整套复跑 Python 144/144、Node 2/2 通过。 relay 独立复验 #156 的 3163fb3 中断与并发 7 项、#166 的 d88bbe8 样例 T6 四项及污染反例。#165 的 695938c 延后真实接线。",
-  "risks": "只测端口替身和隔离 SQLite。未运行真实 Git、系统链接竞态、真实账号、跨客户端 T5 或跨域装配 T6，未做非作者复核、CI 或本人验收。可信端口须保证 content_id 覆盖索引、工作文件及未跟踪内容，绑定空槽位身份并在写入点原子复查。已派发、在途或未知的创建保留同仓库目标和分支占用，核对不会自动释放。",
-  "next": "非作者按交接 HEAD 从 core/src/materials/README.md 复跑，核对拒绝时零派发和中断后只查原 Run。#165 获独立授权后在一次性仓库注入可信位置和快照，#156 提供写权、一次性许可和原 Run 核对，#166 再验 T5、T6。",
+  "evidence": "基线 600d0da 运行 sh app/cargo.sh test --locked --offline -p records --lib materials:: 通过 38 项。0d0b948 修复越界预览、换计划重发与串号回执，97c5b36 在隔离副本复跑通过 48 项。补测同目录编号、同根换父目录，旧版误派发 1 次，中断后换址误签回 verified。返工后在隔离副本按相同命令通过 50 项，去掉过滤条件通过 474 项。core/src/materials/README.md 的 create_recheck_ 覆盖两个新反例。预览只记本地计划，HEAD、内容、分支或目标漂移时目标写入 0。新计划重新批准只创建指定目标 1 次，原分支不变。重开后原 Run 只查 1 次，换址拒绝签回，原请求及换计划都不补发。另在临时副本运行原两例、批准证据缺失和计划过期 4/4 通过。npm run lint、git work backend evolution、quality、api --peers 通过，未见新增 Clippy 提示。本轮 git work test 通过 144+2 项。 独立复验 #156 ed26c21 的 dispatch:: 59/59，#166 3ba5d5b 及 2529f4c 的 T6 各两轮，旧写 0、新建 1、其他 0、重读 only.txt@B，5 个污染反例分别拒绝。最新 #156 8cf8bdc 的 dispatch:: 61/61，审批拒收早于或晚于终态均保持写权。#166 04f2194 的 T6 两轮跟踪 6 项观测，异址零创建、核对不读取异址对照文件且零误认，7 个污染反例均拒绝。两项均已按实际版本回复 relay。",
+  "risks": "只有离线替身及隔离 SQLite 证据。真实 Git、系统链接与检查后替换竞态、跨客户端 T5 和跨域装配 T6 未测。未做非作者审查、远端 CI 或本人验收。受信端须独立保存批准时的实际位置证据，content_id 须涵盖索引、工作文件及未跟踪内容。已派发、在途或未知创建仍占用同仓库目标和分支。#156 复验不覆盖跨账本 T9。",
+  "next": "非作者从 core/src/materials/README.md 按交接 HEAD 复跑。#165 获单独授权后仅在一次性仓库装配，准备、写入点和按原 Run 核对时须验证原批准绑定、根和目标实际身份及规范路径。#156 提供写权和一次性许可，#166 组合复验同根换址、错回执和中断后零补发。",
+  "rollback": "停用创建，保留只读、预览和原尝试。临时旧端口仅有当前快照时登记及创建均为 0。仅按原 Run 核对自建对象，证据不足保留未知，不自动重发或清理。",
+  "compatibility": "公共契约、既有方法签名、门面和表结构不变。GitRunPort 内部扩展 approved_create_slot 只读批准时的空槽位，prepare_create 提供当前检出和空槽位。缺任一能力默认 Unsupported，不能用当前观察补写批准。",
   "boundary": [
-    "materials=保留 文件读取和 Git 计划仍由材料域校验，创建复核集中在 git_plan/create.rs，SubmitGit 独占本地登记和派发。create_after_preview_rejects_live_head_ref_dirty_and_path_drift_without_submit 验证快照漂移零派发，plain_material_reads_only_the_bound_location_and_relative_file 验证无 Git 读取。"
-  ],
-  "rollback": "不注入创建能力，保留只读、预览和原有尝试记录。已创建对象按原 Run 列出核对，无法核实保持未知，禁止自动重发或清理。",
-  "compatibility": "公共请求、门面及表结构不变。GitRunPort 增加默认拒绝的 prepare_create，缺实现时旧端口在批准后仍返回 Unsupported，测试确认创建尝试 0。"
+    "materials=保留 Git 计划只在材料域冻结和复核，SubmitGit 独占登记后派发。create_recheck_same_slot_cannot_move_under_authorized_root 验证批准和当前路径不符时派发 0，create_recheck_path_rebound_after_partial_cannot_verify 验证重开后换址不签回也不重发，plain_material_reads_only_the_bound_location_and_relative_file 保持无 Git 可读。"
+  ]
 }

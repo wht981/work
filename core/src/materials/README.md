@@ -22,7 +22,9 @@ sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_c
 ```
 
 文件的相对位置与版本归属在 [read.rs](domain/read.rs) 核对。打开文件时的真实路径与链接仍须由来源端口核实。
-新建只用[仓库替身](tests/git_fixture.rs)和隔离 SQLite。沿用 `PreviewGit`、`SubmitGit` 与 `InspectGit`，详见[计划约束](domain/git_plan/README.md)。旧执行端口没有提供创建前证据时返回 `Unsupported`。回退时停止装配执行端口，保留材料读取、预览与已有尝试，按原 Run 由有权的只读端核对。不能核实时保留未知，不清理原文件或工作树。
+新建只用[仓库替身](tests/git_fixture.rs)和隔离 SQLite。沿用 `PreviewGit`、`SubmitGit` 与 `InspectGit`，详见[计划约束](domain/git_plan/README.md)。旧执行端口缺少批准时的目标或当前快照时返回 `Unsupported`。回退时停止装配执行端口，保留材料读取、预览与已有尝试，按原 Run 由有权的只读端核对。不能核实时保留未知，不清理原文件或工作树。
+
+单跑 `sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_create::create_recheck_`。保留目标编号，把目标移到同一根下另一个父目录。旧许可派发 0 次，重新预览并批准后只创建 1 次。模拟创建中断后重开，换址不能取得已核实回执，也不能用新计划重发。
 
 ## 只改 Git 预览提示
 

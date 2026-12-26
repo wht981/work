@@ -90,6 +90,7 @@ pub(super) fn verify_create(
     db: &Connection,
     repo: &Repository,
     plan: &GitPlan,
+    approved_slot: &DirFact,
     live: &GitObservation,
     slot: &DirFact,
 ) -> PortResult<()> {
@@ -115,6 +116,10 @@ pub(super) fn verify_create(
             .any(|b| Some(&b.name) == plan.branch_id.as_ref())
     {
         return stale("目标目录或新分支已被占用");
+    }
+    // 两份证据都应指向同一个空槽位。目录标识相同也不能沿用换址前的批准。
+    if slot != approved_slot {
+        return stale("目标与批准时的空槽位不符，请重新预览");
     }
     let original = origin(db, repo, &plan.scope_id)?;
     let current = &live.worktree;

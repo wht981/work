@@ -108,16 +108,19 @@ impl RunMock {
     }
 }
 impl GitRunPort for RunMock {
+    fn approved_create_slot(&self, _: &str, _: &GitPlan, _: &str) -> PortResult<DirFact> {
+        Ok(dir_fact("new-slot", "/work/root/new-slot"))
+    }
     fn prepare_create(
         &self,
         _: &str,
-        plan: &GitPlan,
+        _: &GitPlan,
         _: &str,
         _: &str,
     ) -> PortResult<(GitObservation, DirFact)> {
         Ok((
             git_observation("sha-d", "sha-d", "tree-d"),
-            dir_fact(&plan.target_id, &format!("/work/root/{}", plan.target_id)),
+            dir_fact("new-slot", "/work/root/new-slot"),
         ))
     }
     fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
@@ -265,7 +268,8 @@ pub(super) fn create_request(plan: &GitPlan) -> SubmitGit {
 
 // 一次性仓库只存合成事实。独立批准绑定整份预览，提交次数和创建结果分别计数。
 pub(super) struct RepositoryDouble {
-    pub(super) approved: GitPlan,
+    approved: GitPlan,
+    approved_slot: DirFact,
     pub(super) live: GitObservation,
     pub(super) slot: DirFact,
     pub(super) interrupted: bool,
@@ -276,19 +280,46 @@ pub(super) struct RepositoryDouble {
 
 impl RepositoryDouble {
     pub(super) fn new(plan: &GitPlan) -> Self {
+        let slot = dir_fact("new-slot", "/work/root/new-slot");
         Self {
             approved: plan.clone(),
+            approved_slot: slot.clone(),
             live: git_observation("sha-d", "sha-d", "tree-d"),
-            slot: dir_fact("new-slot", "/work/root/new-slot"),
+            slot,
             interrupted: false,
             submits: Cell::new(0),
             created: RefCell::new(Vec::new()),
             queries: Cell::new(0),
         }
     }
+
+    pub(super) fn approve(&mut self, plan: GitPlan) {
+        self.approved = plan;
+        self.approved_slot = self.slot.clone();
+    }
+
+    fn check_slot(&self) -> PortResult<()> {
+        // 替身用 created 单独表示占用，slot 保留根、目录身份和路径的当前观测。
+        if self.slot.link_escaped || self.slot != self.approved_slot {
+            return Err(Failure::Stale("目标已换址".into()));
+        }
+        Ok(())
+    }
 }
 
 impl GitRunPort for RepositoryDouble {
+    fn approved_create_slot(
+        &self,
+        actor: &str,
+        plan: &GitPlan,
+        approval: &str,
+    ) -> PortResult<DirFact> {
+        if self.authorize(actor, plan, approval) != ApprovalVerdict::Approved {
+            return Err(Failure::Denied);
+        }
+        Ok(self.approved_slot.clone())
+    }
+
     fn authorize(&self, actor: &str, plan: &GitPlan, approval: &str) -> ApprovalVerdict {
         if actor == "local"
             && plan == &self.approved
@@ -330,7 +361,7 @@ impl GitRunPort for RepositoryDouble {
         assert_eq!(key, create_request(plan).request_id);
         assert_eq!(plan.operation, "create");
         assert_eq!(plan.target_id, self.slot.directory_id);
-        assert!(!self.slot.link_escaped);
+        self.check_slot()?;
         assert!(self.created.borrow().is_empty());
         let created = WorktreeFact {
             worktree_id: "new-tree".into(),
@@ -359,6 +390,7 @@ impl GitRunPort for RepositoryDouble {
 
     fn reconcile(&self, actor: &str, run_id: &str) -> PortResult<RunReply> {
         self.queries.set(self.queries.get() + 1);
+        self.check_slot()?;
         let trees = self.created.borrow();
         let [tree] = trees.as_slice() else {
             return Err(Failure::Unknown);
