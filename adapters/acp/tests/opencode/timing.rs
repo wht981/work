@@ -1,6 +1,6 @@
 use super::*;
 use mock_acp::opencode::timing::{
-    AttemptRef, Outcome, Stage, Terminal, Timing, Unresolved, WriteEvidence,
+    AttemptRef, Outcome, Snapshot, Stage, Terminal, Timing, Unresolved, WriteEvidence,
 };
 use std::time::Duration;
 
@@ -171,7 +171,11 @@ fn shared_transcript_times_first_output_and_end_and_rejects_only_once() {
     );
     assert_eq!(t.snapshot(tick(61)).unwrap().outcome, Outcome::Unknown);
     t.terminal(tick(63), &key, Terminal::EndTurn).unwrap();
-    let done = t.snapshot(tick(70)).unwrap();
+    writes.assert_one(&c, &key);
+    assert_redacted_timeline(t.snapshot(tick(70)).unwrap());
+}
+
+fn assert_redacted_timeline(done: Snapshot) {
     assert_eq!(done.last_stage(), Stage::Terminal);
     assert_eq!(done.since_last(), Duration::from_millis(7));
     assert_eq!(done.unresolved(), None);
@@ -197,7 +201,6 @@ fn shared_transcript_times_first_output_and_end_and_rejects_only_once() {
         [2, 8, 11, 14, 63].map(|ms| Some(Duration::from_millis(ms)))
     );
     assert!(!done.first_update_timed_out);
-    writes.assert_one(&c, &key);
     let exported = format!("{done:?}");
     for private in [
         "thread-7",
