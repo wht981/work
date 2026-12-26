@@ -1,5 +1,6 @@
 //! Tests use fixed clocks, local SQLite and a scripted read-only port.
 mod binding;
+mod bound_replay;
 mod clock;
 mod directory;
 mod locality;
