@@ -178,7 +178,8 @@ impl History {
                                 chat_id: chat.clone(),
                                 source: "native".into(),
                                 author_id: None,
-                                source_run_id: Some("run-one".into()),
+                                // Historical imports have no verified local Run.
+                                source_run_id: None,
                                 source_ref: Some(format!("one:thread-7:{index}")),
                                 text: Some(text.into()),
                                 reference_ids: vec![],
