@@ -1,0 +1,16 @@
+{
+  "branch": "feature/160-context-handoff",
+  "issue": 160,
+  "status": "active",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B6-01a2b329-2b54-7020-8c5d-74af9f60b176",
+  "goal": "同一对话跨环境选取最小历史与材料引用，准备待确认清单并在交接前复验来源、版本、目标和披露范围",
+  "acceptance": "离线选二仅一可披露，保留来源与缺项，发送与恢复 0。撤权、换版、换目标或同号跨源拒绝且外带正文 0，保留原会话历史。",
+  "scope": [
+    "core/src/compose/context/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 #160 由 B6 独立工作树在线领取、离线验证与本地提交，公共接线交 D1，不外发。"
+}
