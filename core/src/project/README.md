@@ -3,13 +3,27 @@
 ## 模块边界
 
 - 稳定约束 项目和任务的关系由本域登记，执行授权和参与资格分别归派发与协作。
-- 当前实现 任务关系的增删和版本核对走 domain.rs，存储保留关系修订。
-- 演化条件 若加一种关系要同时修改多个写入口，核实是否需要独立的关系规则模块。
+- 当前实现 domain.rs 核对关系修订，links.rs 保存当前值与历史，dependency.rs 独占前置图。
+- 演化条件 若加一种关系需要改前置图，或调整等待条件需要理解交付验收，先复核是否混用了两种修订。
 - 入口 `domain.rs#set_task_link`
-- 反例 `tests.rs#set_task_link_noop_stale_replay_reused`
+- 反例 `tests/guards.rs#removed_pair_cannot_be_revived_by_a_stale_writer`
 
 设计依据 #44（`design/api/domains/project/`），公共类型复用
 `handoff::api::project`（ADR 0009），不另建公共类型。
+
+## 从改动定位
+
+| 需要修改的规则 | 先读 | 复验 |
+| --- | --- | --- |
+| 一对端点解除后重新关联、转移责任 | [domain.rs](domain.rs) 的 set_task_link、transfer_task_link | [失效修订与回滚](tests/guards.rs)、[双向查询](tests/links.rs) |
+| 关联存取、变更历史与任务删除后的失效 | [links.rs](domain/links.rs) 的 Pair 与 Change | [双端转移](tests/transfer.rs)、[移除](tests/removal.rs) |
+| 前置图、等待条件与任务移除阻塞 | [dependency.rs](domain/dependency.rs) | [前置成环](tests/dependency.rs)、[旧前置修订](tests/guards.rs) |
+| 项目、任务树与阶段 | [projects.rs](domain/projects.rs)、[tasks.rs](domain/tasks.rs)、[transition.rs](domain/transition.rs) | 项目参与身份和验收事实只读[端口](domain/ports.rs) |
+| 预览和最终移除 | [removal.rs](domain/removal.rs) | 复核快照和阻塞条件，检查同号重放 |
+
+所有命令沿用 [命令提交约定](domain/README.md)，由 journal.rs 提供单一写事务和请求去重。[records.rs](domain/records.rs) 只处理项目和任务行。关系修订属于端点对，依赖变更核对两个任务的修订，二者不能互换。
+
+改动前后从哪里读、怎样注入故障及回退，见[两次变化演练](LOCALITY.md)。
 
 ## 覆盖
 
@@ -23,12 +37,10 @@ GoalCreated、TaskChanged、TaskLinkChanged 四类事件（存于
 ## 运行测试
 
 ```sh
-sh core/src/project/run_tests.sh
+sh core/src/project/run_tests.sh --lib project::
 ```
 
-脚本备份 `core/src/lib.rs`（mktemp + trap 恢复，开头非干净则拒绝），
-临时追加 `pub mod project;` 后执行
-`sh app/cargo.sh test --locked --offline -p records`。
+当前主线已注册本域，脚本直接离线运行 records，未注册的历史版本仅在临时副本补注册。
 
 ## 边界与接线（#74 核对）
 
