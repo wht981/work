@@ -1,7 +1,7 @@
 {
   "branch": "integration/165-runtime-contracts",
   "issue": 165,
-  "status": "active",
+  "status": "ready",
   "base": "600d0daead676b0f400b67efc5abeeef046d233b",
   "owner": "codex-d1-01a2b328-f379-7672-81a9-32afb83aa7f8",
   "goal": "登记 #150 下 16 项分工，交付默认关闭的离线端口样例与兼容矩阵",
@@ -15,5 +15,12 @@
   "depends": [
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
-  "authorization": "本人本轮明确授权 #165 的 D1 在独立树在线领取、将已核验的 #150 下 #151 至 #166 原样登记至 engineering/STAGES.md（沿用 #16、#26），离线样例、验证和本地提交。禁止修改保护机制、正式契约、依赖及桌面，不开放真实能力。"
+  "authorization": "本人本轮明确授权 #165 的 D1 在独立树在线领取、将已核验的 #150 下 #151 至 #166 原样登记至 engineering/STAGES.md（沿用 #16、#26），离线样例、验证和本地提交。禁止修改保护机制、正式契约、依赖及桌面，不开放真实能力。",
+  "evidence": "基线 600d0da。在线领取 #165 无阻塞，5ff592e 对照候选逐字节一致，只增加 #151–#166 共 16 行。695938c 样例见 engineering/RUNTIME-PLAN.md。sh app/cargo.sh test --locked --offline -p handoff 32/32，-p records --lib 467/467（含 compose::runtime:: 5 项、单次核销、关联回滚、旧库升级和中断恢复）。手选和未授权的申请/启动/发送/外查 0/0/0/0，模拟批准重放后 1/1/1/0。npm run contract:cases 15/15 和旧版 TS 通过。Cargo metadata 核实六包与 ACP 隔离。git work backend、evolution、quality、doctor、npm run lint 均通过，Clippy 提示未命中改动文件。git work test 首轮 140/144，4 个临时库同步用例失败，单独复跑含相邻用例 5/5，再完整复跑 144+2 全过。离线临时目录已清理。#166 d88bbe83 的公开探针在独立副本复现跨账本漏判，1e744ac6 判定器拒绝实测 1/0/1，接受对照 1/1/0，relay 已登记。",
+  "risks": "待审批 Run 失败且 writer_held=1 时 ledger.rs 漏判，重开后旧入口多一次模拟发送。未获共享账本写入范围，相关跨账本写路径暂缓。#160 context、#163 swarm 和其他领域只核对接线条件，不引入缺席模块。未运行 T0–T10 完整组合、真实客户端/账号/模型、桌面窗口或独立审查、本人验收、CI。既有规模与复杂度提示保留。",
+  "next": "从 engineering/RUNTIME-PLAN.md 复跑 compose::runtime:: 与内存探针。非作者按最终 HEAD 复核兼容矩阵及 relay。获 ledger.rs 范围后先修待审批终态写权并复验旧入口、Chat、派发零外调与解除后新许可。正式公共接线另核授权，保持 ACP 隔离。",
+  "boundary": [
+    "compose=保留 仅在测试构建注册私有只读样例。主体出自 SessionPrincipal，核销和查询登记仍归派发事务。wrong_origin_never_consumes_the_directed_reply 拒绝错会话、同号异型、旧租约和错原生轮次，旧版手选仍零启动。"
+  ],
+  "compatibility": "样例 v1 只在 records 单元测试内实现既有 ReconcilePort，不改桌面 v1、API v0.1、Pool、Connection、ExecutionPort、六包依赖或库版本。默认关闭。正式扩展须另获授权，先交 ADR 和守卫过渡，再按路径接入，先撤消费者再撤扩展。"
 }
