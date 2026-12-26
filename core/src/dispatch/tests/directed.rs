@@ -261,3 +261,70 @@ fn send_receipt_event_failure_rolls_back_observation_but_never_resends() {
         (1, 1, 1, 1)
     );
 }
+
+#[test]
+fn bound_native_attempt_cannot_be_replaced_by_a_new_event() {
+    let mut core = Core::memory().unwrap();
+    let who = super::caller();
+    let a = super::accepted_setup(&mut core, &who, "s1", "route-1");
+    let before = store::run(&core.db, &a.id).unwrap().unwrap();
+    let events = core.execution_events().unwrap();
+    let receipts = core.execution_receipts(&a.id).unwrap();
+    let mut good = super::obs_for(&a, "finish", super::KIND_SUCCEEDED);
+    good.run_revision = Some(a.revision);
+    for wrong in ["previous-turn", "  "] {
+        let mut late = good.clone();
+        late.native_run_id = Some(wrong.into());
+        let outcome = core.execution_observe_receipt(NOW, &late).unwrap();
+        let after = store::run(&core.db, &a.id).unwrap().unwrap();
+        assert!(
+            !outcome.recorded,
+            "wrong attempt accepted: state={} native={:?} writer={}",
+            after.state, after.native_run_id, after.writer_held
+        );
+        assert!(after.writer_held);
+        assert_eq!(before, after);
+        assert_eq!(events, core.execution_events().unwrap());
+        assert_eq!(receipts, core.execution_receipts(&a.id).unwrap());
+    }
+    // A conflicting event did not consume the genuine event key.
+    assert!(core.execution_observe_receipt(NOW, &good).unwrap().recorded);
+    assert!(!store::run(&core.db, &a.id).unwrap().unwrap().writer_held);
+}
+
+#[test]
+fn missing_optional_native_id_allows_late_binding_and_never_erases_it() {
+    let mut core = Core::memory().unwrap();
+    let (_, a) = unknown_with_read(&mut core);
+    let mut accept = super::obs_for(&a, "accepted", KIND_ACCEPTED);
+    accept.native_run_id = Some(" ".into());
+    assert!(
+        !core
+            .execution_observe_receipt(NOW, &accept)
+            .unwrap()
+            .recorded
+    );
+    accept.native_run_id = None;
+    let accepted = core
+        .execution_observe_receipt(NOW, &accept)
+        .unwrap()
+        .run
+        .unwrap();
+    assert!(accepted.native_run_id.is_none());
+    let progress = super::obs_for(&a, "progress", super::super::KIND_PROGRESS);
+    let bound = core
+        .execution_observe_receipt(NOW, &progress)
+        .unwrap()
+        .run
+        .unwrap();
+    assert_eq!(bound.native_run_id, progress.native_run_id);
+    let mut finish = super::obs_for(&a, "finish", super::KIND_SUCCEEDED);
+    finish.native_run_id = None;
+    let done = core
+        .execution_observe_receipt(NOW, &finish)
+        .unwrap()
+        .run
+        .unwrap();
+    assert_eq!(done.native_run_id, progress.native_run_id);
+    assert_eq!(done.state, super::KIND_SUCCEEDED);
+}
