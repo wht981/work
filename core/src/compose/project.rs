@@ -1,0 +1,186 @@
+use super::CoordFactsAdapter;
+use super::CoordHostInputs;
+use super::DeliveryEvidenceAdapter;
+use super::ProjectAccessAdapter;
+use super::SessionPrincipal;
+use super::TargetCatalogAdapter;
+use crate::coordination;
+use crate::coordination::CoordinationDomain;
+use crate::delivery::DeliveryApi;
+use handoff::api::coordination::Participation;
+use handoff::api::project::ChangeProject;
+use handoff::api::project::ChangeTask;
+use handoff::api::project::ConfirmRemoval;
+use handoff::api::project::CreateProject;
+use handoff::api::project::CreateTask;
+use handoff::api::project::PreviewRemoval;
+use handoff::api::project::ReadProject;
+use handoff::api::project::ReadTask;
+use handoff::api::project::ReadTaskLinks;
+use handoff::api::project::SetProjectLink;
+use handoff::api::project::SetTaskLink;
+use handoff::api::project::TransferTaskLink;
+
+impl<P, W> crate::Core<P, W> {
+    // Bind a verified actor and all three ports before entering the domain.
+    // No adapter or database borrow can escape this call.
+    fn with_project<T>(
+        &self,
+        session: &SessionPrincipal,
+        permission: &str,
+        apply: impl FnOnce(
+            &crate::project::ProjectDomain<'_>,
+            &str,
+        ) -> Result<T, crate::project::Failure>,
+    ) -> Result<T, crate::project::Failure> {
+        if !session.has(permission) {
+            return Err(crate::project::Failure::Denied);
+        }
+        let access = ProjectAccessAdapter {
+            db: &self.db,
+            session,
+        };
+        let catalog = TargetCatalogAdapter {
+            db: &self.db,
+            session,
+        };
+        let api = DeliveryApi::new(&session.actor_id);
+        let delivery = DeliveryEvidenceAdapter {
+            api: &api,
+            db: &self.db,
+            session,
+        };
+        let d = crate::project::ProjectDomain::new(&self.db, &access, &catalog, &delivery);
+        apply(&d, session.actor_id())
+    }
+
+    pub fn compose_read_project(
+        &self,
+        session: &SessionPrincipal,
+        req: &ReadProject,
+    ) -> Result<Vec<crate::project::ProjectView>, crate::project::Failure> {
+        self.with_project(session, "read", |domain, _| domain.read_project(req))
+    }
+
+    pub fn compose_create_project(
+        &self,
+        session: &SessionPrincipal,
+        req: &CreateProject,
+    ) -> Result<handoff::api::project::Project, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.create_project(actor, req)
+        })
+    }
+
+    pub fn compose_change_project(
+        &self,
+        session: &SessionPrincipal,
+        req: &ChangeProject,
+    ) -> Result<handoff::api::project::Project, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.change_project(actor, req)
+        })
+    }
+
+    pub fn compose_set_project_link(
+        &self,
+        session: &SessionPrincipal,
+        req: &SetProjectLink,
+    ) -> Result<crate::project::LinkWrite, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.set_project_link(actor, req)
+        })
+    }
+
+    pub fn compose_read_task(
+        &self,
+        session: &SessionPrincipal,
+        req: &ReadTask,
+    ) -> Result<Vec<crate::project::TaskView>, crate::project::Failure> {
+        self.with_project(session, "read", |domain, _| domain.read_task(req))
+    }
+
+    pub fn compose_create_task(
+        &self,
+        session: &SessionPrincipal,
+        req: &CreateTask,
+    ) -> Result<handoff::api::project::Task, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.create_task(actor, req)
+        })
+    }
+
+    pub fn compose_change_task(
+        &self,
+        session: &SessionPrincipal,
+        req: &ChangeTask,
+    ) -> Result<handoff::api::project::Task, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.change_task(actor, req)
+        })
+    }
+
+    pub fn compose_read_task_links(
+        &self,
+        session: &SessionPrincipal,
+        req: &ReadTaskLinks,
+    ) -> Result<crate::project::TaskLinksResult, crate::project::Failure> {
+        self.with_project(session, "read", |domain, _| domain.read_task_links(req))
+    }
+
+    pub fn compose_set_task_link(
+        &self,
+        session: &SessionPrincipal,
+        req: &SetTaskLink,
+    ) -> Result<i64, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.set_task_link(actor, req)
+        })
+    }
+
+    pub fn compose_transfer_task_link(
+        &self,
+        session: &SessionPrincipal,
+        req: &TransferTaskLink,
+    ) -> Result<(i64, i64), crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.transfer_task_link(actor, req)
+        })
+    }
+
+    pub fn compose_preview_removal(
+        &self,
+        session: &SessionPrincipal,
+        req: &PreviewRemoval,
+    ) -> Result<crate::project::Preview, crate::project::Failure> {
+        self.with_project(session, "read", |domain, _| domain.preview_removal(req))
+    }
+
+    pub fn compose_confirm_removal(
+        &self,
+        session: &SessionPrincipal,
+        req: &ConfirmRemoval,
+    ) -> Result<crate::project::RemovalResult, crate::project::Failure> {
+        self.with_project(session, "write", |domain, actor| {
+            domain.confirm_removal(actor, req)
+        })
+    }
+
+    /// Project membership is projected read-only from coordination's
+    /// Participation ledger (never a second member table in project).
+    pub fn compose_project_members(
+        &self,
+        session: &SessionPrincipal,
+        inputs: &CoordHostInputs,
+        project_id: &str,
+    ) -> coordination::CoordResult<Vec<Participation>> {
+        session.require("read")?;
+        let facts = CoordFactsAdapter {
+            db: &self.db,
+            session,
+            inputs,
+        };
+        let d = CoordinationDomain::new(&facts);
+        d.project_participation_projection(&self.db, &session.actor_context(), project_id)
+    }
+}
