@@ -1,0 +1,239 @@
+//! 单条已归属消息流。只暂存契约内的失效通知，不存消息正文或派发凭据。
+//! 序号和 Run 归属由可信调用方带外给出，不能从 MessageSaved.revision 推算。
+use super::super::{
+    db_err, invalid, normalize_event, query::load_query, reset, store, DResult, EventsDomain,
+    Failure, IncomingEvent, IngestOutcome, Reader,
+};
+use super::{snapshot, Batch, Decision, NormalizedEnvelope};
+use handoff::api::{chat::MessageSaved, events::ViewQuery};
+use std::collections::BTreeMap;
+
+const MAX_GAP: u64 = 64;
+
+pub(crate) struct MessageStream {
+    reader: Reader,
+    query: ViewQuery,
+    query_epoch: i64,
+    generation: i64,
+    grant_revision: i64,
+    run_id: String,
+    closed: bool,
+    next: u64,
+    pending: BTreeMap<u64, NormalizedEnvelope>,
+}
+
+impl EventsDomain<'_> {
+    /// 只供核心装配。调用方持有每条流的唯一实例，重开须先核对完整快照截点。
+    pub(crate) fn message_stream(
+        &self,
+        reader: &Reader,
+        query_id: &str,
+        run_id: &str,
+        after: u64,
+    ) -> DResult<MessageStream> {
+        self.precheck_reader(reader)?;
+        let row = load_query(self.db, &reader.archive, query_id)
+            .map_err(db_err)?
+            .ok_or(Failure::Denied)?;
+        Self::ensure_query_owner(&row, reader)?;
+        let query: ViewQuery =
+            serde_json::from_str(&row.spec).map_err(|_| reset("无法核对消息流的查询条件"))?;
+        let grant = self.precheck_query(reader, &query)?;
+        if query.scope_id != reader.scope
+            || self
+                .local_archive
+                .as_ref()
+                .is_some_and(|a| a != &reader.archive)
+        {
+            return Err(Failure::Denied);
+        }
+        if !store::non_empty(run_id) || query.entry != "Chat" || query.mode != "progress" {
+            return Err(invalid("消息流需要已归属的 Run 和 Chat 进度查询"));
+        }
+        Ok(MessageStream {
+            reader: reader.clone(),
+            query,
+            query_epoch: row.epoch,
+            generation: self.generation()?,
+            grant_revision: grant.revision,
+            run_id: run_id.into(),
+            closed: false,
+            next: after.checked_add(1).ok_or_else(|| reset("消息序号溢出"))?,
+            pending: BTreeMap::new(),
+        })
+    }
+}
+
+impl MessageStream {
+    pub(crate) fn gap(&self) -> Option<u64> {
+        (!self.pending.is_empty()).then_some(self.next)
+    }
+
+    // 每次收包（含补洞、重放）先核对当前主体和授权，旧流不能借重授继续。
+    fn check_binding(&self, domain: &EventsDomain<'_>) -> DResult<()> {
+        if self.closed {
+            return Err(Failure::Closed);
+        }
+        domain.precheck_reader(&self.reader)?;
+        if domain
+            .local_archive
+            .as_ref()
+            .is_some_and(|a| a != &self.reader.archive)
+        {
+            return Err(Failure::Denied);
+        }
+        let row = load_query(domain.db, &self.reader.archive, &self.query.id)
+            .map_err(db_err)?
+            .ok_or(Failure::Denied)?;
+        EventsDomain::ensure_query_owner(&row, &self.reader)?;
+        let grant = domain.precheck_query(&self.reader, &self.query)?;
+        if grant.revision != self.grant_revision {
+            return Err(Failure::Denied);
+        }
+        if domain.generation()? != self.generation || row.epoch != self.query_epoch {
+            return Err(reset("消息流已换代"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ingest(
+        &mut self,
+        domain: &EventsDomain<'_>,
+        reader: &Reader,
+        run_id: &str,
+        sequence: u64,
+        event: IncomingEvent,
+    ) -> DResult<Vec<IngestOutcome>> {
+        if reader != &self.reader
+            || run_id != self.run_id
+            || event.archive != reader.archive
+            || event.account != reader.account
+            || event.payload["chatId"].as_str() != Some(&self.query.anchor_id)
+        {
+            return Err(Failure::Denied);
+        }
+        let result = self
+            .check_binding(domain)
+            .and_then(|()| self.receive(domain, sequence, event));
+        // 主体核对失败不能关掉他人的流。流自身失效后，即使重授沿用旧修订也不能复用。
+        if matches!(result, Err(Failure::Denied | Failure::Reset(_))) {
+            self.pending.clear();
+            self.closed = true;
+        }
+        result
+    }
+
+    fn receive(
+        &mut self,
+        domain: &EventsDomain<'_>,
+        sequence: u64,
+        event: IncomingEvent,
+    ) -> DResult<Vec<IngestOutcome>> {
+        if event.epoch != Some(self.generation) {
+            return Ok(vec![IngestOutcome::IgnoredOldEpoch]);
+        }
+        if sequence == 0 || event.kind != "MessageSaved" {
+            return Err(invalid("缺少消息序号或消息保存通知"));
+        }
+        let normalized = normalize_event(&event)?;
+        let message: MessageSaved =
+            serde_json::from_value(event.payload).map_err(|_| invalid("无效的消息保存通知"))?;
+        if !store::non_empty(&message.message_id) {
+            return Err(invalid("消息标识不能为空"));
+        }
+        if sequence.saturating_sub(self.next) > MAX_GAP {
+            return Err(reset("消息缺口超过保留范围"));
+        }
+
+        self.enqueue(domain, sequence, normalized)
+    }
+
+    fn enqueue(
+        &mut self,
+        domain: &EventsDomain<'_>,
+        sequence: u64,
+        normalized: NormalizedEnvelope,
+    ) -> DResult<Vec<IngestOutcome>> {
+        let mut batch = Batch::default();
+        match batch.ledger.check(domain.db, &normalized)? {
+            Decision::Skip(IngestOutcome::Replayed) if sequence >= self.next => {
+                return Err(reset("事件号已用于其它序号"));
+            }
+            Decision::Skip(result) => {
+                batch.outcomes.push(result);
+                return batch.commit(domain.db, self.generation, domain.now);
+            }
+            Decision::Project(_) if sequence < self.next => {
+                return Err(reset("旧序号已无可核对的去重依据"));
+            }
+            Decision::Project(candidate) => {
+                for (seq, pending) in &self.pending {
+                    if *seq != sequence && pending.event_id != normalized.event_id {
+                        continue;
+                    }
+                    if *seq == sequence && pending.content == normalized.content {
+                        return Ok(vec![IngestOutcome::Replayed]);
+                    }
+                    let reason = "conflicting-stream-message";
+                    batch.ledger.quarantine(&candidate, reason);
+                    batch.commit_quarantine(domain.db)?;
+                    return Ok(vec![IngestOutcome::Quarantined {
+                        reason: reason.into(),
+                    }]);
+                }
+            }
+        }
+        if sequence > self.next {
+            self.pending.insert(sequence, normalized);
+            return Ok(vec![]);
+        }
+        self.flush(domain, batch, &normalized)
+    }
+
+    fn flush(
+        &mut self,
+        domain: &EventsDomain<'_>,
+        mut batch: Batch,
+        first: &NormalizedEnvelope,
+    ) -> DResult<Vec<IngestOutcome>> {
+        let mut next = self.next;
+        let mut event = first;
+        loop {
+            let snapshot = snapshot::read(domain.snapshots, event)?;
+            let [row] = snapshot.rows.as_slice() else {
+                return Err(reset("消息快照无法唯一定位"));
+            };
+            if row.source_kind != "Message"
+                || row.row_id != format!("Message:{}", row.source_id)
+                || Some(row.source_id.as_str()) != event.payload["messageId"].as_str()
+                || row.anchor_id.as_ref() != Some(&self.query.anchor_id)
+                || row.scope_id.as_ref() != Some(&self.reader.scope)
+                || row.source_revision < event.revision
+            {
+                return Err(reset("消息快照归属或版本不匹配"));
+            }
+            if !domain
+                .access
+                .row_permitted(&self.reader, &self.reader.archive, row)
+            {
+                return Err(Failure::Denied);
+            }
+            batch.stage_snapshot(domain.db, event, snapshot)?;
+            if batch.ledger.has_conflict() {
+                // 不允许以冲突事件填洞，也不提交同批中已暂存的前缀。
+                batch.commit_quarantine(domain.db)?;
+                return Err(reset("消息流含冲突，需重取快照"));
+            }
+            next = next.checked_add(1).ok_or_else(|| reset("消息序号溢出"))?;
+            let Some(pending) = self.pending.get(&next) else {
+                break;
+            };
+            event = pending;
+        }
+        // 失败保留原缺口。只有投影、日志、去重一并落库后才移动内存进度。
+        let result = batch.commit(domain.db, self.generation, domain.now)?;
+        self.next = next;
+        self.pending.retain(|seq, _| *seq >= next);
+        Ok(result)
+    }
+}
