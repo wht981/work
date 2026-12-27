@@ -129,6 +129,75 @@ fn missing_cached_log_resets_instead_of_skipping_a_visible_message() {
 }
 
 #[test]
+fn cached_replay_rejects_a_missing_member_even_when_all_references_agree() {
+    let (mut rig, sub, start) = setup();
+    rig.ingest(vec![message(1), message(2)]).unwrap();
+    let first = rig.read(&sub, &start).unwrap();
+    assert_eq!(first.rows.len(), 2);
+    // 同时删掉首行和两处引用，缓存内部仍然自洽，原事务保留两行。
+    rig.db
+        .execute(
+            "UPDATE events_batches SET batch_json=json_remove(
+                 batch_json,'$.rows[0]','$.changes[0]','$.batch.changeIds[0]')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(rig.log_count(), 2);
+    assert_failure(rig.read(&sub, &start), "reset");
+    assert_eq!(rig.table_count("events_batches"), 1);
+    assert_eq!(rig.table_count("events_subscription_progress"), 2);
+    rig.access.allowed = false;
+    assert_failure(rig.read(&sub, &start), "denied");
+    assert_eq!(rig.snap.total_calls(), 2);
+}
+
+#[test]
+fn cached_replay_cannot_skip_a_restored_row_before_the_next_cursor() {
+    for same_txn in [true, false] {
+        let (mut rig, sub, start) = setup();
+        if same_txn {
+            rig.ingest(vec![message(1), message(2)]).unwrap();
+        } else {
+            rig.ingest(vec![message(1)]).unwrap();
+            rig.ingest(vec![message(2)]).unwrap();
+        }
+        rig.access.hidden.insert("Message:m1".into());
+        let first = rig.read(&sub, &start).unwrap();
+        assert_eq!(first.rows.len(), 1);
+        assert_eq!(first.rows[0].source_id, "m2");
+        assert_eq!(rig.read(&sub, &start).unwrap(), first);
+        // m1 已在原末游标以前。不能把它追加到旧批，也不能沿用旧游标跳过它。
+        rig.access.hidden.clear();
+        assert_failure(rig.read(&sub, &start), "reset");
+    }
+}
+
+#[test]
+fn cached_replay_restores_more_only_for_changes_at_the_original_cutoff() {
+    let (mut rig, sub, start) = setup();
+    rig.ingest(vec![message(1)]).unwrap();
+    rig.ingest(vec![message(2)]).unwrap();
+    rig.access.hidden.insert("Message:m2".into());
+    let first = rig.read(&sub, &start).unwrap();
+    assert!(!first.batch.more);
+    rig.access.hidden.clear();
+    let replay = rig.read(&sub, &start).unwrap();
+    assert!(replay.batch.more);
+    assert_eq!(replay.batch.next_cursor_id, first.batch.next_cursor_id);
+    assert_eq!(replay.rows, first.rows);
+    let second = rig.read(&sub, &replay.batch.next_cursor_id).unwrap();
+    assert_eq!(second.batch.change_ids.len(), 1);
+    assert_eq!(second.rows[0].source_id, "m2");
+    assert!(!second.batch.more);
+    // 首读之后新增的消息可以从下一游标取得，不改变原截点的 more。
+    rig.ingest(vec![message(3)]).unwrap();
+    rig.access.hidden.insert("Message:m2".into());
+    assert_eq!(rig.read(&sub, &start).unwrap(), first);
+    let third = rig.read(&sub, &second.batch.next_cursor_id).unwrap();
+    assert_eq!(third.rows[0].source_id, "m3");
+}
+
+#[test]
 fn changed_visible_log_cannot_replace_an_already_delivered_batch() {
     let (mut rig, sub, start) = setup();
     rig.ingest(vec![message(1), message(2)]).unwrap();
@@ -157,6 +226,9 @@ fn changed_visible_log_cannot_replace_an_already_delivered_batch() {
 #[test]
 fn cached_batch_requires_matching_change_metadata_and_exact_row_references() {
     for mutation in [
+        "json_remove(batch_json,'$.read_through')",
+        "json_set(batch_json,'$.read_through',0)",
+        "json_set(batch_json,'$.read_through',999)",
         "json_set(batch_json,'$.batch.asOf','2000-01-01T00:00:00Z')",
         "json_set(batch_json,'$.changes[0].revision',2)",
         "json_set(batch_json,'$.changes[0].valueId','Message:m2')",

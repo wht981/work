@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct StoredBatch {
     batch: ViewBatch,
+    // 首读当时该档案的日志上界，包含当时不可见的后续事务。旧缓存缺少截点时须 reset。
+    read_through: i64,
     changes: Vec<ViewChanged>,
     rows: Vec<ViewRow>,
 }
@@ -34,6 +36,7 @@ impl StoredBatch {
             || self.batch.next_cursor_id != next.id
             || self.batch.as_of != next.as_of
             || next.position <= from.position
+            || self.read_through < next.position
             || self.changes.is_empty()
             || !self
                 .batch
@@ -46,13 +49,14 @@ impl StoredBatch {
         tx.query_row(
             "SELECT l.txn_seq FROM events_log l
              JOIN events_subscription_progress p ON p.position=l.seq
+             JOIN events_log cutoff ON cutoff.archive=l.archive AND cutoff.seq=?5
              WHERE l.archive=?1 AND p.subscription_id=?2 AND p.cursor_id=?3 AND l.seq=?4",
-            rusqlite::params![archive, sub_id, next.id, next.position],
+            rusqlite::params![archive, sub_id, next.id, next.position, self.read_through],
             |r| r.get(0),
         )
         .optional()
         .map_err(db_err)?
-        .ok_or_else(|| reset("补读事务或下一游标进度缺失"))
+        .ok_or_else(|| reset("补读事务、原截点或下一游标进度缺失"))
     }
 }
 
@@ -123,36 +127,6 @@ impl EventsDomain<'_> {
         }
     }
 
-    fn has_visible_change_after(
-        &self,
-        conn: &Connection,
-        reader: &Reader,
-        query: &ViewQuery,
-        position: i64,
-    ) -> DResult<bool> {
-        let mut stmt = conn
-            .prepare("SELECT seq FROM events_log WHERE archive=?1 AND seq > ?2 ORDER BY seq ASC")
-            .map_err(db_err)?;
-        let seqs = stmt
-            .query_map(rusqlite::params![reader.archive, position], |r| {
-                r.get::<_, i64>(0)
-            })
-            .map_err(db_err)?;
-        let mut seq_list = Vec::new();
-        for item in seqs {
-            seq_list.push(item.map_err(db_err)?);
-        }
-        drop(stmt);
-        for seq in seq_list {
-            if let Some(log) = load_log_row(conn, seq)? {
-                if self.change_for_log(reader, query, &log).is_some() {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
     fn replay_batch(
         &self,
         tx: &Connection,
@@ -166,23 +140,47 @@ impl EventsDomain<'_> {
         let stored: StoredBatch =
             serde_json::from_str(batch_json).map_err(|_| reset("批次缓存损坏"))?;
         let txn = stored.verify(tx, &reader.archive, sub_id, from, next)?;
-        // 重放已形成批次前按当前 row_permitted/view_visible 逐项过滤：
-        // 之后被隐藏的行不再从旧游标/缓存泄露正文或存在性。
-        let mut changes: Vec<ViewChanged> = Vec::new();
-        let mut rows: Vec<ViewRow> = Vec::new();
+        // 以原日志为准。缓存可能同时缺少一条变更、行和引用，不能只遍历剩余条目。
+        let mut stmt = tx
+            .prepare(
+                "SELECT seq FROM events_log WHERE archive=?1 AND seq>?2 AND seq<=?3 ORDER BY seq",
+            )
+            .map_err(db_err)?;
+        let positions = stmt
+            .query_map(
+                rusqlite::params![reader.archive, from.position, stored.read_through],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(db_err)?;
+        let mut changes = Vec::new();
+        let mut rows = Vec::new();
+        let mut more = false;
+        let mut cached_changes = stored.changes.iter().peekable();
         let mut cached_rows = stored.rows.iter();
-        let mut previous = from.position;
-        for change in &stored.changes {
-            let seq = change
-                .id
-                .strip_prefix("chg-")
-                .and_then(|text| text.parse::<i64>().ok())
-                .filter(|seq| *seq > previous && *seq <= next.position)
-                .ok_or_else(|| reset("批次的变更顺序不连续"))?;
-            let log = load_log_row(tx, seq)?
-                .filter(|log| log.txn_seq == txn && log.row_id == change.row_id)
-                .ok_or_else(|| reset("批次的原变更缺失或不匹配"))?;
-            previous = seq;
+        for position in positions {
+            let seq = position.map_err(db_err)?;
+            let log = load_log_row(tx, seq)?.ok_or_else(|| reset("批次的原变更缺失"))?;
+            let visible = self.change_for_log(reader, query, &log);
+            if seq > next.position {
+                if log.txn_seq == txn {
+                    return Err(reset("下一游标切断了原事务"));
+                }
+                // more 取决于原截点内后续事务的当前可见性，不能沿用首读的真假值。
+                if visible.is_some() {
+                    more = true;
+                    break;
+                }
+                continue;
+            }
+            let Some(change) = cached_changes.next_if(|c| c.id == format!("chg-{seq}")) else {
+                if visible.is_some() {
+                    return Err(reset("缓存批次缺少游标范围内的可见变更"));
+                }
+                continue;
+            };
+            if log.txn_seq != txn || log.row_id != change.row_id {
+                return Err(reset("批次的原变更不匹配"));
+            }
             // 依照原批的 upsert 顺序取行。当前已隐藏的行也占原位置，但绝不从缓存交付。
             let cached_row = match (change.op.as_str(), change.value_id.as_deref()) {
                 ("upsert", Some(id)) if id == change.row_id => Some(
@@ -194,7 +192,7 @@ impl EventsDomain<'_> {
                 ("remove", None) => None,
                 _ => return Err(reset("缓存批次变更类型或引用不匹配")),
             };
-            if let Some((current_change, maybe_row)) = self.change_for_log(reader, query, &log) {
+            if let Some((current_change, maybe_row)) = visible {
                 if &current_change != change || maybe_row.as_ref() != cached_row {
                     return Err(reset("同一批次的可见变更内容不一致"));
                 }
@@ -202,20 +200,13 @@ impl EventsDomain<'_> {
                 rows.extend(maybe_row);
             }
         }
-        if cached_rows.next().is_some() {
-            return Err(reset("缓存批次含未引用的行"));
+        if cached_changes.next().is_some() || cached_rows.next().is_some() {
+            return Err(reset("缓存变更或行未与原日志对齐"));
         }
-        let filtered = changes.len() != stored.changes.len();
-        let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
-        let more = (filtered || stored.batch.more)
-            && self.has_visible_change_after(tx, reader, query, next.position)?;
         let batch = ViewBatch {
-            subscription_id: stored.batch.subscription_id,
-            from_cursor_id: stored.batch.from_cursor_id,
-            next_cursor_id: stored.batch.next_cursor_id,
-            as_of: stored.batch.as_of,
-            change_ids,
+            change_ids: changes.iter().map(|c| c.id.clone()).collect(),
             more,
+            ..stored.batch
         };
 
         Ok(ChangeBatchResult {
@@ -348,6 +339,7 @@ impl EventsDomain<'_> {
         };
         let stored = StoredBatch {
             batch: batch.clone(),
+            read_through: logs.last().map_or(cursor.position, |log| log.seq),
             changes: selected.changes,
             rows: selected.rows,
         };
