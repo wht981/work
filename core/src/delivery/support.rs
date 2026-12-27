@@ -58,6 +58,10 @@ fn load_pool(tx: &Connection, ids: &[String]) -> Result<Vec<EvidenceRow>, ApiErr
                 "依据 {evidence_id} 已被纠正记录取代。"
             )));
         }
+        // A delivery correction can leave both the SHA and the evidence row intact.
+        if delivery_is_superseded(tx, &ev.delivery_id)? {
+            return Err(no_support("依据所属交付已被更正交付替代。"));
+        }
 
         pool.push(ev);
     }
@@ -133,10 +137,8 @@ pub(super) fn review_basis(
 ) -> Result<(), ApiError> {
     let pool = load_pool(db, ids)?;
     let bases = partition(db, &pool, std::slice::from_ref(row))?;
-    for source in &pool {
-        if delivery_is_superseded(db, &source.delivery_id)? || source.evidence.finding != "pass" {
-            return Err(no_support("复验依据已被替代或存在未通过项。"));
-        }
+    if pool.iter().any(|source| source.evidence.finding != "pass") {
+        return Err(no_support("复验依据存在未通过项。"));
     }
     require_support(db, "accept", "", row, &bases[0])
 }

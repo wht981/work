@@ -4,9 +4,20 @@ use super::{
 };
 use crate::delivery::{PeerReview, ReviewChecklist, ReviewInput, ReviewKey, ReviewState, Verdict};
 use handoff::api::code;
+use handoff::api::delivery::Delivery;
 use std::collections::BTreeMap;
 
 fn register(f: &mut Fx, id: &str, tasks: &[&str], version: &str) -> RegisterDeliveryOutcome {
+    register_replacing(f, id, tasks, version, None)
+}
+
+fn register_replacing(
+    f: &mut Fx,
+    id: &str,
+    tasks: &[&str],
+    version: &str,
+    prior: Option<&Delivery>,
+) -> RegisterDeliveryOutcome {
     f.api.ingest_report(&mut f.db, &report(id, id)).unwrap();
     f.api
         .register_delivery(
@@ -20,8 +31,8 @@ fn register(f: &mut Fx, id: &str, tasks: &[&str], version: &str) -> RegisterDeli
                 recipient_id: "me".into(),
                 criteria: "enter".into(),
                 task_ids: tasks.iter().map(|t| t.to_string()).collect(),
-                supersedes_id: None,
-                expected_revision: None,
+                supersedes_id: prior.map(|d| d.id.clone()),
+                expected_revision: prior.map(|d| d.revision),
             },
         )
         .unwrap()
@@ -33,6 +44,15 @@ fn pair(f: &mut Fx, tasks: &[&str]) -> (RegisterDeliveryOutcome, Vec<String>) {
     let source = register(f, "source", &["A", "B"], "C");
     let ev = link(f, "link", &source.delivery, "input", "C", "ci", "pass").unwrap();
     (register(f, "target", tasks, "C"), vec![ev.evidence.id])
+}
+
+fn replace_source(f: &mut Fx) -> RegisterDeliveryOutcome {
+    let source = read_all(f)
+        .deliveries
+        .into_iter()
+        .find(|row| row.delivery.report_ids == ["source"])
+        .unwrap();
+    register_replacing(f, "corrected", &["A", "B"], "C", Some(&source.delivery))
 }
 
 fn input<'a>(
@@ -117,6 +137,91 @@ fn two_deliveries_reuse_only_complete_sets_and_only_a_verified_peer_can_pass_rev
         assert_eq!(one(&check(&f, rework)).1, ReviewState::ChangesRequested);
         assert_eq!(count_rows(&f, "dapi_decisions"), 0);
     }
+}
+
+#[test]
+fn same_version_source_replacement_blocks_new_decisions_without_writes() {
+    let mut f = fx();
+    let (target, ids) = pair(&mut f, &["B", "A"]);
+    let peer = Access::owner("peer");
+    let request = input(&target, &ids, &peer);
+    assert_eq!(one(&check(&f, request)).1, ReviewState::NeedsReview);
+    replace_source(&mut f);
+    let before = f.db.total_changes();
+    let list = check(&f, request);
+    assert_eq!(one(&list).1, ReviewState::NeedsEvidence);
+    let gap = list.gaps().next().unwrap().1;
+    for action in ["accept", "adopt"] {
+        let err = decide(&mut f, action, request.point, action, ids.clone(), "").unwrap_err();
+        assert_eq!(err.code, gap.code);
+    }
+    assert_eq!(count_rows(&f, "dapi_decisions"), 0);
+    assert_eq!(f.db.total_changes(), before);
+}
+
+#[test]
+fn same_version_source_replacement_keeps_the_decision_only_as_history() {
+    let mut f = fx();
+    let (target, ids) = pair(&mut f, &["B", "A"]);
+    let point = &target.points[0];
+    let signed = decide(&mut f, "prior", point, "accept", ids.clone(), "").unwrap();
+    let current = |f: &Fx| {
+        let tx = f.db.unchecked_transaction().unwrap();
+        let decision = f
+            .api
+            .evidence_decision_by_id(&tx, &signed.decisions[0].id)
+            .unwrap()
+            .unwrap();
+        let (count, rows) = f
+            .api
+            .evidence_points_for_criterion(&tx, &target.delivery.id, "enter")
+            .unwrap();
+        assert_eq!((count, rows.len()), (1, 1));
+        assert_eq!(rows[0].decision_id, decision.decision_id);
+        assert_eq!(rows[0].is_current, decision.is_current);
+        decision.is_current
+    };
+    assert!(current(&f));
+    replace_source(&mut f);
+    let before = f.db.total_changes();
+    assert!(!current(&f));
+    let replay = decide(&mut f, "prior", point, "accept", ids.clone(), "").unwrap();
+    assert_eq!(replay, signed);
+    let snapshot = read_all(&mut f);
+    let original = snapshot
+        .deliveries
+        .iter()
+        .find(|row| row.delivery.id == target.delivery.id)
+        .unwrap();
+    assert_eq!(original.history.as_ref().unwrap(), &signed.decisions);
+    assert!(snapshot
+        .deliveries
+        .iter()
+        .any(|row| row.points[0].superseded && row.evidence.iter().any(|e| e.id == ids[0])));
+    assert_eq!(f.db.total_changes(), before);
+}
+
+#[test]
+fn same_version_source_replacement_allows_fresh_evidence_only_for_the_complete_set() {
+    let mut f = fx();
+    let (target, mut mixed) = pair(&mut f, &["B", "A"]);
+    let source = replace_source(&mut f).delivery;
+    let ev = link(&mut f, "fresh", &source, "input", "C", "ci", "pass").unwrap();
+    let fresh = vec![ev.evidence.id];
+    let partial = register(&mut f, "partial", &["B", "C"], "C");
+    let wrong = &partial.points[0];
+    let point = &target.points[0];
+    let before = f.db.total_changes();
+    let err = decide(&mut f, "overlap", wrong, "accept", fresh.clone(), "").unwrap_err();
+    assert_eq!(err.code, code::REVISION_MISMATCH);
+    mixed.extend_from_slice(&fresh);
+    for request in ["old-first", "new-first"] {
+        assert!(decide(&mut f, request, point, "accept", mixed.clone(), "").is_err());
+        mixed.reverse();
+    }
+    assert_eq!(f.db.total_changes(), before);
+    let ok = decide(&mut f, "valid", point, "accept", fresh.clone(), "").unwrap();
+    assert_eq!(ok.decisions[0].evidence_ids, fresh);
 }
 
 #[test]
