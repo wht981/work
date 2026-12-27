@@ -15,6 +15,14 @@ from lifecycle import record
 ERRORS = (KeyError, ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError)
 
 
+REF_FORMAT = "--format=%(refname)%00%(objectname)%00%(symref)"
+
+
+def exact_ref(raw, name, head):
+    # for-each-ref also emits descendants and resolves symbolic refs to their target.
+    return raw.splitlines() == [f"{name}\0{head}\0"]
+
+
 def digest(data):
     return sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -159,7 +167,8 @@ def assess(branch, heads, remote, pulls, worktrees, pending, now):
         unique = int(git("rev-list", "--count", oid, "--not", main, *([upstream] if upstream else [])))
         result["localOnly"] = unique if local else None
         anchor = "refs/archive/work/" + branch + "/" + oid
-        result["anchor"] = anchor if git("for-each-ref", "--format=%(objectname)", anchor).split() == [oid.encode()] else None
+        refs = git("for-each-ref", REF_FORMAT, anchor).decode()
+        result["anchor"] = anchor if exact_ref(refs, anchor, oid) else None
         if unique and not result["anchor"]:
             reasons.append("unique_commits")
     except ERRORS:

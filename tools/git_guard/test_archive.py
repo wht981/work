@@ -80,6 +80,26 @@ class Archive(unittest.TestCase):
         self.pr["head"] = self.git("rev-parse", "main^")
         self.assertIn("incomplete_proof", self.read()["reason"])
 
+    def test_anchor_requires_exact_direct_ref_and_original_head(self):
+        ref = f"refs/archive/work/{BRANCH}/{self.head}"
+
+        def check(expected):
+            row = self.read()
+            self.assertEqual(row["anchor"], ref if expected else None)
+            for target in ("local", "remote"):
+                self.assertEqual(row["objects"][target], "recoverable" if expected else "archive_first")
+
+        self.git("update-ref", ref + "/other", self.head)
+        check(False)
+        self.git("update-ref", "-d", ref + "/other")
+        self.git("symbolic-ref", ref, "refs/heads/" + BRANCH)
+        check(False)
+        self.git("symbolic-ref", "--delete", ref)
+        self.git("update-ref", ref, self.main)
+        check(False)
+        self.git("update-ref", ref, self.head)
+        check(True)
+
     def test_read_only_rechecks_ignored_untracked_locked_and_tracked(self):
         self.git("worktree", "add", "-q", "tree", BRANCH)
         self.git("update-ref", "refs/archive/work/" + BRANCH + "/" + self.head, self.head)

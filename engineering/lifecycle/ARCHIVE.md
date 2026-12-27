@@ -24,7 +24,7 @@ python3 -EsB -m unittest discover -s tools/git_guard -p test_archive.py -v
 1. 比对本地主线与 GitHub 的 main。用同仓库原分支、PR 原 HEAD 和合入 SHA 核实主线可达性。对照原 HEAD 相对合入前主线共同祖先的完整改动与主线落点相对第一父提交的改动，含文件模式、路径和完整对象号。无需提交标题带 PR 编号。再核对原提交、合入时及当前 main 的同一任务记录。对象缺失、历史歧义、补丁不同或缺少合规 PR 关联均无法确认完整交付。
 2. `squash` 表示补丁吻合且原 HEAD 并非主线落点祖先，`merged` 表示原提交可达。首行 Refs 对应 `partial`，沿用原工单继续核对。合入后追加为 `post_merge`，分叉为 `diverged`。关闭未合入的 PR 仅标记 `closed_unmerged`，放弃仍要本人确认。最近提交和 PR 更新时间只用于 90 日未动提示，不能证明分支无人占用。
 3. `localOnly` 计算本地主线及线上同名分支都不可达的本地提交数，未检查其他副本。按工作树锁、未完成 Git 操作、变更、未跟踪及忽略文件、未决反馈、开放 PR 和当前版本判定阻塞。仅报告计数与工作树路径摘要。忽略目录按 Git 的匹配条目计数。未知、离线、部分交付或独有成果均须保留现场。
-4. 每个对象分别给出 `objects`。缺失为 absent，无法核实为 unknown，禁止处理为 blocked，部分交付仅保留为 keep。archive_first 表示仍需建立恢复锚点，worktree_first 提示本地分支仍有工作树。仅当 `refs/archive/work/分支/完整提交号` 存在且指向原版本才考虑 recoverable。仍须人工核对真实占用、备份可靠性和恢复演练，逐对象重新取证并授权。`plan` 是观察摘要，不能当作授权。检查期间可能并发写入，结果不提供锁。
+4. 每个对象分别给出 `objects`。缺失为 absent，无法核实为 unknown，禁止处理为 blocked，部分交付仅保留为 keep。archive_first 表示仍需建立恢复锚点，worktree_first 提示本地分支仍有工作树。仅当 `refs/archive/work/分支/完整提交号` 完整名称精确匹配且直接指向原版本才考虑 recoverable。子引用、符号引用及其他版本均不满足，隔离演练也按同一标准核对。仍须人工核对真实占用、备份可靠性和恢复演练，逐对象重新取证并授权。`plan` 是观察摘要，不能当作授权。检查期间可能并发写入，结果不提供锁。
 
 ## 隔离演练和失败恢复
 

@@ -7,7 +7,7 @@ import tempfile
 
 from dashboard.common import require
 from flow.permit import apply
-from .preview import digest, status
+from .preview import REF_FORMAT, digest, exact_ref, status
 
 OBJECTS = ("worktree", "local", "remote")
 
@@ -63,7 +63,11 @@ def rehearse():
 
         def observe():
             def read(path, name):
-                return run(path, "for-each-ref", "--format=%(objectname)", name) or None
+                rows = run(path, "for-each-ref", REF_FORMAT, name)
+                if not rows:
+                    return None
+                require(exact_ref(rows, name, head))
+                return head
             require(read(bare, anchor) == head and read(repo, anchor) == head)
             state = dict(local=read(repo, ref), remote=read(bare, ref), worktree=None,
                          changes={}, occupied=False, online=True, anchor=head, head=head, unique=False)
