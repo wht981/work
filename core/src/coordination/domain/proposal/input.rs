@@ -27,6 +27,8 @@ fn versions(pairs: &[(&str, &str)]) -> CoordResult<HashMap<String, String>> {
     Ok(result)
 }
 
+// Bind the exact caller for authorization and replay. Only the journal's
+// uniqueness key omits the transport source and actor kind.
 pub(super) fn request_id(actor: &ActorContext, draft_ref: &str) -> CoordResult<String> {
     fingerprint(&(
         "DirectorIntent",

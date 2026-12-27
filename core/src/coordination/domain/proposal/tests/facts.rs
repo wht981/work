@@ -8,19 +8,23 @@ use std::collections::HashMap;
 
 /// No execution port. Only the explicitly listed facts are present.
 pub(super) struct Facts {
+    pub(super) draft_ref: &'static str,
     pub(super) draft: Option<ProposalDraft>,
     pub(super) trusted: bool,
     pub(super) inputs: HashMap<String, InputRefFact>,
     pub(super) target: TargetRefFact,
     pub(super) visible: bool,
+    pub(super) proposal_visible: bool,
 }
 
 impl Facts {
     pub(super) fn new() -> Self {
         Self {
+            draft_ref: super::DRAFT,
             draft: None,
             trusted: true,
             visible: true,
+            proposal_visible: true,
             inputs: [("a", "A"), ("b", "B")]
                 .into_iter()
                 .map(|(id, v)| {
@@ -44,9 +48,9 @@ impl Facts {
 
 impl CoordinationFactsPort for Facts {
     fn verified_user(&self, id: &str) -> Option<User> {
-        (id == "owner").then(|| User {
+        matches!(id, "owner" | "peer").then(|| User {
             id: id.into(),
-            name: "owner".into(),
+            name: id.into(),
             revision: 1,
         })
     }
@@ -82,10 +86,10 @@ impl CoordinationFactsPort for Facts {
         false
     }
     fn object_visible(&self, _: &ActorContext, kind: &str, _: &str) -> bool {
-        self.visible && matches!(kind, "CoordinationProposal" | "Bot")
+        self.visible && (kind == "Bot" || (kind == "CoordinationProposal" && self.proposal_visible))
     }
     fn proposal_draft(&self, id: &str) -> Option<ProposalDraft> {
-        if id == super::DRAFT {
+        if id == self.draft_ref {
             self.draft.clone()
         } else {
             None
@@ -99,7 +103,7 @@ impl CoordinationFactsPort for Facts {
         bot: Option<&str>,
     ) -> bool {
         self.trusted
-            && actor.user_id == "owner"
+            && matches!(actor.user_id.as_str(), "owner" | "peer")
             && kind == "director"
             && origin == "selection-7"
             && bot.is_some()

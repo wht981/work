@@ -188,7 +188,7 @@ impl Fixture {
     fn original(&self, tools: &[&str]) -> CoordResult<super::input::DirectorInput> {
         CoordinationDomain::new(&self.facts).bind_director_input(
             &self.actor,
-            DRAFT,
+            self.facts.draft_ref,
             self.facts.draft.as_ref().unwrap(),
             &[("a", "A"), ("b", "B")],
             &[("review", "C"), ("other", "C")],

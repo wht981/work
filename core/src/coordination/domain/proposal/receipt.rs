@@ -19,6 +19,7 @@ pub(super) fn index(
     actor: &ActorContext,
     id: &str,
     request: &str,
+    key: &str,
     now: &str,
 ) -> CoordResult<()> {
     dedup_put(
@@ -27,7 +28,7 @@ pub(super) fn index(
         LINK,
         &fingerprint(&(LINK, id))?,
         request,
-        &(),
+        &key,
         now,
     )
 }
@@ -95,7 +96,9 @@ impl CoordinationDomain<'_> {
             .map_err(db_err)?
             .filter(|row| row.action == LINK)
             .ok_or_else(changed)?;
-        let row = journal::request(db, &link.params)
+        // Older links stored null and used the full source binding as the key.
+        let key: Option<String> = serde_json::from_str(&link.result_json).map_err(|_| changed())?;
+        let row = journal::request(db, key.as_deref().unwrap_or(&link.params))
             .map_err(db_err)?
             .filter(|row| {
                 row.action == "ProposeCoordination" && row.principal_key == link.principal_key

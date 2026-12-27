@@ -1,5 +1,7 @@
 use super::*;
 
+mod uniqueness;
+
 impl Fixture {
     fn select(
         &self,
