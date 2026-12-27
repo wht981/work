@@ -334,7 +334,7 @@ pub fn approval_route(params: &Value, lease: &Lease, connection: u64) -> Result<
         params
             .get(key)
             .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
             .ok_or_else(|| format!("approval missing {key}"))
     };
