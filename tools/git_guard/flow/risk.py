@@ -74,12 +74,12 @@ def changes(base, head):
     for path in paths(base, head):
         raw = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U5",
                   base, head, "--", ":(literal)" + path)
-        if b"Binary files " in raw or b" mode " in raw or len(raw) > 2000000:
-            # Recognised newly added normal files still have inspectable text.
-            raw = raw.replace(b"new file mode 100644\n", b"").replace(b"deleted file mode 100644\n", b"")
-            if b"Binary files " in raw or b" mode " in raw or len(raw) > 2000000:
-                result[path] = None
-                continue
+        # Inspect Git metadata only. Words in the patch body are not mode changes.
+        header, _, body = raw.partition(b"\n@@ ")
+        if len(raw) > 2000000 or not body or re.search(
+                rb"^(?:Binary files |(?:old|new) mode |(?:new|deleted) file mode (?!100644$))", header, re.M):
+            result[path] = None
+            continue
         # Include both sides and nearby declarations. A lone boolean can change
         # permissions and a trait method need not have its own pub qualifier.
         lines = [line[1:] for line in raw.splitlines() if line.startswith((b"+", b"-", b" ", b"@@"))

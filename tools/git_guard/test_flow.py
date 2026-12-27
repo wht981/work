@@ -154,3 +154,13 @@ class BranchFixture(unittest.TestCase):
         result = assess(self.git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
         self.assertEqual(result["level"], "L3")
         self.assertIn("core/src/widget/auth.rs", result["paths"])
+
+    def test_mode_in_content_is_not_a_file_mode_change(self):
+        path = "docs/guide.md"
+        base = self.git("rev-parse", "HEAD")
+        self.commit(path, "Read mode and edit mode are different.\n")
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(assess(base, head)["level"], "L0")
+        self.git("update-index", "--chmod=+x", path)
+        self.git("commit", "-qm", "test: executable")
+        self.assertEqual(assess(head, self.git("rev-parse", "HEAD"))["level"], "L3")

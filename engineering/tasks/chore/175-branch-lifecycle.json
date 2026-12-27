@@ -23,7 +23,7 @@
   ],
   "depends": [],
   "authorization": "本人批准 #174 第一阶段，由执行单 #175 修改 lifecycle、会话入口和 CI，独立审查后推送并开草稿 PR。保留必需检查与保护设置，不执行清理。",
-  "evidence": "基线 2279a51，功能提交 118342b。git work test 主线 146 项和静默 2 项通过，git work quality 与 backend 通过。候选 unittest discover 在 tools/git_guard 下 test_flow*.py 17 项、test_ci_reuse.py 6 项通过。候选 lifecycle.py benchmark 的 19 条摘要 1981 字符、普通入口 3587 字符。check quality 和 backend 留下本地结果，evidence --online 在无 PR 时将 CI 标为未知。#163 等补丁 10 文件、上游 33 个路径保留 L3。复跑和时间口径见 engineering/lifecycle/MEASUREMENTS.md。",
+  "evidence": "基线 2279a51，功能提交 118342b，交接 dce4500。在 dce4500 运行 git work test 主线 146 项与静默 2 项通过，候选 169 项和静默 2 项通过。补测文档正文出现 mode 曾错判为 L3，限定 Git 元数据后恢复 L0，真正更改可执行权限仍为 L3。修正后 unittest discover 在 tools/git_guard 下 test_flow*.py 18 项和 test_ci_reuse.py 6 项通过。git work quality、backend 通过。候选 lifecycle.py benchmark 的 19 条摘要 1981 字符、普通入口 3587 字符。check quality 与 backend 在换版后均过期，无 PR 时 CI 为未知。#163 同补丁上游 33 路径保留 L3。详见 engineering/lifecycle/MEASUREMENTS.md。",
   "risks": "静态判级只读，可能漏掉间接行为。真实 CI 复用需规则进入主线后另测，历史节省仅为模拟。未使用真实授权消费，未测试集成队列、发布和清理。",
-  "next": "独立审查实际 HEAD 和完整测试，核对 relay 后推送同名分支并开草稿，核实 GitHub 运行。本人验收第一阶段前保留 #174，后续分单。不代签或合并。"
+  "next": "按最后修正的 HEAD 独立审查与完整测试，核对 relay 后推送同名分支并开草稿，核实 GitHub 运行。本人验收第一阶段前保留 #174，后续分单。不代签或合并。"
 }
