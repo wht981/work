@@ -179,10 +179,22 @@ def save(path, data):
 
 
 def main():
+    extensions = ("inventory", "backup", "queue", "archive")
+    if sys.argv[1:2] and sys.argv[1] in extensions:
+        import importlib
+        require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
+        module = "flow." + sys.argv[1]
+        try:
+            tool = importlib.import_module(module)
+        except ModuleNotFoundError as exc:
+            if exc.name != module:
+                raise
+            raise SystemExit("此版本尚未接入 " + sys.argv[1] + "，请核对主线，不执行操作") from exc
+        raise SystemExit(tool.command(sys.argv[2:]))
     if sys.argv[1:2] == ["permit"]:
         from flow.permit import command
         return command(sys.argv[2:])
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(epilog="扩展命令按合入版本提供，分别用 --help 查询 " + " ".join(extensions))
     sub = parser.add_subparsers(dest="cmd", required=True)
     listing = sub.add_parser("list")
     listing.add_argument("--brief", action="store_true")
