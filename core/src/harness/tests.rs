@@ -15,8 +15,8 @@ use crate::harness::refresh::scope_key;
 use crate::harness::store::registry;
 use crate::harness::{
     CatalogPage, CatalogRequest, ChatPin, ChatTargetPin, HarnessPort, InspectRequest,
-    NativeObservation, ReadGrantInput, RoutePreview, ScopeFacts, ScopeSnapshot, SubscribeRequest,
-    MODE_NEW, MODE_RESUME,
+    NativeObservation, ReadGrantInput, RefreshOutcome, RoutePreview, ScopeFacts, ScopeSnapshot,
+    SubscribeRequest, MODE_NEW, MODE_RESUME,
 };
 use crate::Core;
 use handoff::api::harness::{Harness, PreviewSessionRoute, RefreshHarnessCapabilities, Session};
@@ -132,6 +132,15 @@ fn page(scope: &ScopeSnapshot, facts: &ScopeFacts, generation: i64, revision: i6
     }
 }
 
+fn refresh(scope: &ScopeSnapshot, id: &str) -> RefreshHarnessCapabilities {
+    RefreshHarnessCapabilities {
+        request_id: id.into(),
+        harness_id: scope.harness_id.clone(),
+        scope_id: scope.scope_id.clone(),
+        selection: scope.selection,
+    }
+}
+
 struct World {
     core: Core,
     scope: ScopeSnapshot,
@@ -182,6 +191,11 @@ impl World {
 
     fn preview(&mut self, req: &PreviewSessionRoute) -> Result<RoutePreview, ApiError> {
         self.core.harness_preview_route(NOW, req)
+    }
+
+    fn refresh(&mut self, port: &mut MockPort, id: &str) -> Result<RefreshOutcome, ApiError> {
+        self.core
+            .harness_refresh_capabilities(port, NOW, &refresh(&self.scope, id))
     }
 
     fn resume_req(&self, session: &str) -> PreviewSessionRoute {

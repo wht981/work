@@ -27,10 +27,10 @@
     "600d0daead676b0f400b67efc5abeeef046d233b"
   ],
   "authorization": "本人确认 #150 下 P2-AU #154 由本会话独立领取、受控离线验证与本地提交，未授权真实接入与外发。",
-  "evidence": "P2-AU #154，基线 600d0daead676b0f400b67efc5abeeef046d233b，静态目录、固定时钟、独占临时库和计数替身。sh app/cargo.sh test --locked --offline -p records --lib harness:: 从 52 项到 67 项通过，新增 15 项。初版 5 个反例均复现。再用 --lib -- harness:: chat:: compose:: dispatch:: 共 182 项通过，修正同主体别名预览后原失败的 compose 单次核销回归通过。两个同名模型独立显示，切换后旧路由拒绝，同号线程各归原账号。伪造、离线、撤权时申请和发送均 0，拒绝样例未入记录，迟到读取 1 重放 0，旧订阅释放 1。npm run lint、git work backend evolution、git work quality 通过。git work test 首轮临时仓库更新钩子断言 1 项失败，单测重跑及整套 144+2 复跑通过。无窗口、真实客户端或账号。自建临时样本已清理。",
-  "risks": "仅离线模块，宿主须在边界核实真实安装路径、来源、无凭据引用、单模型动作和当前授权对。展示不核销，执行前仍须实时复核。未验证真实安装、厂商、账号、模型、线上授权和 T1–T5、T7、T9、T10 组合，未独立审查或本人验收。D1 仍待获准接线，旧 compose/ports 查询不能放行新动作，见 154-165-route-freshness。统一 lint 仍有存量警告。",
-  "next": "从 core/src/harness/README.md 和 discovery.rs 的 harness_discover 复核。sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery 应通过 15 项。B4 按 158-154-model-actions 独立复验，D1 核对当前 Chat、选择、账号档案、模型与授权，D2 接组合样例。失败停用发现，仅显示有权查看的标时目录并显式重选，禁止复用旧许可。",
+  "evidence": "#154 返工以 003da80f3f864c539ba2fcf9c029199bfca21498 为父提交，沿用原领取基线，离线规范 173f09710aa5137c0787e8e1c534d2ff3b800522。静态目录、合成授权、独占临时库。自建隔离副本原实现叠加本次测试和审查方 6 项探针，17/26 通过，新增 5 项与原探针 4 项失败。仅替换 catalog.rs 和 refresh.rs 后同组 26/26 通过，独立副本未动。开发中首轮相邻回归 211/212，修正未生效快照可先记录但不可执行后，sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery 20/20，harness:: 72/72，-- harness:: chat:: compose:: dispatch:: 212/212，records --lib 525/525。离线后同版缺页、过期、撤销 send 均无动作，旧请求重放无新外读。补页按 UTC 毫秒取交集，未来生效前拒绝路由，无交集不落快照。有效新修订须新预览和新许可。保留同名模型分档、换号隔离和故障申请与发送均 0。npm run lint、git work backend evolution、git work quality 通过。",
+  "risks": "仅验证 A6 离线目录与发现。仍需可信宿主核实真实路径、来源、账号档案引用、单模型动作和当次授权对。过期残页链需显式重选，双方均为残页的同版冲突仅返回旧残页与缺页原因，不支持执行。未接真实客户端、账号、模型和线上授权。D1 正式接线与执行核销、D2 组合预演、最终规则全套、CI、独立审查及本人验收未在本会话完成。lint 有存量提示。",
+  "next": "从 core/src/harness/README.md 与 refresh.rs 的 reconcile_page 复核，执行 sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery。B4 按 158-154-model-actions 在新 SHA 独立复验。D1 按 154-165-route-freshness 复核当前选择、目录、模型、时效及授权，接线前禁用旧 compose 查询放行新动作。失败保留标时只读目录，显式重选、刷新和重新授权。",
   "boundary": [
-    "harness=保留 环境、原生归属和能力快照仍由 Harness 写入，catalog.rs 共用当前选择和失效判断，discovery.rs 只组合可信宿主与单模型证据。account_switch_invalidates_route_even_after_switching_back 和 model_actions_require_exact_evidence_and_expire_at_earliest_deadline 拒绝旧路由与错模型。保留别名预览，绑定不改属。未新增授权账本、派发、进程或跨域依赖。"
+    "harness=保留 目录和 Session 归属仍由 Harness 唯一写入。refresh.rs 在原事务核对不可变证据与补页交集，catalog.rs 统一核实时效。offline_same_revision_cannot_reactivate_an_old_authority 和 future_page_cannot_enable_a_model_or_send_before_the_joint_start 覆盖同版冲突与提前执行。预览、发现和原生读取仍按同一快照判断，保留残页只读结果。未增加公共契约、迁移或跨域依赖，授权核销与进程保持不变。"
   ]
 }

@@ -22,10 +22,10 @@ pub(super) fn reference(id: &str) -> bool {
             .all(|c| c.is_alphanumeric() || "-_.:/@+".contains(c))
 }
 
-pub(super) fn validate_page(page: &CatalogPage) -> Result<i64, ApiError> {
+pub(super) fn validate_page(page: &CatalogPage, now_ms: i64) -> Result<(i64, i64), ApiError> {
     let observed = parse_rfc3339_millis(&page.observed_at);
     let expires = parse_rfc3339_millis(&page.expires_at);
-    let Some((_, deadline)) = observed.zip(expires).filter(|(start, end)| start < end) else {
+    let Some((start, deadline)) = observed.zip(expires).filter(|(start, end)| start < end) else {
         return Err(invalid("目录核实时间或有效期无效。"));
     };
     if page.revision < 1
@@ -42,7 +42,10 @@ pub(super) fn validate_page(page: &CatalogPage) -> Result<i64, ApiError> {
     {
         return Err(invalid("目录证据、模型或能力引用无效。"));
     }
-    Ok(deadline)
+    if passed(now_ms, deadline) {
+        return Err(expired("目录页已过期，须重新核实。"));
+    }
+    Ok((start, deadline))
 }
 
 /// A legacy alias may have its own local preview. It is never evidence
@@ -112,14 +115,21 @@ fn basis(
     Ok(caps)
 }
 
-pub(super) fn fresh(caps: &CapsRow, now_ms: i64) -> Result<(), ApiError> {
+/// A pending start may be carried forward when merging pages. A passed
+/// deadline cannot be renewed by a supplement.
+pub(super) fn unexpired_start(caps: &CapsRow, now_ms: i64) -> Result<i64, ApiError> {
     if passed(now_ms, caps.expires_at_ms) {
         return Err(expired("能力目录已过期，不能猜默认。"));
     }
-    if !matches!(parse_rfc3339_millis(&caps.observed_at), Some(t) if t <= now_ms)
-        || !reference(&caps.evidence_id)
-    {
-        return Err(stale("能力目录的核实时间或证据无效。"));
+    parse_rfc3339_millis(&caps.observed_at)
+        .filter(|_| reference(&caps.evidence_id))
+        .ok_or_else(|| stale("能力目录的核实时间或证据无效。"))
+}
+
+pub(super) fn fresh(caps: &CapsRow, now_ms: i64) -> Result<i64, ApiError> {
+    let start = unexpired_start(caps, now_ms)?;
+    if start > now_ms {
+        return Err(stale("目录核实时间尚未到达。"));
     }
-    Ok(())
+    Ok(start)
 }

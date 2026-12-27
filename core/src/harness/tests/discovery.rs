@@ -1,6 +1,9 @@
 //! One synthetic installation. No file lookup, process, account or network.
-use super::{err_code, fresh, harness, new_req, world_with_catalog_expiry, EXPIRES, NOW, PAST};
-use crate::harness::{ClientObservation, ModelObservation};
+use super::{
+    err_code, facts_full, fresh, harness, new_req, page, world_with_catalog_expiry, MockPort,
+    World, EXPIRES, NOW, PAST,
+};
+use crate::harness::{ClientObservation, EnvironmentSnapshot, ModelObservation};
 use handoff::api::code;
 use handoff::api::execution::{ExecutionGrant, ExecutionScope};
 use std::path::Path;
@@ -64,6 +67,18 @@ fn authority(route: String) -> (ExecutionScope, ExecutionGrant) {
     (scope, grant)
 }
 
+fn view(
+    w: &World,
+    now: &str,
+    obs: &ClientObservation<'_>,
+    scope: &ExecutionScope,
+    grant: &ExecutionGrant,
+) -> EnvironmentSnapshot {
+    w.core
+        .harness_discover(now, &w.scope, &allowed(), obs, Some((scope, grant)))
+        .unwrap()
+}
+
 #[test]
 fn passive_discovery_separates_installation_authentication_read_and_execution() {
     let mut w = fresh();
@@ -95,10 +110,7 @@ fn passive_discovery_separates_installation_authentication_read_and_execution() 
     assert!(read_only.readable && !read_only.executable);
     assert_eq!(read_only.model_id.as_deref(), Some("m7"));
     assert_eq!(read_only.actions, ["new", "send"]);
-    let ready = w
-        .core
-        .harness_discover(NOW, &w.scope, &allowed(), &obs, Some((&scope, &grant)))
-        .unwrap();
+    let ready = view(&w, NOW, &obs, &scope, &grant);
     assert!(ready.executable);
     assert_eq!(ready.harness.account_id, "account1");
     assert_eq!(ready.scope.generation, 1);
@@ -117,11 +129,7 @@ fn model_actions_require_exact_evidence_and_expire_at_earliest_deadline() {
         .route
         .unwrap();
     let (scope, grant) = authority(route.id);
-    let discover = |now, client: &ClientObservation<'_>| {
-        w.core
-            .harness_discover(now, &w.scope, &allowed(), client, Some((&scope, &grant)))
-            .unwrap()
-    };
+    let discover = |now, client: &ClientObservation<'_>| view(&w, now, client, &scope, &grant);
     let good = observation();
     let ready = discover("2026-12-25T00:00:00.999Z", &good);
     assert!(ready.executable);
@@ -158,6 +166,97 @@ fn model_actions_require_exact_evidence_and_expire_at_earliest_deadline() {
 }
 
 #[test]
+fn offline_same_revision_cannot_reactivate_an_old_authority() {
+    let mut w = fresh();
+    let req = new_req(&w.scope, Some("m7"));
+    let route = w.preview(&req).unwrap().route.unwrap();
+    let (old, grant) = authority(route.id);
+    assert!(view(&w, NOW, &observation(), &old, &grant).executable);
+    let mut port = MockPort::default();
+    for case in ["incomplete", "expired", "withdrawn"] {
+        port.page = None;
+        assert!(w.refresh(&mut port, &format!("offline-{case}")).is_err());
+        assert!(!view(&w, NOW, &observation(), &old, &grant).executable);
+        let mut changed = page(&w.scope, &facts_full(), 1, 1);
+        match case {
+            "incomplete" => {
+                changed.complete = false;
+                changed.missing = Some("missing".into());
+            }
+            "expired" => {
+                changed.observed_at = PAST.into();
+                changed.expires_at = NOW.into();
+            }
+            _ => changed.actions = vec!["inspect".into()],
+        }
+        port.page = Some(changed);
+        let result = w.refresh(&mut port, case);
+        let blocked = view(&w, NOW, &observation(), &old, &grant);
+        assert!(
+            blocked.readable && !blocked.executable && blocked.actions.is_empty(),
+            "{case}"
+        );
+        assert!(result.is_err(), "{case}");
+        assert!(w.preview(&req).is_err());
+    }
+
+    port.page = Some(page(&w.scope, &facts_full(), 1, 2));
+    let caps = w.refresh(&mut port, "new-revision").unwrap().capabilities;
+    let mut obs = observation();
+    let model = obs.model.as_mut().unwrap();
+    model.capabilities_id = &caps.id;
+    model.revision = caps.revision;
+    assert!(!view(&w, NOW, &obs, &old, &grant).executable);
+    let route = w.preview(&req).unwrap().route.unwrap();
+    let (mut current, mut renewed) = authority(route.id);
+    current.id = "new-scope".into();
+    current.capability_revision = 2;
+    renewed.id = "new-grant".into();
+    renewed.scope_id = current.id.clone();
+    assert!(!view(&w, NOW, &obs, &current, &grant).executable);
+    assert!(view(&w, NOW, &obs, &current, &renewed).executable);
+}
+
+#[test]
+fn future_page_cannot_enable_a_model_or_send_before_the_joint_start() {
+    let mut w = fresh();
+    let mut first = page(&w.scope, &facts_full(), 1, 2);
+    first.complete = false;
+    first.observed_at = CUTOFF.into();
+    let mut port = MockPort {
+        page: Some(first),
+        ..Default::default()
+    };
+    let partial = w.refresh(&mut port, "future").unwrap();
+    assert!(!partial.capabilities.complete);
+    let mut second = page(&w.scope, &facts_full(), 1, 3);
+    second.model_ids = vec!["other-model".into()];
+    second.actions = vec!["inspect".into()];
+    port.page = Some(second);
+    let caps = w.refresh(&mut port, "current").unwrap().capabilities;
+    assert_eq!(caps.observed_at, CUTOFF);
+    let req = new_req(&w.scope, Some("m7"));
+    assert_eq!(err_code(w.preview(&req)), code::REVISION_MISMATCH);
+    let route = w
+        .core
+        .harness_preview_route(CUTOFF, &req)
+        .unwrap()
+        .route
+        .unwrap();
+    let (mut scope, grant) = authority(route.id);
+    scope.capability_revision = caps.revision;
+    let mut obs = observation();
+    let model = obs.model.as_mut().unwrap();
+    model.capabilities_id = &caps.id;
+    model.revision = caps.revision;
+    let check = |now| view(&w, now, &obs, &scope, &grant);
+    let early = check(NOW);
+    assert!(!early.executable && early.actions.is_empty());
+    assert!(check(CUTOFF).executable);
+    assert_eq!(port.catalog_calls, 2);
+}
+
+#[test]
 fn stale_spent_revoked_or_wrong_subject_authority_cannot_enable_a_route() {
     let mut w = fresh();
     let route = w
@@ -190,16 +289,7 @@ fn stale_spent_revoked_or_wrong_subject_authority_cannot_enable_a_route() {
             "capability" => scope.capability_revision += 1,
             _ => scope.action = "read".into(),
         }
-        let result = w
-            .core
-            .harness_discover(
-                NOW,
-                &w.scope,
-                &allowed(),
-                &observation(),
-                Some((&scope, &grant)),
-            )
-            .unwrap();
+        let result = view(&w, NOW, &observation(), &scope, &grant);
         assert!(!result.executable, "{failure}");
     }
     let (scope, grant) = authority(route.id);
@@ -334,16 +424,7 @@ fn same_native_thread_in_two_accounts_keeps_old_session_and_permission_separate(
         .unwrap();
     let (scope, mut grant) = authority(route.id);
     grant.expires_at = CUTOFF.into();
-    let ready = w
-        .core
-        .harness_discover(
-            NOW,
-            &w.scope,
-            &allowed(),
-            &observation(),
-            Some((&scope, &grant)),
-        )
-        .unwrap();
+    let ready = view(&w, NOW, &observation(), &scope, &grant);
     assert!(ready.executable);
     assert_eq!(ready.expires_at, CUTOFF);
     let b = super::catalog::select_b(&mut w, "account2", "profile1");

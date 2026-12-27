@@ -1,20 +1,10 @@
 use super::{
-    err_code, facts_full, fresh, grant, harness, new_req, page, MockPort, World, EXPIRES, NOW,
+    err_code, facts_full, fresh, grant, harness, new_req, page, refresh, MockPort, World, EXPIRES,
+    NOW,
 };
 use crate::harness::{CatalogPage, ChatPin, ChatTargetPin, ScopeSnapshot};
 use handoff::api::code;
-use handoff::api::harness::{
-    InspectNativeSession, ReadHarness, RefreshHarnessCapabilities, SubscribeNativeSession,
-};
-
-fn refresh(scope: &ScopeSnapshot, id: &str) -> RefreshHarnessCapabilities {
-    RefreshHarnessCapabilities {
-        request_id: id.into(),
-        harness_id: scope.harness_id.clone(),
-        scope_id: scope.scope_id.clone(),
-        selection: scope.selection,
-    }
-}
+use handoff::api::harness::{InspectNativeSession, ReadHarness, SubscribeNativeSession};
 
 fn query() -> ReadHarness {
     ReadHarness {
@@ -217,6 +207,126 @@ fn offline_catalog_is_timestamped_and_cannot_back_a_route() {
         .unwrap();
     assert!(w.preview(&preview).is_ok());
     assert!(w.core.harness_resolve_target(&chat, &target).is_err());
+}
+
+#[test]
+fn same_revision_conflicts_cannot_revalidate_the_last_good_catalog() {
+    let mut w = fresh();
+    let preview = new_req(&w.scope, Some("m7"));
+    let (chat, pin) = pins(w.preview(&preview).unwrap().route.unwrap().id);
+    let good = page(&w.scope, &facts_full(), 1, 1);
+    let mut port = MockPort {
+        page: Some(good.clone()),
+        ..Default::default()
+    };
+    let confirmed = w.refresh(&mut port, "unchanged").unwrap();
+    assert_eq!(confirmed.capabilities.id, "hcaps-1");
+    assert!(w.core.harness_resolve_target(&chat, &pin).is_ok());
+    for (i, changed) in [
+        CatalogPage {
+            evidence_id: "different".into(),
+            ..good.clone()
+        },
+        CatalogPage {
+            model_ids: vec!["other".into()],
+            ..good.clone()
+        },
+        CatalogPage {
+            observed_at: super::PAST.into(),
+            ..good.clone()
+        },
+        CatalogPage {
+            expires_at: "2026-12-25T00:01:00Z".into(),
+            ..good.clone()
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        port.page = Some(changed);
+        let id = format!("conflict-{i}");
+        for _ in 0..2 {
+            assert_eq!(err_code(w.refresh(&mut port, &id)), code::REVISION_MISMATCH);
+        }
+        assert!(w.refresh(&mut port, "unchanged").unwrap().replayed);
+        assert_eq!(port.catalog_calls, 2 + i);
+        assert!(w.preview(&preview).is_err());
+        assert!(w.core.harness_resolve_target(&chat, &pin).is_err());
+        let view = w.core.harness_read(NOW, &query()).unwrap();
+        assert_eq!(
+            view.capabilities.as_slice(),
+            std::slice::from_ref(&confirmed.capabilities)
+        );
+        assert!(!view.limitations.is_empty());
+        assert_eq!(w.core.harness_events().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn supplementary_pages_intersect_observation_and_expiry_as_instants() {
+    let mut w = fresh();
+    let start = "2026-12-25T07:59:59.500+08:00";
+    let end = "2026-12-25T00:00:01Z";
+    let mut port = MockPort {
+        page: Some(CatalogPage {
+            complete: false,
+            observed_at: start.into(),
+            expires_at: end.into(),
+            ..page(&w.scope, &facts_full(), 1, 2)
+        }),
+        ..Default::default()
+    };
+    w.refresh(&mut port, "first").unwrap();
+    port.page = Some(CatalogPage {
+        observed_at: "2026-12-25T08:59:59+09:00".into(),
+        model_ids: vec!["other-model".into()],
+        actions: vec!["inspect".into()],
+        ..page(&w.scope, &facts_full(), 1, 3)
+    });
+    let caps = w.refresh(&mut port, "last").unwrap().capabilities;
+    assert_eq!(caps.observed_at, start);
+    assert_eq!(caps.expires_at, end);
+    let req = new_req(&w.scope, Some("m7"));
+    assert!(w
+        .core
+        .harness_preview_route("2026-12-24T23:59:59.499Z", &req)
+        .is_err());
+    assert!(w.core.harness_preview_route(start, &req).is_ok());
+    assert!(w.core.harness_preview_route(end, &req).is_err());
+}
+
+#[test]
+fn touching_page_windows_do_not_complete_the_catalog() {
+    let mut w = fresh();
+    let split = "2026-12-25T00:00:01Z";
+    let mut port = MockPort {
+        page: Some(CatalogPage {
+            complete: false,
+            expires_at: split.into(),
+            ..page(&w.scope, &facts_full(), 1, 2)
+        }),
+        ..Default::default()
+    };
+    let first = w.refresh(&mut port, "first").unwrap();
+    let mut conflicting = port.page.take().unwrap();
+    conflicting.model_ids = vec!["other-model".into()];
+    port.page = Some(CatalogPage {
+        observed_at: split.into(),
+        ..page(&w.scope, &facts_full(), 1, 3)
+    });
+    assert_eq!(
+        err_code(w.refresh(&mut port, "disjoint")),
+        code::REVISION_MISMATCH
+    );
+    port.page = Some(conflicting);
+    let partial = w.refresh(&mut port, "partial-conflict").unwrap();
+    assert_eq!(partial.missing.as_deref(), Some(code::REVISION_MISMATCH));
+    assert_eq!(partial.capabilities, first.capabilities);
+    assert!(w.preview(&new_req(&w.scope, Some("m7"))).is_err());
+    let view = w.core.harness_read(split, &query()).unwrap();
+    assert_eq!(view.capabilities[0].revision, 2);
+    assert!(!view.capabilities[0].complete);
+    assert_eq!(w.core.harness_events().unwrap().len(), 2);
 }
 
 #[test]
