@@ -11,19 +11,28 @@ permissions:
   pull-requests: read
   issues: read
 
+# Serialize identical PR heads. Main pushes each retain their own verification.
+concurrency:
+  group: work-policy-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.pull_request.head.sha || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
-  policy:
-    name: work-git-policy
+  metadata:
+    name: metadata
     runs-on: ubuntu-latest
-    env:
-      WORK_QUIET: '1'
-      HEADLESS: '1'
-      BROWSER: none
-      PLAYWRIGHT_HTML_OPEN: never
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      key: ${{ steps.lookup.outputs.key }}
+      reuse: ${{ steps.lookup.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check history and review evidence with trusted main policy
@@ -42,8 +51,64 @@ jobs:
           if test -f "$policy/tools/git_guard/review.py"; then
             python3 "$policy/tools/git_guard/review.py"
           fi
-      - name: Check candidate policy and merge diff
+      - name: Look for trusted full verification
+        id: lookup
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/work-base/tools/git_guard/flow/ci_reuse.py"
+          if test -f "$probe"; then
+            python3 -EsB "$probe" lookup
+          fi
+
+  validation:
+    name: work-${{ needs.metadata.outputs.reuse == 'yes' && 'reused' || 'full' }}-${{ needs.metadata.outputs.key || 'uncached' }}
+    needs: metadata
+    runs-on: ubuntu-latest
+    env:
+      WORK_QUIET: '1'
+      HEADLESS: '1'
+      BROWSER: none
+      PLAYWRIGHT_HTML_OPEN: never
+    timeout-minutes: 20
+    steps:
+      - name: Select validation path
+        id: plan
+        env:
+          REUSE: ${{ needs.metadata.outputs.reuse }}
+          KEY: ${{ needs.metadata.outputs.key }}
+        run: |
+          set -eu
+          if test "$GITHUB_EVENT_NAME" = pull_request && test "$REUSE" = yes && [[ "$KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Using the original full job verified by metadata"
+            echo "skip=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.skip != 'yes'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check execution environment against trusted metadata
+        if: steps.plan.outputs.skip != 'yes' && github.event_name == 'pull_request'
+        id: runner
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_KEY: ${{ needs.metadata.outputs.key }}
+        run: |
+          set -euo pipefail
+          probe="tools/git_guard/flow/ci_reuse.py"
+          if git cat-file -e "$BASE:$probe" 2>/dev/null; then
+            git show "$BASE:$probe" > "$RUNNER_TEMP/verify-runner.py"
+            python3 -EsB "$RUNNER_TEMP/verify-runner.py" confirm
+          fi
+      - name: Runner matches verification key
+        if: steps.runner.outputs.match == 'yes'
+        run: echo "Runner fingerprint confirmed"
+      - name: Check candidate policy and merge diff
+        if: steps.plan.outputs.skip != 'yes' && github.event_name == 'pull_request'
         env:
           BRANCH: ${{ github.head_ref }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -53,8 +118,28 @@ jobs:
           python3 tools/git_guard/guard.py range "$BRANCH" "$BASE" "$HEAD_SHA"
           git diff --check "$BASE" HEAD
       - name: Exercise Git hooks and lifecycle checks
+        if: steps.plan.outputs.skip != 'yes'
         run: python3 -m unittest discover -s tools/git_guard -v
       - name: Verify quiet browser and desktop defaults without desktop access
+        if: steps.plan.outputs.skip != 'yes'
         run: node --test tools/quiet/runtime.test.cjs
       - name: Validate records, links and application when present
+        if: steps.plan.outputs.skip != 'yes'
         run: python3 tools/git_guard/quality.py --app
+
+  policy:
+    name: work-git-policy
+    needs: [metadata, validation]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Require successful review checks and full or verified identical code
+        env:
+          METADATA: ${{ needs.metadata.result }}
+          CODE: ${{ needs.validation.result }}
+        run: |
+          set -eu
+          test "$METADATA" = success
+          test "$CODE" = success
