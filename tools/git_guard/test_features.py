@@ -115,3 +115,143 @@ class FeatureMap(unittest.TestCase):
                     result = join(self.cards, snapshot, {}, {**data, **change})
                     self.assertEqual("stale", result["current"]["tests"]["records"])
             self.assertIsNone(join(self.cards, snapshot, {})["current"])
+
+
+class FeatureEvidence(unittest.TestCase):
+    name = "feature/155-chat"
+    main = "c"*40
+    head = "a"*40
+    key = "CHAT-004"
+
+    def setUp(self):
+        self.card = catalog()[self.key]
+
+    def test_product_and_module_index(self):
+        from flow.features.catalog import guides
+        self.assertIn("core/src/chat/README.md", guides(self.card))
+        with self.assertRaises(ValueError):
+            validate({**catalog(), self.key: dict(self.card, purpose="无对应目标")})
+
+    def test_short_names_ignored_and_duplicates_not_counted(self):
+        from flow.features.receipts import rust_outcomes
+        name = b"chat::tests::archive_restore_delete_and_impact"
+        target = self.card["tests"][0]
+        line = b"test " + name + b" ... ok\n"
+        noisy = line.replace(b"chat::", b"other::") + b"private details\n" + line
+        self.assertEqual({target: "ok"}, rust_outcomes(noisy, [target]))
+        self.assertEqual({target: "ambiguous"}, rust_outcomes(line + line, [target]))
+        self.assertEqual({target: "FAILED"}, rust_outcomes(line.replace(b"ok", b"FAILED"), [target]))
+
+    def test_measure_preserves_failure_and_stores_no_console_output(self):
+        from flow import evidence
+        from tempfile import TemporaryDirectory
+        from io import BytesIO
+        from types import SimpleNamespace
+        pin = dict(branch=self.name, clean=True, head=self.head)
+        result = SimpleNamespace(returncode=51, stdout=b"private detail\ntest chat::tests::archive_restore_delete_and_impact ... FAILED\n")
+        with TemporaryDirectory() as tmp, patch.object(evidence, "pin", return_value=pin), \
+                patch.object(evidence, "receipt_path", side_effect=lambda branch, name: Path(tmp)/name), \
+                patch.object(evidence.subprocess, "run", return_value=result) as call, \
+                patch.object(evidence.sys, "stdout", SimpleNamespace(buffer=BytesIO())):
+            self.assertEqual(51, evidence.measure("records"))
+            self.assertEqual(evidence.CHECKS["records"], call.call_args.args[0])
+            self.assertNotIn("private", (Path(tmp)/"records").read_text())
+            measured = evidence.observations(pin, named=True)["records"]
+            self.assertEqual("failed", measured["state"])
+            self.assertEqual(["FAILED"], list(measured["named"].values()))
+            self.assertNotIn("named", evidence.observations(dict(pin, clean=False), named=True)["records"])
+
+    def test_receipts_are_exact_and_fail_closed(self):
+        import hashlib
+        from tempfile import TemporaryDirectory
+        from flow.features.receipts import load, product, spec
+        record = dict(id=self.key, head=self.head, spec=spec(self.card), kind="human",
+                      result="returned", source="trial-8")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "input.json"
+            def write(items):
+                data = json.dumps(dict(format="work-feature-results/1", records=items)).encode()
+                path.write_bytes(data)
+                return hashlib.sha256(data).hexdigest()
+            digest = write([record])
+            with self.assertRaises(ValueError):
+                load(path, "0"*64)
+            rows = load(path, digest)
+            result = product(rows, self.key, self.card, self.head)
+            self.assertEqual("returned", result["human"]["state"])
+            self.assertEqual("unknown", result["live"]["state"])
+            self.assertEqual("unknown", product(rows, "BOT-002", self.card, self.head)["human"]["state"])
+            self.assertEqual("stale", product(rows, self.key, self.card, self.main)["human"]["state"])
+            self.assertEqual("stale", product(rows, self.key, dict(self.card, edge="new"), self.head)["human"]["state"])
+            for bad in ([record, record], [dict(record, kind="live")], [dict(record, source="../test")]):
+                with self.assertRaises(ValueError):
+                    load(path, write(bad))
+
+    def test_feedback_tracks_direction_and_old_head(self):
+        from flow.features.board import feedback
+        case = dict(source="feature/157-b", target=self.name, level="block", sha=self.head, action="pass")
+        rows = {self.name: dict(head=self.main, integration="open")}
+        self.assertEqual({}, feedback({"key": case}, rows, {}, {99}))
+        self.assertEqual("stale", feedback({"key": case}, rows, {}, {155})["key"]["state"])
+        rows[self.name]["head"] = self.head
+        self.assertEqual("pass", feedback({"key": case}, rows, {}, {157})["key"]["state"])
+        rows[self.name]["integration"] = "squash"
+        self.assertEqual("historical", feedback({"key": case}, rows, {self.name: ()}, {155})["key"]["state"])
+
+    def test_open_pr_must_match_head_and_base(self):
+        from flow.features.github import pending
+        row = dict(number=22, sha=self.head, issue=155, draft=True, base=self.main,
+                   link="Refs", ci="passed", review="pass")
+        with patch("flow.evidence.remote", return_value=dict(pr=22, sha=self.head, base=self.main, ci="pass")) as check:
+            for other in (dict(row, sha=self.main), dict(row, base=self.head)):
+                self.assertEqual("stale", pending(self.name, other, self.main, dict(head=self.head))["ci"])
+            check.assert_not_called()
+            self.assertEqual("pass", pending(self.name, row, self.main, dict(head=self.head))["ci"])
+            check.return_value = dict(pr=23, sha=self.head, base=self.main, ci="pass")
+            self.assertEqual("unknown", pending(self.name, row, self.main, dict(head=self.head))["review"])
+
+    def test_historical_pr_no_title_inference(self):
+        from flow.features.github import merged
+        row = dict(number=10, state="MERGED", headRefName=self.name, baseRefName="main",
+                   isCrossRepository=False, mergeCommit=dict(oid=self.main), headRefOid=self.head,
+                   statusCheckRollup=[], body="Refs #155\n")
+        source = dict(number=10, head=dict(ref=self.name), base=dict(ref="main"), merge_commit_sha=self.main)
+        with patch("flow.features.github.sources.api", return_value=[source]) as api, \
+                patch("flow.features.github.run", return_value=json.dumps(row).encode()), \
+                patch("flow.features.github.blobs", return_value=[]):
+            self.assertEqual("historical", merged(self.name, self.main, None)["scope"])
+            with self.assertRaises(ValueError):
+                merged(self.name, self.head, 10)
+            api.return_value = [source, source]
+            with self.assertRaises(ValueError):
+                merged(self.name, self.main, None)
+
+    def test_dashboard_never_promotes_partial_or_historical_evidence(self):
+        from flow.features.board import project
+        data = dict(branches={self.name: dict(issue=155, integration="open")},
+                    github=dict(history={self.name: dict(issue=155, ci="passed", review="pass")},
+                                issues={"155":dict(state="closed", status="done")}, open={}),
+                    feedback={}, target=dict(head=self.main), mainRecords={self.name:self.main})
+        data["target"]["records"] = dict(state="pass", named={self.card["tests"][0]:"ok"})
+        row = project(self.key, self.card, data, {})
+        self.assertEqual("incomplete", row["tests"]["state"])
+        self.assertEqual("unknown", row["ci"])
+        self.assertEqual("unknown", row["review"])
+        self.assertEqual("unknown", row["product"]["human"]["state"])
+        self.assertIn(self.name, row["pending"])
+
+    def test_offline_no_remote_or_default_state_changes(self):
+        from flow.features.board import observe
+        from flow.features import board
+        snapshot = dict(main=self.main, rows={}, observed="now")
+        with patch.object(board, "collect", return_value=snapshot), \
+                patch.object(board, "history", return_value={}), \
+                patch.object(board, "git", return_value=b"main"), \
+                patch.object(board, "references", return_value=({"main": (self.main, 0)}, {})), \
+                patch.object(board.sources, "relay", side_effect=ValueError), \
+                patch.object(board.github, "fetch", side_effect=AssertionError("unexpected network")):
+            result = observe({self.key: self.card})
+            self.assertEqual("unknown", result["relaySource"])
+            self.assertEqual(["offline"], result["github"]["missing"])
+            with self.assertRaises(ValueError):
+                observe({self.key: self.card}, at=self.name)

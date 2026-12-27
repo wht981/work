@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from dashboard.common import decode, read_file
@@ -54,16 +55,28 @@ def measure(name):
     require(before["clean"], "先提交当前版本，再记录可复跑检查；未提交时可直接运行原命令")
     start = time.time()
     cmd = CHECKS[name]
-    code = subprocess.run(cmd, env=dict(os.environ, CI="1", WORK_QUIET="1", HEADLESS="1",
-                                       BROWSER="none", PLAYWRIGHT_HTML_OPEN="never")).returncode
+    extra = {}
+    result = subprocess.run(cmd, env=dict(os.environ, CI="1", WORK_QUIET="1", HEADLESS="1",
+                                           BROWSER="none", PLAYWRIGHT_HTML_OPEN="never"),
+                            stdout=subprocess.PIPE if name == "records" else None)
+    code = result.returncode
+    if name == "records":
+        sys.stdout.buffer.write(result.stdout)
+        try:
+            from .features.catalog import catalog
+            from .features.receipts import rust_outcomes
+            refs = {ref for c in catalog().values() for ref in c["tests"]}
+            extra["named"] = rust_outcomes(result.stdout, refs)
+        except ERRORS:
+            print("无法定位具名测试，保留原检查结果。", file=sys.stderr)
     same = before == pin()
     save(receipt_path(before["branch"], name), dict(pin=before, command=list(cmd),
-         measured=int(start), seconds=round(time.time() - start, 2), result=code, stable=same))
+         measured=int(start), seconds=round(time.time() - start, 2), result=code, stable=same, **extra))
     require(same, "检查中版本或工作树变化，结果已过期")
     return code
 
 
-def observations(current):
+def observations(current, *, named=False):
     results = {}
     for name, cmd in CHECKS.items():
         try:
@@ -76,6 +89,8 @@ def observations(current):
                 state = "stale"
             results[name] = dict(state=state, head=data["pin"]["head"], measured=data["measured"],
                                  command=list(cmd))
+            if named and name == "records" and state in ("pass", "failed") and isinstance(data.get("named"), dict):
+                results[name]["named"] = data["named"]
         except ERRORS:
             results[name] = dict(state="unknown", command=list(cmd))
     return results

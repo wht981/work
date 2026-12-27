@@ -11,8 +11,8 @@ from ..risk import ROOT
 
 AREAS = ("chat", "session", "bot")
 DOMAINS = ("chat", "harness", "coordination", "execution", "events")
-FIELDS = dict(zip("定义 预期 换序 禁止 模块 接口 工单 场景 检查 缺口".split(),
-                  "decision goal edge never modules actions issues cases tests gap".split()))
+FIELDS = dict(zip("定义 产品 预期 换序 禁止 模块 接口 工单 场景 检查 缺口".split(),
+                  "decision purpose goal edge never modules actions issues cases tests gap".split()))
 DECISIONS = ("有约定", "待决定", "待定义", "延期")
 MATRIX = {"T" + str(i) for i in range(11)}
 SCENARIOS = "design/api/v0.1/SCENARIOS.md"
@@ -26,7 +26,8 @@ def need(condition, message):
 
 
 def read(path):
-    if VERSION != "candidate" and not path.endswith(".md") and path != MAP:
+    in_policy = path == MAP or (path.endswith(".md") and path.startswith(("design/", "engineering/")))
+    if VERSION != "candidate" and not in_policy:
         # Installed snapshots intentionally omit product code and API JSON.
         return subprocess.check_output(["git", "cat-file", "blob", VERSION + ":" + path],
                                        env=dict(os.environ, GIT_NO_LAZY_FETCH="1")).decode()
@@ -74,6 +75,11 @@ def modules():
     return {key: row["root"] for key, row in json.loads(read(MAP)).items()}
 
 
+def guides(card):
+    roots = modules()
+    return [roots[m] + "README.md" for m in card["modules"]]
+
+
 def reference(ref, source):
     need(re.fullmatch(r"core/(?:[a-z0-9_]+/)+[a-z0-9_]+\.rs#[a-z_]\w*", ref), f"测试路径异常 {ref}")
     path, name = ref.split("#")
@@ -102,11 +108,15 @@ def validate(cards):
     cases = Counter(re.findall(r"(?m)^\| (chat\.[a-z-]+) \|", source(SCENARIOS)))
     need(cases and max(cases.values()) == 1, "普通对话场景编号缺失或重复")
     used = set()
+    goals = set(re.findall(r"(?m)^\| ([^ |\n]+) \|", source("design/PRODUCT.md")))
     for key, card in cards.items():
+        need(card["purpose"] in goals, f"{key} 产品依据失效")
         for field, targets in (("actions", actions), ("cases", cases.keys() | MATRIX),
                                ("issues", issues), ("modules", roots.keys())):
             lost = set(card[field]) - targets
             need(not lost, f"{key} {field} 找不到 {sorted(lost)}")
+        for guide in guides(card):
+            need(source(guide).strip(), f"{key} 空模块说明 {guide}")
         for item in card["tests"]:
             need(any(item.startswith(roots[m]) for m in card["modules"]), f"{key} 检查与模块不符 {item}")
             reference(item, source)

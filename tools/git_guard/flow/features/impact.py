@@ -5,7 +5,6 @@ import os
 from dashboard.common import BRANCH
 from dashboard.local import git
 from ..brief import normalize
-from ..inventory.readers import ERRORS
 from .catalog import VERSION, modules, need
 
 
@@ -75,21 +74,3 @@ def join(cards, inventory, records, evidence=None):
         out["current"] = dict(branch=evidence["branch"], head=evidence["head"], tests=tests,
                               relay=evidence["relay"]["state"] if same else "unknown")
     return out
-
-
-def observe(cards):
-    from ..inventory.graph import collect
-    from ..evidence import collect as local
-    from dashboard.local import history
-    snapshot = collect(False)
-    records = {name: record[0] for name, record in history(snapshot["main"]).items()}
-    branch = git("branch", "--show-current").decode().strip()
-    match = BRANCH.fullmatch(branch)
-    data = None
-    if match and any(int(match[1]) in c["issues"] for c in cards.values()):
-        try:
-            data = local(online=False)
-        except ERRORS + (SystemExit,):
-            pass
-    need(git("rev-parse", "refs/heads/main").decode().strip() == snapshot["main"], "主线已变，重新查询")
-    return join(cards, snapshot, records, data)

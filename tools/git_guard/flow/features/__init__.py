@@ -4,8 +4,8 @@ from collections import Counter
 import json
 
 from ..inventory.readers import ERRORS
-from .catalog import AREAS, DECISIONS, FIELDS, VERSION, catalog, need, validate
-from .impact import collisions, current, observe, select
+from .catalog import AREAS, DECISIONS, FIELDS, VERSION, catalog, guides, need, validate
+from .impact import collisions, current, select
 
 ENTRY = "git work lifecycle features"
 NOTICE = "仅导航。接口、关联工单、测试位置或合入记录均不证明可用。"
@@ -27,26 +27,33 @@ def hint(scopes, issues):
 def parser():
     p = argparse.ArgumentParser(prog=ENTRY, description=NOTICE)
     sub = p.add_subparsers(dest="mode", required=True)
-    for mode, desc in (("summary", "定义分布"), ("list", "按域或来源查询"), ("show", "展开一个功能"),
+    for mode, desc in (("board", "功能与版本证据仪表盘"), ("summary", "定义分布"), ("list", "按域或来源查询"), ("show", "展开一个功能"),
                        ("current", "按当前任务和变化定位"), ("impact", "同时影响同一场景的在办分支"),
                        ("gaps", "待定义、待决定和未关联接口"), ("check", "静态核对引用")):
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("--json", action="store_true")
         if mode == "show":
             cmd.add_argument("id")
-        if mode in ("list", "impact", "gaps"):
+        if mode == "board":
+            cmd.add_argument("--id", help="只查看一个功能")
+        if mode in ("board", "list", "impact", "gaps"):
             cmd.add_argument("area", nargs="?", choices=AREAS)
             cmd.add_argument("--scope", action="append", default=[], help="仓库相对路径，可重复")
             cmd.add_argument("--module", action="append", default=[])
             cmd.add_argument("--issue", type=int, action="append", default=[])
             cmd.add_argument("--scenario")
+        if mode in ("board", "show"):
+            cmd.add_argument("--online", action="store_true", help="按需读取关联 GitHub 工单和 PR")
+            cmd.add_argument("--at", default="main", help="测试和产品记录对应的本地分支，默认 main")
+            cmd.add_argument("--receipts", help="仓外实测与本人决定的来源记录")
+            cmd.add_argument("--trust-receipts", help="已独立核实的记录文件 SHA-256")
         if mode in ("show", "current", "impact"):
             cmd.add_argument("--evidence", action="store_true", help="按需加入本机盘点与版本证据")
     return p
 
 
 def locate(c):
-    return dict(map=f'design/features/{c["area"]}.md',
+    return dict(product="design/PRODUCT.md", guides=guides(c), map=f'design/features/{c["area"]}.md',
                 issues=[f"https://github.com/wht981/work/issues/{i}" for i in c["issues"]],
                 contracts=sorted({f'contracts/src/api/{a.split(".")[0]}.rs' for a in c["actions"]}),
                 scenarios="design/api/v0.1/SCENARIOS.md" if any(s.startswith("chat.") for s in c["cases"]) else None,
@@ -62,7 +69,9 @@ def query(args):
     if mode == "summary":
         return dict(out, total=len(cards), areas={area: dict(Counter(
             c["decision"] for c in cards.values() if c["area"] == area)) for area in AREAS})
-    if mode == "show":
+    if mode == "show" or (mode == "board" and args.id):
+        if mode == "board":
+            need(not (args.area or args.module or args.issue or args.scope or args.scenario), "--id 请单独使用")
         key = args.id.upper()
         need(key in cards, f"未知功能 {key}")
         cards = {key: cards[key]}
@@ -85,17 +94,30 @@ def query(args):
         if mode == "gaps":
             cards = {k: c for k, c in cards.items() if c["decision"] in DECISIONS[1:3] or
                      (c["decision"] != "延期" and not c["tests"])}
+    if mode == "board" or (mode == "show" and (args.online or args.receipts or args.trust_receipts or args.at != "main")):
+        args.evidence = True
     if mode == "show":
         out["items"] = cards
     else:
         out["items"] = {k: {field: c[field] for field in ("title", "decision", "gap")} for k, c in cards.items()}
     if getattr(args, "evidence", False) and cards:
-        out["evidence"] = observe(cards)
+        from .board import observe
+        from .receipts import load
+        records = load(getattr(args, "receipts", None), getattr(args, "trust_receipts", None))
+        out["evidence"] = observe(cards, at=getattr(args, "at", "main"), online=getattr(args, "online", False),
+                                  records=records)
+        if mode == "board":
+            out["items"] = out["evidence"].pop("features")
+            out["view"] = "board"
     return out
 
 
 def display(out):
     print(f'地图 {out["version"]} · {NOTICE}')
+    if out.get("view") == "board":
+        from .display import describe
+        describe(dict(out["evidence"], features=out["items"]))
+        return
     if "areas" in out:
         print(out["total"], "项")
         for area, counts in out["areas"].items():
@@ -114,6 +136,7 @@ def display(out):
                     val = [f"#{i}" for i in val]
                 print(" ", title, " ".join(val) or "—" if isinstance(val, list) else val)
             source = out["source"]
+            print("  产品和模块", source["product"], *source["guides"])
             print("  来源", source["map"], *source["contracts"], source["scenarios"] or "", source["runtime"] or "")
         print("  缺口", c["gap"])
     if "items" in out and not out["items"]:
@@ -125,15 +148,8 @@ def display(out):
     if "unmapped" in out:
         print("试点五域尚未关联的接口，仅供查漏", *out["unmapped"])
     if "evidence" in out:
-        data = out["evidence"]
-        print("本机 main", data["main"], "观测于", data["observed"])
-        for name, sha in data["mainRecords"].items():
-            print("主线任务记录", name, sha)
-        for name, row in data["branches"].items():
-            print("分支", name, row["head"] or "?", row["integration"], row["status"])
-        if data["current"]:
-            print("当前任务观测", json.dumps(data["current"], ensure_ascii=False))
-        print("离线查询。CI、真实接入、独立审查与本人验收未知。")
+        from .display import describe
+        describe(out["evidence"])
 
 
 def command(argv):
