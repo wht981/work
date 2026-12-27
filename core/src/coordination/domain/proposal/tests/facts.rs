@@ -104,9 +104,9 @@ impl CoordinationFactsPort for Facts {
     ) -> bool {
         self.trusted
             && matches!(actor.user_id.as_str(), "owner" | "peer")
-            && kind == "director"
+            && matches!(kind, "director" | "local")
             && origin == "selection-7"
-            && bot.is_some()
+            && (kind == "local" || bot.is_some())
     }
     fn evidence_readable(&self, _: &ActorContext, id: &str) -> bool {
         self.inputs.get(id).is_some_and(|f| f.readable)

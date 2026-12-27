@@ -408,11 +408,9 @@ impl CoordinationDomain<'_> {
         self.require_actor(actor, "write")?;
         check_id(&req.draft_ref, "draftRef")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let tx = if candidate.is_some() {
-            ledger::begin(db)?
-        } else {
-            self.begin_tx(db)?
-        };
+        // The resolver determines whether this is a Director draft. Both
+        // entry points must acquire the writer before taking that snapshot.
+        let tx = ledger::begin(db)?;
         let mut draft = self
             .facts
             .proposal_draft(&req.draft_ref)
@@ -435,33 +433,34 @@ impl CoordinationDomain<'_> {
                 return Err(hidden());
             }
         }
-        // Keep manual request fingerprints byte-compatible. A structured
-        // candidate also pins the source and target versions on every replay.
-        let (entry, checked) = match candidate {
-            Some((input, original, tools)) => {
+        let director = draft.origin_kind == "director" || draft.director_revision.is_some();
+        let (entry, checked) = if director || candidate.is_some() {
+            if let Some((input, original, _)) = candidate {
                 original.verify(actor, &draft)?;
                 input.check_original(original)?;
-                // Verify identity before resolving any model-supplied reference.
-                self.check_proposal_origin(&tx, actor, &draft, now_ms)?;
+            }
+            self.check_proposal_origin(&tx, actor, &draft, now_ms)?;
+            let params = if let Some((input, _, tools)) = candidate {
                 let params = fingerprint(&(req, receipt::mapping(draft.clone()), input))?;
                 input.prepare(self, &tx, actor, &mut draft, tools)?;
-                // Even an existence hint requires current authority over the input.
-                let mut validated = self.validate_content(actor, &draft, now_ms)?;
-                validated.structured = true;
-                (
-                    ledger::Entry::director(actor, req, params)?,
-                    Some(validated),
-                )
-            }
-            None => (ledger::Entry::manual(req, &draft)?, None),
-        };
-        let validate = || match checked {
-            Some(validated) => Ok(validated),
-            None => self.validate_proposal_draft(&tx, actor, &draft, now_ms),
+                Some(params)
+            } else {
+                let bot = draft.bot_id.as_deref().ok_or_else(hidden)?;
+                if !self.facts.can_read_bot_config(actor, bot) {
+                    return Err(hidden());
+                }
+                None
+            };
+            // Both paths must revalidate before even an existence hint.
+            let mut validated = self.validate_content(actor, &draft, now_ms)?;
+            validated.structured = candidate.is_some();
+            let entry = ledger::Entry::director(&tx, actor, req, &draft, params)?;
+            (entry, Some(validated))
+        } else {
+            (ledger::Entry::manual(req, &draft)?, None)
         };
         if let Dedup::Replay(mut r) = entry.check(&tx, actor)? {
-            if draft.origin_kind == "director" || draft.director_revision.is_some() {
-                let validated = validate()?;
+            if let Some(validated) = checked {
                 r.proposal = self.replayed_director_proposal(
                     &tx,
                     actor,
@@ -473,7 +472,10 @@ impl CoordinationDomain<'_> {
             tx.commit().map_err(db_err)?;
             return Ok(r);
         }
-        let validated = validate()?;
+        let validated = match checked {
+            Some(validated) => validated,
+            None => self.validate_proposal_draft(&tx, actor, &draft, now_ms)?,
+        };
         let result = self.insert_new_proposal_tx(&tx, req, &draft, &validated, now, now_ms)?;
         entry.save(&tx, actor, &result, now)?;
         tx.commit().map_err(db_err)?;

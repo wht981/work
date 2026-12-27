@@ -1,5 +1,7 @@
 use super::*;
 
+mod entry_points;
+
 fn assert_exists(error: handoff::api::ApiError) {
     assert_eq!(error.code, code::REQUEST_MISMATCH);
     assert_eq!(error.reason, "该草案版本的提案已存在。");
@@ -114,6 +116,10 @@ fn another_account_profile_user_or_revision_has_its_own_draft() {
 
 #[test]
 fn two_connections_competing_for_the_same_revision_commit_once() {
+    race([("window-a", false), ("window-b", false)]);
+}
+
+fn race(contenders: [(&str, bool); 2]) {
     let mut f = Fixture::new();
     let nonce: String = f
         .core
@@ -126,20 +132,31 @@ fn two_connections_competing_for_the_same_revision_commit_once() {
         .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
         .unwrap();
     let gate = std::sync::Barrier::new(2);
-    let requests = ["window-a", "window-b"].map(|source| {
+    let requests = contenders.map(|(source, manual)| {
         f.actor.source_id = source.into();
         let db = rusqlite::Connection::open(&path).unwrap();
-        (db, f.actor.clone(), f.original(TOOLS).unwrap())
+        (db, f.actor.clone(), f.original(TOOLS).unwrap(), manual)
     });
     let facts = &f.facts;
     let results = std::thread::scope(|scope| {
         let start = &gate;
         requests
-            .map(|(db, actor, original)| {
+            .map(|(db, actor, original, manual)| {
                 scope.spawn(move || {
                     start.wait();
-                    CoordinationDomain::new(facts)
-                        .propose_director_intent(&db, &actor, NOW, &original, TOOLS, REVIEW)
+                    let domain = CoordinationDomain::new(facts);
+                    if manual {
+                        domain.propose_coordination(
+                            &db,
+                            &actor,
+                            NOW,
+                            &entry_points::request("manual", DRAFT),
+                        )
+                    } else {
+                        domain
+                            .propose_director_intent(&db, &actor, NOW, &original, TOOLS, REVIEW)
+                            .map(|p| p.saved)
+                    }
                 })
             })
             .map(|thread| thread.join().unwrap())
@@ -151,7 +168,7 @@ fn two_connections_competing_for_the_same_revision_commit_once() {
     std::fs::remove_file(path).unwrap();
     match results {
         [Ok(first), Err(error)] | [Err(error), Ok(first)] => {
-            assert!(!first.saved.replayed);
+            assert!(!first.replayed);
             assert_exists(error);
         }
         other => panic!("expected one proposal and one conflict, got {other:?}"),

@@ -26,6 +26,7 @@ impl Fixture {
 fn superseded_proposal_cannot_be_selected_or_replayed() {
     let mut f = Fixture::new();
     let first = f.suggest(NOW, TOOLS, REVIEW).unwrap().saved;
+    f.facts.draft_ref = "selection-7@r2";
     f.draft().steps[0].target_ref = "other".into();
     let replacement = CoordinationDomain::new(&f.facts)
         .propose_coordination(
@@ -34,12 +35,13 @@ fn superseded_proposal_cannot_be_selected_or_replayed() {
             NOW,
             &ProposeCoordination {
                 request_id: "replace".into(),
-                draft_ref: DRAFT.into(),
+                draft_ref: f.facts.draft_ref.into(),
                 supersedes_id: Some(first.proposal.id.clone()),
                 expected_revision: 1,
             },
         )
         .unwrap();
+    f.facts.draft_ref = DRAFT;
     f.draft().steps[0].target_ref = "review".into();
     assert_ne!(replacement.proposal.id, first.proposal.id);
     for rev in [1, 2] {
