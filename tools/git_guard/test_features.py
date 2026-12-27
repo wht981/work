@@ -1,13 +1,14 @@
 """Functional map. Executed by existing guard discovery, with no external services."""
 import json
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
 from contextlib import redirect_stdout
 from io import StringIO
 
 from flow.features import command, hint, collisions
-from flow.features.catalog import ROOT, catalog, parse, validate, reference
+from flow.features.catalog import ROOT, VERSION, catalog, parse, validate, reference
 from flow.features.impact import join
 
 
@@ -67,6 +68,21 @@ class FeatureMap(unittest.TestCase):
             self.assertIn("CHAT-004", self.run_json("list", "--scope", "core/src/chat/mod.rs")["items"])
             self.assertIn("CHAT-004", self.run_json("list", "--issue", "155")["items"])
             self.assertNotIn("CHAT-002", self.run_json("list", "bot")["items"])
+
+    def test_gaps_only_reads_local_blobs_in_installed_snapshot(self):
+        original = subprocess.Popen
+
+        def pinned(args, **kwargs):
+            self.assertNotEqual("candidate", VERSION)
+            self.assertEqual(["git", "cat-file", "blob"], args[:3])
+            self.assertEqual(4, len(args))
+            self.assertTrue(args[3].startswith(VERSION + ":"))
+            self.assertEqual("1", kwargs["env"]["GIT_NO_LAZY_FETCH"])
+            self.assertFalse(kwargs.get("shell"))
+            return original(args, **kwargs)
+
+        with patch("subprocess.Popen", side_effect=pinned), \
+             patch.object(Path, "write_text", side_effect=AssertionError("unexpected write")):
             self.assertIn("CHAT-002", self.run_json("gaps")["items"])
 
     def test_common_scenarios_not_product_approval(self):

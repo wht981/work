@@ -16,7 +16,7 @@
   ],
   "depends": [],
   "authorization": "本人允许 #186 接入命令、按需提示和检查，保留现有保护，不推送。复用 lifecycle 扩展、分工索引和现有测试发现。",
-  "evidence": "基线 b4d9993。先复现新入口未实现，随后 python3 -EsB -m unittest discover -s tools/git_guard 184 项通过，含新反例 8 项。git work test 主线 176 项和静默工具通过，git work quality 通过。候选 lifecycle.py features check 核对 30 项、10 个原场景及 T0 至 T10 编号。show CHAT-004 --evidence 区分 #66/#156 主线记录与 #155/#157 候选。impact --scenario chat.unknown 排除维护分支。list --brief --guide 的 Chat 追加 250 字符，ui/ 和工具路径追加 0。relay 清。",
-  "risks": "本地候选未推送。#50 仍独占 sync.py，使用 lifecycle features 扩展。静态链接不证明语义；未跑产品、真实客户端、CI、独立审查或本人验收。五项待定义或决定，十三个动作暂未关联。主线 contracts/src/api/mod.rs 已有 889 > 888 规模提示，未改。",
+  "evidence": "基线 b4d9993。先复现新入口缺失，首版 python3 -EsB -m unittest discover -s tools/git_guard 184 项通过。git work test 主线 176 项和静默工具通过，git work quality 通过。追加隔离快照复现 gaps 的测试误拦固定版本只读 Git blob，拆出精确白名单断言。更新后普通工作树与隔离快照各通过 9 项地图测试。features check 核对 30 项、10 个原场景及 T0 至 T10 编号。show CHAT-004 --evidence 区分 #66/#156 主线记录与 #155/#157 候选。impact --scenario chat.unknown 排除维护分支。list --brief --guide 的 Chat 追加 250 字符，ui/ 和工具路径追加 0。",
+  "risks": "本地候选未推送。#50 仍独占 sync.py，使用 lifecycle features 扩展。静态链接不证明语义。未跑产品、真实客户端、CI、独立审查或本人验收。五项待定义或决定，十三个动作暂未关联。主线 contracts/src/api/mod.rs 已有 889 > 888 规模提示，未改。",
   "next": "按实际 HEAD 独立复核。仅在另行授权合入且同步后供其他工作树使用。按用户场景决定归档、改名、跨环境接续、Bot 版本和群聊范围，延期项不立项。"
 }
