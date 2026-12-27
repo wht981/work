@@ -1,6 +1,6 @@
 use super::access::{ambiguous, hidden, invalid, parse_now, passed};
 use super::store::{grants, registry, sessions};
-use super::{store, HarnessEvent, HarnessView, SESSION_BOUND};
+use super::{catalog, store, HarnessEvent, HarnessView, SESSION_BOUND};
 use handoff::api::harness::{Harness, HarnessCapabilities, ReadHarness, Session, SessionRoute};
 use handoff::api::ApiError;
 
@@ -68,7 +68,6 @@ impl<P, W> crate::Core<P, W> {
         let now_ms = parse_now(now)?;
         store::ensure(&self.db).map_err(|e| invalid(e.to_string()))?;
         let mut harnesses = Vec::new();
-        let mut capabilities = Vec::new();
         let mut sessions = Vec::new();
         let mut limitations = Vec::new();
 
@@ -93,10 +92,7 @@ impl<P, W> crate::Core<P, W> {
             if !grant_for_env(&env)? {
                 return Err(hidden());
             }
-            let canonical =
-                registry::env_canonical(&self.db, &env.source_id, &env.account_id, &env.profile_id)
-                    .map_err(|e| invalid(e.to_string()))?;
-            if canonical.map(|c| c.id) != Some(env.id.clone()) {
+            if !catalog::canonical(&self.db, &env)? {
                 return Err(ambiguous("同一来源存在多个登记，须先归一后才能辨认。"));
             }
         }
@@ -116,7 +112,9 @@ impl<P, W> crate::Core<P, W> {
         }
 
         if let Some(session_id) = &req.session_id {
-            let found = visible.iter().any(|(s, _)| &s.id == session_id);
+            let found = visible.iter().any(|(s, env)| {
+                &s.id == session_id && !req.harness_id.as_ref().is_some_and(|id| id != &env.id)
+            });
             if !found {
                 // 不揭示该 Session 不存在、属于其他 Chat 或未获读权。
                 return Err(ambiguous("无法确认所指定的上下文，留在原处消歧。"));
@@ -129,8 +127,8 @@ impl<P, W> crate::Core<P, W> {
             {
                 continue;
             }
-            if !harnesses.iter().any(|h: &Harness| h.id == env.id) {
-                harnesses.push(env_to_public(env));
+            if !harnesses.iter().any(|h: &registry::EnvRow| h.id == env.id) {
+                harnesses.push(env.clone());
             }
             sessions.push(session_to_public(session));
             if session.state != SESSION_BOUND {
@@ -144,43 +142,31 @@ impl<P, W> crate::Core<P, W> {
                     limitations.push(format!("Session {} 有写入未结束。", session.id));
                 }
             }
-            if let Some(caps) =
-                registry::caps_latest(&self.db, &env.id).map_err(|e| invalid(e.to_string()))?
+        }
+        // A user chooses a model before a native thread exists. Only
+        // enumerate choices made in this Chat and covered by a live grant.
+        if req.session_id.is_none() {
+            for id in
+                registry::choices(&self.db, &req.chat_id).map_err(|e| invalid(e.to_string()))?
             {
-                if !capabilities
-                    .iter()
-                    .any(|c: &HarnessCapabilities| c.id == caps.id)
+                if req.harness_id.as_ref().is_some_and(|wanted| wanted != &id)
+                    || harnesses.iter().any(|h| h.id == id)
                 {
-                    if passed(now_ms, caps.expires_at_ms) {
-                        limitations.push(format!(
-                            "环境 {} 的能力目录已于 {} 过期，只可标时间查看。",
-                            env.display_name, caps.expires_at
-                        ));
-                    }
-                    if !caps.complete {
-                        limitations.push(format!(
-                            "环境 {} 的能力目录不完整：{}。",
-                            env.display_name,
-                            caps.missing.clone().unwrap_or_else(|| "缺页".to_string())
-                        ));
-                    }
-                    if caps.generation != env.generation {
-                        limitations.push(format!(
-                            "环境 {} 的能力目录属于旧代次，须重新核实。",
-                            env.display_name
-                        ));
-                    }
-                    capabilities.push(caps_to_public(&caps));
+                    continue;
                 }
-            } else {
-                limitations.push(format!(
-                    "环境 {} 的能力目录未知，待核实。",
-                    env.display_name
-                ));
+                let Some(env) = registry::env(&self.db, &id).map_err(|e| invalid(e.to_string()))?
+                else {
+                    continue;
+                };
+                if grant_for_env(&env)? && catalog::canonical(&self.db, &env)? {
+                    harnesses.push(env);
+                }
             }
         }
+        let capabilities =
+            visible_catalogs(&self.db, &req.chat_id, &harnesses, now_ms, &mut limitations)?;
         Ok(HarnessView {
-            harnesses,
+            harnesses: harnesses.iter().map(env_to_public).collect(),
             capabilities,
             sessions,
             limitations,
@@ -209,4 +195,49 @@ impl<P, W> crate::Core<P, W> {
         }
         Ok(out)
     }
+}
+
+fn visible_catalogs(
+    db: &rusqlite::Connection,
+    chat_id: &str,
+    harnesses: &[registry::EnvRow],
+    now_ms: i64,
+    limitations: &mut Vec<String>,
+) -> Result<Vec<HarnessCapabilities>, ApiError> {
+    let mut capabilities = Vec::new();
+    let selected = registry::scope_latest(db, chat_id).map_err(|e| invalid(e.to_string()))?;
+    for h in harnesses {
+        let Some(caps) =
+            registry::caps_for_chat(db, chat_id, &h.id).map_err(|e| invalid(e.to_string()))?
+        else {
+            limitations.push(format!("环境 {} 的能力目录未知，待核实。", h.id));
+            continue;
+        };
+        if passed(now_ms, caps.expires_at_ms) {
+            limitations.push(format!(
+                "环境 {} 的能力目录已于 {} 过期，只可标时间查看。",
+                h.id, caps.expires_at
+            ));
+        }
+        if !caps.complete {
+            limitations.push(format!("环境 {} 的能力目录不完整。", h.id));
+        }
+        if caps.generation != h.generation {
+            limitations.push(format!("环境 {} 的能力目录属于旧代次，须重新核实。", h.id));
+        }
+        let live = registry::latest_refresh(db, &caps.scope_id, None)
+            .map_err(|e| invalid(e.to_string()))?
+            .is_some_and(|(_, id)| id.as_ref() == Some(&caps.id));
+        if !live
+            || selected.as_ref().map(|s| &s.id) != Some(&caps.scope_id)
+            || catalog::fresh(&caps, now_ms).is_err()
+        {
+            limitations.push(format!(
+                "环境 {} 仅显示上次核实的目录，时间为 {}。",
+                h.id, caps.observed_at
+            ));
+        }
+        capabilities.push(caps_to_public(&caps));
+    }
+    Ok(capabilities)
 }

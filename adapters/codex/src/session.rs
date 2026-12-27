@@ -5,13 +5,13 @@
 //! handle and the trusted core injects permits. Everything here is verified
 //! against scripted in-memory doubles only.
 mod approvals;
+pub(crate) use approvals::Routing;
 mod responses;
 
 use crate::gate::{Gate, GateError, Permit, Scope};
 use crate::proto::{self, Capabilities, Evidence, ExecutionPayload, Framer, Message};
 use crate::transport::{Event, Transport};
-use crate::wire::Approvals;
-use handoff::{Exit, Lease, Route};
+use handoff::{Lease, Route};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,20 +98,13 @@ enum Pending {
 /// One protocol connection lifecycle for one pool instance.
 pub struct Session<T: Transport> {
     transport: T,
-    gate: Gate,
-    account: String,
-    profile: String,
-    lease: Lease,
-    connection: u64,
+    routing: Routing,
     next_id: u64,
     caps: Option<Capabilities>,
     connected: bool,
     exited: bool,
     tainted: bool,
     framer: Framer,
-    approvals: Approvals,
-    // A JSON-RPC server request id cannot be rebound in the same epoch.
-    server_ids: BTreeSet<String>,
     // Request/attempt ids are monotonic within this Session, even on reconnect.
     targets: BTreeMap<String, (String, String)>,
     pending: BTreeMap<String, Pending>,
@@ -121,25 +114,16 @@ pub struct Session<T: Transport> {
 }
 
 impl<T: Transport> Session<T> {
-    pub fn new(transport: T, mut gate: Gate, lease: &Lease, account: &str, profile: &str) -> Self {
-        gate.attach();
-        let mut approvals = Approvals::default();
-        approvals.connect(lease, 1);
+    pub fn new(transport: T, gate: Gate, lease: &Lease, account: &str, profile: &str) -> Self {
         Session {
             transport,
-            gate,
-            account: account.into(),
-            profile: profile.into(),
-            lease: lease.clone(),
-            connection: 1,
+            routing: Routing::new(gate, lease, 1, account, profile),
             next_id: 1,
             caps: None,
             connected: true,
             exited: false,
             tainted: false,
             framer: Framer::default(),
-            approvals,
-            server_ids: BTreeSet::new(),
             targets: BTreeMap::new(),
             pending: BTreeMap::new(),
             fenced: BTreeSet::new(),
@@ -152,7 +136,7 @@ impl<T: Transport> Session<T> {
         self.caps.as_ref()
     }
     pub fn connection_epoch(&self) -> u64 {
-        self.connection
+        self.routing.connection
     }
     pub fn is_tainted(&self) -> bool {
         self.tainted
@@ -167,10 +151,10 @@ impl<T: Transport> Session<T> {
         self.receipts.get(attempt)
     }
     pub fn gate(&self) -> &Gate {
-        &self.gate
+        &self.routing.gate
     }
     pub fn gate_mut(&mut self) -> &mut Gate {
-        &mut self.gate
+        &mut self.routing.gate
     }
     pub fn transport(&self) -> &T {
         &self.transport
@@ -231,9 +215,7 @@ impl<T: Transport> Session<T> {
     }
 
     fn check(&self, permit: &Permit, thread: &str) -> Result<(), SessionError> {
-        self.gate
-            .check(permit, &self.account, &self.profile, thread)
-            .map_err(SessionError::Gate)
+        self.routing.check(permit, thread)
     }
 
     /// Read native history of the permitted thread. Emits exactly one
@@ -304,7 +286,7 @@ impl<T: Transport> Session<T> {
         }
         let id = self.id();
         // A dropped reply cannot make an execution permit reusable.
-        self.gate.consume(permit);
+        self.routing.gate.consume(permit);
         self.send(proto::start_turn(&id, &permit.thread, turn, payload))?;
         self.targets
             .insert(id.clone(), (permit.thread.clone(), turn.clone()));
@@ -337,36 +319,12 @@ impl<T: Transport> Session<T> {
         route: &Route,
         decision: &str,
     ) -> Result<(), SessionError> {
-        let Scope::Answer { approval } = &permit.scope else {
-            return Err(SessionError::WrongScope);
-        };
-        if *approval != route.approval {
-            return Err(SessionError::ApprovalMismatch);
-        }
         self.send_guard()?;
         self.require("approvals", self.caps.as_ref().is_some_and(|c| c.approvals))?;
-        if route.lease != self.lease || route.connection != self.connection {
-            return Err(SessionError::ApprovalUnknown);
-        }
-        self.check(permit, &route.thread)?;
         if self.tainted {
             return Err(SessionError::IsolationUnavailable);
         }
-        if self.approvals.is_resolved(route) {
-            return Err(SessionError::ApprovalResolved);
-        }
-        if !self.approvals.is_pending(route) {
-            return Err(SessionError::ApprovalUnknown);
-        }
-        let server_id = self
-            .gate
-            .request_for(permit, route)
-            .ok_or(SessionError::ApprovalMismatch)?
-            .to_owned();
-        if !self.approvals.answer(route) {
-            return Err(SessionError::ApprovalUnknown);
-        }
-        self.gate.retire(route);
+        let server_id = self.routing.answer(permit, route)?;
         self.send(proto::answer_approval(
             &server_id,
             &route.approval,
@@ -385,10 +343,9 @@ impl<T: Transport> Session<T> {
         // caller reconnects without an explicit drop event: pending requests
         // turn unknown and can never be answered on the new epoch. Nothing
         // is resent or resumed.
+        self.routing.reconnect(self.routing.connection + 1)?;
         self.fence();
         self.transport = transport;
-        self.connection += 1;
-        self.approvals.connect(&self.lease, self.connection);
         self.framer.reset();
         self.connected = true;
         Ok(())
@@ -401,8 +358,7 @@ impl<T: Transport> Session<T> {
                 self.unknown.insert(id);
             }
         }
-        self.gate.fence_writes();
-        self.server_ids.clear();
+        self.routing.fence();
         self.caps = None;
     }
 
@@ -442,18 +398,23 @@ impl<T: Transport> Session<T> {
                 }
                 Event::Exited => {
                     self.fence();
-                    self.approvals.exit(&Exit {
-                        instance: self.lease.instance,
-                        generation: self.lease.generation,
-                        affected: vec![self.lease.clone()],
-                    });
                     self.connected = false;
+                    self.routing.exit();
                     self.exited = true;
                     notices.push(Notice::Exited);
                 }
             }
         }
         notices
+    }
+
+    fn incoming_route(&self, params: &crate::Value) -> Result<Route, RejectReason> {
+        if !self.caps.as_ref().is_some_and(|c| c.approvals) {
+            return Err(RejectReason::Unroutable(
+                "approval channel not ready".into(),
+            ));
+        }
+        self.routing.route(params)
     }
 
     fn route(&mut self, message: Message) -> Option<Notice> {
@@ -465,10 +426,17 @@ impl<T: Transport> Session<T> {
                 None => Notice::Rejected(RejectReason::UnknownId(id)),
             }),
             Message::Request { id, method, params } if method == proto::ITEM_APPROVAL => {
-                Some(self.approval_requested(id, &params))
+                let route = self.incoming_route(&params);
+                match route {
+                    Err(reason) if self.caps.is_none() => Some(Notice::Rejected(reason)),
+                    other => Some(self.routing.request(id, other)),
+                }
             }
             Message::Notification { method, params } if method == proto::APPROVAL_RESOLVED => {
-                Some(self.approval_resolved(&params))
+                Some(match self.incoming_route(&params) {
+                    Ok(route) => self.routing.resolve(route),
+                    Err(reason) => Notice::Rejected(reason),
+                })
             }
             Message::Request { method, .. } | Message::Notification { method, .. } => {
                 // An execution-class frame we never sent proves the channel
