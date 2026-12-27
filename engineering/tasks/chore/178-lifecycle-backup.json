@@ -1,0 +1,21 @@
+{
+  "branch": "chore/178-lifecycle-backup",
+  "issue": 178,
+  "status": "ready",
+  "base": "0734dc7b8542cd3f8a2392b9c24b12eb38625701",
+  "owner": "codex-writer150-178",
+  "goal": "只读核实任务基线、冲突、上游影响、同名备份与交接，隔离仓演练恢复",
+  "acceptance": "同号并发只成功一次，中断能续接，脏树或冲突不写，同名非强推回读且未知不重发，真实项目无写入",
+  "scope": [
+    "tools/git_guard/flow/backup/",
+    "tools/git_guard/test_backup.py",
+    "engineering/lifecycle/BACKUP.md"
+  ],
+  "depends": [
+    "0734dc7b8542cd3f8a2392b9c24b12eb38625701"
+  ],
+  "authorization": "本人批准 #174 第二阶段 #178 的 lifecycle 备份模块、测试与文档，独立复核后由主会话送审。真实任务仅预演，不执行同步、备份或清理。",
+  "evidence": "基线 0734dc7。隔离 TMPDIR 运行 python3 -EsB -m unittest discover -s tools/git_guard -p test_backup.py -v 共 7 项通过。两个真实离线 start 互斥，中断接续成功，落后 12 次保留双亲，落后一次契约变更拦下旧样例，脏树、冲突、版本变化和无授权停止。合成同名备份回执丢失后两次回读一致，只推一次。真实工作树以独立入口 --online 实查本单 in-progress 无阻塞、同名远端不存在，预演不写入。git work quality 通过，保留原有规模提示。",
+  "risks": "主线短命令分发待 #177 对照。未执行真实同步、备份、发布、跨克隆互斥或真实授权消费。在线状态仅代表取证时刻，缺少远端对象时保留未知。",
+  "next": "从 engineering/lifecycle/BACKUP.md 独立入口复跑，按实际 HEAD 复核授权与边界，主规划会话核对 #177 分发和必需检查后推送草稿。"
+}

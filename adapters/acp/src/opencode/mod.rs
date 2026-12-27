@@ -1,6 +1,7 @@
 //! Offline OpenCode dialect. A single client consumes a single admitted mock connection.
 //! No process launch, model calls, grants, retries or cancellation writes.
 mod extensions;
+pub mod timing;
 
 use crate::{rpc, Admission, Error, Event, MockPipe, Models, Open, Permission, Protocol, Scope};
 use serde_json::Value;
