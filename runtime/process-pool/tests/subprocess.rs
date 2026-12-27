@@ -1,7 +1,7 @@
 //! 隔离子进程集成测试：只用池自己创建的 `/bin/sh`、`sleep` 等
 //! 无副作用本地进程，独立核对真实启动次数、退出回收与零残留。
 //! 不接触外部已有进程，不调用真实 Codex 二进制或真实账户。
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,13 +13,14 @@ use mock_pool::{
 fn sh_key(tag: &str, script: &str) -> LeaseKey {
     let mut key = LeaseKey::shareable("pool-test", tag, "/bin/sh");
     key.args = vec!["-c".to_string(), script.to_string()];
-    key.work_dir = "/tmp".to_string();
+    key.work_dir = std::env::temp_dir().to_str().unwrap().into();
     key
 }
 
 fn alive(pid: u32) -> bool {
-    Command::new("kill")
+    Command::new("/bin/kill")
         .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -49,7 +50,7 @@ fn real_pool() -> (RealPool, ManualClock) {
 #[test]
 fn real_concurrent_acquires_spawn_once_and_recycle_clean() {
     let (pool, clock) = real_pool();
-    let key = sh_key("real-concurrent", "sleep 60");
+    let key = sh_key("real-concurrent", "exec /bin/sleep 60");
     let barrier = Arc::new(Barrier::new(4));
     let leases = thread::scope(|scope| {
         let handles: Vec<_> = (0..4)
@@ -124,7 +125,7 @@ fn real_exit_faults_lease_and_leaves_no_residue() {
 #[test]
 fn real_retire_recycles_old_and_keeps_new() {
     let (pool, clock) = real_pool();
-    let key = sh_key("real-retire", "sleep 60");
+    let key = sh_key("real-retire", "exec /bin/sleep 60");
     let a = pool.acquire(&key).unwrap();
     let pid_a = pool.instance_pid(&a).unwrap();
     pool.retire(&a).unwrap();
@@ -147,7 +148,9 @@ fn drop_kills_remaining_instances() {
     let pid;
     {
         let (pool, _clock) = real_pool();
-        let lease = pool.acquire(&sh_key("real-drop", "sleep 60")).unwrap();
+        let lease = pool
+            .acquire(&sh_key("real-drop", "exec /bin/sleep 60"))
+            .unwrap();
         pid = pool.instance_pid(&lease).unwrap();
         assert!(alive(pid));
     }
@@ -159,13 +162,15 @@ fn drop_kills_remaining_instances() {
 
 #[test]
 fn external_process_is_never_signaled() {
-    let mut external = Command::new("sleep")
+    let mut external = Command::new("/bin/sleep")
         .arg("60")
         .spawn()
         .expect("测试自建的外部对照进程");
     let external_pid = external.id();
     let (pool, clock) = real_pool();
-    let lease = pool.acquire(&sh_key("real-external", "sleep 60")).unwrap();
+    let lease = pool
+        .acquire(&sh_key("real-external", "exec /bin/sleep 60"))
+        .unwrap();
     let pid = pool.instance_pid(&lease).unwrap();
     pool.release(&lease).unwrap();
     clock.advance(60_000);

@@ -8,6 +8,11 @@ use crate::key::LeaseKey;
 
 /// 池独占的子进程句柄。
 pub trait ProcessHandle: Send {
+    /// 仅带双向标准流的句柄提供。旧工厂和模拟进程默认关闭。
+    #[cfg(unix)]
+    fn pipes(&mut self) -> Option<&mut crate::ChildPipes> {
+        None
+    }
     /// 操作系统进程号，仅用于观测与核对残留。
     fn id(&self) -> u32;
     /// 非阻塞探测退出。`Ok(Some(_))` 表示进程已退出，内容为人读状态。
@@ -50,7 +55,7 @@ impl fmt::Display for LaunchError {
 
 impl std::error::Error for LaunchError {}
 
-/// 进程工厂端口。适配器或集成方提供真实实现，测试用模拟实现。
+/// 进程工厂端口。由可信宿主装配，协议适配器不启动进程。
 pub trait ProcessFactory: Send {
     fn spawn(&mut self, key: &LeaseKey) -> Result<Box<dyn ProcessHandle>, LaunchError>;
 }
@@ -58,15 +63,26 @@ pub trait ProcessFactory: Send {
 /// 系统子进程句柄。
 pub struct SystemProcess {
     child: Child,
+    #[cfg(unix)]
+    pub(crate) pipes: Option<crate::ChildPipes>,
 }
 
 impl SystemProcess {
     pub fn new(child: Child) -> Self {
-        SystemProcess { child }
+        SystemProcess {
+            child,
+            #[cfg(unix)]
+            pipes: None,
+        }
     }
 }
 
 impl ProcessHandle for SystemProcess {
+    #[cfg(unix)]
+    fn pipes(&mut self) -> Option<&mut crate::ChildPipes> {
+        self.pipes.as_mut()
+    }
+
     fn id(&self) -> u32 {
         self.child.id()
     }
