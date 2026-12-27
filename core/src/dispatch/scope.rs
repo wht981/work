@@ -131,6 +131,8 @@ impl<P, W> crate::Core<P, W> {
         Ok(())
     }
 
+    /// Re-registering the current connection is idempotent. An old reconnect
+    /// notification must never revive a previous generation's authority.
     pub fn execution_register_route_generation(
         &self,
         route_ref: &str,
@@ -141,12 +143,21 @@ impl<P, W> crate::Core<P, W> {
         }
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
+        if store::generation(&tx, route_ref)
+            .map_err(db_err)?
+            .is_some_and(|current| generation < current)
+        {
+            return Err(stale("不能回退路由连接代次。"));
+        }
         store::generation_set(&tx, route_ref, generation).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
 
     pub fn execution_advance_route_generation(&self, route_ref: &str) -> Result<i64, ApiError> {
+        if route_ref.trim().is_empty() {
+            return Err(invalid("路由引用必须非空。"));
+        }
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
         let next = store::generation_advance(&tx, route_ref).map_err(db_err)?;
