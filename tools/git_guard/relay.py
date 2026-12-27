@@ -67,9 +67,12 @@ def bind(data, issue, branch, thread):
     if old and old != route:
         previous = old['branch']
         require(archived(previous), '原任务未合入，不能更换绑定')
+        # Preserve the former route privately. Public case history has branch names only.
+        data.setdefault('retired', {})[previous] = old['thread']
         for item in data['cases'].values():
             for field in ('source', 'target'):
                 if item[field] == previous and not closed(item):
+                    check_other_side(data, item, field, thread)
                     item.setdefault('history', []).append(dict(field=field, branch=previous, rev=len(item['events'])))
                     item[field] = branch
                     item['events'].append(dict(action='report', sha=head(item['target']), note='续单交接，请重新核对原问题'))
@@ -84,19 +87,31 @@ def closed(item):
     return item['events'][-1]['action'] in ('pass', 'agree') and archived(item['target'])
 
 
-def participants(data, branch):
+def participants(data, branch, item=None):
     route = data['routes'].get(str(number(branch)))
     require(route and route['branch'] == branch and route['thread'], '请先绑定双方任务聊天')
+    branches = {branch}
+    if item:
+        field = 'source' if item['source'] == branch else 'target'
+        branches.update(h['branch'] for h in item.get('history', []) if h['field'] == field)
     people = {route['thread']}
+    for old in branches:
+        if old in data.get('retired', {}):
+            people.add(data['retired'][old])
     for entry in data.get('handoffs', []):
-        if entry['branch'] == branch:
+        if entry['branch'] in branches:
             people.update((entry['previous'], entry['successor']))
     return people
 
 
-def parties(data, source, target):
-    require(participants(data, source).isdisjoint(participants(data, target)),
+def parties(data, source, target, item=None):
+    require(participants(data, source, item).isdisjoint(participants(data, target, item)),
             '同一聊天不能独立复验自己的交付')
+
+
+def check_other_side(data, item, field, successor):
+    other = item['target' if field == 'source' else 'source']
+    require(successor not in participants(data, other, item), '接手方不能兼任反馈另一方')
 
 
 def handoff(data, a, operator):
@@ -115,10 +130,9 @@ def handoff(data, a, operator):
     require(task == tasks[0] and task['owner'] != f'kimi-{a.issue}', '任务记录不符或不支持该负责人')
     authorization = note(a.authorization)
     for item in data['cases'].values():
-        pair = (item['source'], item['target'])
-        if a.branch in pair:
-            other = pair[1] if pair[0] == a.branch else pair[0]
-            require(a.successor not in participants(data, other), '接手方不能兼任反馈另一方')
+        for field in ('source', 'target'):
+            if item[field] == a.branch and not closed(item):
+                check_other_side(data, item, field, a.successor)
     require(a.sha == head(a.branch), '交接期间 HEAD 已变化')
     data.setdefault('handoffs', []).append(dict(
         issue=a.issue, branch=a.branch, sha=a.sha, owner=task['owner'],
@@ -213,6 +227,10 @@ def gate(data, branch, sha):
 
 def messages(data, due=False):
     heads = {}
+    generations = {}
+    for entry in data.get('handoffs', []):
+        n = entry['issue']
+        generations[n] = generations.get(n, 0) + 1
     for name, item in data['cases'].items():
         target = item['target']
         if closed(item) and data['routes'].get(str(number(target)), {}).get('branch') != target:
@@ -233,6 +251,8 @@ def messages(data, due=False):
             route = data['routes'].get(str(n), {})
             thread = route.get('thread') if route.get('branch') == branch else None
             token = f'{name}.{rev}.{n}.{action}.' + (sha if action == 'stale' else '-')
+            if n in generations:
+                token += f'.h{generations[n]}'
             if due and token in data['sent'] and data['sent'][token]['thread'] == thread:
                 continue
             yield dict(id=name, rev=rev, issue=n, action=action, level=item['level'],
@@ -330,7 +350,7 @@ def run(a, data):
         return report(data, branch, tasks[a.target]['branch'], a.key, a.level, a.sha, a.note, cmd == 'import')
     require(a.id in data['cases'], '问题不存在')
     item = data['cases'][a.id]
-    parties(data, item['source'], item['target'])
+    parties(data, item['source'], item['target'], item)
     update(item, branch, a.rev, a.action, a.sha, a.note)
     return 'ok'
 

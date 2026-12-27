@@ -13,7 +13,7 @@
   ],
   "depends": [],
   "authorization": "本人在主会话批准 #163 所需维护单和有记录的负责人交接，仅限本地协作工具、离线测试和协作说明",
-  "evidence": "主线 600d0da 原测试缺 handoff 命令失败。候选 python3 -B -m unittest discover -s tools/git_guard -p test_relay.py -v 6/6，通过临时 Git 主树、反馈方及原任务树验证授权、提交、陈旧请求、旧方拒绝、换边拒绝、原方独立签回与完整审计。git work quality --staged 和 diff --check 通过。线上 main 必需 work-git-policy 来源为 GitHub Actions 15368，规则不变。",
-  "risks": "仅 Codex 同分支交接，授权摘要和宿主身份须本人核准，不能代替身份认证。未在真实台账执行候选，不处理 Kimi 交接、历史恢复或跨机器同步。",
-  "next": "非作者在干净副本复验实际 HEAD。CI 通过且获准合入后用主线工具核对 #163 接手，原三方独立复验。若需回退，保留日志，以前向修订恢复，反向交接仍须核准。"
+  "evidence": "主线 600d0da 原测试缺 handoff 命令。首版候选全量 145+2，独立审查 d55aad4 发现送达覆盖、已结续单误挡和未结续单换边，回归复现后修复。python3 -B -m unittest discover -s tools/git_guard -p test_relay.py -v 7/7，test_kimi.py 7/7。临时库核对错误权限、完整提交、旧方失效、双向换边、旧送达和独立签回。主线 git work test 144+2，quality --staged 和 diff --check 通过。线上 main 必需 work-git-policy 来源 GitHub Actions 15368，规则不变。",
+  "risks": "仅 Codex 同分支交接，不处理 Kimi 交接、跨机器或引入前未记录的身份。授权摘要和宿主身份需人工核准。未在真实台账执行候选。",
+  "next": "非作者按实际 HEAD 重验，CI 通过并获准合入后由主线工具处理 #163，原三方按完整提交复验。若需回退，以前向修订保留日志，交还也须核准。"
 }

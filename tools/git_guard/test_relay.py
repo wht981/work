@@ -152,7 +152,14 @@ class Relay(unittest.TestCase):
         path.write_bytes(raw)
         self.assertEqual(cli(root, *args), 'ok')
         self.assertEqual(cli(root, 'show', key), snapshot)
-        self.assertEqual(json.loads(cli(root, 'due'))[0]['thread'], successor)
+        forwarded = json.loads(cli(root, 'due'))[0]
+        self.assertEqual(forwarded['thread'], successor)
+        self.assertNotEqual(msg['token'], forwarded['token'])
+        cli(root, 'sent', msg['token'], successor, bad=True)
+        cli(root, 'sent', forwarded['token'], successor)
+        sent = json.loads(ledger.read_text())['sent']
+        self.assertEqual(sent[msg['token']], json.loads(before)['sent'][msg['token']])
+        self.assertEqual(sent[forwarded['token']]['thread'], successor)
         self.assertIn('未通过', cli(dst, 'gate', bad=True))
         audit = json.loads(cli(root, 'handoff-log', '13'))
         self.assertEqual(len(audit), 1)
@@ -171,6 +178,38 @@ class Relay(unittest.TestCase):
         cli(root, 'handoff', '13', self.dst, sha, successor, self.thread, '1', 'return authorized')
         cli(root, *args, bad=True)  # stale approval after a round trip
         self.assertEqual(len(json.loads(cli(root, 'handoff-log', '13'))), 2)
+
+        # A completed case keeps its old target even after a new branch takes its number.
+        self.call(root, 'git', 'merge', '--ff-only', self.dst)
+        nxt = root / 'next'
+        self.call(root, 'git', 'worktree', 'add', '-qb', 'feature/13-second', str(nxt))
+        self.call(nxt, sys.executable, '-EsB', str(tool.with_name('lifecycle.py')), 'start',
+                  '--offline', '--owner', 'next', '--goal', 'test', '--acceptance', 'test',
+                  '--scope', 'next/', thread=successor)
+        cli(root, 'handoff', '77', self.src, other, reviewer, 'd' + self.thread[1:],
+            '0', 'authorized after rollover')
+        self.assertEqual(json.loads(cli(root, 'show', key))['target'], self.dst)
+
+    @patch('relay.archived', return_value=True)
+    @patch('relay.head')
+    def test_pending_followup_remembers_both_original_reviewers(self, head, archived):
+        head.return_value = self.b
+        former, current, next_owner = [c + self.thread[1:] for c in 'abc']
+        data = dict(routes={}, cases={}, handoffs=[dict(branch=self.src, previous=former,
+                                                        successor=current, issue=77)])
+        relay.bind(data, 77, self.src, current)
+        relay.bind(data, 13, self.dst, self.thread)
+        item = dict(source=self.src, target=self.dst, level='block',
+                    events=[dict(action='report', sha=self.a)])
+        data['cases']['case'] = item
+        relay.bind(data, 77, 'test/77-next', next_owner)
+        for actor in (former, current, next_owner):
+            with self.assertRaises(SystemExit):
+                relay.check_other_side(data, item, 'target', actor)
+        with self.assertRaises(SystemExit):
+            relay.bind(data, 13, 'feature/13-next', former)
+        self.assertEqual(data['routes']['13']['thread'], self.thread)
+        self.assertNotIn(former, json.dumps(item))
 
     def test_atomic_abort_and_missing_ledger(self):
         root = self.root / 'work-relay'
