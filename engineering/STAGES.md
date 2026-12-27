@@ -4,6 +4,8 @@
 
 [后端开发计划与工单验收](BACKEND-PLAN.md)补充 P1 至 P3 的模块分工和返工条件。
 
+[产品功能地图](../design/features/README.md)按用户操作反查接口、工单与验收缺口。试点 [#186](https://github.com/wht981/work/issues/186) 属于 [#185](https://github.com/wht981/work/issues/185)，沿用分支盘点和版本证据，不改变阶段条件。
+
 P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计。两者可并行，互不阻塞。P1-B 的离线检查只验证设计与情景的一致性，不计入 P1-A 的产品验收，也不增加 P1 → P2 的前置条件。
 
 [Epic #40](https://github.com/wht981/work/issues/40) 聚合 P1-B 与 [P1-C 至 P1-J 的并行设计](API-DESIGN.md)。八域同时起草、分组验收，不要求其他领域先完成。设计验收不开放实现、P2 或外部执行。
@@ -133,6 +135,7 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-BJ | 分支同步与备份交接 | [#178](https://github.com/wht981/work/issues/178) | — | = |
 | P2-BK | 送审与集成队列 | [#179](https://github.com/wht981/work/issues/179) | — | = |
 | P2-BL | 分支归档与恢复 | [#180](https://github.com/wht981/work/issues/180) | — | = |
+| P2-BM | Chat、Session 与 Bot 功能地图及按需查询 | [#186](https://github.com/wht981/work/issues/186) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

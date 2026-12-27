@@ -99,4 +99,10 @@ def listing(args, rows):
     print(render(rows, branch, args["scope"], args["issue"], inputs))
     if args["guide"]:
         own = [p for r in rows if r["branch"] == branch for p in r["scope"]]
-        print(guide(args["guide"], list(args["scope"]) + inputs + own))
+        scopes = list(args["scope"]) + inputs + own
+        print(guide(args["guide"], scopes))
+        from .features import hint
+        issues = [r["issue"] for r in rows if r["branch"] == branch]
+        note = hint(scopes, issues + [args["issue"]])
+        if note:
+            print(note)
