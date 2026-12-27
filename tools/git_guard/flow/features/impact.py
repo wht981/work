@@ -8,8 +8,43 @@ from ..brief import intersects, literal, normalize
 from .catalog import VERSION, modules, need
 
 
-def select(cards, scopes=(), issues=(), names=(), scenario=None, *, changed=()):
-    roots = modules()
+def task_links(cards, tasks):
+    """Derive links, never product approval. Keep the original issue list for spec hashing."""
+    from .delivery import primary
+    extras = defaultdict(set)
+    for task in tasks:
+        if "feature_plan" not in task:
+            continue
+        try:
+            key = primary(task)
+        except SystemExit as exc:
+            raise ValueError(f"请核实功能任务 #{task['issue']}") from exc
+        if key in cards:
+            extras[key].add(task["issue"])
+    result = dict(cards)
+    for key, numbers in extras.items():
+        card = cards[key]
+        result[key] = dict(card, declared_issues=card["issues"], issues=sorted(numbers.union(card["issues"])))
+    return result
+
+
+def connected(cards):
+    """Only explicit queries read active records and main's task blobs, never the default hint."""
+    from dashboard.local import blobs, valid
+    from lifecycle import active, ROOT
+    main = git("rev-parse", "refs/heads/main").decode().strip()
+    files = git("ls-tree", "-r", "--name-only", "-z", main, "--", ROOT + "feature/")
+    names = [p.decode(errors="replace").removeprefix(ROOT).removesuffix(".json")
+             for p in files.split(b"\0") if p.endswith(b".json")]
+    tasks = list(active())
+    tasks.extend(valid(raw, name, archived=True) for name, raw in
+                 blobs({b: main for b in names if BRANCH.fullmatch(b)}))
+    need(git("rev-parse", "refs/heads/main").decode().strip() == main, "主线已变化，请重新查询")
+    return task_links(cards, tasks)
+
+
+def select(cards, scopes=(), issues=(), names=(), scenario=None, *, changed=(), roots=None):
+    roots = modules() if roots is None else roots
     need(set(names) <= roots.keys(), "模块不存在，查看 git work backend modules")
     paths = set(map(normalize, scopes)) | set(map(literal, changed))
     hits = {}

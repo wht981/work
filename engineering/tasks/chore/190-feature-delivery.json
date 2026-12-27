@@ -1,0 +1,28 @@
+{
+  "branch": "chore/190-feature-delivery",
+  "issue": 190,
+  "status": "ready",
+  "base": "397a8c1bb5896990b795e1cc6e185d2c82ea8c11",
+  "owner": "work-feature-delivery",
+  "goal": "新产品功能从地图与 Issue 查重、并行预检到独立交付核验",
+  "acceptance": "新增产品工单关联有效编号，派工和领取前查范围、基线及在线归属。交付按实际变化校验影响和复跑依据，异常拒绝并保留现场。已有任务与非功能分支保持兼容。",
+  "scope": [
+    "AGENTS.md",
+    ".github/ISSUE_TEMPLATE/work.md",
+    "engineering/STAGES.md",
+    "engineering/ISSUES.md",
+    "engineering/OWNERSHIP.md",
+    "design/features/README.md",
+    "tools/git_guard/flow/features/",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/test_feature_delivery.py"
+  ],
+  "depends": [
+    "397a8c1bb5896990b795e1cc6e185d2c82ea8c11"
+  ],
+  "authorization": "本人授权在 #185 下建单，将四条产品功能开发规则接入 AGENTS.md、领取、交付和 CI，保留原保护，仅推送并开草稿 PR。",
+  "evidence": "候选 python3 -EsB -m unittest discover -s tools/git_guard -p \"test_feature*.py\" 37 项通过，包括隔离 Git、回执失效、旧任务同步、工单领取和 PR 检查。test_guard.py 25 项与 test_issues.py 7 项通过。候选 features check 通过 59 项、72/72 动作。项目与材料试排识别本地 #162、#159 并提示 T6。线上只读核对拒绝已关闭 #187。主线与候选 quality 通过，保留原规模警告。",
+  "risks": "正式预检需 GitHub 可用，只有本机锁。摘要验证一致性，无法证明所有工作线均已列入、文字属实或用户验收。未实际领取其他产品单，未调用模型，未改 GitHub 保护。",
+  "next": "按本次 HEAD 独立检查 plan --dispatch、离线补领、实际变更与复验、旧基线和模板，核对 PR 必需检查。经授权合入后同步规范，首批产品派工按 design/features/README.md 操作。"
+}

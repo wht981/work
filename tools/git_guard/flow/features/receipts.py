@@ -30,6 +30,9 @@ def rust_outcomes(output, refs):
 
 
 def spec(card):
+    if "declared_issues" in card:
+        card = dict(card)
+        card["issues"] = card.pop("declared_issues")
     return hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":")).encode()).hexdigest()
 

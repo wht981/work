@@ -151,6 +151,13 @@ def staged(branch, paths):
     dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
     no_overlap(data, active())
     enforce(data, paths, False)
+    if feature_task(data):
+        from flow.features.delivery import check
+        check(data, data["base"])
+
+
+def feature_task(data):
+    return data["branch"].startswith("feature/") or any(k.startswith("feature_") for k in data)
 
 
 def validate(branch, base, head, changes):
@@ -158,6 +165,9 @@ def validate(branch, base, head, changes):
     dependencies(data, base, head)
     require(not exists(f"{base}:{record(branch)}"), "此任务已合入，请用新分支领取后续工作")
     enforce(data, changes, True)
+    if feature_task(data):
+        from flow.features.delivery import verify
+        verify(data, value("merge-base", base, head), head)
     from evolution import enforce as check_boundaries
     check_boundaries(data, value("merge-base", base, head), head)
     # A test or ADR added and then removed cannot satisfy a delivery requirement.
@@ -214,11 +224,13 @@ def main():
     start.add_argument("--scope", action="append")
     start.add_argument("--depends", action="append", default=[])
     start.add_argument("--authorization")
+    start.add_argument("--feature-plan", help="产品功能的 plan --dispatch 分工回执")
     start.add_argument("--offline", action="store_true", help="仅本地准备，联网领取后才能送审")
     finish = sub.add_parser("finish")
     for name in ("evidence", "risks", "next"):
         finish.add_argument("--" + name, required=True)
     finish.add_argument("--boundary", action="append", help="每个变更域一次，例如 'chat=保留 草稿版本仍由同一入口处理，重放测试通过'")
+    finish.add_argument("--feature-check", help="产品功能编号=复验文件 | 复跑步骤和实际结果")
     for name in ("rollback", "migration-test", "compatibility"):
         finish.add_argument("--" + name)
     args = vars(parser.parse_args())
@@ -257,6 +269,8 @@ def main():
             data = decode(path.read_bytes())
             data["status"] = "ready"
             data.pop("boundary", None)
+            data.pop("feature_check", None)
+            data.pop("feature_impact", None)
             if fixed_branch(branch) in api.BRANCHES:
                 api.check(required=api.BRANCHES[fixed_branch(branch)], peers=True)
         data.update({k: v for k, v in args.items() if v is not None})
@@ -266,14 +280,20 @@ def main():
         if cmd == "start":
             from relay import check_registration
             check_registration(data)
+            if feature_task(data):
+                from flow.features.delivery import check
+                check(data, "refs/heads/main", starting=True)
         else:
             from relay import check_writer
             check_writer(data)
             from evolution import enforce as check_boundaries
             upstream = "origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
             check_boundaries(data, value("merge-base", upstream, "HEAD"), None)
+            if feature_task(data):
+                from flow.features.delivery import verify
+                verify(data, value("merge-base", upstream, "HEAD"))
         if cmd == "start" and not offline:
-            claim(data["issue"])
+            claim(data["issue"], data)
         save(path, data)
         print(path)
         from relay import register, prompt
