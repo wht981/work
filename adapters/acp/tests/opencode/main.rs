@@ -56,6 +56,7 @@ fn child_must_not_overwrite_parent_models() {
 
 mod routing;
 mod signals;
+mod timing;
 
 fn new(s: &Scope, operation: Open) -> Client {
     Client::start(grant(s, operation), CWD, || MockPipe::new(s.clone())).unwrap()

@@ -1,0 +1,24 @@
+{
+  "branch": "feature/153-opencode-runtime",
+  "issue": 153,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A5-01a2b329-23aa-7742-adf4-81e8b4e79d9e",
+  "goal": "A5 在既有 OpenCode 方言上观测脱敏时序，隔离父子会话、审批及原尝试，定位首更新超时。",
+  "acceptance": "虚拟时钟与合成帧复现正常五阶段和 85 秒静默，业务发送 1、补发 0、成功 0，迟到更新保持未知，仅原尝试匹配终态给候选。子审批不改父状态。",
+  "scope": [
+    "adapters/acp/src/opencode/mod.rs",
+    "adapters/acp/src/opencode/timing.rs",
+    "adapters/acp/src/opencode/README.md",
+    "adapters/acp/tests/opencode/main.rs",
+    "adapters/acp/tests/opencode/timing.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 A5 #153 独立工作树在线领取、离线开发、验证及本地提交。仅虚拟时钟和合成帧，不接真实客户端、账号或模型，不外发。",
+  "evidence": "基线 600d0da，功能 8d3c9958be7a7c975508c563dcd3b8bbb079704f。sh app/cargo.sh test --locked --offline -p mock-acp --test opencode 基线 16 项，新增 timing:: 8 项后共 24 项通过。#151 dbb4928 六行样例逐字节相同，虚拟时钟第 2、8、11、14、63 ms 确认五阶段，审批 7 只拒绝一次。T4 提交后 85 秒静默，预算 30 秒时 Submitted、Unknown，合成业务发送 1、补发 0、成功 0。90 秒预算未超时。迟到首帧仅补时序，原尝试匹配终态只给候选。子审批、历史及异源同号不推进父状态。mock-acp 全包 60 项通过。额外严格复杂度检查发现回放测试 26/25，提取脱敏时序断言后 Clippy 全目标含复杂度零警告，重复测试与 npm run lint 通过。git work test 144+2、backend、backend evolution、quality 通过。本机 CI=1 静默离线，临时目录自动清理。",
+  "risks": "仅验证单次尝试的合成帧与单调时间。业务写出及已归属终态由替身提供，观察器没有传输和写权。更新与终态须由受信调用方关联，不能凭当前窗口推断。未测真实客户端、账号、模型、外发、核心账本接线、跨端 T5 组合、CI 或本人验收。统一检查有范围外存量警告。#151 对 8d3c995 的样例复验已过，最终 HEAD 另验。",
+  "next": "从 adapters/acp/src/opencode/README.md 复跑 timing::。保留 Client 和 extensions 单一方言判断，Timing 只给脱敏观测。#151 提供已归属事件，#165 负责公共入口，#166 负责跨域样例。relay 151-153-acp-frames 待原方复验最终版本。153-166-opencode-t4 的 d88bbe8 和 1e744ac 已隔离复跑 T4，双预算通过且补发、错源、误报成功三种篡改均拒绝，按 #166 最新 fixed 版本再登记。非作者对最终 HEAD 独立审查。",
+  "rollback": "关闭 OpenCode 新派发，只保留原尝试核对和脱敏记录。现有 MockPipe 与 Client 路径未变，停用 Timing 观察即可，无数据迁移、依赖或公共契约变化。"
+}
