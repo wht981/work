@@ -1,6 +1,6 @@
 # P2-BF · 运行时离线接口样例 v1
 
-[#165](https://github.com/wht981/work/issues/165) 属于 [#150](https://github.com/wht981/work/issues/150)。基线为 `600d0daead676b0f400b67efc5abeeef046d233b`。本版只在 `records` 的单元测试里注册 [runtime](../core/src/compose/runtime/mod.rs)。不对外导出类型，不装配真实驱动，不增加桌面命令、依赖、数据库或迁移。宿主只装配，身份来自受信会话。领域判断仍由核心原入口作出。
+[#165](https://github.com/wht981/work/issues/165) 属于 [#150](https://github.com/wht981/work/issues/150)。原分工基线为 `600d0daead676b0f400b67efc5abeeef046d233b`，本次同步主线 `b0647613861c3e993a22d74c9921477e21560320`。本版只在 `records` 的单元测试里注册 [runtime](../core/src/compose/runtime/mod.rs)。不对外导出类型，不装配真实驱动，不增加桌面命令、依赖、数据库或迁移。宿主只装配，身份来自受信会话。领域判断仍由核心原入口作出。
 
 ```sh
 sh app/cargo.sh test --locked --offline -p records --lib compose::runtime::
@@ -30,12 +30,12 @@ sh app/cargo.sh test --locked --offline -p records --lib compose::runtime::
 
 ## 未开放路径的复验条件
 
-下表记录同基线的接线限制，具体分工见 [阶段表](STAGES.md)。各线独立提交后再按实际候选复跑。
+下表记录尚未开放的接线条件，具体分工见 [阶段表](STAGES.md)。各线独立提交后再按实际候选复跑。
 
 | 相关工单 | 装配时必须复核 | 失败时保留 |
 | --- | --- | --- |
 | #154、#155、#156 | 新动作须核对当前 Chat、选择、目录 ID、时效、来源、档案和模型。仅比较环境代次不足以拒绝 A 切 B 后的旧 A。历史入站按主体核对 `compose_attempt_link` 中的原 Chat 请求、派发请求与 Run，再核实 Session | 不按当前窗口或同号归属。旧授权不可沿用，历史保持冻结 |
-| #156 | 基线按 `route_ref` 单键登记派发代次。逻辑线程标识须能全局区分来源，并与共享账本一致。不同操作保留稳定且可区分的发起标识和目标 | 不用可能同号的裸原生 ID。基线同主体同类动作也可能互相阻塞，待复验独立操作并发和旧代拒绝 |
+| #156 | 按 `route_ref` 登记代次，逻辑线程标识须能区分来源。同主体同线程互斥。跨线程同类动作须区分原操作和目标，两者都独立时可并发 | 原操作或目标相同、旧范围缺失时不改派。代次过期或缺失时不核销、不申请租约 |
 | #157 | 消息增量按 Chat 和消息定位，当前 `read_projection` 缺相同消息快照。待复验同一授权下先摄入再重建 | 缺快照不声明完整，撤权后外查 0 |
 | #158、#161 | 模型归属不能证明该模型、范围和动作仍可用。提案还须核对角色、输入修订、目标和来源。现有 `verify_origin` 未核对 Bot | 不开放可选工具，不从提案取得执行权。普通对话独立 |
 | #159、#160 | Git 创建前核对实时 HEAD 和目录边界。跨环境交接在预览和提交时复核材料版本、可读性和披露许可 | 缺受信快照保持只读。待 #160 源文件进入候选后才在 compose 注册 context 并复跑 `compose::context::`。独立验证见 #160 的 `5f00469` 中的 `context/check.sh` |
@@ -44,29 +44,57 @@ sh app/cargo.sh test --locked --offline -p records --lib compose::runtime::
 | #164 | 按可信作者、独立复核者、目标、版本、标准和完整任务集合核实结论。组内缩小复验清单还须有同档案、全组的任务修订快照 | 未传任务修订时复验全组，部分修订待核。账户不能代签，建议不触发核销、交还或通知 |
 | #166 | IF-16 由 D2 按实际基线、HEAD、候选、模式、用例、命令和计数独立复验。其 `d2-offline/1` 是证据格式 | 本文的模块测试不替代 T0–T10 组合、真实账户、独立审查或本人验收 |
 
-## 已复现的跨账本写权缺口
+## 跨账本写权复验
 
-#156 的 `pending_approval_fences_writer_release_until_resolved` 证明待审批时即使 Run 已失败，派发域仍持有写权。[共享查询](../core/src/ledger.rs) 另外限制状态为 unknown 或 accepted，旧执行与 Chat 可能漏判。以下在内存中直接取基线查询，依次观察正常占用、终态仍占用、释放。第二行应为真，基线实为假。此探针只复现查询差异，未执行外部动作。
+**历史反例。** 原基线 `600d0da` 和同步前的 #165 `757fc64` 上，Run 进入终态后仍有审批未决，派发域持有写权，共享查询却只匹配 `unknown` 和 `accepted`。失败重开时，旧入口的持有、Busy、发送为 `1/0/1`。Chat 按线程匹配时多写一次尝试和一次预留，按 `route_id` 别名匹配时还多发送一次。
+
+**已验证的代码版本。** #165 同步提交 `b6fda8d84afa7e85501d83d91a1c043e2fcb6b2f` 包含 #156 `d3c6fb43b164bc87330df0249c5caa878036112b` 和 #167 `b0647613861c3e993a22d74c9921477e21560320`。[派发域](../core/src/dispatch/store/runs.rs) 在受理的 Run 进入终态且全部审批已解决时才释放写权。答复被拒或结果未知都不能当作已解决。[共享查询](../core/src/ledger.rs) 按来源、账户、档案和线程或路由别名核对 `writer_held`，不再额外过滤 Run 状态。装配层没有第二份写权表。
+
+### 重放内存 SQL
+
+在仓库根目录提取旧基线和当前提交的实际查询。三项依次为受理持有、失败持有、失败释放。旧版第二项漏判，当前版本应为 `1/1/0`。该探针只核对查询，完整事务和重开行为见[写权测试](../core/src/compose/tests/writer.rs)。
 
 ```sh
-python3 - <<'PY'
-import pathlib, re, sqlite3
-db = sqlite3.connect(":memory:")
-db.executescript(pathlib.Path("core/migrations/004.sql").read_text())
-q = re.search(r'"(SELECT 1 FROM dispatch_run WHERE writer_held=1[^"]+)"', pathlib.Path("core/src/ledger.rs").read_text())[1]
-db.execute("""INSERT INTO dispatch_run(id,request_id,revision,state,actor_id,scope_id,grant_id,
-target_version,origin_id,source_id,account_id,profile_id,route_ref,generation,action,created_at,writer_held)
-VALUES ('u','r',1,'accepted','a','s','g','v','o','src','acct','p','route',1,'send','t',1)""")
-for state, held in [("accepted",1), ("failed",1), ("failed",0)]:
-    db.execute("UPDATE dispatch_run SET state=?, writer_held=?", (state, held))
-    busy = bool(db.execute(q, ("src","acct","p","route")).fetchone())
-    print(state, held, "busy", busy, "expected", bool(held))
+python3 -B - <<'PY'
+import re, sqlite3, subprocess
+
+def source(ref, path):
+    return subprocess.check_output(["git", "show", f"{ref}:{path}"], text=True)
+
+for ref, expected in [("600d0daead676b0f400b67efc5abeeef046d233b", [1, 0, 0]), ("HEAD", [1, 1, 0])]:
+    db = sqlite3.connect(":memory:")
+    db.executescript(source(ref, "core/migrations/004.sql"))
+    query, = re.findall(r'"(SELECT 1 FROM dispatch_run WHERE writer_held=1[^"]+)"',
+                        source(ref, "core/src/ledger.rs"))
+    db.execute("""INSERT INTO dispatch_run(id,request_id,revision,state,actor_id,scope_id,grant_id,
+        target_version,origin_id,source_id,account_id,profile_id,route_ref,generation,action,created_at,writer_held)
+        VALUES ('u','r',1,'accepted','a','s','g','v','o','src','acct','p','route',1,'send','t',1)""")
+    busy = []
+    for state, held in [("accepted", 1), ("failed", 1), ("failed", 0)]:
+        db.execute("UPDATE dispatch_run SET state=?, writer_held=?", (state, held))
+        busy.append(int(db.execute(query, ("src", "acct", "p", "route")).fetchone() is not None))
+    db.close()
+    print(ref, busy)
+    assert busy == expected
 PY
+sh app/cargo.sh test --locked --offline -p records --lib compose::tests::writer::
 ```
 
-另在 #166 的 `d88bbe83` 隔离副本复跑公开端口探针 `sh app/cargo.sh test --locked --offline -p records --test runtime_matrix pending_writer_observation -- --exact --nocapture`。待审批时先收到失败回执再重开，实测持锁 1、旧入口 Busy 0、模拟发送 1，期望为 1、1、0。此探针只采集计数，单元测试结束不代表写权合格。#166 的 `1e744ac6` 保持探针不变，其判定器用该实测值判失败，替换为期望值的对照判通过。
+### 公开入口与原方复验
 
-相关跨账本写路径暂缓。后续获准修改共享账本时，须验证审批解除前旧执行、Chat 和派发均拒绝且零外调，解除后仅新许可可用。保留不同账户同名路由的独立性。不得在装配层另设写权表。
+从 #165 实际提交导出独立副本，只从 #166 `04f2194bd8f943fec8e2de7bb9fe2970a9bf542c` 取 `core/tests/runtime_matrix.rs`、`core/tests/runtime_matrix/` 和 `tools/runtime-acceptance/evidence.py`。用 `sh app/cargo.sh test --locked --offline -p records --test runtime_matrix` 加单个测试名及 `-- --exact --nocapture`，每次只收一条 `D2` 观测。用 `versions(驱动 SHA, 候选 SHA)` 绑定版本，`record` 保留反例，`evaluate` 仅选 T0、T1、T9。两轮采集一致，三条均通过，整体为 `partial`。
+
+| 路径与测试 | 观察值 |
+| --- | --- |
+| T0 `manual_reopen` | 手选启动和发送均 0，拒绝 2，重开保留决定 `defer` 和草稿 1，批准后发送 1 |
+| T1 `message_replay` | 核销、Run、关联、发送、重开消息各 1，状态 `succeeded`，重放发送 0 |
+| T9 `crash_recovery` | 5 个 Run，孤立核销、错回执改写、补发均 0。`before` 确认未发，重开为 `not_sent`。`registered`、`partial`、`eof`、`exit` 均为 `unknown`。按上述五个场景的顺序，原发送为 `0/0/1/1/1` |
+| T9 `pending_writer_observation` | 失败重开后仍持有 1、Busy 1、发送 0。库测试另覆盖三种终态，解除前无申请和尝试，可靠解除后发送 1 |
+| T9 `pending_chat_writer_observation` | `succeeded`、`failed`、`interrupted` 分别按线程和路由别名重开。六组均返回 `write_lock_held`，尝试、预留、Run、申请、启动、发送新增均为 0。每组解除后新请求和异账号对照分别只发 1 次 |
+
+三条路径核对 27 项，另核对写权 3 + 54 项。逐项改值和缺项共 168 个反例均被拒绝。库测试另确认单独改变来源、账号、档案或换无关线程不误锁。
+
+由 #155 对 `155-165-chat-held-alias` 复核注册前拒绝及两组正对照，由 #166 对 `166-165-t9-held-after-terminal` 复核旧入口、Chat 和恢复计数。两方须各自按最终完整 SHA 独立复验，签回前保留阻塞。其余八条路径、真实客户端与账号、掉电、桌面窗口、整单独立审查和本人验收不在本次验证内。
 
 ## 相邻回归
 
