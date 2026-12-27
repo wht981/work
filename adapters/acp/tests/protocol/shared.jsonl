@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"thread-7"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"thread-7","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"甲🌱"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"thread-7","update":{"sessionUpdate":"tool_call","toolCallId":"tool-1","title":"Bash","kind":"execute","status":"pending"}}}
+{"jsonrpc":"2.0","method":"session/request_permission","id":7,"params":{"sessionId":"thread-7","toolCall":{"title":"Bash","toolCallId":"tool-1","kind":"execute","status":"pending","content":[{"type":"content","content":{"type":"text","text":"Requesting approval to list fixture files"}}]},"options":[{"optionId":"affirm","name":"Allow once","kind":"allow_once"},{"optionId":"deny","name":"Reject once","kind":"reject_once"}]}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}
