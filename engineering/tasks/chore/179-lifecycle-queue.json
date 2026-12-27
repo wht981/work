@@ -1,0 +1,22 @@
+{
+  "branch": "chore/179-lifecycle-queue",
+  "issue": 179,
+  "status": "ready",
+  "base": "0734dc7b8542cd3f8a2392b9c24b12eb38625701",
+  "owner": "codex-spec150-179",
+  "goal": "按依赖编排只读送审队列，隔离演练草稿、合入和故障核对",
+  "acceptance": "多依赖独立同批、预演分层失败及失效。缺任何版本证据均停止。合成草稿防重、预期版本合入、事后核实、超时不重发。",
+  "scope": [
+    "tools/git_guard/flow/queue/",
+    "tools/git_guard/test_integration_queue.py",
+    "engineering/lifecycle/QUEUE.md"
+  ],
+  "depends": [
+    "0734dc7b8542cd3f8a2392b9c24b12eb38625701"
+  ],
+  "authorization": "本人批准 #174 第二阶段 #179 修改分支生命周期队列工具、测试与文档，独立审查后由主会话推送草稿，真实项目只读。",
+  "evidence": "基线 0734dc7b8542cd3f8a2392b9c24b12eb38625701。python3 -B -m unittest discover -s tools/git_guard -p test_integration_queue.py -v 先缺入口失败，实施后 14/14 通过。#122 专用临时 Git 库实测文本冲突、同批、版本和顺序失效，编译契约等用离线替身。python3 -IB tools/git_guard/flow/queue --simulate 展示丢回执后只查、按预期 HEAD 合入、主线 CI 核对及工单部分保留/最终关闭。真实项目仅 --local feature/155-chat-lifecycle feature/159-workspace-effects，主线不同且无组合证明，未建议合入。git work quality 通过。",
+  "risks": "未跑真实在线讨论与许可、外部 CI、真实草稿及合入。合成目标只用内存，序列化重开不证明跨进程互斥。队列只读，审查记录不认证签发人。共享入口待 #177 合入。",
+  "next": "先按 engineering/lifecycle/QUEUE.md 用独立入口复验，再按版本与 #177 组合核对。仅获授权的集成会话进行真实操作，提交后由本线重跑 check policy。",
+  "rollback": "停用队列入口，保留预演报告和原尝试，按 #122 和 REVIEW 逐项核对，禁止对未知动作补发。"
+}

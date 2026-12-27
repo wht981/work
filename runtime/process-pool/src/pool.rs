@@ -4,12 +4,16 @@
 //! 不发送业务请求、不代审批、不恢复或重发任何任务。占用、在途任务与
 //! 待审批计数由可信核心经 `update_load` 传入，池不自行判断业务内容。
 mod acquire;
+#[cfg(unix)]
+mod duplex;
+#[cfg(unix)]
+pub use duplex::DuplexLease;
 mod leases;
 mod monitor;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use handoff::{Exit, Lease};
 
@@ -131,7 +135,6 @@ struct Inner {
     exits: VecDeque<Exit>,
     next_instance: u64,
     next_lease: u64,
-    next_generation: u64,
     starts: u64,
 }
 
@@ -155,7 +158,7 @@ fn idle_decision(inst: &mut Instance, now_ms: u64) -> Option<RecycleCause> {
 }
 
 pub struct ProcessPool<F, C> {
-    inner: Mutex<Inner>,
+    inner: Arc<Mutex<Inner>>,
     changed: Condvar,
     factory: Mutex<F>,
     clock: C,
@@ -165,7 +168,7 @@ pub struct ProcessPool<F, C> {
 impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     pub fn new(factory: F, clock: C, policy: Policy) -> Self {
         ProcessPool {
-            inner: Mutex::new(Inner::default()),
+            inner: Arc::new(Mutex::new(Inner::default())),
             changed: Condvar::new(),
             factory: Mutex::new(factory),
             clock,

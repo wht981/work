@@ -67,10 +67,7 @@ impl<P, W> crate::Core<P, W> {
         if run.state != RUN_ACCEPTED {
             return Err(target_mismatch("只能定向停止已受理的在途尝试。"));
         }
-        let generation = store::generation(&tx, &run.route_ref)
-            .map_err(db_err)?
-            .unwrap_or(run.generation);
-        if generation != run.generation {
+        if store::generation(&tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
             return Err(target_mismatch("连接或实例代次已变化，不能定向停止。"));
         }
         if store::stop_for_run(&tx, &run.id).map_err(db_err)?.is_some() {
