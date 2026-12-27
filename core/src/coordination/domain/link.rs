@@ -1,7 +1,10 @@
 #[path = "swarm.rs"]
 pub(super) mod swarm;
 
-use super::{check_id, fingerprint, now_millis, principal_key, selection::StepVersions};
+use super::{
+    check_id, fingerprint, now_millis, principal_key,
+    selection::{confirmed_versions, StepVersions},
+};
 use crate::coordination::store::{links, proposals};
 use crate::coordination::{
     busy, clarify, conflict, db_err, hidden, init, invalid, not_permitted, stale, ActorContext,
@@ -18,14 +21,44 @@ enum LinkAdmission {
     Replay,
     Selected {
         revision: i64,
+        confirmation_id: String,
         versions: StepVersions,
+        dependencies: Vec<Dependency>,
     },
     Reserved(Box<swarm::Claim>),
 }
 
+#[derive(serde::Serialize, serde::Deserialize, PartialEq)]
+struct Dependency {
+    step_id: String,
+    delivery_id: String,
+    version: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LinkProof {
+    principal: String,
+    admission: LinkAdmission,
+    child_request: Option<String>,
+}
+
 impl LinkAdmission {
-    fn key(&self, actor: &ActorContext) -> CoordResult<String> {
-        fingerprint(&(principal_key(actor), self))
+    fn key(self, actor: &ActorContext, child_request: Option<String>) -> CoordResult<String> {
+        fingerprint(&LinkProof {
+            principal: principal_key(actor),
+            admission: self,
+            child_request,
+        })
+    }
+
+    // The namespace belongs to reservations even before the first journal
+    // entry appears. An unbound request cannot be treated as a legacy Run.
+    fn check_request(&self, request: &str) -> CoordResult<()> {
+        match self {
+            Self::Selected { .. } if !request.starts_with("swarm:") => Ok(()),
+            Self::Reserved(claim) if claim.submit.request_id == request => Ok(()),
+            _ => Err(conflict("该 Run 请求不属于此步骤的原预留。")),
+        }
     }
 }
 
@@ -82,7 +115,7 @@ impl CoordinationDomain<'_> {
                     child_run_id: child_run_id.to_string(),
                     parent_run_id: existing.parent_run_id,
                     already_linked: true,
-                    principal_key: LinkAdmission::Replay.key(actor)?,
+                    principal_key: LinkAdmission::Replay.key(actor, None)?,
                 });
             }
             return Err(conflict(
@@ -99,15 +132,15 @@ impl CoordinationDomain<'_> {
         if child.parent_run_id.is_some() && child.parent_run_id != parent_run_id {
             return Err(clarify("子 Run 已绑定其他父 Run。"));
         }
-        if let Some(reserved_step) = child.request_id.strip_prefix("swarm:") {
-            if reserved_step != step_id && swarm::reservation(db, reserved_step)?.is_some() {
-                return Err(conflict("该 Run 的原请求已占用其他步骤。"));
+        admission.check_request(&child.request_id)?;
+        match &admission {
+            LinkAdmission::Selected { versions, .. } if child.target_version != versions.target => {
+                return Err(stale("子 Run 的目标版本与选择时不符。"));
             }
-        }
-        if let LinkAdmission::Reserved(claim) = &admission {
-            if !claim.matches_child(&child) {
+            LinkAdmission::Reserved(claim) if !claim.matches_child(&child) => {
                 return Err(clarify("Run 与步骤原占用不符，禁止接管。"));
             }
+            _ => {}
         }
         if let Some(parent) = parent_run_id.as_deref() {
             if parent == child_run_id {
@@ -138,7 +171,7 @@ impl CoordinationDomain<'_> {
             child_run_id: child_run_id.to_string(),
             parent_run_id,
             already_linked: false,
-            principal_key: admission.key(actor)?,
+            principal_key: admission.key(actor, Some(child.request_id))?,
         })
     }
 
@@ -184,20 +217,18 @@ impl CoordinationDomain<'_> {
             if occupied {
                 return Err(busy("该步骤已有子 Run，不能重复关联。"));
             }
-            let versions = self.step_versions(actor, prop, step_row, now_ms)?;
-            for dep_step_id in &step.after {
-                match self.facts.step_delivery(dep_step_id) {
-                    Some(d) if d.verified && !d.version.trim().is_empty() => {}
-                    _ => {
-                        return Err(clarify(
-                            "前置步骤尚无已核实交付版本（受理回执不等于产物），等待或重新预览。",
-                        ));
-                    }
-                }
+            let confirmation_id = links::selection_request(db, &principal_key(actor), &prop.id)
+                .map_err(db_err)?
+                .ok_or_else(|| stale("选择回执缺失或不唯一，不能新增关联。"))?;
+            let versions = confirmed_versions(db, actor, prop, &step.id, &confirmation_id)?;
+            if self.step_versions(actor, prop, step_row, now_ms)? != versions {
+                return Err(stale("当前目标或输入版本已偏离原选择。"));
             }
             LinkAdmission::Selected {
                 revision: prop.revision,
+                confirmation_id,
                 versions,
+                dependencies: self.link_dependencies(&step.after)?,
             }
         };
 
@@ -224,6 +255,30 @@ impl CoordinationDomain<'_> {
         Ok((admission, parent_run_id))
     }
 
+    // Legacy links only consume the supplied delivery facts. Graph
+    // readiness for a reserved attempt still belongs to the task domain.
+    fn link_dependencies(&self, after: &[String]) -> CoordResult<Vec<Dependency>> {
+        after
+            .iter()
+            .map(|step_id| {
+                let fact = self
+                    .facts
+                    .step_delivery(step_id)
+                    .filter(|d| {
+                        d.verified
+                            && !d.delivery_id.trim().is_empty()
+                            && !d.version.trim().is_empty()
+                    })
+                    .ok_or_else(|| clarify("前置步骤缺少已核实的交付标识或版本，请重新预览。"))?;
+                Ok(Dependency {
+                    step_id: step_id.clone(),
+                    delivery_id: fact.delivery_id,
+                    version: fact.version,
+                })
+            })
+            .collect()
+    }
+
     pub fn link_step_run_commit(
         &self,
         db: &Connection,
@@ -233,10 +288,9 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<StepRunLinkView> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "write")?;
-        let (principal, frozen): (String, LinkAdmission) =
-            serde_json::from_str(&plan.principal_key)
-                .map_err(|_| clarify("关联预检凭据无效，请重新预检。"))?;
-        if principal_key(actor) != principal {
+        let proof: LinkProof = serde_json::from_str(&plan.principal_key)
+            .map_err(|_| clarify("关联预检凭据无效，请重新预检。"))?;
+        if principal_key(actor) != proof.principal {
             return Err(not_permitted("提交主体与关联预检冻结主体不一致。"));
         }
         let tx = self.begin_tx(db)?;
@@ -272,9 +326,14 @@ impl CoordinationDomain<'_> {
             return Err(hidden());
         }
         let (current, parent) = self.link_admission(&tx, actor, now_ms, &proposal, &step)?;
-        if frozen != current || parent != plan.parent_run_id {
+        if proof.admission != current || parent != plan.parent_run_id {
             return Err(stale("步骤版本、预留或父 Run 已变化，拒绝旧计划。"));
         }
+        let request = proof
+            .child_request
+            .as_deref()
+            .ok_or_else(|| clarify("预检未绑定子 Run 的原请求，禁止新增关联。"))?;
+        current.check_request(request)?;
         links::step_run_insert(
             &tx,
             &links::StepRunRow {

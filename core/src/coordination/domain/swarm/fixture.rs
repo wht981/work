@@ -14,6 +14,9 @@ pub(super) const END: &str = "2026-12-25T11:00:00Z";
 #[derive(Default)]
 pub(super) struct Facts {
     pub exhausted: bool,
+    pub different_delivery: bool,
+    pub replaced_delivery: bool,
+    pub unverified_delivery: bool,
     pub revoked: bool,
     pub stale_env: bool,
     pub disabled: bool,
@@ -187,11 +190,16 @@ impl CoordinationFactsPort for Facts {
         Some("v2".into())
     }
     fn step_delivery(&self, id: &str) -> Option<StepDeliveryFact> {
-        assert_eq!(id, "A", "C2 owns readiness");
+        assert!(matches!(id, "A" | "B"));
         Some(StepDeliveryFact {
-            delivery_id: "result".into(),
-            version: "v2".into(),
-            verified: true,
+            delivery_id: if self.replaced_delivery {
+                "other"
+            } else {
+                "result"
+            }
+            .into(),
+            version: if self.different_delivery { "v3" } else { "v2" }.into(),
+            verified: !self.unverified_delivery,
         })
     }
     fn can_create_bot(&self, _: &ActorContext) -> bool {

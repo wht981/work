@@ -3,6 +3,7 @@ use super::*;
 fn legacy_child(exec: &mut Sim, id: &str) {
     let mut run = exec.runs["parent"].clone();
     run.id = id.into();
+    run.target_version = "v2".into();
     run.request_id = format!("before-{id}");
     exec.runs.insert(run.id.clone(), run);
 }
@@ -259,4 +260,168 @@ fn pending_original_run_can_recover_after_expiry_without_a_second_grant() {
     assert_eq!(db.total_changes(), before + 1);
     assert_eq!(exec.links, 1);
     assert_eq!(claim.status(&db, &exec).unwrap(), Status::Running);
+}
+
+#[test]
+fn swarm_request_cannot_enter_an_unreserved_step_or_take_a_sibling() {
+    let db = Connection::open_in_memory().unwrap();
+    seed(&db, true);
+    let facts = Facts::default();
+    let domain = CoordinationDomain::new(&facts);
+    let mut exec = sim();
+    legacy_child(&mut exec, "old");
+    exec.runs.get_mut("old").unwrap().request_id = "swarm:A".into();
+    let before = db.total_changes();
+    for step in ["A", "B"] {
+        assert!(domain
+            .link_step_run_precheck(&db, &actor(), NOW, "proposal", step, "old", &exec)
+            .is_err());
+    }
+    assert_eq!(db.total_changes(), before);
+    let claim = reserve(&db, &exec, "A").unwrap();
+    let before = db.total_changes();
+    assert!(domain
+        .link_step_run(&db, &actor(), NOW, "proposal", "B", "old", &mut exec)
+        .is_err());
+    assert_eq!(db.total_changes(), before);
+    assert_eq!(exec.links, 0);
+    assert_eq!(claim.status(&db, &exec).unwrap(), Status::Unknown);
+    assert!(links::child_for_step(&db, "B").unwrap().is_none());
+    exec.start(&claim);
+    for replayed in [false, true] {
+        let link = domain
+            .link_step_run(&db, &actor(), NOW, "proposal", "A", "run-A", &mut exec)
+            .unwrap();
+        assert_eq!(link.replayed, replayed);
+    }
+    assert_eq!(exec.links, 1);
+    assert_eq!(claim.status(&db, &exec).unwrap(), Status::Running);
+}
+
+#[test]
+fn first_legacy_link_requires_selected_current_and_child_versions_to_match() {
+    let db = Connection::open_in_memory().unwrap();
+    seed(&db, true);
+    let mut exec = sim();
+    legacy_child(&mut exec, "legacy");
+    let before = db.total_changes();
+    for (new_target, stale_input, version) in [
+        (true, false, "v2"),
+        (true, false, "v3"),
+        (false, true, "v2"),
+        (false, false, "v1"),
+    ] {
+        let facts = Facts {
+            new_target,
+            stale_input,
+            ..Facts::default()
+        };
+        exec.runs.get_mut("legacy").unwrap().target_version = version.into();
+        assert!(CoordinationDomain::new(&facts)
+            .link_step_run(&db, &actor(), NOW, "proposal", "A", "legacy", &mut exec)
+            .is_err());
+    }
+    assert_eq!(db.total_changes(), before);
+    assert_eq!(exec.links, 0);
+    assert!(links::child_for_step(&db, "A").unwrap().is_none());
+    exec.runs.get_mut("legacy").unwrap().target_version = "v2".into();
+    let current = Facts::default();
+    let domain = CoordinationDomain::new(&current);
+    assert!(
+        !domain
+            .link_step_run(&db, &actor(), NOW, "proposal", "A", "legacy", &mut exec)
+            .unwrap()
+            .replayed
+    );
+    let before = db.total_changes();
+    let reads = exec.reads.get();
+    let changed = Facts {
+        new_target: true,
+        stale_input: true,
+        ..Facts::default()
+    };
+    assert!(
+        CoordinationDomain::new(&changed)
+            .link_step_run(&db, &actor(), NOW, "proposal", "A", "legacy", &mut exec)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(exec.links, 1);
+    assert_eq!(exec.reads.get(), reads);
+    assert_eq!(db.total_changes(), before);
+}
+
+#[test]
+fn dependency_identity_and_version_survive_the_bridge_only_when_still_verified() {
+    let db = Connection::open_in_memory().unwrap();
+    seed(&db, true);
+    let mut exec = sim();
+    legacy_child(&mut exec, "legacy");
+    let facts = Facts::default();
+    let domain = CoordinationDomain::new(&facts);
+    let plan = domain
+        .link_step_run_precheck(&db, &actor(), NOW, "proposal", "D", "legacy", &exec)
+        .unwrap();
+    plan.apply_bridge(&mut exec).unwrap();
+    let before = db.total_changes();
+    for changed in [
+        Facts {
+            different_delivery: true,
+            ..Facts::default()
+        },
+        Facts {
+            replaced_delivery: true,
+            ..Facts::default()
+        },
+        Facts {
+            unverified_delivery: true,
+            ..Facts::default()
+        },
+    ] {
+        assert!(CoordinationDomain::new(&changed)
+            .link_step_run_commit(&db, &actor(), NOW, &plan)
+            .is_err());
+        assert!(links::child_for_step(&db, "D").unwrap().is_none());
+    }
+    assert_eq!(db.total_changes(), before);
+    assert!(
+        !domain
+            .link_step_run_commit(&db, &actor(), NOW, &plan)
+            .unwrap()
+            .replayed
+    );
+    let changed = Facts {
+        different_delivery: true,
+        ..Facts::default()
+    };
+    assert!(
+        CoordinationDomain::new(&changed)
+            .link_step_run_commit(&db, &actor(), NOW, &plan)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(db.total_changes(), before + 1);
+    assert_eq!(exec.links, 1);
+}
+
+#[test]
+fn missing_or_ambiguous_selection_never_authorizes_a_new_legacy_link() {
+    for sql in [
+        "UPDATE coordination_request SET result_json=json_remove(result_json,'$.versions') WHERE request_id='confirm'",
+        "UPDATE coordination_request SET params='{}' WHERE request_id='confirm'",
+        "INSERT INTO coordination_request(request_id,principal_key,action,params,result_json,created_at)
+         SELECT 'duplicate',principal_key,action,json_set(params,'$.requestId','duplicate'),result_json,created_at
+         FROM coordination_request WHERE request_id='confirm'",
+    ] {
+        let db = Connection::open_in_memory().unwrap();
+        seed(&db, true);
+        let mut exec = sim();
+        legacy_child(&mut exec, "legacy");
+        db.execute(sql, []).unwrap();
+        let before = db.total_changes();
+        assert!(CoordinationDomain::new(&Facts::default()).link_step_run(&db, &actor(), NOW, "proposal", "A", "legacy", &mut exec).is_err());
+        assert_eq!(exec.links,0);
+        assert_eq!(exec.reads.get(),0);
+        assert_eq!(db.total_changes(), before);
+    }
 }

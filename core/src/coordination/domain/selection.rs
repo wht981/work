@@ -39,9 +39,19 @@ pub(super) fn confirmed_versions(
     if saved.action != "SelectCoordination" || saved.principal_key != super::principal_key(actor) {
         return Err(hidden());
     }
+    let original = SelectCoordination {
+        request_id: confirmation.to_owned(),
+        proposal_id: proposal.id.clone(),
+        expected_revision: proposal.revision.checked_sub(1).ok_or_else(missing)?,
+        choice: "select".into(),
+    };
+    if proposal.state != PROP_SELECTED || saved.params != fingerprint(&original)? {
+        return Err(missing());
+    }
     let mut receipt: SelectionReceipt =
         serde_json::from_str(&saved.result_json).map_err(|_| missing())?;
-    if receipt.result.proposal != *proposal {
+    if receipt.result.proposal != *proposal || receipt.result.dispatched || receipt.result.replayed
+    {
         return Err(missing());
     }
     receipt.versions.remove(step).ok_or_else(missing)
