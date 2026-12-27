@@ -166,7 +166,9 @@ pub fn generation_set(db: &Connection, route_ref: &str, generation: i64) -> Resu
 
 pub fn generation_advance(db: &Connection, route_ref: &str) -> Result<i64> {
     let current = generation(db, route_ref)?.unwrap_or(0);
-    let next = current + 1;
+    let next = current
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("路由代次已用尽。"))?;
     generation_set(db, route_ref, next)?;
     Ok(next)
 }
