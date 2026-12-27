@@ -167,31 +167,35 @@ pub fn writer_by_route(
         .exists(params![source, account, profile, route])?)
 }
 
-/// An overlapping logical action by the same account/profile also blocks.
-pub fn writer_by_action(
-    db: &Connection,
-    source: &str,
-    account: &str,
-    profile: &str,
-    action: &str,
-) -> Result<bool> {
+/// A purpose such as "send" is shared by unrelated messages. Keep the
+/// cross-route fence for the original action or overlapping target. Missing
+/// scope evidence cannot prove that two targets are independent.
+pub fn writer_by_action(db: &Connection, scope: &super::ScopeRow) -> Result<bool> {
     Ok(db
         .prepare(
-            "SELECT 1 FROM dispatch_run WHERE source_id=? AND account_id=? AND profile_id=? AND action=? AND writer_held=1",
+            "SELECT 1 FROM dispatch_run r LEFT JOIN dispatch_scope s ON s.id=r.scope_id
+             WHERE r.source_id=? AND r.account_id=? AND r.profile_id=? AND r.action=?
+             AND r.writer_held=1 AND (r.origin_id=? OR s.target_id=? OR s.id IS NULL)",
         )?
-        .exists(params![source, account, profile, action])?)
+        .exists(params![
+            scope.source_id,
+            scope.account_id,
+            scope.profile_id,
+            scope.action,
+            scope.origin_id,
+            scope.target_id
+        ])?)
 }
 
+/// A rejected answer becomes invalid for retries, but the native approval
+/// remains outstanding until its resolution is observed.
 pub fn pending_approval(db: &Connection, run_id: &str) -> Result<bool> {
     Ok(db
-        .prepare(
-            "SELECT 1 FROM dispatch_approval WHERE run_id=? AND state IN ('pending','unknown')",
-        )?
+        .prepare("SELECT 1 FROM dispatch_approval WHERE run_id=? AND state <> 'resolved'")?
         .exists([run_id])?)
 }
 
-/// Release the logical writer once the run is terminal and no approval is
-/// still pending or unknown.
+/// Release the logical writer once the run is terminal and all approvals are resolved.
 pub fn release_writer_if_idle(db: &Connection, run_id: &str) -> Result<()> {
     let Some(run) = run(db, run_id)? else {
         return Ok(());

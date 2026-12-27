@@ -1,0 +1,23 @@
+{
+  "branch": "feature/156-run-recovery",
+  "issue": 156,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B2-01a2b329-0e75-7ea1-b00a-6faf4005842e",
+  "goal": "B2 在 dispatch 单写授权核销、尝试、动作、审批、定向停止及回执，沿用 ledger 互斥与原尝试只读核对。",
+  "acceptance": "同线程竞争发送 1，异线程并发，停 B 留 A 且租约各释放 1。撤权后发送 0，登记前后、发送后和回执写入前故障可重开，未知不补发、不接管、错回执不落库。",
+  "scope": [
+    "core/src/dispatch/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 #156 独立树在线领取、离线实现、静默验证和本地提交，仅 dispatch 与本任务记录。",
+  "evidence": "基线 600d0da 的 sh app/cargo.sh test --locked --offline -p records --lib dispatch:: 通过 44 项。在原实现加首批 12 项后 8 项按预期失败，实测独立消息误拦、错租约发送、释放缺失或过早、连接倒退、旧代申请、失效审批答复和迟到覆盖。实现提交 2af7da8、3163fb34bb4d57ff2dbf1a0c65211877ad83de78。相同入口 59/59，全 records --lib 477/477，concurrent 三项另跑三轮全过。同线程仅一次核销和发送，异线程发送重叠，停 B 后 A 仍能审批与完成，租约各释放 1 次。撤权后发送 0。临时 SQLite 触发器与模拟端口中断覆盖登记前后、发送后和回执入库前，发送后重开累计发送 1，原请求只重读，未知拒绝新写者。独立临时目录已清理。npm ci --offline、npm run lint、lint:rust -- --report、git work backend、backend evolution 和 quality 通过，派发域提示均在原有枚举和旧测试。git work test 首轮后台刷新超时 1 项，原参数单测及整套重跑通过 144+2。A1、A2、B5 已在 3163fb3 分别复验 relay 对应反例。 本轮从 ed26c21073bc3d89ed7d42a1c2c81f58ce4bd1ab 复验。路由拒收答复与 failed 终态互换顺序，新请求重开后均误发 1 次。修复后 dispatch::tests::approval::rejected_answer_ 两例通过，原审批解决前零申请、零发送、新许可未耗，解决后发送 1 次，重复确认不覆盖决定。dispatch:: 61/61，records --lib 479/479。隔离副本另跑三例，通过同原生审批号跨档案独立解决、撤权后零答复、租约各退一次、重复停止和迟到确认保留写权、同一 Run 多审批仅解决一条仍阻塞。副本已清理。npm run lint、lint:rust -- --report、git work backend、backend evolution 和 quality 通过，本次改动文件无 Clippy 提示。",
+  "risks": "受信适配器须验证原尝试、线程、代次和原生审批归属再传本地审批 ID。无法核实时保持未决。没有修复历史上已经误释放的行。合成端口和两个本地连接，未测进程强杀、掉电、真实传输、账号、模型、厂商协议或跨域组合。外部调用返回后长期连接和实际时钟仍依赖受信装配，原生归属无法证明须返回无结果。T9 旧账本组合不通过。D2 复现未决审批下终态 writer_held=1 仍可由旧入口发送 1，D1 695938c 的共享查询对三种终态均漏判。见 156-165-terminal-approval-writer、166-156-pending-writer-legacy。正式独立审查、本人验收未做。",
+  "next": "从 core/src/dispatch/store/README.md 的 rejected_answer_ 入口复跑。D2 后续按 156-166-rejected-answer-terminal 在组合中核对路由拒收后仍保留写权。从 core/src/dispatch/README.md 的 #156 入口复跑 concurrent、faults、reconnect 及 dispatch::。D1 确认全局可区分的线程键、稳定 originId 和 targetId，见 156-165-dispatch-route-identity。共享 ledger 需另获范围授权后修复，D2 再测旧入口、Chat 和派发在审批解决前零发。最终 HEAD 另行独立审查。",
+  "rollback": "停止新增派发，不清理已耗许可、原尝试和写权。按原请求重读，仅在读权与归属有效时以新查询号核对，已有 pending 查询不重发。未决保持未知，工具结果只走专用只读路径。 拒收答复不能重答，须以原审批对应的可信解决事实核对。",
+  "boundary": [
+    "dispatch=保留 Core 仍独占登记、许可核销、写权与回执，store 在同一事务按线程、原操作与目标判断冲突，ledger 继续查旧账本。port.rs 增长仅为私有租约匹配和释放约定，协议、进程、公开类型和迁移均未变。并发反例拒绝同线程第二写者，错租约零启动零发，审批外部解决先到时迟到答复不能覆盖原决定。tests.rs 超 500 行仍仅放测试夹具和模块注册，场景独立分文件。 本轮 store/runs.rs 的 pending_approval 同时服务回执与审批事务，只有 resolved 才算已解决。拒收答复先到或后到均拦截同线程新提交，停止、租约、ledger 和正式契约保持原边界。"
+  ]
+}

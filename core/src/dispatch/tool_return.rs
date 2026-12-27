@@ -48,10 +48,7 @@ impl<P, W> crate::Core<P, W> {
                 "等待调用必须属于已受理且路由、代次一致的尝试。",
             ));
         }
-        let current = store::generation(&tx, route_id)
-            .map_err(db_err)?
-            .unwrap_or(run.generation);
-        if current != generation {
+        if store::generation(&tx, route_id).map_err(db_err)? != Some(generation) {
             return Err(stale("等待调用属于旧连接代次。"));
         }
         if let Some(existing) = store::waiting_call(&tx, call_id).map_err(db_err)? {
@@ -174,10 +171,7 @@ impl<P, W> crate::Core<P, W> {
         {
             return Err(target_mismatch("等待调用归属或路由不一致。"));
         }
-        let generation = store::generation(&tx, &waiting.route_ref)
-            .map_err(db_err)?
-            .unwrap_or(waiting.generation);
-        if generation != waiting.generation {
+        if store::generation(&tx, &waiting.route_ref).map_err(db_err)? != Some(waiting.generation) {
             return Err(target_mismatch("连接代次已变化，不能向旧通道交还。"));
         }
         let Some(review) = store::run(&tx, &req.review_run_id).map_err(db_err)? else {
