@@ -179,7 +179,7 @@ def save(path, data):
 
 
 def main():
-    extensions = ("inventory", "backup", "queue", "archive")
+    extensions = ("inventory", "backup", "queue", "archive", "features")
     if sys.argv[1:2] and sys.argv[1] in extensions:
         import importlib
         require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
