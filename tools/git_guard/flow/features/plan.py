@@ -30,11 +30,18 @@ def proposals(cards, lines):
     return planned
 
 
-def plan(cards, lines, active):
+def plan(cards, lines, active, *, dispatching=False):
     planned = proposals(cards, lines)
     rows = dict(planned)
     for task in active:
-        keys = select(cards, issues=[task["issue"]])
+        primary = ""
+        if "feature_plan" in task:
+            from .delivery import primary as checked_key
+            try:
+                primary = checked_key(task)
+            except SystemExit as exc:
+                raise ValueError(f"在办任务 #{task['issue']} 回执异常，请核实") from exc
+        keys = {primary: cards[primary]} if primary in cards else select(cards, issues=[task["issue"]])
         via = "issue"
         if not keys:
             keys = select(cards, scopes=task["scope"])
@@ -58,9 +65,13 @@ def plan(cards, lines, active):
             conflicts.append(dict(left=left, right=right, sameIssue=same, paths=paths))
             related.update((left, right))
     visible = set(planned) | related | {k for v in cases.values() for k in v}
-    return dict(lines={k: r for k, r in rows.items() if not planned or k in visible},
-                conflicts=conflicts, shared=cases, checked=len(active),
-                clearOfOverlap=sorted((planned or rows).keys() - related))
+    result = dict(lines={k: r for k, r in rows.items() if not planned or k in visible},
+                  conflicts=conflicts, shared=cases, checked=len(active),
+                  clearOfOverlap=sorted((planned or rows).keys() - related))
+    if dispatching:
+        from .dispatch import prepare
+        return prepare(cards, result, lines)
+    return result
 
 
 def display_plan(data):
@@ -81,4 +92,10 @@ def display_plan(data):
         for case, group in data["shared"].items():
             print(case, *(f"#{data['lines'][k]['issue']}" if data['lines'][k]['source'] == 'active'
                           else k for k in group))
+    if "tickets" in data:
+        print("预检基线", data["base"], "· 仍需核实同目标工单和授权")
+        for key, numbers in data["related"].items():
+            print("关联候选", key, *(f"#{n}" for n in numbers))
+        for name, tag in data["tickets"].items():
+            print(name, "--feature-plan", tag)
     print("完整路径、分支与匹配依据见 --json。")

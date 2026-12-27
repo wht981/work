@@ -24,6 +24,8 @@ mod send;
 mod store;
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod locality_tests;
 
 #[cfg(test)]
@@ -98,6 +100,12 @@ pub struct RouteSnapshot {
     pub generation: i64,
     /// 路由范围内允许的工作位置引用（F5 一致性核对）。
     pub locations: Vec<String>,
+}
+
+impl RouteSnapshot {
+    fn belongs_to(&self, chat_id: &str, route_id: &str) -> bool {
+        self.chat_id == chat_id && self.route_id == route_id && !route_id.trim().is_empty()
+    }
 }
 
 /// 单次许可快照键：绑定环境、模型与连接代次，跨环境/换代不继承。
