@@ -13,6 +13,7 @@ pub(super) const END: &str = "2026-12-25T11:00:00Z";
 
 #[derive(Default)]
 pub(super) struct Facts {
+    pub hide_proposal: bool,
     pub exhausted: bool,
     pub different_delivery: bool,
     pub replaced_delivery: bool,
@@ -146,8 +147,8 @@ impl CoordinationFactsPort for Facts {
     fn can_write_scope(&self, _: &ActorContext, s: &str) -> bool {
         s == "scope"
     }
-    fn object_visible(&self, _: &ActorContext, _: &str, _: &str) -> bool {
-        true
+    fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
+        !(self.hide_proposal && kind == "CoordinationProposal" && id == "proposal")
     }
     fn verify_origin(&self, _: &ActorContext, kind: &str, id: &str, _: Option<&str>) -> bool {
         kind == "tool" && id == "origin"

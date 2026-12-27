@@ -57,6 +57,72 @@ fn choose() -> SelectCoordination {
     }
 }
 
+#[test]
+fn selection_visibility_blocks_hidden_choices_without_consuming_the_request() {
+    for choice in ["select", "withdraw"] {
+        let db = Connection::open_in_memory().unwrap();
+        seed(&db, false);
+        let request = SelectCoordination {
+            choice: choice.into(),
+            ..choose()
+        };
+        let hidden = Facts {
+            hide_proposal: true,
+            ..Facts::default()
+        };
+        let domain = CoordinationDomain::new(&hidden);
+        let before = domain.events(&db).unwrap();
+        assert_eq!(
+            domain
+                .select_coordination(&db, &actor(), NOW, &request)
+                .unwrap_err(),
+            crate::coordination::hidden()
+        );
+        assert_eq!(domain.events(&db).unwrap(), before);
+
+        let result = CoordinationDomain::new(&Facts::default())
+            .select_coordination(&db, &actor(), NOW, &request)
+            .unwrap();
+        assert!(!result.replayed && !result.dispatched);
+        assert_eq!(result.proposal.revision, 2);
+    }
+}
+
+#[test]
+fn selection_visibility_checks_current_access_before_replaying_a_receipt() {
+    let db = Connection::open_in_memory().unwrap();
+    seed(&db, false);
+    let visible = Facts::default();
+    let domain = CoordinationDomain::new(&visible);
+    let saved = domain
+        .select_coordination(&db, &actor(), NOW, &choose())
+        .unwrap();
+    let before = domain.events(&db).unwrap();
+    let hidden = Facts {
+        hide_proposal: true,
+        ..Facts::default()
+    };
+    for choice in ["select", "withdraw"] {
+        let request = SelectCoordination {
+            choice: choice.into(),
+            ..choose()
+        };
+        assert_eq!(
+            CoordinationDomain::new(&hidden)
+                .select_coordination(&db, &actor(), NOW, &request)
+                .unwrap_err(),
+            crate::coordination::hidden()
+        );
+    }
+
+    let restored = domain
+        .select_coordination(&db, &actor(), NOW, &choose())
+        .unwrap();
+    assert!(restored.replayed && !restored.dispatched);
+    assert_eq!(restored.proposal, saved.proposal);
+    assert_eq!(domain.events(&db).unwrap(), before);
+}
+
 fn seed(db: &Connection, select: bool) {
     init(db).unwrap();
     for id in ["one", "two", "three"] {

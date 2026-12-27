@@ -164,17 +164,16 @@ impl CoordinationDomain<'_> {
         self.require_human(actor, "write")?;
         check_id(&req.proposal_id, "proposalId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let initial = proposals::proposal(db, &req.proposal_id)
+        // A saved choice records a decision, not permission to read it later.
+        let tx = self.begin_tx(db)?;
+        let row = proposals::proposal(&tx, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if initial.prop.user_id != actor.user_id
-            || !self.facts.can_read_scope(actor, &initial.prop.scope_ref)
-        {
+        if row.prop.user_id != actor.user_id || !self.proposal_readable(actor, &row.prop) {
             return Err(hidden());
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx(db)?;
         match dedup_check::<SelectCoordinationResult>(
             &tx,
             actor,
@@ -190,14 +189,6 @@ impl CoordinationDomain<'_> {
             Dedup::None => {}
         }
 
-        let row = proposals::proposal(&tx, &req.proposal_id)
-            .map_err(db_err)?
-            .ok_or_else(hidden)?;
-        if row.prop.user_id != actor.user_id
-            || !self.facts.can_read_scope(actor, &row.prop.scope_ref)
-        {
-            return Err(hidden());
-        }
         if row.prop.revision != req.expected_revision {
             return Err(stale("建议 expectedRevision 已过期。"));
         }
