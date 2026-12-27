@@ -112,6 +112,22 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-AO | 建立 ACP 公共协议层与客户端兼容清单 | [#141](https://github.com/wht981/work/issues/141) | — | = |
 | P2-AP | OpenCode 的 ACP 适配与离线复验 | [#142](https://github.com/wht981/work/issues/142) | — | = |
 | P2-AQ | Kimi Code 的 ACP 适配与离线复验 | [#143](https://github.com/wht981/work/issues/143) | — | = |
+| P2-AR | ACP 公共传输与协议状态机 | [#151](https://github.com/wht981/work/issues/151) | — | = |
+| P2-AS | Kimi Code 接入与会话隔离 | [#152](https://github.com/wht981/work/issues/152) | — | = |
+| P2-AT | OpenCode 接入与超时定位 | [#153](https://github.com/wht981/work/issues/153) | — | = |
+| P2-AU | 客户端发现、账号引用与模型目录 | [#154](https://github.com/wht981/work/issues/154) | — | = |
+| P2-AV | Chat、Session 与 Run 生命周期 | [#155](https://github.com/wht981/work/issues/155) | — | = |
+| P2-AW | 并发写权、中断、重连与回执 | [#156](https://github.com/wht981/work/issues/156) | — | = |
+| P2-AX | 消息流、事件订阅与状态同步 | [#157](https://github.com/wht981/work/issues/157) | — | = |
+| P2-AY | Bot 配置、角色能力与版本 | [#158](https://github.com/wht981/work/issues/158) | — | = |
+| P2-AZ | 文件、Git 与 Worktree 受限操作 | [#159](https://github.com/wht981/work/issues/159) | — | = |
+| P2-BA | 上下文交接与历史引用 | [#160](https://github.com/wht981/work/issues/160) | — | = |
+| P2-BB | Director 意图识别与行动提案 | [#161](https://github.com/wht981/work/issues/161) | — | = |
+| P2-BC | 任务拆分、依赖图与就绪计算 | [#162](https://github.com/wht981/work/issues/162) | — | = |
+| P2-BD | 多 Agent 分派、占用与结果交还 | [#163](https://github.com/wht981/work/issues/163) | — | = |
+| P2-BE | 自动审查、返工、复验与提醒 | [#164](https://github.com/wht981/work/issues/164) | — | = |
+| P2-BF | 公共契约、单写装配与兼容迁移 | [#165](https://github.com/wht981/work/issues/165) | — | = |
+| P2-BG | 跨模块验收、故障注入与证据 | [#166](https://github.com/wht981/work/issues/166) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。
