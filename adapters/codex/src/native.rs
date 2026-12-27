@@ -30,6 +30,27 @@ struct Attempt {
     native_turn: Option<String>,
 }
 
+// Within one service generation the same approval can be replayed on a
+// different connection, even under a different JSON-RPC request id.
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct ApprovalKey {
+    thread: String,
+    turn: String,
+    item: String,
+    approval: String,
+}
+
+impl From<&Route> for ApprovalKey {
+    fn from(route: &Route) -> Self {
+        Self {
+            thread: route.thread.clone(),
+            turn: route.turn.clone(),
+            item: route.item.clone(),
+            approval: route.approval.clone(),
+        }
+    }
+}
+
 pub struct NativeSession<S> {
     channel: Option<Stream<S>>,
     routing: Routing,
@@ -47,6 +68,7 @@ pub struct NativeSession<S> {
     // Completed (thread, turn) pairs outlive the stream, just like attempt
     // bindings. A fresh request id cannot make an old native turn new.
     closed: BTreeSet<(String, String)>,
+    closed_approvals: BTreeSet<ApprovalKey>,
     attempts: BTreeMap<String, Attempt>,
     unknown: BTreeSet<String>,
 }
@@ -90,6 +112,7 @@ impl<S: Read + Write> NativeSession<S> {
             watching: BTreeMap::new(),
             stopping: BTreeSet::new(),
             closed: BTreeSet::new(),
+            closed_approvals: BTreeSet::new(),
             attempts: BTreeMap::new(),
             unknown: BTreeSet::new(),
         })
@@ -153,6 +176,7 @@ impl<S: Read + Write> NativeSession<S> {
         }
         self.fence();
         self.exited = true;
+        self.closed_approvals.clear();
         self.routing.exit();
         Ok(Notice::Exited)
     }
@@ -301,6 +325,8 @@ impl<S: Read + Write> NativeSession<S> {
         }
         let key = self.routing.answer(permit, route)?;
         let id = json::parse(&key).map_err(|_| SessionError::ApprovalUnknown)?;
+        // A failed write may already have delivered the decision.
+        self.closed_approvals.insert(route.into());
         self.write(Value::from(vec![
             ("id", id),
             ("result", Value::from(vec![("decision", "decline".into())])),

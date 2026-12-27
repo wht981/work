@@ -1,4 +1,5 @@
 //! Independent peer of the injected byte stream. No scripted Message encoder.
+mod approval_replay;
 mod recovery;
 use super::NativeSession;
 use crate::{json, Capabilities, Evidence, Gate, Notice, Permit, Scope, SessionError, Value};

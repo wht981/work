@@ -1,6 +1,6 @@
 //! Decode the supported App Server subset. Never forward raw error detail,
 //! approval bodies, paths or history from a mismatched response.
-use super::{NativeSession, Pending};
+use super::{ApprovalKey, NativeSession, Pending};
 use crate::{json, Notice, Permit, RejectReason, Scope, Value};
 use std::io::{ErrorKind, Read, Write};
 
@@ -77,9 +77,14 @@ impl<S: Read + Write> NativeSession<S> {
             let params = frame.get("params").unwrap_or(&Value::Null);
             if let Some(id) = frame.get("id") {
                 let key = server_key(id)?;
-                let route = self
-                    .approval(method.as_str()?, params)
-                    .ok_or_else(|| RejectReason::Unroutable("unsupported approval".into()));
+                let route = match self.approval(method.as_str()?, params) {
+                    Some(r) if self.closed_approvals.contains(&ApprovalKey::from(&r)) => {
+                        Err(RejectReason::Replay)
+                    }
+                    Some(r) => Ok(r),
+                    None => Err(RejectReason::Unroutable("unsupported approval".into())),
+                };
+                // Even a replay must reserve its id on this connection.
                 return Some(self.routing.request(key, route));
             }
             if self.routing.wrong_origin(params) {
@@ -173,6 +178,7 @@ impl<S: Read + Write> NativeSession<S> {
         {
             return None;
         }
+        self.closed_approvals.insert(ApprovalKey::from(&route));
         Some(self.routing.resolve(route))
     }
 
@@ -224,6 +230,8 @@ impl<S: Read + Write> NativeSession<S> {
 
     fn finish_turn(&mut self, thread: &str, native: &str) {
         self.closed.insert((thread.into(), native.into()));
+        self.closed_approvals
+            .retain(|key| key.thread != thread || key.turn != native);
         if self.watches(thread, native) {
             self.watching.remove(thread);
             self.stopping.remove(thread);
