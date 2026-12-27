@@ -57,3 +57,39 @@ pub fn followup_insert(
     )?;
     Ok(())
 }
+
+/// Multiple children in older data are ambiguous. Never pick one by row order.
+pub fn child_for_step(db: &Connection, step_id: &str) -> Result<Option<String>> {
+    let mut stmt =
+        db.prepare("SELECT child_run_id FROM coordination_step_run WHERE step_id=?1 LIMIT 2")?;
+    let mut rows = stmt.query([step_id])?;
+    let child = rows.next()?.map(|row| row.get(0)).transpose()?;
+    anyhow::ensure!(rows.next()?.is_none(), "步骤存在多个子 Run，须先核对。");
+    Ok(child)
+}
+
+/// Only read reservations, never unrelated proposal or return payloads.
+pub fn reserved_steps(db: &Connection, action: &str) -> Result<Vec<String>> {
+    let mut stmt = db.prepare("SELECT request_id FROM coordination_request WHERE action=?1")?;
+    let rows = stmt.query_map([action], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The legacy link entry point has no confirmation ID. Resolve exactly one
+/// selection by this principal for the proposal, without decoding replies.
+pub fn selection_request(
+    db: &Connection,
+    principal: &str,
+    proposal: &str,
+) -> Result<Option<String>> {
+    let mut stmt = db.prepare(
+        "SELECT request_id FROM coordination_request
+         WHERE action='SelectCoordination' AND principal_key=?1
+         AND CASE WHEN json_valid(params) THEN
+             json_extract(params,'$.proposalId')=?2 AND json_extract(params,'$.choice')='select'
+         END LIMIT 2",
+    )?;
+    let mut rows = stmt.query(params![principal, proposal])?;
+    let id = rows.next()?.map(|row| row.get(0)).transpose()?;
+    Ok(if rows.next()?.is_none() { id } else { None })
+}
