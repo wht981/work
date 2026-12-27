@@ -78,7 +78,30 @@ impl ReturnOriginReady {
         exec: &mut dyn ExecutionCoordinationPort,
     ) -> CoordResult<ToolReturn> {
         check_plan_actor(actor, &self.principal_key, "read")?;
-        let tool_return = exec.return_tool_result(actor, now, &self.req)?;
+        check_plan_actor(actor, &self.principal_key, "disclose")?;
+        let req = &self.req;
+        let waiting = exec
+            .run(&req.run_id)
+            .filter(|r| r.id == req.run_id)
+            .ok_or_else(|| crate::coordination::uncertain("原工具 Run 不可核实，禁止补送。"))?;
+        if waiting.state != "accepted" || waiting.revision != req.expected_revision {
+            return Err(clarify(
+                "原工具 Run 已结束、未知或版本变化，不能改投其他通道。",
+            ));
+        }
+        let review = exec
+            .run(&req.review_run_id)
+            .filter(|r| r.id == req.review_run_id)
+            .ok_or_else(|| crate::coordination::uncertain("无法核实原复核 Run。"))?;
+        if review.parent_run_id.as_ref() != Some(&req.run_id)
+            || review.state != "succeeded"
+            || review.target_version != req.version
+        {
+            return Err(clarify("复核 Run、父项或版本不匹配。"));
+        }
+        // B2 alone verifies the actual waiting call, generation, disclosure
+        // grant and single-use return slot in its write transaction.
+        let tool_return = exec.return_tool_result(actor, now, req)?;
         if !Target::from(&self.req).matches(&tool_return) {
             return Err(clarify(
                 "交还端口返回的五元组与预检冻结请求不一致，不登记本地关联。",
@@ -153,16 +176,52 @@ impl CoordinationDomain<'_> {
         }
         let linked = links::step_run(db, &req.review_run_id).map_err(db_err)?;
         match linked {
-            Some(l) if l.step_id == step_row.step.id && l.proposal_id == prop.prop.id => {}
+            Some(l)
+                if l.step_id == step_row.step.id
+                    && l.proposal_id == prop.prop.id
+                    && l.parent_run_id.as_ref() == Some(&req.run_id) => {}
             _ => {
                 return Err(clarify(
                     "reviewRunId 未经 link_step_run 绑定到该步骤，禁止交还错误复核 Run。",
                 ));
             }
         }
+        if let Some(claim) = super::link::swarm::reservation(db, step_id)? {
+            let same_call = claim.origin.as_ref().is_some_and(|original| {
+                original.run_id == req.run_id
+                    && original.revision == req.expected_revision
+                    && original.call_id.as_ref() == Some(&req.call_id)
+            });
+            // A frozen delivery manifest does not prove that the target
+            // is still current. Historical replays returned above stay local.
+            let current = self
+                .facts
+                .target_fact(actor, &step_row.step.target_ref)
+                .is_some_and(|target| {
+                    target.valid && target.version.as_ref() == Some(&req.version)
+                });
+            let verified = self.facts.step_delivery(step_id).is_some_and(|delivery| {
+                delivery.verified
+                    && delivery.delivery_id == req.delivery_id
+                    && delivery.version == req.version
+            });
+            if !current || !verified {
+                return Err(clarify("目标现版或该步骤的已核实交付不符。"));
+            }
+            if claim.principal != principal_key(actor)
+                || !same_call
+                || claim.selected.target_version != req.version
+                || claim.selected.proposal_id != prop.prop.id
+            {
+                return Err(clarify("交还与最初占用的工具调用或版本不符。"));
+            }
+        }
         if !self
             .facts
-            .return_scope_allows(&step_row.step.return_scope_ref, req)
+            .return_scope_valid(&step_row.step.return_scope_ref)
+            || !self
+                .facts
+                .return_scope_allows(&step_row.step.return_scope_ref, req)
         {
             return Err(clarify(
                 "交还对象、原调用、渠道或版本超出步骤 returnScopeRef 范围，未发起交还。",
