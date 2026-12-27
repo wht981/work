@@ -32,6 +32,8 @@ P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划
 
 ## 写入前
 
+新增产品功能先按[功能派工](design/features/README.md#正式派工)查地图、已有 Issue 与 PR。新 `feature/` 任务的工单首行写 `Work-Feature: 功能编号`。规划方在派发前用 `git work lifecycle features plan --dispatch` 一次核对整批，执行方给 start 加自己的 `--feature-plan`，给 finish 加 `--feature-check`。存量任务及普通重构、文档和基建沿用原流程。
+
 1. 先读 [Issue 流程](engineering/ISSUES.md)，核对主工单、实际阻塞与开放 PR。每个写入分支绑定一张工单，使用 `类型/编号-主题`。用户指派既有工单时按约更新其进度标签，未获授权不新建或关闭远程记录。读 [Git 规范](engineering/GIT.md) 和 [任务归属](engineering/OWNERSHIP.md)。运行 `git work doctor`。
 2. P0 读 [任务书](engineering/FIRST-WAVE.md)，其余工作查 [开发计划](engineering/DELIVERY.md)、相关 [ADR](engineering/decisions/README.md) 和已确认反馈。先用 `git work lifecycle list --brief --guide` 查活跃分工和适用条款。已知路径加 `--scope 路径`，有歧义用 `--issue 编号` 展开原记录。只读[流程说明](engineering/LIFECYCLE.md)中与本次有关的小节。
 3. 每个写入会话独占一个任务分支和工作树。主工作树只读或快进同步。按宿主要求从 main 创建并关联工作树，在新路径执行 `git work lifecycle start --help`，按任务归属文档领取范围。接手已有任务读对应 JSON、提交、测试和未测项，保留他人的工作。范围冲突先协商，继续独立部分。

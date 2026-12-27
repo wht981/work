@@ -10,10 +10,12 @@ git work lifecycle list --brief --guide
 
 ## 领取
 
+新增产品功能在派工前执行[整批预检](../design/features/README.md#正式派工)。从回执对应的 main 创建工作树，给下方 start 加 `--feature-plan` 和本单的回执，路径大小写和目录尾斜杠须与计划相同。Codex 和 Kimi 走同一个入口。普通重构、文档、基建沿用原命令。
+
 先按 [Issue 流程](ISSUES.md) 核对已有工单。start 默认联网领取 ready 工单并更新标签，自动将编号存入 JSON。以下示例假定已在 feature/42-compose-draft，所有参数应替换为本次工作实际内容。
 
 ```sh
-git work lifecycle start --owner compose-editor \
+git work lifecycle start --owner compose-editor --feature-plan "$RECEIPT" \
   --goal '切回输入框时恢复半句草稿' --acceptance '输入两行，切走再返回，文字和光标不变' \
   --scope ui/composer/ --scope ui/tests/return.test.ts
 git add -- engineering/tasks/feature/42-compose-draft.json
@@ -30,6 +32,8 @@ git add -- engineering/tasks/feature/42-compose-draft.json
 先执行 `git work backend evolution`。修改核心领域生产实现时，给原 finish 命令逐域追加 `--boundary 'chat=保留 草稿校验仍在原入口，版本冲突测试拒绝旧写'`。等号后选保留、拆分、合并、重划、登记债务之一，给出理由和可复验反例。重复 finish 需按当前变化重新填写。子模块在所属域的一行里写明即可。以[模块演化](MODULES.md)为准。
 
 ## 交接
+
+产品任务在原 finish 命令追加 `--feature-check 'CHAT-001=core/src/chat/tests.rs | 实际复跑步骤和结果'`，替换为本次编号、复验文件和事实。按命中的功能核对邻近影响，按需登记 relay。代码或复验依据变化时，重跑相关检查再 finish。实现交付和产品认可分别核对。
 
 活跃状态允许分步提交。提前暂停时在任务 JSON 写清 evidence、risks、next，保留 active，给出复现命令和未提交文件。独立接手先执行 `git log -5 --oneline`、检查当前差异、核对任务记录与最新验收意见，复跑关键样例。准备交付时运行下列命令，再暂存任务 JSON 和交付物。
 
