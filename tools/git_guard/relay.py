@@ -11,7 +11,7 @@ import time
 
 from guard import ancestor, exists, require, value
 from issues import number
-from lifecycle import active, record, SHA
+from lifecycle import active, load_record, record, SHA
 
 THREAD = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 KIMI = re.compile(r'kimi:[0-9a-f]{64}')
@@ -84,13 +84,48 @@ def closed(item):
     return item['events'][-1]['action'] in ('pass', 'agree') and archived(item['target'])
 
 
+def participants(data, branch):
+    route = data['routes'].get(str(number(branch)))
+    require(route and route['branch'] == branch and route['thread'], '请先绑定双方任务聊天')
+    people = {route['thread']}
+    for entry in data.get('handoffs', []):
+        if entry['branch'] == branch:
+            people.update((entry['previous'], entry['successor']))
+    return people
+
+
 def parties(data, source, target):
-    ids = []
-    for branch in (source, target):
-        route = data['routes'].get(str(number(branch)))
-        require(route and route['branch'] == branch and route['thread'], '请先绑定双方任务聊天')
-        ids.append(route['thread'])
-    require(ids[0] != ids[1], '同一聊天不能独立复验自己的交付')
+    require(participants(data, source).isdisjoint(participants(data, target)),
+            '同一聊天不能独立复验自己的交付')
+
+
+def handoff(data, a, operator):
+    # This is a compare-and-swap on a live route, never a shortcut to bind or pass.
+    require(a.issue > 0 and THREAD.fullmatch(a.previous) and THREAD.fullmatch(a.successor)
+            and a.previous != a.successor, '需指定不同的 Codex 原会话与接手会话')
+    old = data['routes'].get(str(a.issue))
+    require(old == dict(thread=a.previous, branch=a.branch), '原绑定已变化，请重新核对')
+    entries = data.get('handoffs', [])
+    require(a.generation == sum(e['issue'] == a.issue for e in entries), '交接次数已变化')
+    tasks = [task for task in active() if task['issue'] == a.issue]
+    require(len(tasks) == 1 and tasks[0]['branch'] == a.branch and not archived(a.branch),
+            '请核对唯一在办的原任务分支')
+    require(SHA.fullmatch(a.sha) and a.sha == head(a.branch), '请核对完整 HEAD')
+    task = load_record(a.branch, a.sha)
+    require(task == tasks[0] and task['owner'] != f'kimi-{a.issue}', '任务记录不符或不支持该负责人')
+    authorization = note(a.authorization)
+    for item in data['cases'].values():
+        pair = (item['source'], item['target'])
+        if a.branch in pair:
+            other = pair[1] if pair[0] == a.branch else pair[0]
+            require(a.successor not in participants(data, other), '接手方不能兼任反馈另一方')
+    require(a.sha == head(a.branch), '交接期间 HEAD 已变化')
+    data.setdefault('handoffs', []).append(dict(
+        issue=a.issue, branch=a.branch, sha=a.sha, owner=task['owner'],
+        previous=a.previous, successor=a.successor, operator=operator,
+        authorization=authorization, time=int(time.time())))
+    data['routes'][str(a.issue)] = dict(branch=a.branch, thread=a.successor)
+    return 'ok'
 
 
 def check_registration(task, save=False):
@@ -256,6 +291,11 @@ def run(a, data):
         number(target)
         return gate(data, target, head(target))
     coordinator = branch == 'main' and thread and data['routes'].get('0') == dict(thread=thread, branch=None)
+    if cmd in ('handoff', 'handoff-log'):
+        require(coordinator, '仅主规划聊天可办理或查阅交接')
+        if cmd == 'handoff-log':
+            return [e for e in data.get('handoffs', []) if e['issue'] == a.issue]
+        return handoff(data, a, thread)
     if cmd == 'sent':
         require(coordinator, '仅主规划聊天可确认通知')
         match = next((m for m in messages(data) if m['token'] == a.token), None)
@@ -300,6 +340,13 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('kimi-id', help='无宿主钩子时为当前独立聊天生成一次性本地代号')
     sub.add_parser('kimi-start', help='从主线创建工作树并在线领取首批任务').add_argument('issue', type=int)
+    sub.add_parser('handoff-log', help='主规划会话查看本机交接历史').add_argument('issue', type=int)
+    transfer = sub.add_parser('handoff', help='本人授权后由主规划会话交接同一分支的 Codex 反馈职责')
+    transfer.add_argument('issue', type=int)
+    for key in ('branch', 'sha', 'previous', 'successor'):
+        transfer.add_argument(key)
+    transfer.add_argument('generation', type=int, help='handoff-log 中本工单的历史条数')
+    transfer.add_argument('authorization', help='本人授权的来源和范围，脱敏单行')
     for cmd in ('list', 'inbox', 'due', 'show', 'gate', 'bind', 'sent', 'report', 'import', 'reply'):
         s = sub.add_parser(cmd)
         if cmd in ('show', 'reply'):
@@ -330,7 +377,7 @@ def main():
         from kimi import start
         start(args.issue, identity())
         return
-    with ledger(args.cmd in ('bind', 'report', 'import', 'reply', 'sent')) as data:
+    with ledger(args.cmd in ('handoff', 'bind', 'report', 'import', 'reply', 'sent')) as data:
         result = run(args, data)
     print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False))
 

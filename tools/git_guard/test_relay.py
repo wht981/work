@@ -101,6 +101,77 @@ class Relay(unittest.TestCase):
         with self.assertRaises(SystemExit):
             relay.update(item, self.src, 5, 'pass', self.a, 'stale')
 
+    def test_authorized_handoff_preserves_review_history(self):
+        root = self.root
+        admin, reviewer, successor = [c + self.thread[1:] for c in 'abc']
+        self.call(root, 'git', 'init', '-qb', 'main')
+        def commit(path):
+            self.call(path, 'git', '-c', 'user.name=x', '-c', 'user.email=x@example.org',
+                      'commit', '-qm', 'test', '--allow-empty')
+            return self.call(path, 'git', 'rev-parse', 'HEAD')
+        base = commit(root)
+        src, dst = root / 'src', root / 'dst'
+        tool = Path(relay.__file__)
+
+        def cli(path, *args, **kw):
+            kw.setdefault('thread', {root: admin, src: reviewer, dst: self.thread}[path])
+            return self.call(path, sys.executable, '-EsB', str(tool), *args, **kw)
+
+        cli(root, 'bind', '0', admin)
+        for path, branch, actor in [(src, self.src, reviewer), (dst, self.dst, self.thread)]:
+            self.call(root, 'git', 'worktree', 'add', '-qb', branch, str(path))
+            self.call(path, sys.executable, '-EsB', str(tool.with_name('lifecycle.py')), 'start',
+                      '--offline', '--owner', path.name, '--goal', 'test', '--acceptance', 'test',
+                      '--scope', path.name + '/', thread=actor)
+            self.call(path, 'git', 'add', '--', relay.record(branch))
+            commit(path)
+        sha = self.call(dst, 'git', 'rev-parse', 'HEAD')
+        key = cli(src, 'report', '13', 'lost', 'block', sha, 'before takeover')
+        msg = json.loads(cli(root, 'due'))[0]
+        cli(root, 'sent', msg['token'], self.thread)
+        snapshot = cli(root, 'show', key)
+        self.assertIn('其他聊天', cli(root, 'bind', '13', successor, bad=True))
+        args = ['handoff', '13', self.dst, sha, self.thread, successor, '0', 'approved by owner']
+        ledger = root / '.git/work-relay/ledger.json'
+        before = ledger.read_bytes()
+        for index, value in [(1, '0'), (1, '77'), (2, self.src), (3, base), (3, sha[:8]),
+                             (4, reviewer), (5, reviewer), (5, self.thread), (5, 'kimi:' + 'f'*64),
+                             (6, '1'), (7, '  ')]:
+            wrong = args.copy()
+            wrong[index] = value
+            cli(root, *wrong, bad=True)
+        cli(root, *args, thread=successor, bad=True)
+        cli(dst, *args, thread=admin, bad=True)
+        cli(root, 'handoff-log', '13', thread=successor, bad=True)
+        self.assertEqual(ledger.read_bytes(), before)
+        path = dst / relay.record(self.dst)
+        raw = path.read_bytes()
+        path.write_text(path.read_text().replace('"owner": "dst"', '"owner": "other"'))
+        self.assertNotEqual(raw, path.read_bytes())
+        cli(root, *args, bad=True)
+        path.write_bytes(raw)
+        self.assertEqual(cli(root, *args), 'ok')
+        self.assertEqual(cli(root, 'show', key), snapshot)
+        self.assertEqual(json.loads(cli(root, 'due'))[0]['thread'], successor)
+        self.assertIn('未通过', cli(dst, 'gate', bad=True))
+        audit = json.loads(cli(root, 'handoff-log', '13'))
+        self.assertEqual(len(audit), 1)
+        self.assertEqual([audit[0][k] for k in ('issue', 'branch', 'sha', 'previous', 'successor',
+                                                'operator', 'authorization', 'owner')],
+                         [13, self.dst, sha, self.thread, successor, admin, args[-1], 'dst'])
+        self.assertIn('归属', cli(dst, 'reply', key, '1', 'fixed', sha, 'new evidence', bad=True))
+        cli(dst, 'reply', key, '1', 'fixed', sha, 'new evidence', thread=successor)
+        self.assertIn('独立', cli(dst, 'reply', key, '2', 'pass', sha, 'bad role',
+                                thread=successor, bad=True))
+        # Do not let a previous implementer take the reviewer's side.
+        other = self.call(src, 'git', 'rev-parse', 'HEAD')
+        cli(root, 'handoff', '77', self.src, other, reviewer, self.thread, '0', 'swap', bad=True)
+        cli(src, 'reply', key, '2', 'pass', sha, 'independent recheck')
+        self.assertEqual(cli(dst, 'gate'), 'Work-Relay: #13 ' + sha + ' clear')
+        cli(root, 'handoff', '13', self.dst, sha, successor, self.thread, '1', 'return authorized')
+        cli(root, *args, bad=True)  # stale approval after a round trip
+        self.assertEqual(len(json.loads(cli(root, 'handoff-log', '13'))), 2)
+
     def test_atomic_abort_and_missing_ledger(self):
         root = self.root / 'work-relay'
         with patch('relay.location', return_value=root):

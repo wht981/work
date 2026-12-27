@@ -1,0 +1,19 @@
+{
+  "branch": "chore/168-relay-handoff",
+  "issue": 168,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-relay-handoff",
+  "goal": "由主规划会话按已提交版本办理同分支反馈交接并保留审计记录",
+  "acceptance": "原绑定、版本或身份错误均拒绝，交接不解除阻塞，原提出方按最新版本签回",
+  "scope": [
+    "tools/git_guard/relay.py",
+    "tools/git_guard/test_relay.py",
+    "engineering/COLLABORATION.md"
+  ],
+  "depends": [],
+  "authorization": "本人在主会话批准 #163 所需维护单和有记录的负责人交接，仅限本地协作工具、离线测试和协作说明",
+  "evidence": "主线 600d0da 原测试缺 handoff 命令失败。候选 python3 -B -m unittest discover -s tools/git_guard -p test_relay.py -v 6/6，通过临时 Git 主树、反馈方及原任务树验证授权、提交、陈旧请求、旧方拒绝、换边拒绝、原方独立签回与完整审计。git work quality --staged 和 diff --check 通过。线上 main 必需 work-git-policy 来源为 GitHub Actions 15368，规则不变。",
+  "risks": "仅 Codex 同分支交接，授权摘要和宿主身份须本人核准，不能代替身份认证。未在真实台账执行候选，不处理 Kimi 交接、历史恢复或跨机器同步。",
+  "next": "非作者在干净副本复验实际 HEAD。CI 通过且获准合入后用主线工具核对 #163 接手，原三方独立复验。若需回退，保留日志，以前向修订恢复，反向交接仍须核准。"
+}
