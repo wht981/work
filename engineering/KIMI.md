@@ -27,7 +27,7 @@ git worktree list
 git rev-parse HEAD
 git work doctor
 git work relay inbox
-git work lifecycle list
+git work lifecycle list --brief --guide
 git work issues 64
 gh issue view 64 --repo wht981/work --comments
 git work relay kimi-start 64
@@ -38,7 +38,7 @@ git work relay kimi-start 64
 ## 处理与交接
 
 1. 在任务目录用本聊天环境运行 `git work relay inbox`、`git work backend`、`git work api --complete`。查看 `git work relay show 问题编号` 后按[反馈流程](COLLABORATION.md) report 或 reply。固定代号的 Kimi 与独立的 Codex 均可作提出方。fixed 后由原提出方在新 SHA 复验，目标方不得自签。提交与交付时再检查 inbox 和 gate。无宿主钩子时每轮手动同步，空闲聊天不会自动唤醒。
-2. 只做本人指定范围。隔离样例、运行领域测试、`git work test`、`git work quality`。使用 `git work lifecycle finish` 记录 evidence、risks、next。#63 追加 ADR 和 --compatibility。只暂存自己的明确路径和任务记录。核对暂存差异，独立本地提交，运行 `git work guard range "$(git branch --show-current)" origin/main HEAD` 和 `git work relay gate`。未获独立授权时不推送、不合并、不发布、不启动真实执行。
+2. 只做本人指定范围。隔离样例、运行领域测试和 `git work quality`。使用 `git work lifecycle finish` 记录 evidence、risks、next。可传 `--evidence auto`，提交后通过 `git work lifecycle check policy` 留存规则测试结果及 `git work lifecycle evidence` 核对[版本和缺项](LIFECYCLE.md)。#63 追加 ADR 和 --compatibility。只暂存自己的明确路径和任务记录。核对暂存差异，独立本地提交，运行 `git work guard range "$(git branch --show-current)" origin/main HEAD` 和 `git work relay gate`。未获独立授权时不推送、不合并、不发布、不启动真实执行。
 3. 回报工单、分支、SHA、复跑命令、验证结果、未测及需要协调的决定。台账只在共同 Git 目录共享。跨机器不承诺分布式锁、自动送达或复验同步。
 
 ## 主规划方安装与回退

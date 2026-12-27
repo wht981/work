@@ -169,7 +169,7 @@ impl<F, C> Drop for ProcessPool<F, C> {
     fn drop(&mut self) {
         let slots = match self.inner.lock() {
             Ok(mut inner) => std::mem::take(&mut inner.slots),
-            Err(_) => return,
+            Err(poisoned) => std::mem::take(&mut poisoned.into_inner().slots),
         };
         for (_, slot) in slots {
             if let Slot::Running(inst) = slot {

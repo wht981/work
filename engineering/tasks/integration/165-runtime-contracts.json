@@ -1,0 +1,26 @@
+{
+  "branch": "integration/165-runtime-contracts",
+  "issue": 165,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-d1-01a2b328-f379-7672-81a9-32afb83aa7f8",
+  "goal": "登记 #150 下 16 项分工，交付默认关闭的离线端口样例与兼容矩阵",
+  "acceptance": "分工表只增 #151 至 #166。桌面四命令与端口同编译，手选零启动零派发，旧路由、越权、重复核销及越界依赖均拒绝，ACP 隔离。",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/RUNTIME-PLAN.md",
+    "core/src/compose/mod.rs",
+    "core/src/compose/runtime/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮明确授权 #165 的 D1 在独立树在线领取、将已核验的 #150 下 #151 至 #166 原样登记至 engineering/STAGES.md（沿用 #16、#26），离线样例、验证和本地提交。禁止修改保护机制、正式契约、依赖及桌面，不开放真实能力。",
+  "evidence": "原基线 600d0da。5ff592e 按已核候选只增 #151–#166 共 16 行，695938c 的默认关闭样例保持不变。按本人本轮授权从 757fc64 正常合并 origin/main b0647613861c3e993a22d74c9921477e21560320，同步提交 b6fda8d84afa7e85501d83d91a1c043e2fcb6b2f 含 #156 d3c6fb4 与 #167 b064761。旧版失败且持锁时共享 SQL 漏判，重开持有/Busy/发送为 1/0/1。内存 SQL 的受理、失败持有、失败释放从 1/0/0 变为 1/1/0。sh app/cargo.sh test --locked --offline -p records --lib 共 487/487，含 writer 4/4、compose::runtime:: 5/5、拒答前后保留写权、并发互斥、旧代拒绝、核销回滚及旧库恢复。handoff 32/32，六包元数据确认 ACP 隔离。隔离副本仅加载 #166 04f2194bd8f943fec8e2de7bb9fe2970a9bf542c 的五个观测及判定文件，T0/T1/T9 两轮一致，27 项观测和 57 项写权检查全符，168 个改值或缺项反例均拒绝。旧入口 1/1/0，Chat 三终态按线程和路由别名六组均零尝试、零预留、零外发，解除及异账号各六组只发一次。详见 engineering/RUNTIME-PLAN.md。npm run contract:cases 15/15 及旧版 TS 通过。独立 lint 副本补齐本地主线引用后 npm run lint 通过。git work doctor、backend、backend evolution、quality 通过。",
+  "risks": "#165 已包含主线写权修复。155-165-chat-held-alias 与 166-165-t9-held-after-terminal 仍须原方按最终完整 SHA 独立复验，签回前维持阻塞。其余八条路径未复跑。未装配 #160、#163 或真实驱动，未测真实账号、模型、桌面窗口、掉电、CI、整单独立审查及本人验收。保留既有规模及复杂度提示。本轮 git work test 由主规划会话独立核对，本会话未重复执行。",
+  "next": "按最终 HEAD 复跑文档的内存 SQL、writer、compose::runtime:: 及 T0/T1/T9。#155 核对 Chat 注册前拒绝、可靠解除和跨账号正对照，#166 核对五个恢复点、旧入口及 Chat 全部写权计数。其余过期项按新 SHA 由原方复验，延后项保留。独立复核并核对 relay gate 后再决定接线，真实能力和公共契约扩展须另获授权。",
+  "compatibility": "样例 v1 只在 records 单元测试内实现既有 ReconcilePort，不改桌面 v1、API v0.1、Pool、Connection、ExecutionPort、六包依赖或库版本。默认关闭。正式扩展须另获授权，先交 ADR 和守卫过渡，再按路径接入，先撤消费者再撤扩展。",
+  "boundary": [
+    "compose=保留 仅在测试构建注册私有只读样例，身份来自 SessionPrincipal。写权释放归派发域，跨入口统一查 ledger.rs。三终态带未决审批时旧执行 Busy、Chat 零预留，解除后仅发送一次。错误来源不消耗定向回执，手选零启动。"
+  ]
+}

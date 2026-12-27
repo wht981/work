@@ -1,0 +1,22 @@
+{
+  "branch": "feature/26-process-pool-duplex",
+  "issue": 26,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-a1-01a2b327-cc9b-7593-8707-7e6ef946ca19",
+  "goal": "在 #26 已有进程池上为自建 Codex 实例提供可撤销双向字节通道，单读者，复用与代次隔离",
+  "acceptance": "隔离回显子进程验证 8 个相容申请合并、异档案隔离、分片背压、停 B 留 A、排空、启动中退出唤醒全部等待者、旧租约零写、零残留且外部进程存活，不接 AI。",
+  "scope": [
+    "runtime/process-pool/src/",
+    "runtime/process-pool/tests/",
+    "runtime/process-pool/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "evidence": "实现 fe39dd3dd5baa01342c94db8d69d862e7b4af633，基线 600d0da。macOS 隔离临时目录 sh app/cargo.sh test --locked --offline -p mock-pool 从 37 项到 45 项全过，--test duplex 的 8 项原二进制再跑 20 轮全过。8 份相容租约只启动 1 次，异档案 2 个实例。释放 B 后 A 可读写，背压后半关闭排空逐字节相同，EOF 与退出分离，启动中退出唤醒 7 位等待者，残留 0、外部对照存活。池重建反例由旧租约写入 5 字节变为拒绝，只有新字节回显。mock-codex --lib 53 项、records --lib -- boundary:: compose:: dispatch:: harness:: 129 项通过。npm run lint、backend、evolution、quality 通过，池仅未改 stub.rs 有原提示。git work test 首轮 3 项临时同步读旧快照，单跑均过，原命令完整复跑 144+2 通过。#16 已对 fe39dd3 做单读及撤销 relay 复验。",
+  "risks": "只测本机 Unix 匿名流和合成进程，未运行厂商客户端、账号、模型或 UI。可信装配须核准路径、版本与完整环境。代次只在本宿主进程内有效，不跨重启恢复。未测生产容量、空闲阈值、真实连接、跨域接线和独立整单审查。宿主 attach_worktree 无法核验预留空树归属，按指派只在 d22a/work 开发，Git 与 relay 归属已核实。#150 无活跃任务路由，临时同步异常已在本单保留复跑证据。",
+  "next": "从 runtime/process-pool/README.md 和 tests/duplex.rs 复跑。#165 负责正式契约和装配，#16 持有连接及协议，#156 核对尝试和回执，#166 负责 T2/T9。独立复跑 #166 d88bbe8 的 crash_recovery 五次重开零重发，因目标改至 1e744ac 旧版本回执被拒，相关 Rust 样例无差异，待对方刷新 relay 再登记。其他程序复用需确认范围。未推送，待最终 HEAD 独立审查、本人验收与另行授权。",
+  "rollback": "关闭双向入口并停止接单，保留未决尝试。负载清零后由唯一持有者关闭输入、读完尾字节并释放，回收自建实例。旧空流工厂和模拟池回归通过。无迁移，未执行历史回退。",
+  "compatibility": "保留原 handoff::Pool、PoolStub 和 SystemFactory 空流路径。旧 ProcessHandle 默认不提供管道。DuplexFactory 显式选择，非阻塞短读写，不新增根依赖或公共契约。"
+}
