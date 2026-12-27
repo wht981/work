@@ -1,9 +1,8 @@
-use super::access::{
-    expired, hidden, invalid, parse_now, passed, require_grant, stale, unsupported,
-};
+use super::access::{hidden, invalid, parse_now, require_grant, stale, unsupported};
+use super::catalog;
 use super::read::route_to_public;
 use super::store::{registry, sessions};
-use super::{store, RoutePreview, ScopeFacts};
+use super::{store, RoutePreview};
 use handoff::api::harness::PreviewSessionRoute;
 use handoff::api::ApiError;
 use rusqlite::TransactionBehavior;
@@ -30,47 +29,13 @@ impl<P, W> crate::Core<P, W> {
 
         require_grant(&tx, &env, now_ms)?;
         let mode = super::mode::Mode::parse(req)?;
-        // Scope and selection must be the current frozen basis.
-        let Some(scope) =
-            registry::scope(&tx, &req.scope_id).map_err(|e| invalid(e.to_string()))?
-        else {
-            return Err(stale("预览依据不存在或已失效，重读或重定位。"));
-        };
-        let latest =
-            registry::scope_latest(&tx, &req.chat_id).map_err(|e| invalid(e.to_string()))?;
-        if scope.chat_id != req.chat_id
-            || scope.harness_id != req.harness_id
-            || scope.selection != req.selection
-            || scope.generation != env.generation
-            || latest.map(|l| l.selection) != Some(scope.selection)
-        {
+        let scope = catalog::current_scope(&tx, &env, &req.chat_id, &req.scope_id)?;
+        if scope.selection != req.selection {
             return Err(stale("预览依据或选择序号已过期，重读或重定位。"));
         }
-        let facts: ScopeFacts =
-            serde_json::from_str(&scope.facts).map_err(|e| invalid(e.to_string()))?;
-
-        // Capability snapshot: current generation, complete and unexpired.
-        let Some(caps) = registry::caps_current(&tx, &req.harness_id, &req.scope_id)
-            .map_err(|e| invalid(e.to_string()))?
-            .filter(|c| c.generation == env.generation)
-        else {
-            return Err(unsupported("能力目录未知，先刷新目录再预览。"));
-        };
-        if passed(now_ms, caps.expires_at_ms) {
-            return Err(expired(format!(
-                "能力目录已于 {} 过期，不能猜默认。",
-                caps.expires_at
-            )));
-        }
-        if !caps.complete {
-            return Err(unsupported(format!(
-                "能力目录不完整：{}。",
-                caps.missing.clone().unwrap_or_else(|| "缺页".to_string())
-            )));
-        }
-        if !facts.compatible || !facts.bounded {
-            return Err(unsupported("环境实例与登记不兼容或宿主不可约束。"));
-        }
+        let facts = catalog::online(&scope)?;
+        let caps = catalog::preview_catalog(&tx, &scope)?;
+        catalog::fresh(&caps, now_ms)?;
 
         let mut missing: Vec<String> = Vec::new();
 
@@ -82,9 +47,7 @@ impl<P, W> crate::Core<P, W> {
         match &req.model_id {
             Some(model) => {
                 if !caps.model_ids.contains(model) {
-                    return Err(unsupported(format!(
-                        "模型 {model} 不在当前有效集合内，同名环境不继承批准。"
-                    )));
+                    return Err(unsupported("模型不在当前有效集合内，同名环境不继承批准。"));
                 }
             }
             None => {

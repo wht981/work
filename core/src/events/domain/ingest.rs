@@ -2,6 +2,7 @@
 mod ledger;
 mod projection;
 mod snapshot;
+mod stream;
 
 use super::{
     current_log_head, db_err, envelope::NormalizedEnvelope, DResult, Failure, IngestOutcome,
@@ -34,6 +35,15 @@ impl Batch {
         }
         // 重放也须获得完整快照。仅新事件可以改变投影，包括关联的旧锚点清理。
         let snapshot = snapshot::read(snapshots, event)?;
+        self.stage_snapshot(db, event, snapshot)
+    }
+
+    fn stage_snapshot(
+        &mut self,
+        db: &Connection,
+        event: &NormalizedEnvelope,
+        snapshot: snapshot::Snapshot,
+    ) -> DResult<()> {
         self.has_link |= snapshot.link.is_some();
         let result = match self.ledger.check(db, event)? {
             Decision::Skip(outcome) => outcome,
@@ -53,16 +63,21 @@ impl Batch {
         Ok(())
     }
 
-    pub fn commit(self, db: &Connection, generation: i64, now: i64) -> DResult<Vec<IngestOutcome>> {
+    fn commit_quarantine(self, db: &Connection) -> DResult<()> {
         let tx = db.unchecked_transaction().map_err(db_err)?;
+        self.ledger.write_quarantine(&tx, current_log_head(&tx)?)?;
+        tx.commit().map_err(db_err)
+    }
+
+    pub fn commit(self, db: &Connection, generation: i64, now: i64) -> DResult<Vec<IngestOutcome>> {
         // 关联批次含冲突时只提交隔离证据。其它失败一律回滚。
         if self.has_link && self.outcomes.len() > 1 && self.ledger.has_conflict() {
-            self.ledger.write_quarantine(&tx, current_log_head(&tx)?)?;
-            tx.commit().map_err(db_err)?;
+            self.commit_quarantine(db)?;
             return Err(Failure::Conflict(
                 "关联批次含冲突隔离，整批回滚".to_string(),
             ));
         }
+        let tx = db.unchecked_transaction().map_err(db_err)?;
         let txn_seq = self.projection.write(&tx, generation, now)?;
         let record_seq = current_log_head(&tx)?;
         self.ledger.write_seen(&tx, record_seq)?;
