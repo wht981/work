@@ -155,10 +155,7 @@ fn original_attempt(
     if current.as_deref() != Some(scope.target_version.as_str()) {
         return Err(stale("冻结目标版本已变化，零查询。"));
     }
-    let generation = store::generation(tx, &run.route_ref)
-        .map_err(db_err)?
-        .unwrap_or(scope.generation);
-    if generation != run.generation {
+    if store::generation(tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
         return Err(stale("连接或实例代次已变化，零查询。"));
     }
     if pending_reconcile(tx, "ReconcileRun", "runId", &run.id)? {
