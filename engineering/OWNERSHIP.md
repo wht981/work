@@ -3,8 +3,10 @@
 一项变更使用一个唯一分支。每个会话在自己的工作树根目录操作。开工前运行 [Git 检查](GIT.md)，先用下列命令看本机未合入的工作，包括已领取尚未提交的范围。
 
 ```sh
-git work lifecycle list
+git work lifecycle list --brief --guide
 ```
+
+已知范围时追加一个或多个 `--scope`，命中时显示完整记录。需要机器读取的原始 JSONL 用 `git work lifecycle list`。按需查看[范围与版本证据](LIFECYCLE.md)。
 
 ## 领取
 

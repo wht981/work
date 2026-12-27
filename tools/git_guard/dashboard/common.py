@@ -63,8 +63,15 @@ def read_file(path, limit=2**20):
     return data
 
 
-def run(*args, data=b""):
+def run(*args, data=b"", foreign_tree=False):
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1",
                GIT_NO_REPLACE_OBJECTS="1", GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
+    if foreign_tree:
+        # A git alias in a linked checkout exports the caller's repository even with git -C.
+        # Only re-discover the target repository. Keep read-only and prompt restrictions.
+        for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+                    "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                    "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_NAMESPACE"):
+            env.pop(key, None)
     return subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env=env, timeout=25, check=True).stdout
