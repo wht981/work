@@ -48,6 +48,127 @@ fn start(s: &mut Driver, peer: &UnixStream) -> (Permit, String) {
     (p, id)
 }
 
+const OLD_TURN: &str = r#"{"turn":{"id":"old","status":"inProgress"}}"#;
+
+fn complete(s: &mut Driver, mut peer: &UnixStream, turn: &str) -> Vec<Notice> {
+    writeln!(
+        peer,
+        r#"{{"method":"turn/completed","params":{{"threadId":"A","turn":{{"id":"{turn}","status":"completed"}}}}}}"#
+    )
+    .unwrap();
+    s.poll()
+}
+
+fn after_completed_turn() -> (Driver, UnixStream) {
+    let (mut s, peer) = open();
+    let p = permit(
+        &mut s,
+        "first",
+        "A",
+        Scope::Execute {
+            turn: "first".into(),
+        },
+    );
+    let id = s.start_turn(&p, &payload()).unwrap();
+    one(&peer, "turn/start");
+    assert!(matches!(
+        reply(&mut s, &peer, &id, OLD_TURN).as_slice(),
+        [Notice::Response { .. }]
+    ));
+    assert!(matches!(
+        complete(&mut s, &peer, "old").as_slice(),
+        [Notice::Response { .. }]
+    ));
+    assert!(s.unknown_attempts().is_empty());
+    assert!(sent(&peer).is_empty());
+    (s, peer)
+}
+
+fn reject_reused_turn(s: &mut Driver, peer: &UnixStream) {
+    let (p, id) = start(s, peer);
+    // The request id is current. Only the native turn belongs to the old run.
+    let response = reply(s, peer, &id, OLD_TURN);
+    let late = complete(s, peer, "old");
+    assert!(
+        s.unknown_attempts().contains("attempt"),
+        "{response:?} {late:?}"
+    );
+    assert!(matches!(response.as_slice(), [Notice::Rejected(_)]));
+    assert!(matches!(late.as_slice(), [Notice::Rejected(_)]));
+    let q = query(s, "check", "A");
+    let read = s.reconcile(&q).unwrap();
+    assert_eq!(
+        one(peer, "thread/read"),
+        Value::from(vec![("threadId", "A".into())])
+    );
+    let history = r#"{"thread":{"id":"A","turns":[{"id":"old","status":"completed"}]}}"#;
+    assert!(matches!(
+        reply(s, peer, &read, history).as_slice(),
+        [Notice::Response { result, .. }] if result.get("status") == Some(&"unknown".into())
+    ));
+    assert!(s.unknown_attempts().contains("attempt"));
+    assert!(s.start_turn(&p, &payload()).is_err());
+    assert!(sent(peer).is_empty());
+}
+
+#[test]
+fn late_completed_turn_on_same_connection() {
+    let (mut s, peer) = after_completed_turn();
+    reject_reused_turn(&mut s, &peer);
+}
+
+#[test]
+fn late_completed_turn_after_reconnect() {
+    let (mut s, old) = after_completed_turn();
+    drop(old);
+    assert_eq!(s.poll(), [Notice::Disconnected]);
+    let (channel, peer) = pair();
+    s.reconnect(channel, &lease(), 2).unwrap();
+    ready(&mut s, &peer);
+    reject_reused_turn(&mut s, &peer);
+    assert!(s.watch_turn(&lease(), 2, "A", "old").is_err());
+    s.watch_turn(&lease(), 2, "B", "old").unwrap();
+    assert!(sent(&peer).is_empty());
+}
+
+#[test]
+fn late_completed_turn_after_instance_replacement() {
+    let (mut s, _old) = after_completed_turn();
+    assert_eq!(s.exited(&lease()), Ok(Notice::Exited));
+    let mut replacement = lease();
+    replacement.generation += 1;
+    let (channel, peer) = pair();
+    s.replace_instance(channel, &replacement, 1, &config())
+        .unwrap();
+    ready(&mut s, &peer);
+    reject_reused_turn(&mut s, &peer);
+}
+
+#[test]
+fn late_completed_turn_does_not_end_a_fresh_turn() {
+    let (mut s, _old) = after_completed_turn();
+    let (channel, peer) = pair();
+    s.reconnect(channel, &lease(), 2).unwrap();
+    ready(&mut s, &peer);
+    let (_, id) = start(&mut s, &peer);
+    let fresh = r#"{"turn":{"id":"fresh","status":"inProgress"}}"#;
+    assert!(matches!(
+        reply(&mut s, &peer, &id, fresh).as_slice(),
+        [Notice::Response { .. }]
+    ));
+    assert!(matches!(
+        complete(&mut s, &peer, "old").as_slice(),
+        [Notice::Rejected(_)]
+    ));
+    assert!(s.unknown_attempts().contains("attempt"));
+    assert!(matches!(
+        complete(&mut s, &peer, "fresh").as_slice(),
+        [Notice::Response { id, .. }] if id == "fresh"
+    ));
+    assert!(s.unknown_attempts().is_empty());
+    assert!(sent(&peer).is_empty());
+}
+
 #[test]
 fn lost_start_reply_reads_only_the_original_thread_and_never_retries() {
     let (mut s, old) = open();

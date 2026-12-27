@@ -44,6 +44,8 @@ pub struct NativeSession<S> {
     // Explicit local subscriptions. A history read never adds one.
     watching: BTreeMap<String, String>,
     stopping: BTreeSet<String>,
+    // Completed (thread, turn) pairs outlive the stream, just like attempt
+    // bindings. A fresh request id cannot make an old native turn new.
     closed: BTreeSet<(String, String)>,
     attempts: BTreeMap<String, Attempt>,
     unknown: BTreeSet<String>,
@@ -141,7 +143,6 @@ impl<S: Read + Write> NativeSession<S> {
         self.pending.clear();
         self.watching.clear();
         self.stopping.clear();
-        self.closed.clear();
         self.routing.fence();
     }
 
@@ -170,8 +171,8 @@ impl<S: Read + Write> NativeSession<S> {
         Ok(())
     }
 
-    /// A pool exit is final. Keep only the original attempt bindings when
-    /// moving to a compatible replacement. Every grant needs fresh issuance.
+    /// A compatible replacement retains attempt bindings and completed turn
+    /// identities. Every grant needs fresh issuance after a pool exit.
     pub fn replace_instance(
         &mut self,
         io: S,
