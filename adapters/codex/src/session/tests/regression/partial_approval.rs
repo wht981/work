@@ -83,3 +83,31 @@ fn exact_replay_and_an_unrelated_bad_id_leave_one_answer() {
     assert!(s.answer_approval(&permit, &route, "allow").is_err());
     assert_eq!(s.transport().written.len(), 2);
 }
+
+#[test]
+fn explicit_foreign_origin_and_blank_turn_never_become_answerable() {
+    let mut s = session();
+    ready(&mut s);
+    for (index, (key, value)) in [
+        ("profileId", "elsewhere"),
+        ("accountId", "elsewhere"),
+        ("turnId", "  "),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut frame = approval_frame(&format!("server-{index}"), "ap-1", "th-1");
+        let Message::Request {
+            params: Value::Obj(ref mut fields),
+            ..
+        } = frame
+        else {
+            unreachable!()
+        };
+        fields.retain(|(name, _)| name != key);
+        fields.push((key.into(), value.into()));
+        s.transport_mut().feed(&frame);
+        assert!(matches!(s.poll().as_slice(), [Notice::Rejected(_)]));
+    }
+    assert_eq!(s.transport().written.len(), 1);
+}

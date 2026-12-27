@@ -12,6 +12,7 @@
 //! cryptographic signing is involved and none is claimed.
 mod gate;
 mod json;
+mod native;
 mod proto;
 mod session;
 mod transport;
@@ -19,6 +20,7 @@ mod wire;
 
 pub use gate::{Gate, GateError, Permit, Scope};
 pub use json::Value;
+pub use native::NativeSession;
 pub use proto::{
     answer_approval, approval_route, interrupt, is_execution, is_read_only, read_history,
     start_turn, status, Capabilities, Evidence, ExecutionPayload, Message, INITIALIZE,

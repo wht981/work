@@ -48,6 +48,31 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 当前树已注册 Dispatch。也可运行 `sh core/src/dispatch/run_tests.sh --lib dispatch::`。
 只用合成数据和模拟端口。文件库探针在独立临时目录中验证重开、第二连接可见性与竞态。
 
+### #156 单次派发与故障复跑
+
+```sh
+sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::concurrent
+sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::faults
+sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconnect
+```
+
+两个 SQLite 连接竞争同一线程时，只有取得写权的一方核销、发送并释放租约。异线程用通道固定
+交错顺序，A 仍在发送时 B 已获受理。定向停止 B 的确认不改变 Run，只有原 B 的
+中断回执才记终态。A 仍可答复原审批并完成。测试不启动厂商进程。
+
+| 中断位置 | 模拟方式 | 重开时可核对的事实 |
+| --- | --- | --- |
+| 登记前 | 临时触发器拒绝 Run 插入 | 核销与额度回滚，发送 0，原请求未登记 |
+| 登记后 | 进入 acquire 后中断 | 已核销且保留写权，发送 0，重放不申请 |
+| 发送后 | 模拟端口计数后栈展开 | 发送 1，原请求仍未知，新写者被拒绝 |
+| 回执入库前 | 临时触发器拒绝回执插入 | 发送 1，回执事务回滚，保留未知和写权 |
+
+中断后停止新派发，按原请求读取本地尝试。确认读许可与原归属后，用新的查询号主动核对。
+没有可靠原生轮次关联时，适配器应返回无结果，不能按最近一轮拼接证据。
+已有核对仍为 pending 时保持阻塞，不能重放查询或改派。进程强杀、掉电和真实接线另验。
+旧执行入口对终态仍有审批的写权过滤见 relay `156-165-terminal-approval-writer`。
+该跨账本组合要在共享查询修复后单独复验。
+
 ## 类型复用与契约缺口
 
 - 输入/输出中的公共对象、动作输入和事件全部复用 `handoff::api::execution`；
@@ -98,15 +123,19 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 
 - 逻辑写权事实：`dispatch_run.writer_held` + 部分唯一索引
   `dispatch_one_writer(source_id, account_id, profile_id, route_ref)
-  WHERE writer_held=1`，并另查同 `(source, account, profile, action)` 是否
-  有在途写者（同动作跨路由也互斥，不同动作不同路由可并行）。
-- `unknown` 保留写权；`not_sent` 释放；终态仅当没有 `pending`/`unknown`
-  审批时释放（未决审批栅栏），审批解决/外部解决后再释放（不推进 Run 修订）。
+  WHERE writer_held=1`。同一线程上不同动作也互斥。跨线程按同来源、账户、档案
+  查在途同类动作。原始操作 `originId` 或目标 `targetId` 相同、旧范围缺失时仍阻止改派。
+  独立消息的来源操作和目标均不同时，两个线程可以并发执行相同的 `send`。
+  装配方应提供稳定的操作、目标和线程引用。材料分支与目录是否重叠仍由材料域核对。
+- `unknown` 保留写权，`not_sent` 释放。已受理的 Run 进入终态后，只有原审批全部
+  `resolved` 才释放写权。审批解决时释放写权不推进 Run 修订。
 - `SubmitRun` 在同一事务内完成：权限/可见性/目标版本/许可（未撤回、未过期、
   未耗、目的 execute）/限额/写者检查 → 条件核销许可 `spent_by=runId` →
   限额扣减 → 登记 `Run=unknown` 与 `RunChanged` → 登记 `requestId` 账本。
   提交成功后才调用端口；事务失败零外调。
-- 拿到可信零发送证据（`acquire` 失败、`start`/`send` 的 `ZeroSend`、
+- 登记前查路由当前代次，旧代或缺失时拒绝核销和申请。重登记相同代次幂等，禁止倒退。
+  取得租约后校验租约号非空及来源、账户、档案、线程、代次与本次申请一致。
+- 拿到可信零发送证据（`acquire` 失败、租约错配未启动、`start`/`send` 的 `ZeroSend`、
   `acquire` 后、`start` 前的同事务重查发现撤权/过期/换版/换代/写权丢失）才
   条件更新为 `not_sent`，写入带证据的 `not_sent` 回执并释放写权；已耗许可
   保留，重开同请求仍 `not_sent`，换新 requestId 复用旧许可返回
@@ -114,7 +143,9 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 - `start` 返回 `Started` 后、`send` 前再次同事务重查许可/范围/目标版本/
   连接代次/写权（F5）。`Started` 可能已产生效果，不能作为零发送证明；若此
   时失权，绝不外发，保持 `unknown` 并保留写权，不自动重发。
-- 其余结果不明一律保持 `unknown`，绝不自动恢复/重发/换执行方重试。
+- 已取得的派发租约由 `send.rs` 持有到本次回执提交或回滚，返回、错误和栈展开都释放一次。
+  断线或 EOF 不证明终态。未获确证时保持 `unknown`，不自动恢复、重发或换执行方重试。
+  本次调用返回后需持续监听的连接归适配器与池装配，进程被强杀时不能依赖析构释放。
 - 核对 Q：先持久登记 `pending`（提交后崩溃可能查 0 次），再至多查一次；
   同号重放只读本地；同号异参/跨主体冲突；权限（本地 read、可见性、独立
   有效读权、Run 许可未撤回）均先于去重缓存检查；撤权/过期/缺无副作用路径/
@@ -149,9 +180,12 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 - `RunApproval` 由可信适配器经 `execution_record_run_approval` 登记，冻结
   路由/代次/范围/期限并去重；`AnswerRunApproval` 先占用路由与请求（状态转
   `unknown`、请求 pending）后调用一次端口；`Resolved` → `resolved`，
-  `Unknown` 保留 `unknown`（重放不重答、新请求拒绝），`Rejected` → `invalid`；
-  已解决/过期/撤权/旧代次/非本人均拒绝且零外调零状态变化。对端先解决经
-  `execution_resolve_approval_externally` 记录。
+  `Unknown` 保留 `unknown`（重放不重答、新请求拒绝），`Rejected` → `invalid`。
+  路由拒收后禁止重答，原审批仍未决，写权继续保留。
+  新答复前重查原尝试仍受理、持有写权且目标版本未变。答复期间如果对端先解决，
+  迟到响应不能覆盖已有决定或重复推进修订。
+  已解决/过期/撤权/旧代次/非本人均拒绝且零外调零状态变化。对端解决后由受信适配器
+  核实原归属，按本地审批 ID 经 `execution_resolve_approval_externally` 记录。
 - `StopRun` 只对已受理且连接代次当前的目标定向停止；先登记 `requested` 再
   至多一次端口；确认/拒绝/失联分别记 `confirmed`/`rejected`/`unknown`；
   不改变 Run 状态与写权，重复/新号不再发送。
@@ -177,7 +211,7 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::
 - 模块以 `pub mod dispatch;` 正式根注册（原 #13 `mod execution;` 保持私有路径与 `Outcome` 导出不变）；17 张 `dispatch_*` 表（15 张原有 + 共享额度池 `dispatch_budget_pool`/`dispatch_scope_pool`）已并入 `core/migrations/004.sql`（含 `dispatch_receipt` 第 12 列 `native_run_id` 与原列序）。
 - **单一许可与跨账本写权**：`execution_submit_run` 仍是唯一执行提交权威入口，内部单事务核销 `dispatch_grant`、写 `dispatch_run`/`dispatch_request`；新增 `pub fn execution_spend_grant_in_tx(&self, tx: &Transaction, grant_id, expected_revision, run_id)` 供调用方事务内原子核销（不开第二连接），模块自身提交路径也复用它。`SubmitRun` 写权判定除原有 `writer_by_route`/`writer_by_action` 外，接入 `crate::ledger` 联合检查 #13 `attempts` 与 `chat_attempts` 活写权（chat 内部桥显式排除其自身已提交的那一行 `chat_attempts`）；#13 `Core::dispatch` 与 chat `send_message` 同样调用该联合检查，三账本不再各自为政。`execution` 旧 #13 入口保留兼容但不再能与其他账本双发同一写者。
 - **统一读权**：`execution_register_read_grant`/`execution_revoke_read_grant`（及新增按主体全撤 `execution_revoke_read_grants_for_subject`）同事务镜像维护 `dispatch_read_grant` 和 `harness_read_grant`；`ReconcileRun`/`ReconcileToolReturn` 用 `store::read_grant_effective`（有效未撤回未过期行优先，无有效行再回退最新行区分 withdrawn/expired）。
-- **安全与非阻塞修复**：`execution_link_run_origin` 补 `retry_of` 同来源/账户/档案校验、已冻结不同 `retry_of` 禁改（同值幂等、`None` 保留原值）与父链/重试链防环；新增 `RunContext` 与 `execution_bind_run_context` 让 `chatId/messageId/sessionId/harnessId/botId/deliveryIds` 从 NULL 一次性绑定（不可二次改绑，不改 Run `state`/`revision`）；`ExecutionPort` 租约在闭包后统一释放，authority check 返回 `Err` 时租约也必释放一次；`manager=true` 在 `decide_grant`/`submit_run` 入口显式拒绝；`execution_set_target_version` 同步更新存在的旧 `tasks.current_version`，`target_version` 回退查询前判断 `tasks` 表是否存在；共享预算池 `execution_set_budget_pool`/`execution_bind_scope_pool` 支持兄弟 scope 共用额度并在同一事务原子扣减（ZeroSend 不退还次数）。
+- **安全与非阻塞修复**：`execution_link_run_origin` 补 `retry_of` 同来源/账户/档案校验、已冻结不同 `retry_of` 禁改（同值幂等、`None` 保留原值）与父链/重试链防环；新增 `RunContext` 与 `execution_bind_run_context` 让 `chatId/messageId/sessionId/harnessId/botId/deliveryIds` 从 NULL 一次性绑定（不可二次改绑，不改 Run `state`/`revision`）；`ExecutionPort` 租约由发送路径统一释放，授权复查返回 `Err` 时也释放一次；`manager=true` 在 `decide_grant`/`submit_run` 入口显式拒绝；`execution_set_target_version` 同步更新存在的旧 `tasks.current_version`，`target_version` 回退查询前判断 `tasks` 表是否存在；共享预算池 `execution_set_budget_pool`/`execution_bind_scope_pool` 支持兄弟 scope 共用额度并在同一事务原子扣减（ZeroSend 不退还次数）。
 - 内部事务与 receiver 改为共享 `&Connection`/`&self`（事务用 safe `Transaction::new_unchecked`），使适配器可在不借用 `&mut Core` 的情况下以安全 Rust 调用。`RunContext` 绑定与 `RequestExecutionApproval` 去重顺序提示：部分动作前置状态检查早于去重，超时重试应先重读状态（见 `compose/README.md`）。
 
 ## #74 集成后核对与读权/桥接补充（R1）

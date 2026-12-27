@@ -1,10 +1,10 @@
 use super::super::{
     store, AnswerAck, DispatchCaller, ExecutionEvent, APPROVAL_INVALID, APPROVAL_PENDING,
-    APPROVAL_RESOLVED, APPROVAL_UNKNOWN, DECISION_ALLOW, DECISION_DENY,
+    APPROVAL_RESOLVED, APPROVAL_UNKNOWN, DECISION_ALLOW, DECISION_DENY, KIND_FAILED,
 };
 use super::{
-    caller, granted_scope, setup_accepted_with_approval, submit_req, tool_return_runs, MockExec,
-    EXP, NOW,
+    caller, granted_scope, obs_for, setup_accepted_with_approval, submit_req, temp_dispatch_db,
+    tool_return_runs, MockExec, EXP, NOW,
 };
 use crate::Core;
 use handoff::api::code;
@@ -371,4 +371,98 @@ fn external_approval_resolution_validates_clock_and_link_origin_seam() {
     let stored_t2 = store::run(&core2.db, &t2.id).unwrap().unwrap();
     assert_eq!(stored_t2.parent_run_id.as_deref(), Some(t1.id.as_str()));
     assert_eq!(stored_t2.retry_of.as_deref(), Some(t1.id.as_str()));
+}
+
+#[test]
+fn rejected_answer_before_terminal_keeps_writer() {
+    rejected_answer_keeps_writer(false);
+}
+
+#[test]
+fn rejected_answer_after_terminal_keeps_writer() {
+    rejected_answer_keeps_writer(true);
+}
+
+fn rejected_answer_keeps_writer(late_rejection: bool) {
+    let path = temp_dispatch_db("rejected-answer");
+    let mut core = Core::open(&path).unwrap();
+    let c = caller();
+    let (run, approval) = setup_accepted_with_approval(&mut core, &c);
+    let terminal = obs_for(&run, "failed", KIND_FAILED);
+    let mut port = MockExec::ready();
+    port.answer_ack = Some(AnswerAck::Rejected);
+    if late_rejection {
+        let peer = Core::open(&path).unwrap();
+        let proof = terminal.clone();
+        port.on_answer = Some(Box::new(move || {
+            assert!(
+                peer.execution_observe_receipt(NOW, &proof)
+                    .unwrap()
+                    .recorded
+            );
+        }));
+    }
+    let req = AnswerRunApproval {
+        request_id: "answer".into(),
+        approval_id: approval.id.clone(),
+        expected_revision: approval.revision,
+        decision: DECISION_ALLOW.into(),
+    };
+    let answer = core
+        .execution_answer_approval(&c, NOW, &req, &mut port)
+        .unwrap();
+    assert_eq!(answer.approval.state, APPROVAL_INVALID);
+    if !late_rejection {
+        assert!(
+            core.execution_observe_receipt(NOW, &terminal)
+                .unwrap()
+                .recorded
+        );
+    }
+    drop(core);
+    let mut core = Core::open(&path).unwrap();
+    assert!(
+        core.execution_answer_approval(&c, NOW, &req, &mut port)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(port.answer_calls, 1);
+    let next = granted_scope(&mut core, &c, "next", "other", "route-1");
+    let submit = submit_req("next", "send-next");
+    let blocked = core.execution_submit_run(&c, NOW, &submit, &mut port);
+    assert_eq!(port.send_calls, 0);
+    assert_eq!(port.acquire_calls, 0);
+    assert_eq!(blocked.unwrap_err().code, code::WRITE_LOCK_HELD);
+    assert!(store::grant(&core.db, &next.id)
+        .unwrap()
+        .unwrap()
+        .spent_by
+        .is_none());
+    assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    let resolved = core
+        .execution_resolve_approval_externally(NOW, &approval.id, DECISION_DENY)
+        .unwrap();
+    assert_eq!(resolved.state, APPROVAL_RESOLVED);
+    assert_eq!(resolved.revision, answer.approval.revision + 1);
+    let duplicate = core
+        .execution_resolve_approval_externally(NOW, &approval.id, DECISION_ALLOW)
+        .unwrap();
+    assert_eq!(duplicate, resolved);
+    assert_eq!(
+        store::approval(&core.db, &approval.id)
+            .unwrap()
+            .unwrap()
+            .decision
+            .as_deref(),
+        Some(DECISION_DENY)
+    );
+    assert!(!store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    core.execution_submit_run(&c, NOW, &submit, &mut port)
+        .unwrap();
+    assert_eq!(
+        (port.send_calls, port.answer_calls, port.release_calls),
+        (1, 1, 1)
+    );
+    drop(core);
+    std::fs::remove_file(path).unwrap();
 }

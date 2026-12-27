@@ -20,9 +20,8 @@ pub(crate) fn writer_key(source: &str, account: &str, profile: &str, thread: &st
     serde_json::to_string(&(source, account, profile, thread)).unwrap_or_default()
 }
 
-/// One logical writer `(source, account, profile)` must not hold a live writer
-/// claim in any of the three attempt/run ledgers at once across aliased thread
-/// and route identifiers.
+/// Across all three ledgers only one writer may own a logical
+/// (source, account, profile, thread) at a time, including route aliases.
 ///
 /// Key spaces and candidate generation (single source for all three tables):
 /// - `thread` (`req.thread` / #13 `Request.thread`): logical/native thread string.
@@ -37,9 +36,10 @@ pub(crate) fn writer_key(source: &str, account: &str, profile: &str, thread: &st
 /// (`chat_attempts.route_id`) raw strings are compared directly AND scoped by
 /// `frozen` JSON's camelCase `sourceId`/`accountId`/`profileId` so another account's
 /// identical string never conflicts. `dispatch_run.route_ref` is compared against
-/// all raw candidates scoped by its subject columns. Only live states
-/// (`unknown`/`accepted` and `writer=1`/`writer_held=1`) block: `not_sent` and
-/// terminal rows never hold the writer.
+/// all raw candidates scoped by its subject columns. Legacy and chat attempts
+/// block while unknown/accepted (chat additionally requires writer=1).
+/// Dispatch owns its writer lifecycle. A terminal run can still have a pending
+/// or unresolved approval, so writer_held alone determines its occupancy.
 pub(crate) fn cross_writer_busy(
     db: &Connection,
     source: &str,
@@ -122,7 +122,6 @@ pub(crate) fn cross_writer_busy_excluding(
             if db
                 .prepare(
                     "SELECT 1 FROM dispatch_run WHERE writer_held=1
-                     AND state IN ('unknown','accepted')
                      AND source_id=?1 AND account_id=?2 AND profile_id=?3 AND route_ref=?4",
                 )?
                 .exists(params![source, account, profile, raw])?

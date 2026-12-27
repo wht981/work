@@ -1,0 +1,23 @@
+{
+  "branch": "feature/152-kimi-runtime",
+  "issue": 152,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-A4-01a2b329-1d9b-7823-8475-159b2cdb045a",
+  "goal": "在 #143 离线适配上解释 Kimi 兼容快照、会话文本及对应提示的唯一结束信号，复用 ACP 的来源、配置与拒绝票据。",
+  "acceptance": "合成新旧版本双会话交错，每方只收到自己的文本和一次终态，重复工具请求仅拒绝一次。缺终帧和异源同号响应成功零、重发零，未知降级。",
+  "scope": [
+    "adapters/acp/src/kimi_code/mod.rs",
+    "adapters/acp/src/kimi_code/README.md",
+    "adapters/acp/tests/kimi_code/main.rs",
+    "adapters/acp/tests/kimi_code/replay.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 A4 #152 独占领取、隔离离线开发验证与本地提交。只用合成数据，未授权真实接入、推送或合入。",
+  "evidence": "基线 600d0da 的 Kimi 19 项，98a3d6b 增加文本与版本对照后 24 项。cb2094060a3a989abe65692ee1460ddace9de714 可复现会话别名冲突抢先打开、替换模型、虚构或撤销待审工具。另测异号 8 带错别名曾撤销原票 7。修复后 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_code 30 项通过，整包 63 项、严格 Clippy、npm run lint、backend、evolution、quality、git work test 144+2 全过。七类异源同号、重连迟到帧零成功零重发。错别名不消耗原观察，原样重放只拒绝一次，矛盾同号封票、异号保留原票。隔离副本分别用本基线和 #151 7283e99b6b09e11fc216fd5250cfaf27062ef924 公共层跑 30 项及 7 个临时探针，均通过。shared.jsonl 六帧只给握手补身份，正常、缺末帧、异源结束依次成功 1/0/0，均单拒、无重发。#166 3ba5d5b 与 04f2194bd8f943fec8e2de7bb9fe2970a9bf542c 隔离复跑 python3 -B tools/runtime-acceptance/run.py --only T3，A/B 先 1/0 后合计 2，文本各一，拒绝 1，重发与其他发送 0。逐一改错 8 项均被检出，缺 Kimi 判未测。",
+  "risks": "限脱敏合成版本和单连接单会话的既有提示。仅投递无扩展的实时普通文本。只允许显式拒绝已核对的 Bash 请求。嵌套会话号有歧义时保守拒绝。600d0da 的公共层在返回前更新状态，方言须先调用公共解析器校验，再交公共接收入口处理一次。#151 候选组合是隔离复验，#166 T3 是 Python 替身。未实接 Stream、真实客户端、认证、模型、UI 或跨进程恢复，未做正式独立审查和本人验收。",
+  "next": "从 adapters/acp/src/kimi_code/README.md 与 adapters/acp/tests/kimi_code/replay.rs 复核。运行 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_code replay::。由原提出人按新 HEAD 复验 151-152-acp-frames。D1 装配 #151 时使用一次校验的 BoundFrame 和请求关联，移除过渡性重复解析，不得把已交付帧再送 receive。三端同号隔离由 D2 组合核实。",
+  "rollback": "沿用 #143 摘要入口与原有会话、历史和尝试。作用域不明时停用 Kimi 路由，保留断线未知语义。无迁移或生产接线，已复测旧入口与断线失效。"
+}
