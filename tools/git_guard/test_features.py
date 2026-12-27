@@ -117,6 +117,106 @@ class FeatureMap(unittest.TestCase):
             self.assertIsNone(join(self.cards, snapshot, {})["current"])
 
 
+    def test_eight_domains_show_omissions_without_implying_delivery(self):
+        audit = validate(self.cards)
+        self.assertEqual(8, audit["domains"])
+        for area in ("project", "files", "delivery", "execution", "harness", "coordination", "events"):
+            self.assertIn(area.upper() + "-001", self.run_json("list", area)["items"])
+        remaining = {key: c for key, c in self.cards.items() if key != "PROJECT-001"}
+        self.assertIn("project.CreateProject", validate(remaining)["unmapped"])
+        self.assertIn("DELIVERY-002", self.run_json("list", "--scope", "contracts/src/api/delivery.rs")["items"])
+        self.assertIn("PROJECT-005", self.run_json("list", "--issue", "162")["items"])
+        self.assertIn("FILES-004", self.run_json("list", "--module", "materials")["items"])
+        self.assertEqual({}, self.run_json("list", "--scope", "core/src/projecting/")["items"])
+        self.assertEqual("", hint(["engineering/decisions/"], []))
+        self.assertLessEqual(len(hint(["."], [])), 500)
+
+    def test_undeclared_area_must_not_be_ignored(self):
+        with patch.object(Path, "glob", return_value=[Path("dangling.md")]), self.assertRaises(ValueError):
+            catalog()
+
+    def test_one_sided_actions_are_visible_but_not_valid_pointers(self):
+        from flow.features.catalog import api_actions, read
+        def partial(path):
+            if path == "contracts/src/api/project.rs":
+                return read(path).replace('CreateProject("', 'OtherAction("')
+            return read(path)
+        common, missing = api_actions(partial)
+        self.assertIn("project.OtherAction", missing)
+        self.assertIn("project.CreateProject", missing)
+        self.assertFalse(common & missing)
+
+    def test_literal_names_from_git_only(self):
+        from flow import brief
+        from flow.features.impact import select
+        from contextlib import redirect_stderr
+        names = ["docs/route-[id].md", "core/src/chat/local[2]?.rs", "docs/line\nbreak"]
+        with patch("flow.features.current", return_value=([], [], names)):
+            self.assertIn("CHAT-004", self.run_json("current")["items"])
+        self.assertEqual("", hint([], [], changed=names[:1]))
+        self.assertIn("CHAT-004", hint([], [], changed=names))
+        row = dict(branch="feature/155-chat", issue=155, status="active", owner="dev", scope=["core/src/chat/"])
+        self.assertIn("展开", brief.render([row], changed=names))
+        self.assertIn("BACKEND-PLAN", brief.guide("auto", [], changed=names))
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            select(self.cards, scopes=names[:1])
+
+    def test_independent_paths_shared_case_and_conflicting_owner(self):
+        from flow.features.plan import plan
+        a, b = "PROJECT-003", "FILES-001"
+        data = plan(self.cards, [a+"=core/src/project/", b+"=core/src/materials/"], [])
+        self.assertFalse(data["conflicts"])
+        self.assertEqual([b, a], data["shared"]["T6"])
+        self.assertEqual([b, a], data["clearOfOverlap"])
+        with patch("lifecycle.active", return_value=iter([
+                dict(branch="feature/162-readiness", issue=162, status="ready", scope=["core/src/project/"]),
+                dict(branch="fix/999-draft", issue=999, status="active", scope=["core/src/events/"])])):
+            result = self.run_json("plan", "--line", a+"=CORE/src/project/mod.rs",
+                                   "--line", a+"=core/src/projecting/", "--line", b+"@162=core/src/materials/",
+                                   "--line", "EVENTS-001=core/src/events/tests.rs")["plan"]
+        conflicts = {row["left"]: row for row in result["conflicts"]}
+        self.assertEqual(2, result["checked"])
+        self.assertEqual(1, len(conflicts[a]["paths"]))
+        self.assertFalse(conflicts[a]["sameIssue"])
+        self.assertTrue(conflicts[b+"@162"]["sameIssue"])
+        self.assertEqual([], conflicts[b+"@162"]["paths"])
+        self.assertEqual("path", result["lines"]["fix/999-draft"]["via"])
+        self.assertEqual([], result["clearOfOverlap"])
+
+    def test_plan_rejects_unknown_ids_and_ambiguous_claims(self):
+        from flow.features.plan import plan
+        from contextlib import redirect_stderr
+        for bad in ("TASK-999=core/", "CHAT-001@0=core/", "BOT-002", "CHAT-001=.",
+                    "BOT-002=../other", "BOT-002=/root", "CHAT-001=core/*", "CHAT-001=.git/index",
+                    "CHAT-001=engineering/tasks/file.json"):
+            with self.subTest(line=bad), redirect_stderr(StringIO()), self.assertRaises(ValueError):
+                plan(self.cards, [bad], [])
+
+    def test_git_c_does_not_inherit_calling_tree(self):
+        import os
+        from tempfile import TemporaryDirectory
+        from dashboard.local import git
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp).resolve()
+            subprocess.run(["git", "init", "-q", str(target)], check=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+            (target / "tracked").write_text("example")
+            hijack = dict(GIT_DIR=str(target / "missing"), GIT_WORK_TREE=str(target / "unknown"),
+                          GIT_INDEX_FILE=str(target / "another-index"), GIT_COMMON_DIR=str(target / "caller"))
+            with patch.dict(os.environ, hijack):
+                self.assertEqual(b"?? tracked\n", git("-C", str(target), "status", "--porcelain"))
+                self.assertEqual(hijack["GIT_DIR"], os.environ["GIT_DIR"])
+                with patch("subprocess.run") as child:
+                    git("-C", str(target), "status")
+                    env = child.call_args.kwargs["env"]
+                    self.assertFalse(hijack.keys() & env.keys())
+                    self.assertEqual("0", env["GIT_OPTIONAL_LOCKS"])
+                    self.assertEqual("1", env["GIT_NO_LAZY_FETCH"])
+                    self.assertEqual("1", env["GIT_NO_REPLACE_OBJECTS"])
+                    git("status")
+                    self.assertEqual(hijack["GIT_DIR"], child.call_args.kwargs["env"]["GIT_DIR"])
+
+
 class FeatureEvidence(unittest.TestCase):
     name = "feature/155-chat"
     main = "c"*40
