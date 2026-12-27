@@ -1,0 +1,21 @@
+{
+  "branch": "chore/177-lifecycle-inventory",
+  "issue": 177,
+  "status": "active",
+  "base": "0734dc7b8542cd3f8a2392b9c24b12eb38625701",
+  "owner": "codex-coordinator-177",
+  "goal": "补全 #123 盘点。纳入无工作树的分支、detached HEAD、非标准分支、远端独有分支和所有开放 PR。确认归属、版本、相对 main 与上游的差异和远端不可达的提交。",
+  "acceptance": "纳入所有本地分支与工作树、实时远端与开放 PR，按实际 SHA 核对提交并可增量重放，缺证据标未知。离线与在线验证。",
+  "scope": [
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/flow/inventory/",
+    "tools/git_guard/test_inventory.py",
+    "engineering/STAGES.md",
+    "engineering/LIFECYCLE.md",
+    "engineering/lifecycle/INVENTORY.md"
+  ],
+  "depends": [
+    "0734dc7b8542cd3f8a2392b9c24b12eb38625701"
+  ],
+  "authorization": "本人授权 #174 第二阶段四单的 lifecycle 工具、测试、文档和独立复核后推送开草稿 PR。只读盘点与入口归本单，不动真实任务和定时设置。"
+}
