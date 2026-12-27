@@ -128,6 +128,7 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-BE | 自动审查、返工、复验与提醒 | [#164](https://github.com/wht981/work/issues/164) | — | = |
 | P2-BF | 公共契约、单写装配与兼容迁移 | [#165](https://github.com/wht981/work/issues/165) | — | = |
 | P2-BG | 跨模块验收、故障注入与证据 | [#166](https://github.com/wht981/work/issues/166) | — | = |
+| P2-BH | 分支生命周期第一阶段 | [#175](https://github.com/wht981/work/issues/175) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

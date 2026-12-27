@@ -5,13 +5,14 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from issues import association, claim, number
 import api_domains as api
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/MODULES.md", "engineering/modules/", "engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
+POLICY = ("engineering/LIFECYCLE.md", "engineering/MODULES.md", "engineering/modules/", "engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
           "engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
@@ -178,9 +179,23 @@ def save(path, data):
 
 
 def main():
+    if sys.argv[1:2] == ["permit"]:
+        from flow.permit import command
+        return command(sys.argv[2:])
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("list")
+    listing = sub.add_parser("list")
+    listing.add_argument("--brief", action="store_true")
+    listing.add_argument("--scope", action="append", default=[])
+    listing.add_argument("--issue", type=int)
+    listing.add_argument("--guide", nargs="?", const="auto",
+                         choices=("auto", "backend", "policy", "review", "design", "release"))
+    sub.add_parser("benchmark")
+    ev = sub.add_parser("evidence")
+    ev.add_argument("--online", action="store_true")
+    ev.add_argument("--previous", help="同步前完整 SHA")
+    ev.add_argument("--json", action="store_true")
+    sub.add_parser("check").add_argument("name", choices=("policy", "backend", "quality", "lint", "records"))
     start = sub.add_parser("start")
     for name in ("owner", "goal", "acceptance"):
         start.add_argument("--" + name, required=True)
@@ -198,12 +213,25 @@ def main():
     cmd = args.pop("cmd")
     offline = args.pop("offline", False)
     require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
+    if cmd == "benchmark":
+        from flow.benchmark import measure
+        print(json.dumps(measure(), ensure_ascii=False))
+        return
+    if cmd in ("evidence", "check") or (cmd == "finish" and args["evidence"] == "auto"):
+        from flow.evidence import collect, display, measure, summary
+        if cmd == "check":
+            raise SystemExit(measure(args["name"]))
+        if cmd == "evidence":
+            result = collect(args["online"], args["previous"])
+            print(json.dumps(result, ensure_ascii=False)) if args["json"] else display(result)
+            return
+        args["evidence"] = "交接前观测，提交后重跑 lifecycle evidence。\n" + summary(collect())
     common = Path(value("rev-parse", "--git-common-dir"))
     with (common / "work-task.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if cmd == "list":
-            for task in active():
-                print(json.dumps(task, ensure_ascii=False))
+            from flow.brief import listing
+            listing(args, list(active()))
             return
         branch = value("branch", "--show-current")
         check_branch(branch)
