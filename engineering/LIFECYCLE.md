@@ -1,6 +1,19 @@
 # 分支生命周期 · 开工与交接
 
-[父项 #174](https://github.com/wht981/work/issues/174) 的[第一阶段 #175](https://github.com/wht981/work/issues/175) 只覆盖以下入口。分支的创建、备份、合入和恢复仍按 [Git 规范](GIT.md) 操作。此页按需查阅。实际版本以 `git work root` 为准。
+[父项 #174](https://github.com/wht981/work/issues/174) 的[第一阶段 #175](https://github.com/wht981/work/issues/175) 已提供开工与交接入口。分支的创建、备份、合入和恢复仍按 [Git 规范](GIT.md) 操作。此页按需查阅。实际版本以 `git work root` 为准。
+
+## 第二阶段 · 按任务查看
+
+先用 [inventory 盘点分支和工作树](lifecycle/INVENTORY.md)，按需查看同步、集成或回收的适用条件。下列入口分别随对应交付进入主线。未安装的子命令会停止，不能借此跳过检查。同步规范只更新工具，保留任务代码和未提交内容。
+
+| 命令 | 负责工单 | 目的 |
+|---|---|---|
+| git work lifecycle inventory | [#177](https://github.com/wht981/work/issues/177) | 查看归属、远端覆盖及变化 |
+| git work lifecycle backup | [#178](https://github.com/wht981/work/issues/178) | 查看同步、备份与接续条件 |
+| git work lifecycle queue | [#179](https://github.com/wht981/work/issues/179) | 检查依赖、送审与集成顺序 |
+| git work lifecycle archive | [#180](https://github.com/wht981/work/issues/180) | 分开预演工作树、本地分支与远端分支的归档和恢复 |
+
+真实项目仅只读预演。写操作仅在各自的临时仓库或合成环境演练，不代替后续逐项授权。
 
 ## 找到相邻任务
 
