@@ -110,11 +110,49 @@ def transition(issue, new):
     require(status(live(issue["number"])) == new, "状态标签写入未确认，请核对并发更新")
 
 
-def claim(n):
+def feature_link(issue, key):
+    """Only an explicit, unique first line can associate a task with a product feature."""
+    lines = (issue.get("body") or "").splitlines()
+    markers = [line for line in lines if re.match(r"(?i)^\s*Work-Feature\s*:", line)]
+    if not key and not markers:
+        return
+    require(key and markers == [f"Work-Feature: {key}"] and lines[0] == markers[0],
+            "产品工单首行须唯一写 Work-Feature: 功能编号，并与预检关联一致")
+
+
+def claim(n, task=None):
     issue = live(n)
     available(issue)
     require(status(issue) == "ready", f"#{n} 不可重复领取，请核实原会话和当前状态")
+    feature_link(issue, (task or {}).get("feature_plan", "").partition(":")[0])
+    if task and "feature_plan" in task:
+        from flow.features.dispatch import baseline, require_free
+        from flow.features.delivery import primary
+        require(association(task, task["branch"]) == n and primary(task), "预检工单不匹配")
+        try:
+            require_free({n})
+            require(baseline() == task["base"], "主线已变化，先重新预检")
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+            raise SystemExit(f"无法确认派工，工单未领取。{error}") from error
     transition(issue, "in-progress")
+
+
+def resume_claim(n):
+    """Offline preparation still needs the original task, fresh ownership and live binding."""
+    from guard import value
+    from lifecycle import active, decode, no_overlap, record, schema
+    from pathlib import Path
+    branch = value("branch", "--show-current")
+    task = None
+    if branch.startswith("feature/") and number(branch) == n:
+        from flow.features.delivery import check
+        file = Path(record(branch))
+        require(file.is_file(), "请先用 lifecycle start 准备功能任务")
+        task = decode(file.read_bytes())
+        schema(task, branch)
+        check(task, "refs/heads/main")
+        no_overlap(task, active())
+    claim(n, task)
 
 
 def verify_pr(pr, task):
@@ -124,6 +162,7 @@ def verify_pr(pr, task):
     require(not CLOSING.search(pr["title"]), "PR 标题不能附带关闭指令")
     issue = live(n)
     available(issue)
+    feature_link(issue, task.get("feature_plan", "").partition(":")[0])
     require(status(issue) in {"in-progress", "in-review", "acceptance", "changes-requested"},
             "请先领取工单并处理待决定事项")
     if not pr.get("draft", True):
@@ -148,7 +187,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     current = live(args.issue)
     if args.state == "claim":
-        claim(args.issue)
+        resume_claim(args.issue)
         current = live(args.issue)
     elif args.state:
         if args.state in {"ready", "in-progress", "in-review", "acceptance"}:

@@ -5,7 +5,7 @@ import json
 
 from ..inventory.readers import ERRORS
 from .catalog import AREAS, DECISIONS, FIELDS, VERSION, catalog, guides, need, validate
-from .impact import collisions, current, select
+from .impact import collisions, connected, current, select
 
 ENTRY = "git work lifecycle features"
 NOTICE = "仅导航。接口、关联工单、测试位置或合入记录均不证明可用。"
@@ -34,6 +34,7 @@ def parser():
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("--json", action="store_true")
         if mode == "plan":
+            cmd.add_argument("--dispatch", action="store_true", help="只读核对主线、工单与 PR，生成分工回执")
             cmd.add_argument("--line", action="append", default=[],
                              help="功能编号[@工单号]=仓库相对路径，重复同一标识可追加范围")
         if mode == "show":
@@ -73,10 +74,14 @@ def query(args):
     if mode == "plan":
         from lifecycle import active
         from .plan import plan
-        return dict(out, plan=plan(cards, args.line, list(active())))
+        return dict(out, plan=plan(cards, args.line, list(active()), dispatching=args.dispatch))
     if mode == "summary":
         return dict(out, total=len(cards), areas={area: dict(Counter(
             c["decision"] for c in cards.values() if c["area"] == area)) for area in AREAS})
+    if (mode in ("board", "impact") or getattr(args, "evidence", False) or
+            (mode == "show" and (args.online or args.receipts or args.at != "main")) or
+            (mode == "list" and args.issue and set(args.issue) - {n for c in cards.values() for n in c["issues"]})):
+        cards = connected(cards)
     if mode == "show" or (mode == "board" and args.id):
         if mode == "board":
             need(not (args.area or args.module or args.issue or args.scope or args.scenario), "--id 请单独使用")
@@ -86,6 +91,8 @@ def query(args):
         out["source"] = locate(cards[key])
     elif mode == "current":
         scopes, issues, changed = current()
+        if issues and not args.evidence:
+            cards = connected(cards)
         cards = select(cards, scopes, issues, changed=changed)
     else:
         all_cards = cards
