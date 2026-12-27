@@ -17,6 +17,6 @@
   ],
   "authorization": "本人确认 #150 下 #166 独立工作树在线领取、离线样例及隔离测试和本地提交，不改产品、依赖、公共契约、流水线或保护，不做真实接入。",
   "evidence": "基线 600d0da 离线 657 项。先交 8205968 负例，原清单见 3ba5d5b。新增 2529f4c Chat 写权、4bf8b80 T6 换址对照。4bf8b803d9a6f468a33bcad7121f634c176f26db 上 sh app/cargo.sh test --locked --offline --workspace --exclude work-desktop 662 项、驱动 unittest 21 项通过。python3 -B tools/runtime-acceptance/run.py --capture 两轮逐字相同，--verify 重算 99 项和另 3+54 项写权检查，11 条有拒绝对照，10 通过，T9 失败。T2 匹配、错 SHA、脏树分别退出 0、1、2。见 engineering/runtime/acceptance/results.json。#156 ed26c21 拒答后提前释放，8cf8bdc 同临时探针证实解决前零派发、解决后一次，跨账本仍失败。npm run lint、backend evolution、quality、git work test 144+2 通过。",
-  "risks": "T9 五个恢复点无补发，但旧入口 failed 未决重开后仍发 1。Chat 三终态按线程和 route_id 均多一次尝试与预留，别名还各派发 1 次。解除和跨账号两组各六次均正常。166-165-t9-held-after-terminal 保留共享接线阻塞。临时副本补丁对照未计入产品。T0、T1、T9 调用 Rust Core，端口模拟。T2–T8 和 T10 为 Python 样例，未接真实 Git、厂商客户端、账号、模型、全组合、#17、CI 或本人验收。",
-  "next": "见 engineering/runtime/acceptance/README.md。全量及 --only T9 应退出 1 并报告 pending_writer 和 pending_chat_writer。由 #165 协调共享账本授权和修复后按新 SHA 复跑 T0、T1、T9 及全量，独立核对三终态零尝试、零预留、零派发和原审批解决后继续。旧证据仅追溯原版本，接线另需授权。"
+  "risks": "历史清单 4bf8b80 与原版 04f2194 均基于未修复的 600d0da。独跑 10/11，单跑 T9 和全量退出 1 仅供旧版复现。恢复无补发，旧入口仍发 1 次，Chat 线程和 route_id 别名均多尝试和预留，别名还派发。本文档修订未带入产品修复。T0、T1、T9 调用 Rust Core，端口模拟。T2–T8 和 T10 为 Python 样例。未接真实 Git、厂商客户端、账号、模型、全组合、#17、CI 或本人验收。",
+  "next": "按 engineering/runtime/acceptance/README.md 在含主线修复 b064761 的实际候选上重采两轮并按完整 SHA 重放。正常全量应退出 0、11/11、offline=pass，--only T9 应退出 0、offline=partial，recovery、writer.verdict、chat_writer.verdict 均须 pass。故障注入仍应退出 1。04f2194 探针和驱动配 173f097 的仓外对照符合上述判据。正式版本另验，接线另需授权。"
 }
