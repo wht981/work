@@ -8,7 +8,7 @@ use crate::materials::{
 };
 use handoff::api::files::{GitPlan, InspectLocation, PreviewGit, SubmitGit, WorkLocation};
 use rusqlite::Connection;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -266,10 +266,45 @@ pub(super) fn create_request(plan: &GitPlan) -> SubmitGit {
     }
 }
 
-// 一次性仓库只存合成事实。独立批准绑定整份预览，提交次数和创建结果分别计数。
+#[derive(Clone)]
+struct CreateGrant {
+    plan: GitPlan,
+    slot: DirFact,
+    base: String,
+}
+
+impl CreateGrant {
+    fn freeze(db: &Connection, plan: &GitPlan, slot: &DirFact) -> Option<Self> {
+        // 预览只保存仓库内的提交标识。批准时解析一次，不能用原检出的 HEAD 补齐。
+        let base: String = db
+            .query_row(
+                "SELECT object_id FROM files_commits WHERE repository_id=?1 AND id=?2",
+                [&plan.repository_id, plan.base_id.as_ref()?],
+                |row| row.get(0),
+            )
+            .ok()?;
+        if base.trim().is_empty() {
+            return None;
+        }
+        Some(Self {
+            plan: plan.clone(),
+            slot: slot.clone(),
+            base,
+        })
+    }
+
+    fn check_slot(&self, current: &DirFact) -> PortResult<()> {
+        if current.link_escaped || current != &self.slot {
+            return Err(Failure::Stale("目标已换址".into()));
+        }
+        Ok(())
+    }
+}
+
+// 一次性仓库只存合成事实。原 Run 保留当时使用的批准，后续批准不能替换它。
 pub(super) struct RepositoryDouble {
-    approved: GitPlan,
-    approved_slot: DirFact,
+    approved: Option<CreateGrant>,
+    attempt: OnceCell<CreateGrant>,
     pub(super) live: GitObservation,
     pub(super) slot: DirFact,
     pub(super) interrupted: bool,
@@ -279,11 +314,11 @@ pub(super) struct RepositoryDouble {
 }
 
 impl RepositoryDouble {
-    pub(super) fn new(plan: &GitPlan) -> Self {
+    pub(super) fn new(db: &Connection, plan: &GitPlan) -> Self {
         let slot = dir_fact("new-slot", "/work/root/new-slot");
         Self {
-            approved: plan.clone(),
-            approved_slot: slot.clone(),
+            approved: CreateGrant::freeze(db, plan, &slot),
+            attempt: OnceCell::new(),
             live: git_observation("sha-d", "sha-d", "tree-d"),
             slot,
             interrupted: false,
@@ -293,17 +328,16 @@ impl RepositoryDouble {
         }
     }
 
-    pub(super) fn approve(&mut self, plan: GitPlan) {
-        self.approved = plan;
-        self.approved_slot = self.slot.clone();
+    pub(super) fn approve(&mut self, db: &Connection, plan: &GitPlan) {
+        self.approved = CreateGrant::freeze(db, plan, &self.slot);
     }
 
-    fn check_slot(&self) -> PortResult<()> {
-        // 替身用 created 单独表示占用，slot 保留根、目录身份和路径的当前观测。
-        if self.slot.link_escaped || self.slot != self.approved_slot {
-            return Err(Failure::Stale("目标已换址".into()));
+    fn grant(&self, actor: &str, plan: &GitPlan, approval: &str) -> PortResult<&CreateGrant> {
+        let grant = self.approved.as_ref().ok_or(Failure::Denied)?;
+        if actor != "local" || plan != &grant.plan || approval != create_request(plan).approval_id {
+            return Err(Failure::Denied);
         }
-        Ok(())
+        Ok(grant)
     }
 }
 
@@ -314,17 +348,11 @@ impl GitRunPort for RepositoryDouble {
         plan: &GitPlan,
         approval: &str,
     ) -> PortResult<DirFact> {
-        if self.authorize(actor, plan, approval) != ApprovalVerdict::Approved {
-            return Err(Failure::Denied);
-        }
-        Ok(self.approved_slot.clone())
+        Ok(self.grant(actor, plan, approval)?.slot.clone())
     }
 
     fn authorize(&self, actor: &str, plan: &GitPlan, approval: &str) -> ApprovalVerdict {
-        if actor == "local"
-            && plan == &self.approved
-            && approval == create_request(plan).approval_id
-        {
+        if self.grant(actor, plan, approval).is_ok() {
             ApprovalVerdict::Approved
         } else {
             ApprovalVerdict::Denied
@@ -338,10 +366,7 @@ impl GitRunPort for RepositoryDouble {
         approval: &str,
         key: &str,
     ) -> PortResult<(GitObservation, DirFact)> {
-        assert_eq!(
-            self.authorize(actor, plan, approval),
-            ApprovalVerdict::Approved
-        );
+        self.grant(actor, plan, approval)?;
         assert_eq!(key, create_request(plan).request_id);
         Ok((self.live.clone(), self.slot.clone()))
     }
@@ -354,15 +379,20 @@ impl GitRunPort for RepositoryDouble {
         key: &str,
     ) -> PortResult<RunReply> {
         self.submits.set(self.submits.get() + 1);
-        assert_eq!(
-            self.authorize(actor, plan, approval),
-            ApprovalVerdict::Approved
-        );
+        let grant = self.grant(actor, plan, approval)?;
         assert_eq!(key, create_request(plan).request_id);
         assert_eq!(plan.operation, "create");
         assert_eq!(plan.target_id, self.slot.directory_id);
-        self.check_slot()?;
+        grant.check_slot(&self.slot)?;
+        if self.live.worktree.head.as_ref() != Some(&grant.base)
+            && !self.live.commits.iter().any(|c| c.object_id == grant.base)
+        {
+            return Err(Failure::Stale("批准的基准提交不可用".into()));
+        }
         assert!(self.created.borrow().is_empty());
+        self.attempt
+            .set(grant.clone())
+            .map_err(|_| Failure::Denied)?;
         let created = WorktreeFact {
             worktree_id: "new-tree".into(),
             registration_id: "new-registration".into(),
@@ -372,7 +402,7 @@ impl GitRunPort for RepositoryDouble {
             harness_id: None,
             creation_run_id: Some("run-one".into()),
             branch: plan.branch_id.clone(),
-            head: self.live.worktree.head.clone(),
+            head: Some(grant.base.clone()),
             content_id: "fresh-tree".into(),
             risks: Vec::new(),
         };
@@ -390,16 +420,17 @@ impl GitRunPort for RepositoryDouble {
 
     fn reconcile(&self, actor: &str, run_id: &str) -> PortResult<RunReply> {
         self.queries.set(self.queries.get() + 1);
-        self.check_slot()?;
+        let grant = self.attempt.get().ok_or(Failure::Unknown)?;
+        grant.check_slot(&self.slot)?;
         let trees = self.created.borrow();
         let [tree] = trees.as_slice() else {
             return Err(Failure::Unknown);
         };
         if actor != "local"
             || tree.creation_run_id.as_deref() != Some(run_id)
-            || tree.directory_id != self.approved.target_id
-            || tree.branch != self.approved.branch_id
-            || tree.head != self.live.worktree.head
+            || tree.directory_id != grant.plan.target_id
+            || tree.branch != grant.plan.branch_id
+            || tree.head.as_ref() != Some(&grant.base)
             || tree.manager != "work"
         {
             return Err(Failure::Denied);

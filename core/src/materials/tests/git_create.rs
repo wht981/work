@@ -252,7 +252,7 @@ fn create_after_preview_rejects_live_head_ref_dirty_and_path_drift_without_submi
     let domain = MaterialsDomain::with_access(&db, "local", &access);
     let plan = domain.preview_git(&intent()).unwrap();
     let req = create_request(&plan);
-    let mut repo = RepositoryDouble::new(&plan);
+    let mut repo = RepositoryDouble::new(&db, &plan);
     let check = |repo: &RepositoryDouble| {
         assert!(matches!(
             domain.submit_git(&req, repo),
@@ -307,7 +307,7 @@ fn create_recheck_same_slot_cannot_move_under_authorized_root() {
     let domain = MaterialsDomain::with_access(&db, "local", &access);
     let plan = domain.preview_git(&intent()).unwrap();
     let req = create_request(&plan);
-    let mut repo = RepositoryDouble::new(&plan);
+    let mut repo = RepositoryDouble::new(&db, &plan);
     repo.slot.resolved_path = "/work/root/other/new-slot".into();
     assert!(matches!(
         domain.submit_git(&req, &repo),
@@ -318,7 +318,7 @@ fn create_recheck_same_slot_cannot_move_under_authorized_root() {
     let fresh = domain.preview_git(&intent()).unwrap();
     let next = create_request(&fresh);
     assert_eq!(domain.submit_git(&next, &repo), Err(Failure::Denied));
-    repo.approve(fresh);
+    repo.approve(&db, &fresh);
     let sent = domain.submit_git(&next, &repo).unwrap();
     assert!(matches!(sent, SubmitOutcome::Dispatched { .. }));
     assert_eq!(domain.submit_git(&next, &repo), Ok(sent));
@@ -333,7 +333,7 @@ fn create_repreview_requires_new_grant_and_preserves_source_branch() {
     let access = TestAccess::allow_all();
     let domain = MaterialsDomain::with_access(&db, "local", &access);
     let old = domain.preview_git(&intent()).unwrap();
-    let mut repo = RepositoryDouble::new(&old);
+    let mut repo = RepositoryDouble::new(&db, &old);
     let git = GitMock::new();
     let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
     let updated = git_observation("sha-e", "sha-e", "tree-e");
@@ -365,7 +365,7 @@ fn create_repreview_requires_new_grant_and_preserves_source_branch() {
     assert_eq!(domain.submit_git(&req, &repo), Err(Failure::Denied));
     assert_eq!(repo.submits.get(), 0);
     assert!(repo.created.borrow().is_empty());
-    repo.approve(plan);
+    repo.approve(&db, &plan);
     for _ in 0..2 {
         assert!(
             matches!(domain.submit_git(&req, &repo), Ok(SubmitOutcome::Dispatched {run_id, ..}) if run_id == "run-one")
@@ -381,6 +381,7 @@ fn create_repreview_requires_new_grant_and_preserves_source_branch() {
 }
 
 fn with_reopened_attempt(
+    base: &str,
     check: impl FnOnce(&MaterialsDomain<'_>, &mut RepositoryDouble, &InspectGit, &TestScope),
 ) {
     let dir = std::env::temp_dir().join(format!(
@@ -397,14 +398,18 @@ fn with_reopened_attempt(
     let unknown = SubmitOutcome::Unknown {
         run_id: Some("run-one".into()),
     };
+    let request = PreviewGit {
+        base_id: Some(base.into()),
+        ..intent()
+    };
     let (mut repo, req, mut inspect) = {
         let db = Connection::open(&path).unwrap();
         super::init(&db).unwrap();
         let inspect = seed(&db);
         let domain = MaterialsDomain::with_access(&db, "local", &access);
-        let plan = domain.preview_git(&intent()).unwrap();
+        let plan = domain.preview_git(&request).unwrap();
         let req = create_request(&plan);
-        let mut repo = RepositoryDouble::new(&plan);
+        let mut repo = RepositoryDouble::new(&db, &plan);
         repo.interrupted = true;
         assert_eq!(domain.submit_git(&req, &repo), Ok(unknown.clone()));
         (repo, req, inspect)
@@ -413,7 +418,10 @@ fn with_reopened_attempt(
     super::init(&db).unwrap();
     let domain = MaterialsDomain::with_access(&db, "local", &access);
     assert_eq!(domain.submit_git(&req, &repo), Ok(unknown));
-    let retry = create_request(&domain.preview_git(&intent()).unwrap());
+    // 另批一个从当前 HEAD 开始的计划也不能重发或改变原 Run 的基准。
+    let fresh = domain.preview_git(&intent()).unwrap();
+    repo.approve(&db, &fresh);
+    let retry = create_request(&fresh);
     assert!(matches!(
         domain.submit_git(&retry, &repo),
         Err(Failure::Busy(_))
@@ -454,7 +462,7 @@ fn with_reopened_attempt(
 
 #[test]
 fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
-    with_reopened_attempt(|domain, repo, inspect, scope| {
+    with_reopened_attempt("sha-d", |domain, repo, inspect, scope| {
         for _ in 0..2 {
             let outcome = domain
                 .inspect_git("verify", inspect, scope, None, Some(repo))
@@ -469,7 +477,7 @@ fn create_interrupted_reopens_and_reconciles_only_the_original_run() {
 
 #[test]
 fn create_recheck_path_rebound_after_partial_cannot_verify() {
-    with_reopened_attempt(|domain, repo, inspect, scope| {
+    with_reopened_attempt("sha-d", |domain, repo, inspect, scope| {
         repo.slot.resolved_path = "/work/root/other/new-slot".into();
         for _ in 0..2 {
             assert!(matches!(
@@ -483,4 +491,67 @@ fn create_recheck_path_rebound_after_partial_cannot_verify() {
             Err(Failure::Busy(_))
         ));
     });
+}
+
+#[test]
+fn create_non_head_base_survives_interruption_and_reopen() {
+    with_reopened_attempt("sha-m", |domain, repo, inspect, scope| {
+        assert_eq!(repo.live, git_observation("sha-d", "sha-d", "tree-d"));
+        assert_eq!(repo.created.borrow()[0].head.as_deref(), Some("sha-m"));
+        let result = domain.inspect_git("verify-base", inspect, scope, None, Some(repo));
+        assert!(matches!(result, Ok(InspectOutcome::Run(state))
+            if state.state == "verified" && state.receipt.as_deref() == Some("new-registration")));
+    });
+}
+
+#[test]
+fn create_non_head_base_rejects_replaced_or_missing_target_head() {
+    for head in [Some("sha-d".into()), None] {
+        with_reopened_attempt("sha-m", |domain, repo, inspect, scope| {
+            repo.created.borrow_mut()[0].head = head;
+            let result = domain.inspect_git("wrong-base", inspect, scope, None, Some(repo));
+            assert_eq!(result, Err(Failure::Denied));
+        });
+    }
+}
+
+#[test]
+fn create_non_head_base_missing_from_live_commits_cannot_dispatch() {
+    let db = open_db();
+    seed(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let plan = domain
+        .preview_git(&PreviewGit {
+            base_id: Some("sha-m".into()),
+            ..intent()
+        })
+        .unwrap();
+    let mut repo = RepositoryDouble::new(&db, &plan);
+    repo.live.commits.retain(|c| c.object_id != "sha-m");
+    let result = domain.submit_git(&create_request(&plan), &repo);
+    assert!(matches!(result, Err(Failure::Stale(_))));
+    assert_eq!(repo.submits.get(), 0);
+    assert!(repo.created.borrow().is_empty());
+}
+
+#[test]
+fn create_non_head_base_unresolved_at_approval_cannot_dispatch() {
+    let db = open_db();
+    seed(&db);
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let plan = domain
+        .preview_git(&PreviewGit {
+            base_id: Some("sha-m".into()),
+            ..intent()
+        })
+        .unwrap();
+    let repo = RepositoryDouble::new(&open_db(), &plan);
+    assert_eq!(
+        domain.submit_git(&create_request(&plan), &repo),
+        Err(Failure::Denied)
+    );
+    assert_eq!(repo.submits.get(), 0);
+    assert!(repo.created.borrow().is_empty());
 }

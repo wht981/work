@@ -26,6 +26,8 @@ sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_c
 
 单跑 `sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_create::create_recheck_`。保留目标编号，把目标移到同一根下另一个父目录。旧许可派发 0 次，重新预览并批准后只创建 1 次。模拟创建中断后重开，换址不能取得已核实回执，也不能用新计划重发。
 
+单跑 `sh app/cargo.sh test --locked --offline -p records --lib materials::tests::git_create::create_non_head_base_`。原检出保持 `sha-d`，批准从已登记的 `sha-m` 创建。替身在批准时用仓库和计划中的提交标识查出对象，随原 Run 保留。缺少批准依据或执行前找不到基准时派发 0 次。中断重开后，即使另批了从 `sha-d` 开始的计划，也只核对原目标，目标 HEAD 缺失或不等于 `sha-m` 时拒绝签回。
+
 ## 只改 Git 预览提示
 
 从 [files 契约](../../../contracts/src/api/files.rs) 的 `PreviewGit`、`GitPlan.risks` 和 `SubmitGit` 开始。
