@@ -9,7 +9,10 @@ from .risk import ROOT, classify, paths
 
 
 def overlap(a, b):
-    a, b = normalize(a), normalize(b)
+    return intersects(normalize(a), normalize(b))
+
+
+def intersects(a, b):
     return a == b or a.startswith(b + "/") or b.startswith(a + "/") or "." in (a, b)
 
 
@@ -17,6 +20,11 @@ def normalize(path):
     require(path and not path.startswith("/") and ".." not in path.split("/") and path.isprintable()
             and not any(c in path for c in "*?[]\\"),
             "请使用无通配符的仓库相对路径，歧义时用 list 查看全部记录")
+    return literal(path)
+
+
+def literal(path):
+    """Git already delimited these names with NUL. Never treat them as patterns or claims."""
     return str(PurePosixPath(path)).casefold()
 
 
@@ -30,14 +38,14 @@ def index(scopes):
 
 
 def render(rows, branch="", scopes=(), issue=None, changed=()):
-    requested = [normalize(s) for s in (*scopes, *changed)]
+    requested = [normalize(s) for s in scopes] + [literal(s) for s in changed]
     for row in rows:
         if row["branch"] == branch:
-            requested.extend(row["scope"])
+            requested.extend(normalize(s) for s in row["scope"])
     lines = ["工单 状态 分支 归属 范围索引 · list --issue 编号 查看全文"]
     for row in rows:
         here = row["branch"] == branch
-        hit = any(overlap(a, b) for a in requested for b in row["scope"])
+        hit = any(intersects(a, normalize(b)) for a in requested for b in row["scope"])
         peer = any(other["branch"] != row["branch"] and
                    (other["issue"] == row["issue"] or any(overlap(a, b) for a in other["scope"]
                                                           for b in row["scope"])) for other in rows)
@@ -51,7 +59,7 @@ def render(rows, branch="", scopes=(), issue=None, changed=()):
     return "\n".join(lines)
 
 
-def guide(kind, scopes):
+def guide(kind, scopes, changed=()):
     """Keep links and required constraints. Never truncate a risk notice."""
     sections = {
         "普通": "ISSUES.md / GIT.md / OWNERSHIP.md / QUALITY.md · 领取核对、独占范围、测试与交付",
@@ -64,8 +72,7 @@ def guide(kind, scopes):
     kinds = ["普通"]
     if kind != "auto":
         kinds.append(kind)
-    for scope in scopes:
-        p = normalize(scope)
+    for p in [normalize(s) for s in scopes] + [literal(s) for s in changed]:
         if p == ".":
             kinds.extend(sections)
         if (p + "/").startswith(("core/", "ui/", "adapters/", "app/", "contracts/", "runtime/", "cargo", "package")):
@@ -76,7 +83,7 @@ def guide(kind, scopes):
             kinds.extend(("policy", "review"))
         if p.startswith(("release", "engineering/releases/")):
             kinds.append("release")
-    if not scopes and kind == "auto":
+    if not scopes and not changed and kind == "auto":
         kinds = list(sections)
     return "\n".join([
         f"规范根 {ROOT}，完整入口 AGENTS.md。以下相对 engineering/，按实际变化追加适用条款。",
@@ -99,10 +106,10 @@ def listing(args, rows):
     print(render(rows, branch, args["scope"], args["issue"], inputs))
     if args["guide"]:
         own = [p for r in rows if r["branch"] == branch for p in r["scope"]]
-        scopes = list(args["scope"]) + inputs + own
-        print(guide(args["guide"], scopes))
+        scopes = list(args["scope"]) + own
+        print(guide(args["guide"], scopes, inputs))
         from .features import hint
         issues = [r["issue"] for r in rows if r["branch"] == branch]
-        note = hint(scopes, issues + [args["issue"]])
+        note = hint(scopes, issues + [args["issue"]], changed=inputs)
         if note:
             print(note)

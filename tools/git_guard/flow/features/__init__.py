@@ -11,9 +11,10 @@ ENTRY = "git work lifecycle features"
 NOTICE = "仅导航。接口、关联工单、测试位置或合入记录均不证明可用。"
 
 
-def hint(scopes, issues):
+def hint(scopes, issues, *, changed=()):
     try:
-        hits = {k: c for k, c in select(catalog(), scopes, issues).items() if c["decision"] != "延期"}
+        hits = {k: c for k, c in select(catalog(), scopes, issues, changed=changed).items()
+                if c["decision"] != "延期"}
     except ERRORS:
         return "功能地图无法读取，可用 " + ENTRY + " check 核对。"
     if not hits:
@@ -29,9 +30,12 @@ def parser():
     sub = p.add_subparsers(dest="mode", required=True)
     for mode, desc in (("board", "功能与版本证据仪表盘"), ("summary", "定义分布"), ("list", "按域或来源查询"), ("show", "展开一个功能"),
                        ("current", "按当前任务和变化定位"), ("impact", "同时影响同一场景的在办分支"),
-                       ("gaps", "待定义、待决定和未关联接口"), ("check", "静态核对引用")):
+                       ("plan", "并行分工预检"), ("gaps", "待定义、待决定和未关联接口"), ("check", "静态核对引用")):
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("--json", action="store_true")
+        if mode == "plan":
+            cmd.add_argument("--line", action="append", default=[],
+                             help="功能编号[@工单号]=仓库相对路径，重复同一标识可追加范围")
         if mode == "show":
             cmd.add_argument("id")
         if mode == "board":
@@ -66,6 +70,10 @@ def query(args):
     out = dict(version=VERSION, notice=NOTICE)
     if mode == "check":
         return dict(out, audit=validate(cards))
+    if mode == "plan":
+        from lifecycle import active
+        from .plan import plan
+        return dict(out, plan=plan(cards, args.line, list(active())))
     if mode == "summary":
         return dict(out, total=len(cards), areas={area: dict(Counter(
             c["decision"] for c in cards.values() if c["area"] == area)) for area in AREAS})
@@ -77,11 +85,13 @@ def query(args):
         cards = {key: cards[key]}
         out["source"] = locate(cards[key])
     elif mode == "current":
-        cards = select(cards, *current())
+        scopes, issues, changed = current()
+        cards = select(cards, scopes, issues, changed=changed)
     else:
         all_cards = cards
         if mode == "gaps":
-            out["unmapped"] = validate(cards)["unmapped"]
+            audit = validate(cards)
+            out.update(unmapped=audit["unmapped"], unmatched=audit["unmatched"])
         if args.area:
             cards = {k: c for k, c in cards.items() if c["area"] == args.area}
         if args.issue or args.scope or args.module or args.scenario:
@@ -114,6 +124,9 @@ def query(args):
 
 def display(out):
     print(f'地图 {out["version"]} · {NOTICE}')
+    if "plan" in out:
+        from .plan import display_plan
+        return display_plan(out["plan"])
     if out.get("view") == "board":
         from .display import describe
         describe(dict(out["evidence"], features=out["items"]))
@@ -124,6 +137,7 @@ def display(out):
             print(area, " ".join(f"{k} {n}" for k, n in counts.items()))
     if "audit" in out:
         audit = out["audit"]
+        print(f'{audit["domains"]} 个接口域 · 关联 {audit["linked"]}/{audit["actions"]} 个动作')
         print(f'引用核对通过 · {audit["items"]} 项 · {audit["scenarios"]} 个原场景 · 矩阵编号', *audit["matrix"])
     for key, c in out.get("items", {}).items():
         print(key, c["title"], "·", c["decision"])
@@ -146,7 +160,9 @@ def display(out):
         for case, branches in out["shared"].items():
             print(case, *branches)
     if "unmapped" in out:
-        print("试点五域尚未关联的接口，仅供查漏", *out["unmapped"])
+        print("尚未关联的接口，仅供查漏", *out["unmapped"])
+    if out.get("unmatched"):
+        print("仅在设计或正式接口一方出现，待核对", *out["unmatched"])
     if "evidence" in out:
         from .display import describe
         describe(out["evidence"])

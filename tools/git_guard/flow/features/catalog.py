@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 import subprocess
 
+from api_domains import DOMAINS
 from ..risk import ROOT
 
-AREAS = ("chat", "session", "bot")
-DOMAINS = ("chat", "harness", "coordination", "execution", "events")
+AREAS = ("chat", "session", "bot", "project", "files", "delivery", "events",
+         "execution", "harness", "coordination")
 FIELDS = dict(zip("定义 产品 预期 换序 禁止 模块 接口 工单 场景 检查 缺口".split(),
                   "decision purpose goal edge never modules actions issues cases tests gap".split()))
 DECISIONS = ("有约定", "待决定", "待定义", "延期")
@@ -68,6 +69,9 @@ def parse(area, text):
 
 
 def catalog():
+    found = {p.name for p in (ROOT / "design/features").glob("*.md")}
+    unknown = found - {"README.md"} - {f"{area}.md" for area in AREAS}
+    need(not unknown, f"未登记的功能分区 {sorted(unknown)}")
     return {k: c for area in AREAS for k, c in parse(area, read(f"design/features/{area}.md")).items()}
 
 
@@ -89,19 +93,20 @@ def reference(ref, source):
 
 
 def api_actions(source):
-    out = set()
+    common, unmatched = set(), set()
     for domain in DOMAINS:
         data = json.loads(source(f"design/api/domains/{domain}/contract.json"))
         formal = set(re.findall(r'(?m)^\s*(\w+)\("', source(f"contracts/src/api/{domain}.rs")))
-        out.update(f"{domain}.{name}" for name, obj in data["exports"].items()
-                   if obj.get("kind") == "action" and name in formal)
-    return out
+        declared = {name for name, obj in data["exports"].items() if obj.get("kind") == "action"}
+        common.update(f"{domain}.{name}" for name in declared & formal)
+        unmatched.update(f"{domain}.{name}" for name in declared ^ formal)
+    return common, unmatched
 
 
 def validate(cards):
     source = lru_cache(maxsize=None)(read)
     roots = modules()
-    actions = api_actions(source)
+    actions, unmatched = api_actions(source)
     seen = set()
     issues = set(map(int, re.findall(r"\(https://github\.com/wht981/work/issues/(\d+)\)",
                                      source("engineering/STAGES.md"))))
@@ -123,5 +128,6 @@ def validate(cards):
         seen.update(card["cases"])
         used.update(card["actions"])
     need(not cases.keys() - seen, f"未关联原场景 {sorted(cases.keys() - seen)}")
-    return dict(items=len(cards), scenarios=len(cases), matrix=sorted(seen & MATRIX, key=lambda s: int(s[1:])),
-                unmapped=sorted(actions - used))
+    return dict(items=len(cards), actions=len(actions | unmatched), linked=len(used), domains=len(DOMAINS),
+                scenarios=len(cases), matrix=sorted(seen & MATRIX, key=lambda s: int(s[1:])),
+                unmapped=sorted((actions | unmatched) - used), unmatched=sorted(unmatched))

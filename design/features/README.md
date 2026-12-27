@@ -2,6 +2,33 @@
 
 从要做的事开始读。[Chat](chat.md) 管对话和消息，[Session](session.md) 管可接续的执行上下文，[Bot](bot.md) 管可选身份、配置和协作。工作范围仍查[阶段分工](../../engineering/STAGES.md)和对应工单。试点属于 [#185](https://github.com/wht981/work/issues/185) 下的 [#186](https://github.com/wht981/work/issues/186)。
 
+[扩展 #187](https://github.com/wht981/work/issues/187) 沿用相同格式，把八个 API 领域的动作映射到十份按用户行为组织的清单。Session 和 Bot 各有自己的清单，一个功能也可能组合多个接口。覆盖数量只描述索引。
+
+| 想了解的行为 | 从这里开始 |
+| --- | --- |
+| 对话和消息、换环境接续、Bot 选择与配置 | [Chat](chat.md) · [Session](session.md) · [Bot](bot.md) |
+| 组织项目、拆任务、交接负责人 | [Project](project.md) |
+| 选材料、撤回来源、核对工作位置与 Git | [Files](files.md) |
+| 选择可用环境、申请权限、回答审批或停止一轮 | [Harness](harness.md) · [Execution](execution.md) |
+| 建团队与处理邀请 | [Coordination](coordination.md) |
+| 查看交付、复用证据、退回和纠正 | [Delivery](delivery.md) |
+| 查找、订阅或重建视图 | [Events](events.md) |
+
+## 拆分并行工作
+
+先用 `show` 看条目与缺口，用 `board --id 编号 --online` 核对关联工单、PR 和最新证据。如有正在处理的任务，先复用原分工。准备分支时，把拟写的文件或目录交给 `plan`，与本机活跃任务和其他提议一起核对。
+
+```sh
+git work lifecycle features plan \
+  --line PROJECT-003=core/src/project/ \
+  --line FILES-001=core/src/materials/
+git work lifecycle features impact --scenario T6 --evidence
+```
+
+这两个范围彼此分开，都需要预演 T6。若已有工作树认领了其中的文件，先协调范围。如果再提一条 `--line PROJECT-005=core/src/project/tests/`，它和第一条直接重叠。共同场景只建议一起复验。路径命中可能涉及整个模块，实际读写边界以任务记录为准。
+
+每条用 `功能编号[@工单号]=仓库相对路径`，目录以斜杠结尾。相同标识重复出现即为同一工作线追加路径。同功能的不同工作线要写出各自工单号。相同工单或路径交叠会提示协调。未附工单号时仅比较路径。省略全部 `--line` 仅盘点本机活跃分工。命令不访问远程或修改任务。未登记、异机和远端独有的分工需另查。正式领取前按现有工单流程确认权限、依赖和最新主线，领取仍由 `lifecycle start` 核对。
+
 ## 如果我已经点了发送，接着归档了对话呢？
 
 先看 [CHAT-004](chat.md#chat-004--发送后归档对话)。归档会改变对话的可见性。发送尝试有独立身份，核对它时仍须查原尝试。若先归档、再收到消息、最后恢复，现有单测只分别说明归档可恢复及归档后拒收新入站。用户最后能在哪里看到结果，是否会有提醒，仍待决定。
@@ -25,7 +52,7 @@ git work backend context core/src/chat/
 | 开工前 | `git work lifecycle list --brief --guide --scope core/src/chat/` | 沿用原分工输出。仅命中时追加编号，未排期的延期项不进入提示 |
 | 已领取 | `git work lifecycle features current` | 当前分支工单、已领范围、相对共同祖先的文件变化和未跟踪文件 |
 | 指定方向 | `git work lifecycle features list session` | 一个领域的条目。也可用 `--module harness`、`--scope core/src/chat/`、`--issue 155`、`--scenario chat.ready` |
-| 评估缺项 | `git work lifecycle features gaps` | 待定义、待决定或缺少测试指针的条目，另列试点五个接口域中未关联的动作 |
+| 评估缺项 | `git work lifecycle features gaps` | 待定义、待决定或缺少测试指针的条目，另列八个接口域中未关联的动作 |
 | 查看分布 | `git work lifecycle features summary` | 按领域和定义状态计数。不能据此计算完成率 |
 | 准备组合复验 | `git work lifecycle features impact --issue 155 --evidence` | 所选条目的共同场景和分支版本。仅按明确关联的活跃工单推荐，不以同目录推定功能冲突 |
 | 静态核对 | `git work lifecycle features check` | 编号、字段、模块、工单、接口、原场景和 Rust 测试声明 |

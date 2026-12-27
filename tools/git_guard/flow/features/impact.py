@@ -4,18 +4,14 @@ import os
 
 from dashboard.common import BRANCH
 from dashboard.local import git
-from ..brief import normalize
+from ..brief import intersects, literal, normalize
 from .catalog import VERSION, modules, need
 
 
-def touches(a, b):
-    return a == "." or a == b or a.startswith(b + "/") or b.startswith(a + "/")
-
-
-def select(cards, scopes=(), issues=(), names=(), scenario=None):
+def select(cards, scopes=(), issues=(), names=(), scenario=None, *, changed=()):
     roots = modules()
     need(set(names) <= roots.keys(), "模块不存在，查看 git work backend modules")
-    paths = set(map(normalize, scopes))
+    paths = set(map(normalize, scopes)) | set(map(literal, changed))
     hits = {}
     for key, c in cards.items():
         targets = {roots[name].rstrip("/") for name in c["modules"]}
@@ -23,7 +19,7 @@ def select(cards, scopes=(), issues=(), names=(), scenario=None):
             domain = action.split(".")[0]
             targets.update((f"contracts/src/api/{domain}.rs", f"design/api/domains/{domain}"))
         if (set(c["issues"]).intersection(issues) or set(c["modules"]).intersection(names)
-                or scenario in c["cases"] or any(touches(a, b) for a in paths for b in targets)):
+                or scenario in c["cases"] or any(intersects(a, b) for a in paths for b in targets)):
             hits[key] = c
     return hits
 
@@ -37,7 +33,7 @@ def current():
     extra = git("ls-files", "--others", "--exclude-standard", "-z")
     paths = [os.fsdecode(p) for p in (diff + extra).split(b"\0") if p]
     match = BRANCH.fullmatch(branch)
-    return paths + own.get("scope", []), [int(match[1])] if match else []
+    return own.get("scope", []), [int(match[1])] if match else [], paths
 
 
 def collisions(cards, rows, focus=None):
