@@ -29,12 +29,21 @@ impl Inner {
         }
     }
 
-    fn holder(&mut self, lease: &Lease) -> Result<&mut Instance, PoolError> {
+    pub(super) fn holder(&mut self, lease: &Lease) -> Result<&mut Instance, PoolError> {
         let inst = self.generation(lease)?;
         if !inst.leases.contains(&lease.id) {
             return Err(PoolError::InvalidLease);
         }
         Ok(inst)
+    }
+
+    pub(super) fn drain(&mut self, id: u64) {
+        if let Some(Slot::Running(inst)) = self.slots.get_mut(&id) {
+            if inst.state != Live::Dead {
+                inst.state = Live::Draining;
+                self.unindex(id);
+            }
+        }
     }
 }
 
@@ -83,8 +92,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
             if inst.state == Live::Dead {
                 return Err(PoolError::InvalidLease);
             }
-            inst.state = Live::Draining;
-            inner.unindex(lease.instance);
+            inner.drain(lease.instance);
             Ok(())
         })
     }

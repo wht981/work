@@ -8,6 +8,8 @@
 mod clock;
 mod handle;
 mod key;
+#[cfg(unix)]
+mod pipes;
 mod policy;
 mod pool;
 mod port;
@@ -16,6 +18,10 @@ mod stub;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use handle::{LaunchError, ProcessFactory, ProcessHandle, SystemFactory, SystemProcess};
 pub use key::{LeaseKey, Sharing};
+#[cfg(unix)]
+pub use pipes::{ChildPipes, DuplexFactory};
 pub use policy::Policy;
+#[cfg(unix)]
+pub use pool::DuplexLease;
 pub use pool::{FaultReason, Health, PoolError, PoolEvent, PoolStats, ProcessPool, RecycleCause};
 pub use stub::PoolStub;

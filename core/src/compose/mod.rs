@@ -18,6 +18,8 @@ mod ports;
 mod project;
 
 #[cfg(test)]
+mod runtime;
+#[cfg(test)]
 mod tests;
 
 use crate::chat::ChatAuth;

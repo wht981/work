@@ -1,0 +1,417 @@
+{
+  "baseline": "f3ec4d8",
+  "tasks": [
+    {
+      "issue": 26,
+      "branch": "feature/26-process-pool-duplex",
+      "owner": "worker26-------------------------------------",
+      "status": "ready",
+      "scope": [
+        "runtime/process-pool/src/",
+        "runtime/process-pool/tests/",
+        "runtime/process-pool/README.md"
+      ],
+      "original_chars": 1732
+    },
+    {
+      "issue": 50,
+      "branch": "integration/50-delivery-alignment",
+      "owner": "worker50--------",
+      "status": "ready",
+      "scope": [
+        "ui/",
+        "engineering/DELIVERY.md",
+        "engineering/INTEGRATION.md",
+        "tools/git_guard/delivery.py",
+        "tools/git_guard/test_delivery.py",
+        "tools/git_guard/sync.py",
+        "engineering/GIT.md"
+      ],
+      "original_chars": 1347
+    },
+    {
+      "issue": 9,
+      "branch": "p0/9-d-experience",
+      "owner": "worker9--------",
+      "status": "ready",
+      "scope": [
+        "engineering/p0/D/"
+      ],
+      "original_chars": 547
+    },
+    {
+      "issue": 10,
+      "branch": "p0/10-e-references",
+      "owner": "worker10-------",
+      "status": "ready",
+      "scope": [
+        "engineering/p0/E/"
+      ],
+      "original_chars": 628
+    },
+    {
+      "issue": 151,
+      "branch": "feature/151-acp-transport",
+      "owner": "worker151------------------------------------",
+      "status": "ready",
+      "scope": [
+        "adapters/acp/src/lib.rs",
+        "adapters/acp/src/rpc.rs",
+        "adapters/acp/src/permissions.rs",
+        "adapters/acp/src/transport/",
+        "adapters/acp/tests/protocol.rs",
+        "adapters/acp/tests/protocol/",
+        "adapters/acp/README.md"
+      ],
+      "original_chars": 2025
+    },
+    {
+      "issue": 152,
+      "branch": "feature/152-kimi-runtime",
+      "owner": "worker152------------------------------------",
+      "status": "ready",
+      "scope": [
+        "adapters/acp/src/kimi_code/mod.rs",
+        "adapters/acp/src/kimi_code/README.md",
+        "adapters/acp/tests/kimi_code/main.rs",
+        "adapters/acp/tests/kimi_code/replay.rs"
+      ],
+      "original_chars": 1907
+    },
+    {
+      "issue": 153,
+      "branch": "feature/153-opencode-runtime",
+      "owner": "worker153------------------------------------",
+      "status": "ready",
+      "scope": [
+        "adapters/acp/src/opencode/mod.rs",
+        "adapters/acp/src/opencode/timing.rs",
+        "adapters/acp/src/opencode/README.md",
+        "adapters/acp/tests/opencode/main.rs",
+        "adapters/acp/tests/opencode/timing.rs"
+      ],
+      "original_chars": 1768
+    },
+    {
+      "issue": 154,
+      "branch": "feature/154-harness-catalog",
+      "owner": "worker154------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/harness/README.md",
+        "core/src/harness/mod.rs",
+        "core/src/harness/mode.rs",
+        "core/src/harness/discovery.rs",
+        "core/src/harness/environments.rs",
+        "core/src/harness/read.rs",
+        "core/src/harness/route.rs",
+        "core/src/harness/refresh.rs",
+        "core/src/harness/catalog.rs",
+        "core/src/harness/store/registry.rs",
+        "core/src/harness/inspection.rs",
+        "core/src/harness/subscriptions.rs",
+        "core/src/harness/tests.rs",
+        "core/src/harness/tests/discovery.rs",
+        "core/src/harness/tests/catalog.rs"
+      ],
+      "original_chars": 2235
+    },
+    {
+      "issue": 155,
+      "branch": "feature/155-chat-lifecycle",
+      "owner": "worker155------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/chat/mod.rs",
+        "core/src/chat/lifecycle_tests.rs",
+        "core/src/chat/send/inbound.rs",
+        "core/src/chat/actions/targets.rs",
+        "core/src/chat/actions/read.rs",
+        "core/src/chat/send/freeze.rs",
+        "core/src/chat/send/reconcile.rs",
+        "core/src/chat/README.md"
+      ],
+      "original_chars": 2301
+    },
+    {
+      "issue": 157,
+      "branch": "feature/157-event-stream",
+      "owner": "worker157------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/events/domain/ingest.rs",
+        "core/src/events/domain/ingest/",
+        "core/src/events/domain/subscription/changes.rs",
+        "core/src/events/domain/subscription/README.md",
+        "core/src/events/tests.rs",
+        "core/src/events/tests/stream.rs"
+      ],
+      "original_chars": 2348
+    },
+    {
+      "issue": 158,
+      "branch": "feature/158-bot-config",
+      "owner": "worker158------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/coordination/domain/bots.rs",
+        "core/src/coordination/domain/bots/"
+      ],
+      "original_chars": 1904
+    },
+    {
+      "issue": 159,
+      "branch": "feature/159-workspace-effects",
+      "owner": "worker159------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/materials/ports.rs",
+        "core/src/materials/domain/git_plan.rs",
+        "core/src/materials/domain/git_plan/",
+        "core/src/materials/domain/git_inspect.rs",
+        "core/src/materials/domain/location.rs",
+        "core/src/materials/domain/read.rs",
+        "core/src/materials/tests.rs",
+        "core/src/materials/tests/git_create.rs",
+        "core/src/materials/tests/git_fixture.rs",
+        "core/src/materials/tests/read.rs",
+        "core/src/materials/README.md"
+      ],
+      "original_chars": 2541
+    },
+    {
+      "issue": 16,
+      "branch": "integration/16-codex-read-only-native",
+      "owner": "worker16-------------------------------------",
+      "status": "ready",
+      "scope": [
+        "adapters/codex/src/",
+        "adapters/codex/README.md"
+      ],
+      "original_chars": 2167
+    },
+    {
+      "issue": 160,
+      "branch": "feature/160-context-handoff",
+      "owner": "worker160------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/compose/context/"
+      ],
+      "original_chars": 1838
+    },
+    {
+      "issue": 161,
+      "branch": "feature/161-director-proposals",
+      "owner": "worker161------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/coordination/domain/director.rs",
+        "core/src/coordination/domain/proposal.rs",
+        "core/src/coordination/domain/proposal/"
+      ],
+      "original_chars": 2178
+    },
+    {
+      "issue": 162,
+      "branch": "feature/162-task-readiness",
+      "owner": "worker162------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/project/README.md",
+        "core/src/project/domain.rs",
+        "core/src/project/domain/dependency.rs",
+        "core/src/project/domain/tasks.rs",
+        "core/src/project/domain/transition.rs",
+        "core/src/project/domain/plan.rs",
+        "core/src/project/domain/readiness.rs",
+        "core/src/project/tests.rs",
+        "core/src/project/tests/readiness.rs",
+        "core/src/project/tests/plan.rs"
+      ],
+      "original_chars": 2119
+    },
+    {
+      "issue": 164,
+      "branch": "feature/164-review-loop",
+      "owner": "worker164------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/src/delivery/mod.rs",
+        "core/src/delivery/support.rs",
+        "core/src/delivery/eligibility.rs",
+        "core/src/delivery/project_evidence.rs",
+        "core/src/delivery/rows.rs",
+        "core/src/delivery/recheck.rs",
+        "core/src/delivery/tests.rs",
+        "core/src/delivery/tests/recheck.rs",
+        "core/src/delivery/README.md",
+        "core/src/coordination/domain/followup.rs",
+        "core/src/coordination/domain/followup/"
+      ],
+      "original_chars": 2607
+    },
+    {
+      "issue": 166,
+      "branch": "integration/166-runtime-conformance",
+      "owner": "worker166------------------------------------",
+      "status": "ready",
+      "scope": [
+        "core/tests/runtime_matrix.rs",
+        "core/tests/runtime_matrix/",
+        "engineering/runtime/acceptance/",
+        "tools/runtime-acceptance/"
+      ],
+      "original_chars": 1592
+    },
+    {
+      "issue": 163,
+      "branch": "feature/163-swarm-coordination",
+      "owner": "worker163----------------",
+      "status": "ready",
+      "scope": [
+        "core/src/coordination/domain/selection.rs",
+        "core/src/coordination/domain/link.rs",
+        "core/src/coordination/domain/returns.rs",
+        "core/src/coordination/domain/swarm.rs",
+        "core/src/coordination/domain/swarm/",
+        "core/src/coordination/store/links.rs"
+      ],
+      "original_chars": 1820
+    }
+  ],
+  "ci": [
+    {
+      "pr": 169,
+      "event": "pull_request",
+      "run": 52079223543,
+      "job": 161031736209,
+      "head": "b80e2dc1ed612e309a283ff12df842a6e926e316",
+      "started": "2026-12-27T08:07:47Z",
+      "finished": "2026-12-27T08:12:46Z",
+      "requested": "2026-12-27T08:07:39Z",
+      "seconds": 299
+    },
+    {
+      "pr": 169,
+      "event": "pull_request",
+      "run": 52079234612,
+      "job": 161031774001,
+      "head": "b80e2dc1ed612e309a283ff12df842a6e926e316",
+      "started": "2026-12-27T08:08:07Z",
+      "finished": "2026-12-27T08:12:14Z",
+      "requested": "2026-12-27T08:07:45Z",
+      "seconds": 247
+    },
+    {
+      "pr": 169,
+      "event": "push",
+      "run": 52079819106,
+      "job": 161033665935,
+      "head": "8b9dad7580ce998199f99a5c060990035aaa30b3",
+      "started": "2026-12-27T08:13:23Z",
+      "finished": "2026-12-27T08:18:31Z",
+      "requested": "2026-12-27T08:13:15Z",
+      "seconds": 308
+    },
+    {
+      "pr": 170,
+      "event": "pull_request",
+      "run": 52080274124,
+      "job": 161035111863,
+      "head": "21a129727f8a1d660eabc7496611130ee691e410",
+      "started": "2026-12-27T08:17:29Z",
+      "finished": "2026-12-27T08:22:17Z",
+      "requested": "2026-12-27T08:17:21Z",
+      "seconds": 288
+    },
+    {
+      "pr": 170,
+      "event": "pull_request",
+      "run": 52080282616,
+      "job": 161035139633,
+      "head": "21a129727f8a1d660eabc7496611130ee691e410",
+      "started": "2026-12-27T08:17:34Z",
+      "finished": "2026-12-27T08:22:48Z",
+      "requested": "2026-12-27T08:17:26Z",
+      "seconds": 314
+    },
+    {
+      "pr": 170,
+      "event": "push",
+      "run": 52080902331,
+      "job": 161037149817,
+      "head": "d3c6fb43b164bc87330df0249c5caa878036112b",
+      "started": "2026-12-27T08:23:08Z",
+      "finished": "2026-12-27T08:27:47Z",
+      "requested": "2026-12-27T08:23:00Z",
+      "seconds": 279
+    },
+    {
+      "pr": 171,
+      "event": "pull_request",
+      "run": 52081317110,
+      "job": 161038498251,
+      "head": "48bc3f0403842396536b6e9090720ba78e06137e",
+      "started": "2026-12-27T08:26:55Z",
+      "finished": "2026-12-27T08:32:21Z",
+      "requested": "2026-12-27T08:26:47Z",
+      "seconds": 326
+    },
+    {
+      "pr": 171,
+      "event": "pull_request",
+      "run": 52081323744,
+      "job": 161038518614,
+      "head": "48bc3f0403842396536b6e9090720ba78e06137e",
+      "started": "2026-12-27T08:26:59Z",
+      "finished": "2026-12-27T08:32:22Z",
+      "requested": "2026-12-27T08:26:50Z",
+      "seconds": 323
+    },
+    {
+      "pr": 171,
+      "event": "push",
+      "run": 52081980894,
+      "job": 161040677979,
+      "head": "b0647613861c3e993a22d74c9921477e21560320",
+      "started": "2026-12-27T08:32:57Z",
+      "finished": "2026-12-27T08:38:08Z",
+      "requested": "2026-12-27T08:32:49Z",
+      "seconds": 311
+    },
+    {
+      "pr": 172,
+      "event": "pull_request",
+      "run": 52084608696,
+      "job": 161049087269,
+      "head": "7ee8ecf0e5181f05fe0fd43c0c9a926b4da45882",
+      "started": "2026-12-27T08:57:17Z",
+      "finished": "2026-12-27T09:01:32Z",
+      "requested": "2026-12-27T08:57:10Z",
+      "seconds": 255
+    },
+    {
+      "pr": 172,
+      "event": "pull_request",
+      "run": 52085102281,
+      "job": 161050645872,
+      "head": "7ee8ecf0e5181f05fe0fd43c0c9a926b4da45882",
+      "started": "2026-12-27T09:01:45Z",
+      "finished": "2026-12-27T09:05:10Z",
+      "requested": "2026-12-27T09:01:38Z",
+      "seconds": 205
+    },
+    {
+      "pr": 172,
+      "event": "push",
+      "run": 52085597205,
+      "job": 161052205744,
+      "head": "f3ec4d8acafef42312366bcda52cdf3882ab63a0",
+      "started": "2026-12-27T09:06:05Z",
+      "finished": "2026-12-27T09:09:34Z",
+      "requested": "2026-12-27T09:05:58Z",
+      "seconds": 209
+    }
+  ]
+}

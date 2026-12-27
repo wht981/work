@@ -22,6 +22,11 @@ pub(super) struct Requests {
     by_id: HashMap<Value, Option<Permission>>,
 }
 
+pub(super) enum Answer {
+    RejectOnce,
+    Cancelled,
+}
+
 impl Requests {
     const LIMIT: usize = 256;
 
@@ -68,7 +73,17 @@ impl Requests {
         Ok(pending)
     }
 
-    pub(super) fn reject(&mut self, request: &Permission) -> Result<Value, Error> {
+    pub(super) fn has_pending(&self) -> bool {
+        self.by_id.values().any(Option::is_some)
+    }
+
+    pub(super) fn retire_pending(&mut self) {
+        for slot in self.by_id.values_mut() {
+            *slot = None;
+        }
+    }
+
+    pub(super) fn answer(&mut self, request: &Permission, answer: Answer) -> Result<Value, Error> {
         let slot = self
             .by_id
             .get_mut(&request.request)
@@ -78,8 +93,11 @@ impl Requests {
             return Err(Error::Mismatch);
         }
         *slot = None;
-        Ok(json!({"jsonrpc":"2.0","id":request.request,
-            "result":{"outcome":{"outcome":"selected","optionId":request.reject_once}}}))
+        let outcome = match answer {
+            Answer::RejectOnce => json!({"outcome":"selected","optionId":request.reject_once}),
+            Answer::Cancelled => json!({"outcome":"cancelled"}),
+        };
+        Ok(json!({"jsonrpc":"2.0","id":request.request,"result":{"outcome":outcome}}))
     }
 }
 
@@ -92,6 +110,7 @@ fn parse_permission(scope: &Scope, live: Option<&str>, frame: &Value) -> Result<
     if params["sessionId"] != session {
         return Err(Error::Mismatch);
     }
+    rpc::check_session_hints(frame, Some(session))?;
     Ok(Permission {
         issued: Arc::new(()),
         scope: scope.clone(),
