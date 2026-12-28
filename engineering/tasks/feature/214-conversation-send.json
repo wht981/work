@@ -19,14 +19,14 @@
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
   "feature_plan": "CHAT-010:0da02968794044ba7b42f78853fe53c645694c6121b520ae08ecbb2f352de6a7",
-  "evidence": "实现 a8a67d64c8e06b86777d982af1e455a2bf969743，目录补强 ad3b16dd382ad65f7e7ff312941f82c5ac079c9c。npm run lint 通过，存量提示保留。sh app/cargo.sh test --locked --offline -p records 664/664。python3 -EsB tools/git_guard/conversation.py --line V3 8/8，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。初次编译 core/src/compose/chat.rs:30 E0597 已调整借用，专项首轮 rustdoc 在 core/src/chat/actions/checkpoints.rs:10 缺 rusqlite 编译产物，独立重跑两次成功。首版隔离副本按范围叠加 V1 01669d849f86c165b14bed7ffdf3b8e2fec4107b、V2 c5590c51c2344ac1e81d3a8c4a02236f8c78037f、V3 实现、V7 8f0c6d85e0e87983d83e28137f68505cc9a520b5，sh app/cargo.sh test --no-fail-fast --locked --offline -p records --lib --test chat_model_switch --test conversation_journey -- v1_j v2_j v3_j sending:: switching:: 26/26。另跑同组 lib 与 chat_model_switch、interruption、materials_facade、migration_v4、r1_security_regressions、runtime_matrix 674/674，含重叠。V7 J02 四种错配和三种身份切换拒发，J03 dispatch_run 插入失败后 Chat 尝试与预留 0。J10 查询中撤权，外查 1、转交回执与后续重发 0。V1 反馈后新增 no-send 在 core/src/compose/tests/chat_flow.rs:754 首败，补强后拒发且端口全零。V6 247163585a8c40cb95b17eaa155ec41672c336a8 的 dispatch/tests/receipts.rs:618 v6_j09_normal 早期组合 19/20，通用引用导致 NotSent。复跑前述 V1、V2 与 V3 ad3b16d、V6 b642f67151187de7c0140dd7f896eefb5358524f、V7 09722261424fadd50c835dede933a332d616b5f9，sh app/cargo.sh test --no-fail-fast --locked --offline -p records --lib --test conversation_journey -- v1_j v3_j v6_j sending:: switching:: 26/26，J09 重开通过。补强与 V2 c5590c5 组合时 core/tests/chat_model_switch.rs:397 三个正常例因缺 send 被拒，已反馈 214-213-catalog-send。更新 V1 308b6abb64d8a14f4fb27e993e6aa470d40563fc、V2 01c08c0fb74ccc2256adb22b7754a88ed6f08cba，其余保持 V3 ad3b16d、V6 b642f67、V7 0972226。sh app/cargo.sh test --no-fail-fast --locked --offline -p records --lib --test chat_model_switch --test conversation_journey -- v1_j v2_j v3_j v6_j sending:: switching:: 32/32。v1_j02_normal 真实 Core 预览选择、核实 Message 与许可，逐模型缺 send 拒绝零核销，恢复后仅一次。复跑上述 lib 与六项集成目标 680/680，计数重叠。",
-  "risks": "V1、V2 未合入。旧 Chat 在写入尝试前调用 spend_grant，后段登记失败仍有本地 not_sent，V2 将回调移至尝试写入后才实现整笔回滚。旧 execute 与 execute-chat 的不透明引用只兼容无歧义首轮，普通发送走 chat.send。with_chat 无宿主逐模型事实。V3 离线样例用 harness_discover 对照 m7 仅 new 与 new/send。登记和出站重核目录，不从目录推断逐模型权限。可信装配需持有 V1 选择和最新观测调用 harness_check_model。最终提交的 V7 三项阻塞须由原方独立复验。开工后 main 前进至 18d802b，仅归档治理等变化，未同步。未做全七线组合、UI、IPC、真实账号、客户端、模型、联网业务、独立审查或本人验收。",
-  "next": "按 V1、V2、V3 顺序组合。#217 恢复绑定已复验，#218 独立复验当前提交的 mismatch-send、partial-attempt、source-switch。复核最新主线、relay gate 与授权后再送审。登记不明保留写权，沿原请求交 V6 核对，禁止重发。产品验收由本人决定。",
+  "evidence": "实现 a8a67d6、ad3b16d，首轮记录见 95cd8e2。返工 aa5a7ff779e9fe3c6532a1b5288b63bb3973334f。返工前 v3_j10_start_revocation 在 chat_replay.rs:794 旧许可撤读及同主体重授均 1/1/1/1，v3_j10_not_sent_projection 在 :744 缺持久未发证明。修复后 sh app/cargo.sh test --locked --offline -p records --lib -- v3_j10 4/4，撤读及重授重开均 1/1/0/1，未知态持写权。sh app/cargo.sh test --locked --offline -p records 666/666。python3 -EsB tools/git_guard/conversation.py --line V3 8/8 另过 2，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11，npm run lint 通过，Rust 190 处提示。隔离定向组合 V1 308b6ab（与 f11f38d 补丁逐字节一致）、V2 6f31282、V3 aa5a7ff、V4 f73a931、V5 15b83d7、V6 b642f67、V7 2ccc655，sh app/cargo.sh test --no-fail-fast --locked --offline -p records --lib --test chat_model_switch --test conversation_journey --test runtime_controls -- v1_j02 v2_j v3_j v5_j06 v6_j09 v7_j02 v7_j06 v7_j07 v7_j10 共 30/30，含重叠。临时隔离 peer_verified_zero_reopens 1/1，acquire 注入中断后重开两次查原 Run，查询 1 次，Chat 与 Dispatch 各 1 回执均 not_sent 并释写权，核销 1，原号重放启动和派发 0。",
+  "risks": "V1、V2、V6 未合入。旧 Chat 在尝试前调用 spend_grant，后段失败仍留本地 not_sent，须与 V2 组合达成整笔回滚及可信未发证明的 Chat 终态。旧 execute、execute-chat 的不透明引用只兼容无歧义首轮，普通发送走 chat.send。with_chat 无宿主逐模型事实，可信装配需用 V1 选择和最新观测调用 harness_check_model。main 前进至 18d802b，未同步。返工后未跑完整七线预演、UI、IPC、真实账号、客户端、模型、联网业务、物理断电或 CI，未代本人验收。",
+  "next": "请原提出方对交接提交独立复验并签回，按 V1、V2、V3 及 V6 等实际版本组合复验，复核主线、relay gate 与授权后再送审。登记不明保留写权，沿原请求交 V6 核对，禁止重发。产品验收由本人决定。",
   "boundary": [
-    "compose=保留 Core 组合既有 Chat、Harness 与 Dispatch，端口只交接本次已登记请求。模型同名、主体切换和过期反例零出站，外查期间撤权不转交回执。",
-    "dispatch=保留 Dispatch 独占核销与 Run，复用原登记事务和外部派发。双连接同号仅一次，对 chat_requests、dispatch_run、compose_attempt_link、dispatch_request 注入中止，组合 V2 后整笔回滚。"
+    "compose=保留 Core 组合既有 Chat、Harness、Dispatch。路由、模型、内容版本及主体错配零出站。仅原冻结输入与 Run、持久回执严格匹配且 Dispatch 释写权时转交未发证明，外来消息和中途撤权不转交。",
+    "dispatch=保留 Dispatch 独占核销和 Run，复用同一登记事务。登记绑定原读权，申请前后及启动后核对。普通与旧绑定在启动时撤权、重授均不派发。与 V2 组合对 chat_requests、dispatch_run、compose_attempt_link、dispatch_request 注入中止均回滚。"
   ],
-  "feature_check": "CHAT-010=core/src/compose/tests/chat_flow.rs | python3 -EsB tools/git_guard/conversation.py --line V3 通过 8/8。配合 core/src/compose/tests/chat_replay.rs 复跑 J01/J02/J03/J10 正反例，创建或无许可启动与派发 0，双连接同号核销、Run、尝试和实际出站各 1，重开重放 0，同号异参拒绝。整笔回滚须与 V2 组合。",
+  "feature_check": "CHAT-010=core/src/compose/tests/chat_replay.rs | python3 -EsB tools/git_guard/conversation.py --line V3 必测 8/8，另过 2 项 J10。与 chat_flow.rs 覆盖 J01/J02/J03/J10 正反例，创建或无许可时启动派发 0，双连接同号核销、Run、尝试、实际出站各 1，重开重放 0，同号异参拒绝。与 V2 组合复验整笔回滚、查证未发后释写权且不重发。",
   "feature_impact": {
     "features": [
       "BOT-002",
@@ -52,6 +52,6 @@
       "SESSION-006",
       "SESSION-007"
     ],
-    "digest": "e7511542a0d4eb48033587133ac38e0e6ee44396405e488c54c2c4db50358ecd"
+    "digest": "ace35c29946370fa53bdc9ba5e295011fdeff6be6cd384a8aaa46616bb302548"
   }
 }
