@@ -149,7 +149,7 @@ def check_range(branch, base, head):
     api.check(head, api.BRANCHES.get(fixed))
 
 
-def check_push():
+def check_push(*remote):
     branch = value("branch", "--show-current")
     for line in sys.stdin:
         source, sha, target, old = line.split()
@@ -158,9 +158,8 @@ def check_push():
         check_branch(branch)
         require(target == "refs/heads/" + branch and sha == value("rev-parse", "HEAD"),
                 "只允许当前任务 HEAD 推送到同名分支")
-        if set(old) == {"0"}:
-            from flow.archive.watch import check_creation
-            check_creation(branch)
+        from flow.archive.watch import check_publication
+        check_publication(branch, remote, set(old) == {"0"})
         require(set(old) == {"0"} or ancestor(old, sha), "禁止非快进推送，请先同步")
         base = "refs/remotes/origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
         check_range(branch, base, sha)
@@ -236,7 +235,7 @@ def main(action, *args):
     elif action == "pre-push":
         from sync import check_push_policy
         check_push_policy()
-        check_push()
+        check_push(*args)
     elif action == "reference-transaction":
         check_refs(args[0])
     elif action == "range":

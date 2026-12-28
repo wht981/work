@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import select
 import stat
 import subprocess
 import tempfile
@@ -61,6 +62,28 @@ def restore_test(bundle, ref, head):
         run("fsck", "--full", "--no-reflogs", cwd=work)
 
 
+def pin(ref, anchor, head, action):
+    # for-each-ref omits dangling symbolic refs. After prepare the ref locks
+    # protect this second check until commit. EOF aborts unfinished transactions.
+    with subprocess.Popen(["git", "update-ref", "--no-deref", "--stdin"], bufsize=0,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as txn:
+        try:
+            txn.stdin.write(f"start\nverify {ref} {head}\n{action} {anchor} {head}\nprepare\n".encode())
+            for phase in (b"start", b"prepare"):
+                require(select.select([txn.stdout], [], [], 30)[0])
+                require(txn.stdout.readline() == phase + b": ok\n")
+            for name in (ref, anchor):
+                result = subprocess.run(["git", "symbolic-ref", "--no-recurse", "-q", name],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+                require(result.returncode == 1 and not result.stderr)
+            require(txn.communicate(b"commit\n", timeout=30)[0] == b"commit: ok\n")
+            require(txn.returncode == 0)
+        except subprocess.TimeoutExpired:
+            txn.kill()
+            raise
+
+
 def save(common, branch, head):
     ref = "refs/heads/" + branch_name(branch)
     anchor = "refs/archive/work/" + branch + "/" + sha(head)
@@ -84,6 +107,5 @@ def save(common, branch, head):
     require(not existing or existing.decode().splitlines() == [anchor + " " + head + " "])
     action = "verify" if existing else "create"
     # Bind both refs in one transaction. Never advance a branch or an old anchor.
-    transaction = f"verify {ref} {head}\n{action} {anchor} {head}\n"
-    run("update-ref", "--no-deref", "--stdin", data=transaction.encode())
+    pin(ref, anchor, head, action)
     return dict(bundle=name, sha256=checksum, anchor=anchor)

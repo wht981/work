@@ -45,6 +45,27 @@ def seen(root, branch, tracked):
              config(f"branch.{branch}.merge") == "refs/heads/" + branch))
 
 
+def check_publication(branch, remote, creating):
+    # A literal URL or a single-branch clone may publish without ever updating
+    # origin/<branch>. Do not lose evidence between push and the next scan.
+    origin = snapshot.run("remote", "get-url", "--all", "origin").decode().splitlines()
+    push = snapshot.run("remote", "get-url", "--push", "--all", "origin").decode().splitlines()
+    if len(origin) != 1 or push != origin or remote != ("origin", origin[0]):
+        raise SystemExit("Work Git: 请通过读写地址一致的 origin 推送，避免丢失同名跟踪记录")
+    if not creating:
+        remember(directory(), branch)
+        return
+    check_creation(branch)
+    result = subprocess.run(["git", "config", "--get-all", "remote.origin.fetch"],
+                            stdout=subprocess.PIPE, text=True)
+    specs = [spec.removeprefix("+") for spec in result.stdout.splitlines()]
+    full = "refs/heads/*:refs/remotes/origin/*"
+    exact = f"refs/heads/{branch}:refs/remotes/origin/{branch}"
+    if (result.returncode or not ({full, exact} & set(specs))
+            or any(spec.startswith("^") for spec in specs)):
+        raise SystemExit("Work Git: 无法确认同名跟踪映射，暂停首次推送。请核对 origin 的单分支或排除配置。")
+
+
 def check_creation(branch):
     # old == zero in pre-push is the server's current view, including after prune.
     if seen(directory(), branch, references()[1]):

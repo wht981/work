@@ -45,12 +45,24 @@ class Published(unittest.TestCase):
         self.git("commit", "-m", "docs: local")
         self.head = self.git("rev-parse", "HEAD")
         self.git("update-ref", "-d", "refs/remotes/origin/" + BRANCH)
+
+    def publish(self):
         self.git("push", "origin", "HEAD:" + BRANCH)
 
     def remove_upstream(self):
         self.git("-C", "sink.git", "update-ref", "-d", "refs/heads/" + BRANCH)
 
+    def test_no_silent_publication_without_tracking(self):
+        self.git("push", self.git("remote", "get-url", "origin"), "HEAD:" + BRANCH, error="读写地址一致")
+        self.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+        self.git("push", "origin", "HEAD:" + BRANCH, error="同名跟踪映射")
+        self.git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        self.git("config", "--add", "remote.origin.fetch", "^refs/heads/" + BRANCH)
+        self.git("push", "origin", "HEAD:" + BRANCH, error="同名跟踪映射")
+        self.assertEqual("", self.git("ls-remote", "origin", "refs/heads/" + BRANCH))
+
     def test_prune_and_dirty_linked_tree(self):
+        self.publish()
         self.git("switch", "main")
         self.git("worktree", "add", "agent", BRANCH)
         self.remove_upstream()
@@ -84,6 +96,7 @@ class Published(unittest.TestCase):
         self.assertEqual("", self.git("ls-remote", "origin", "refs/heads/" + BRANCH))
 
     def test_prompt_worker_and_reappearance(self):
+        self.publish()
         self.remove_upstream()
         self.git("work", "sync", "--require-online")
         report = self.fixture.repo / ".git/work-policy/branch-watch/report.json"
@@ -138,7 +151,7 @@ class Snapshots(unittest.TestCase):
             snapshot.run("commit", "--allow-empty", "-qm", "concurrent")
 
         with patch.object(snapshot, "restore_test", side_effect=advance):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                 snapshot.save(self.common, BRANCH, self.head)
         self.assertEqual(b"", snapshot.run("for-each-ref", "refs/archive"))
         new = snapshot.run("rev-parse", "HEAD").decode().strip()
@@ -149,6 +162,13 @@ class Snapshots(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             snapshot.save(self.common, BRANCH, new)
         self.assertEqual(b"broken", bundle.read_bytes())
+
+    def test_dangling_symbolic_anchor_is_never_replaced(self):
+        anchor = "refs/archive/work/" + BRANCH + "/" + self.head
+        snapshot.run("symbolic-ref", anchor, "refs/heads/absent")
+        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+            snapshot.save(self.common, BRANCH, self.head)
+        self.assertEqual(b"refs/heads/absent", snapshot.run("symbolic-ref", anchor).strip())
 
     def test_conflicting_anchor_is_never_overwritten(self):
         anchor = "refs/archive/work/" + BRANCH + "/" + self.head
