@@ -48,6 +48,7 @@ def require_free(numbers):
 
 
 def prepare(cards, data, lines):
+    from conversation import dispatch_key
     need(lines and not data["conflicts"], "请先用 plan 试排并解决同单或写入范围冲突")
     proposals = {}
     for raw in lines:
@@ -69,11 +70,13 @@ def prepare(cards, data, lines):
             item = issues.live(n)
             issues.available(item)
             need(issues.status(item) == "ready", f"#{n} 不可领取")
-            issues.feature_link(item, key)
+            binding = dispatch_key(n, item, key, scope)
+            issues.feature_link(item, binding)
         except SystemExit as exc:
             raise ValueError(str(exc)) from exc
         if key not in links:
             links[key] = related(key, cards[key]["issues"])
-        tickets[label] = ticket(base, key, n, scope)
+        if binding:
+            tickets[label] = ticket(base, key, n, scope)
     need(base == baseline(), "预检期间主线变化，请重试")
     return dict(data, base=base, tickets=tickets, related=links)
