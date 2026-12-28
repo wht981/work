@@ -27,14 +27,14 @@ use crate::chat::FrozenSend;
 use crate::chat::IncomingReceipt;
 use crate::chat::ReceiptKind;
 use crate::compose::SessionPrincipal;
-use crate::dispatch::DispatchCaller;
 use crate::dispatch::ExecutionPort;
 use crate::dispatch::ReconcilePort;
+use crate::dispatch::{AcquireRequest, ChatRunLinkMeta, DispatchCaller};
 use handoff::api::execution::ReconcileRun;
 use handoff::api::execution::SubmitRun;
 use rusqlite::params;
-use rusqlite::Connection;
 use rusqlite::OptionalExtension;
+use rusqlite::{Connection, Transaction};
 use std::cell::RefCell;
 
 pub(crate) fn now_ms_of(secs: i64) -> i64 {
@@ -91,10 +91,123 @@ pub(crate) fn caller_for_session(session: &SessionPrincipal, source_id: &str) ->
     }
 }
 
+fn submission<'a>(
+    db: &Connection,
+    session: &SessionPrincipal,
+    now: i64,
+    frozen: &'a FrozenSend,
+) -> Option<(DispatchCaller, SubmitRun, ChatRunLinkMeta<'a>)> {
+    if frozen.source_id != session.source_id
+        || frozen.account_id != session.account_id
+        || frozen.profile_id != session.profile_id
+        || !session.online
+        || session.manager
+        || now >= session.grant_expires_at
+        || !session.has("read")
+        || !session.has("external_read")
+        || !session.has("execute")
+        || !session.has("disclose")
+    {
+        return None;
+    }
+    // A model key is shared by many Chats. Match the immutable approval
+    // to this thread and message, never the last reservation for the key.
+    let row: Option<(String, i64)> = db
+        .query_row(
+            "SELECT s.id, s.revision FROM compose_grant_binding b
+             JOIN dispatch_grant g ON g.id=b.grant_id AND g.scope_id=b.scope_id
+             JOIN dispatch_scope s ON s.id=b.scope_id AND s.revision=g.scope_revision
+             WHERE b.harness_id=?1 AND b.model_id=?2 AND b.generation=?3
+               AND b.source_id=?4 AND b.account_id=?5 AND b.profile_id=?6
+               AND s.actor_id=?7 AND s.route_ref=?8
+               AND g.revoked=0 AND g.spent_by IS NULL AND g.expires_at_ms>?9
+               AND (s.action<>'chat.send' OR (s.target_id=?10 AND s.target_version=?11))
+             GROUP BY b.harness_id HAVING count(*)=1",
+            params![
+                frozen.harness_id,
+                frozen.model_id,
+                frozen.generation,
+                frozen.source_id,
+                frozen.account_id,
+                frozen.profile_id,
+                session.actor_id,
+                frozen.thread,
+                now_ms_of(now),
+                frozen.message_id,
+                frozen.message_revision.to_string()
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    let (scope_id, scope_rev) = row?;
+    let caller = caller_for_session(session, &frozen.source_id);
+    let req = SubmitRun {
+        request_id: format!("{}:submit", frozen.request_id),
+        expected_revision: scope_rev,
+        scope_id,
+    };
+    let meta = crate::dispatch::ChatRunLinkMeta {
+        chat_request_id: &frozen.request_id,
+        chat_id: &frozen.chat_id,
+        message_id: &frozen.message_id,
+        harness_id: &frozen.harness_id,
+    };
+    Some((caller, req, meta))
+}
+
+type Prepared = RefCell<Option<(FrozenSend, AcquireRequest)>>;
+
+pub(super) struct ChatRegistration<'a, P, W> {
+    pub(super) core: &'a crate::Core<P, W>,
+    pub(super) prepared: Prepared,
+    pub(super) enabled: bool,
+}
+
+impl<P, W> chat_harness::ChatStore for ChatRegistration<'_, P, W> {
+    fn connection(&self) -> &Connection {
+        &self.core.db
+    }
+    fn register(
+        &self,
+        tx: &Transaction<'_>,
+        session: &SessionPrincipal,
+        now: i64,
+        frozen: FrozenSend,
+    ) -> bool {
+        self.prepared.take();
+        if !self.enabled {
+            return false;
+        }
+        let Some((caller, req, meta)) = submission(tx, session, now, &frozen) else {
+            return false;
+        };
+        // Opaque legacy aliases keep their original two-stage semantics.
+        let ordinary = tx.query_row(
+            "SELECT action='chat.send' FROM dispatch_scope WHERE id=?1",
+            [&req.scope_id],
+            |r| r.get::<_, bool>(0),
+        );
+        match ordinary {
+            Ok(false) => return true,
+            Err(_) => return false,
+            Ok(true) => {}
+        }
+        let Ok(acquire) =
+            self.core
+                .register_chat_in_tx(tx, &caller, &chat::iso8601(now), &req, &meta)
+        else {
+            return false;
+        };
+        self.prepared.replace(Some((frozen, acquire)));
+        true
+    }
+}
+
 pub struct ChatExecAdapter<'a, P, W> {
     pub(crate) core: &'a crate::Core<P, W>,
     pub(crate) session: &'a SessionPrincipal,
     pub(crate) now: i64,
+    pub(super) prepared: &'a Prepared,
     pub(crate) exec_port: RefCell<Option<&'a mut dyn ExecutionPort>>,
     pub(crate) reconcile_port: RefCell<Option<&'a mut dyn ReconcilePort>>,
 }
@@ -106,53 +219,26 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
         let Some(port) = guard.as_deref_mut() else {
             return DispatchResult::NotSent;
         };
-        if !self.session.has("execute") {
-            return DispatchResult::NotSent;
-        }
-        let model_key = frozen.model_id.clone().unwrap_or_default();
-        let row: Option<(String, i64)> = self
-            .core
-            .db
-            .query_row(
-                "SELECT r.scope_id, s.revision
-                 FROM compose_key_reservation r
-                 JOIN dispatch_scope s ON s.id=r.scope_id
-                 WHERE r.harness_id=?1 AND r.model_id=?2 AND r.generation=?3
-                   AND s.account_id=?4 AND s.profile_id=?5",
-                params![
-                    frozen.harness_id,
-                    model_key,
-                    frozen.generation,
-                    self.session.account_id,
-                    self.session.profile_id
-                ],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        let outcome = if let Some((registered, acquire)) = self.prepared.take() {
+            if !self.core.db.is_autocommit() || &registered != frozen {
+                return DispatchResult::NotSent;
+            }
+            self.core
+                .send_registered(&chat::iso8601(self.now), now_ms_of(self.now), acquire, port)
+        } else {
+            let Some((caller, req, meta)) =
+                submission(&self.core.db, self.session, self.now, frozen)
+            else {
+                return DispatchResult::NotSent;
+            };
+            self.core.execution_submit_run_for_chat(
+                &caller,
+                &chat::iso8601(self.now),
+                &req,
+                port,
+                &meta,
             )
-            .optional()
-            .ok()
-            .flatten();
-        let Some((scope_id, scope_rev)) = row else {
-            return DispatchResult::NotSent;
         };
-        let caller = caller_for_session(self.session, &frozen.source_id);
-        let req = SubmitRun {
-            request_id: dispatch_req_id.clone(),
-            expected_revision: scope_rev,
-            scope_id,
-        };
-        let meta = crate::dispatch::ChatRunLinkMeta {
-            chat_request_id: &frozen.request_id,
-            chat_id: &frozen.chat_id,
-            message_id: &frozen.message_id,
-            harness_id: &frozen.harness_id,
-        };
-        let outcome = self.core.execution_submit_run_for_chat(
-            &caller,
-            &chat::iso8601(self.now),
-            &req,
-            port,
-            &meta,
-        );
         match outcome {
             Ok(view) => {
                 if view.run.state == crate::dispatch::RUN_NOT_SENT {
@@ -165,9 +251,10 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
                 let exists: bool = self
                     .core
                     .db
-                    .prepare("SELECT 1 FROM dispatch_run WHERE request_id=?1")
-                    .and_then(|mut s| s.exists([dispatch_req_id]))
-                    .unwrap_or(false);
+                    .prepare("SELECT 1 FROM compose_attempt_link WHERE chat_request_id=?1 AND dispatch_request_id=?2")
+                    .and_then(|mut s| s.exists(params![frozen.request_id,dispatch_req_id]))
+                    // An unreadable registration is uncertain, never proof of zero send.
+                    .unwrap_or(true);
                 if exists {
                     DispatchResult::Sent
                 } else {
@@ -178,7 +265,14 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
     }
 
     fn reconcile(&mut self, frozen: &FrozenSend, query_id: &str) -> Option<IncomingReceipt> {
-        if !self.session.has("external_read") || !self.session.has("read") {
+        if !self.session.has("external_read")
+            || !self.session.has("read")
+            || !self.session.online
+            || self.now >= self.session.grant_expires_at
+            || frozen.source_id != self.session.source_id
+            || frozen.account_id != self.session.account_id
+            || frozen.profile_id != self.session.profile_id
+        {
             return None;
         }
         let run_id: String = self
@@ -216,6 +310,17 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
             self.core
                 .execution_reconcile_run(&caller, &now_iso, &rec_req, port)
                 .ok()?;
+        }
+        let now_ms = now_ms_of(self.now);
+        let read = effective_read_grant(
+            &self.core.db,
+            Some(&frozen.source_id),
+            &frozen.account_id,
+            &frozen.profile_id,
+            now_ms,
+        );
+        if !matches!(read, Some((false,until,_)) if until > now_ms) {
+            return None;
         }
         let receipts = self.core.execution_receipts(&run_id).ok()?;
         let latest = receipts.into_iter().max_by_key(|r| r.run_revision)?;

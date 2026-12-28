@@ -22,13 +22,18 @@ impl Drop for AcquiredLease<'_> {
 
 impl<P, W> crate::Core<P, W> {
     /// Only a newly committed attempt can reach this external phase.
-    pub(super) fn send_registered(
+    pub(crate) fn send_registered(
         &self,
         now: &str,
         now_ms: i64,
         acquire: AcquireRequest,
         port: &mut dyn ExecutionPort,
     ) -> Result<SubmitView, ApiError> {
+        // The composed path prepares this value before Chat commits. Even a
+        // retained value from a failed commit cannot acquire a lease.
+        if !self.execution_send_authority_holds(&acquire, now_ms)? {
+            return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-acquire");
+        }
         let Some(lease) = port.acquire(&acquire) else {
             return self.finish_not_sent(&acquire.run_id, now, "acquire-failed");
         };
@@ -128,7 +133,18 @@ impl<P, W> crate::Core<P, W> {
             && target.as_deref() == Some(current_scope.target_version.as_str())
             && current_run.route_ref == attempt.route_ref
             && current_run.generation == attempt.generation
-            && generation == Some(attempt.generation);
+            && generation == Some(attempt.generation)
+            && current_scope.source_id == attempt.source_id
+            && current_scope.account_id == attempt.account_id
+            && current_scope.profile_id == attempt.profile_id
+            && current_scope.route_ref == attempt.route_ref
+            && current_scope.target_id == attempt.target_id
+            && current_scope.target_version == attempt.target_version
+            && current_scope.content_ref == attempt.content_ref
+            && current_scope.capability_revision == attempt.capability_revision
+            && current_scope.limits_ref == attempt.limits_ref
+            && (current_run.action != "chat.send"
+                || self.compose_chat_send_current(&attempt.run_id, now_ms));
         tx.commit().map_err(db_err)?;
         Ok(holds)
     }

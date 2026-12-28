@@ -1,0 +1,22 @@
+{
+  "branch": "feature/214-conversation-send",
+  "issue": 214,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v3-214",
+  "goal": "普通对话单次发送",
+  "acceptance": "J01、J02、J03、J10 各交正常与拒绝对照、计数和故障复现，按 #214 逐条验证",
+  "scope": [
+    "core/src/compose/chat.rs",
+    "core/src/compose/ports.rs",
+    "core/src/compose/ports/chat_harness.rs",
+    "core/src/compose/tests/chat_flow.rs",
+    "core/src/compose/tests/chat_replay.rs",
+    "core/src/dispatch/submit.rs",
+    "core/src/dispatch/send.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "CHAT-010:0da02968794044ba7b42f78853fe53c645694c6121b520ae08ecbb2f352de6a7"
+}
