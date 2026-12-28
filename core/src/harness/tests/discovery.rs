@@ -1,4 +1,5 @@
 //! One synthetic installation. No file lookup, process, account or network.
+mod selection;
 use super::{
     err_code, facts_full, fresh, harness, new_req, page, world_with_catalog_expiry, MockPort,
     World, EXPIRES, NOW, PAST,
