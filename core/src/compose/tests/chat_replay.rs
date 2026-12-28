@@ -193,7 +193,7 @@ fn chat_r1_dispose_before_replay_r2_cross_principal_reconcile_r3_conflict_dedup(
     );
 }
 
-use super::chat_flow::{draft, ledger, submit, Capture};
+use super::chat_flow::{draft, interrupted_start, ledger, legacy_request, submit, Capture};
 use super::{now_iso, temp_db_path};
 use crate::chat::{AttemptState, ReadChatResult, SendVerdict};
 use crate::dispatch::RunContext;
@@ -505,12 +505,7 @@ fn v3_j10_reject() {
     }
     assert_eq!(port.counts(), [0; 4]);
     assert_eq!(ledger(&core), [0; 4]);
-    let second = file.open();
-    port.on_start = Some(Box::new(move || {
-        second
-            .execution_revoke_read_grants_for_subject("srcA", "acctA", "profA")
-            .unwrap();
-    }));
+    port.on_start = Some(interrupted_start(file.open(), false));
     assert_eq!(submit(&core, &s, &mut port, &t.request).unwrap(), unknown());
     assert_eq!(port.counts(), [1, 1, 0, 1]);
     assert_eq!(
@@ -626,13 +621,9 @@ fn withdraw_during_lookup() {
 // A model-specific offline catalog for ordinary sends. The shared legacy
 // MockHarnessPort only advertises browsing and opening new sessions.
 use crate::harness::{
-    CatalogPage, CatalogRequest, ClientObservation, HarnessPort, InspectRequest, ModelObservation,
-    NativeObservation, ReadGrantInput, ScopeFacts, SubscribeRequest,
+    CatalogPage, CatalogRequest, HarnessPort, InspectRequest, NativeObservation, SubscribeRequest,
 };
-use handoff::api::harness::{
-    Harness, PreviewSessionRoute, RefreshHarnessCapabilities, SessionRoute,
-};
-use std::path::Path;
+use handoff::api::harness::SessionRoute;
 
 struct ModelCatalog(super::MockHarnessPort);
 impl HarnessPort for ModelCatalog {
@@ -652,127 +643,127 @@ impl HarnessPort for ModelCatalog {
     }
 }
 
-fn register_environment(
-    core: &mut crate::Core,
-    s: &SessionPrincipal,
-    chat: &str,
-    env: &str,
-) -> crate::harness::ScopeSnapshot {
-    core.harness_register(
-        &Harness {
-            id: env.into(),
-            revision: 1,
-            display_name: env.into(),
-            source_id: s.source_id().into(),
-            account_id: s.account_id().into(),
-            profile_id: s.profile_id().into(),
-            client_version: "1".into(),
-            protocol_version: "1".into(),
-        },
-        None,
-    )
-    .unwrap();
-    let choice = core
-        .harness_select_scope(
-            chat,
-            env,
-            None,
-            ScopeFacts {
-                online: true,
-                compatible: true,
-                bounded: true,
-                can_create_independent: true,
-                disclose_ok: true,
-                host_id: "host".into(),
-                root_id: "root".into(),
-                directory_id: "directory".into(),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    core.harness_register_read_grant(&ReadGrantInput {
-        id: format!("rg-{env}"),
-        source_id: s.source_id().into(),
-        account_id: s.account_id().into(),
-        profile_id: s.profile_id().into(),
-        expires_at: super::exp_iso(),
-    })
-    .unwrap();
-    choice
-}
-
 pub(super) fn model_route(
     core: &mut crate::Core,
     s: &SessionPrincipal,
     chat: &str,
     env: &str,
 ) -> SessionRoute {
-    let now = now_iso();
-    let end = super::exp_iso();
-    let choice = register_environment(core, s, chat, env);
-    let caps = core
-        .harness_refresh_capabilities(
-            &mut ModelCatalog(Default::default()),
-            &now,
-            &RefreshHarnessCapabilities {
-                request_id: format!("refresh-{env}"),
-                harness_id: env.into(),
-                scope_id: choice.scope_id.clone(),
-                selection: choice.selection,
-            },
-        )
-        .unwrap()
-        .capabilities;
-    let path = Path::new("/fixture/bin/client");
-    let discover = |actions: &[&str]| {
-        let client = ClientObservation {
-            source_id: s.source_id(),
-            executable: Some(path),
-            account_id: Some(s.account_id()),
-            profile_id: s.profile_id(),
-            client_version: "1",
-            protocol_version: "1",
-            generation: 1,
-            online: true,
-            verified_at: &now,
-            expires_at: &end,
-            model: Some(ModelObservation {
-                capabilities_id: &caps.id,
-                revision: caps.revision,
-                model_id: "m7",
-                actions,
-            }),
+    super::super::chat::fixture::model_route(
+        core,
+        s,
+        chat,
+        env,
+        &now_iso(),
+        &super::exp_iso(),
+        &mut ModelCatalog(Default::default()),
+    )
+}
+
+#[test]
+fn v3_j10_start_revocation() {
+    for (legacy, replace) in [(false, true), (true, false), (true, true)] {
+        let file = FileDb::new();
+        let mut core = file.open();
+        let s = full_session();
+        let mut port = Capture::default();
+        let req = if legacy {
+            legacy_request(&mut core, &s)
+        } else {
+            let t = draft(&mut core, &s, "A", &mut port);
+            t.approve(&core, &s);
+            t.request
         };
-        core.harness_discover(&now, &choice, &[(s.source_id(), path)], &client, None)
-            .unwrap()
-    };
-    // A catalog that mentions send does not grant it to every model.
-    assert_eq!(discover(&["new"]).actions, ["new"]);
-    let verified = discover(&["new", "send"]);
-    assert!(verified.actions.iter().any(|a| a == "new"));
-    assert!(verified.actions.iter().any(|a| a == "send"));
-    let route = core
-        .harness_preview_route(
-            &now,
-            &PreviewSessionRoute {
-                chat_id: chat.into(),
-                harness_id: env.into(),
-                selection: choice.selection,
-                mode: "new".into(),
-                scope_id: choice.scope_id,
-                model_id: verified.model_id,
-                session_id: None,
-                source_session_id: None,
-                cutoff_id: None,
-                material_ids: vec![],
-            },
-        )
-        .unwrap()
-        .route
-        .unwrap();
+        port.on_start = Some(interrupted_start(file.open(), replace));
+        assert_eq!(submit(&core, &s, &mut port, &req).unwrap(), unknown());
+        drop(core);
+        let core = file.open();
+        assert_eq!(submit(&core, &s, &mut port, &req).unwrap(), unknown());
+        assert_eq!(
+            port.counts(),
+            [1, 1, 0, 1],
+            "legacy={legacy}, replacement={replace}"
+        );
+        assert_eq!(ledger(&core), [1; 4]);
+        for table in [
+            "dispatch_run WHERE writer_held=1",
+            "chat_attempts WHERE writer=1",
+        ] {
+            assert_eq!(
+                sql_count(
+                    &core.db,
+                    &format!("SELECT count(*) FROM {table} AND state='unknown'")
+                ),
+                1
+            );
+        }
+    }
+}
+
+// This test isolates the bridge. Only Chat may apply the verified receipt.
+#[test]
+fn v3_j10_not_sent_projection() {
+    use crate::chat::{ChatExecutionPort, FrozenSend, ReceiptKind};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let db = FileDb::new();
+    let mut core = db.open();
+    let s = full_session();
+    let mut port = Capture::default();
+    let t = draft(&mut core, &s, "A", &mut port);
+    t.approve(&core, &s);
+    port.interrupt_acquire = true;
+    let cut = catch_unwind(AssertUnwindSafe(|| {
+        submit(&core, &s, &mut port, &t.request)
+    }));
     assert_eq!(
-        Some(&route.capabilities_id),
-        verified.capabilities_id.as_ref()
+        cut.unwrap_err().downcast_ref::<&str>(),
+        Some(&"interrupted after registration")
     );
-    route
+    assert_eq!(port.counts(), [1, 0, 0, 0]);
+    drop(core);
+    let mut lookup = MockRecPort {
+        supports: true,
+        kind: "not_sent".into(),
+        ..Default::default()
+    };
+    for q in ["original", "reopened"] {
+        let core = db.open();
+        let json: String = core
+            .db
+            .query_row(
+                "SELECT frozen FROM chat_attempts WHERE request_id=?1",
+                [&t.request.request_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let frozen: FrozenSend = serde_json::from_str(&json).unwrap();
+        core.with_chat(&s, now_s(), None, Some(&mut lookup), |chat| {
+            let receipt = chat
+                .exec_mut()
+                .reconcile(&frozen, q)
+                .expect("missing durable zero-send proof");
+            assert_eq!(receipt.kind, ReceiptKind::NotSentClaim);
+            assert_eq!(receipt.request_id, t.request.request_id);
+            assert_eq!(receipt.evidence_id, "rec-evd-1");
+            let mut wrong = frozen.clone();
+            wrong.message_id.push_str("-other");
+            assert!(chat.exec_mut().reconcile(&wrong, "foreign").is_none());
+        });
+        assert_eq!(lookup.lookup_calls, 1);
+        assert_eq!(
+            sql_count(
+                &core.db,
+                "SELECT count(*) FROM dispatch_run WHERE state='not_sent' AND writer_held=0"
+            ),
+            1
+        );
+        assert_eq!(
+            sql_count(
+                &core.db,
+                "SELECT count(*) FROM dispatch_receipt WHERE kind='not_sent'"
+            ),
+            1
+        );
+        assert_eq!(ledger(&core), [1; 4]);
+    }
 }

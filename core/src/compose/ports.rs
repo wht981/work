@@ -155,7 +155,7 @@ fn submission<'a>(
     Some((caller, req, meta))
 }
 
-type Prepared = RefCell<Option<(FrozenSend, AcquireRequest)>>;
+type Prepared = RefCell<Option<(FrozenSend, (AcquireRequest, Option<String>))>>;
 
 pub(super) struct ChatRegistration<'a, P, W> {
     pub(super) core: &'a crate::Core<P, W>,
@@ -275,28 +275,7 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
         {
             return None;
         }
-        let run_id: String = self
-            .core
-            .db
-            .query_row(
-                "SELECT run_id FROM compose_attempt_link WHERE chat_request_id=?1",
-                [&frozen.request_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten()?;
-        let run_rev: i64 = self
-            .core
-            .db
-            .query_row(
-                "SELECT revision FROM dispatch_run WHERE id=?1",
-                [&run_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten()?;
+        let (run_id, run_rev) = self.linked_attempt(frozen)?;
         let rec_req = ReconcileRun {
             request_id: format!("{}:reconcile:{}", frozen.request_id, query_id),
             expected_revision: run_rev,
@@ -304,13 +283,13 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
         };
         let caller = caller_for_session(self.session, &frozen.source_id);
         let now_iso = chat::iso8601(self.now);
-        {
+        let result = {
             let mut guard = self.reconcile_port.borrow_mut();
             let port = guard.as_deref_mut()?;
             self.core
                 .execution_reconcile_run(&caller, &now_iso, &rec_req, port)
-                .ok()?;
-        }
+                .ok()?
+        };
         let now_ms = now_ms_of(self.now);
         let read = effective_read_grant(
             &self.core.db,
@@ -329,6 +308,14 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
             "succeeded" => ReceiptKind::Succeeded,
             "failed" => ReceiptKind::Failed,
             "interrupted" => ReceiptKind::Interrupted,
+            "not_sent"
+                if result.run.id == run_id
+                    && result.run.state == crate::dispatch::RUN_NOT_SENT
+                    && result.run.revision == latest.run_revision
+                    && self.has_zero_proof(&run_id, &latest.id) =>
+            {
+                ReceiptKind::NotSentClaim
+            }
             _ => return None,
         };
         Some(IncomingReceipt {
@@ -347,5 +334,57 @@ impl<P, W> ChatExecutionPort for ChatExecAdapter<'_, P, W> {
             profile_id: frozen.profile_id.clone(),
             evidence_id: latest.evidence_id,
         })
+    }
+}
+
+impl<P, W> ChatExecAdapter<'_, P, W> {
+    // Recovery is bound to the original frozen submission, even after the
+    // user changes models. A mismatched request cannot trigger a lookup.
+    fn linked_attempt(&self, frozen: &FrozenSend) -> Option<(String, i64)> {
+        let (id, rev, json): (String, i64, String) = self
+            .core
+            .db
+            .query_row(
+                "SELECT r.id,r.revision,a.frozen FROM compose_attempt_link l
+             JOIN dispatch_run r ON r.id=l.run_id AND r.request_id=l.dispatch_request_id
+               AND r.scope_id=l.scope_id AND r.grant_id=l.grant_id
+             JOIN chat_attempts a ON a.request_id=l.chat_request_id
+               AND a.chat_id=r.chat_id AND a.message_id=r.message_id
+             WHERE l.chat_request_id=?1 AND r.harness_id=?2 AND r.route_ref=?3
+               AND r.source_id=?4 AND r.account_id=?5 AND r.profile_id=?6
+               AND r.generation=?7 AND r.actor_id=?8",
+                params![
+                    frozen.request_id,
+                    frozen.harness_id,
+                    frozen.thread,
+                    frozen.source_id,
+                    frozen.account_id,
+                    frozen.profile_id,
+                    frozen.generation,
+                    self.session.actor_id
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .ok()?;
+        let original: FrozenSend = serde_json::from_str(&json).ok()?;
+        (original == *frozen).then_some((id, rev))
+    }
+
+    // Dispatch owns the decision. Never promote an adapter claim that did
+    // not commit together with the Run transition and writer release.
+    fn has_zero_proof(&self, run_id: &str, receipt_id: &str) -> bool {
+        self.core
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM dispatch_run r
+               JOIN dispatch_receipt p ON p.run_id=r.id AND p.run_revision=r.revision
+                 AND p.source_id=r.source_id AND p.account_id=r.account_id
+                 AND p.profile_id=r.profile_id AND p.target_version=r.target_version
+               WHERE r.id=?1 AND p.id=?2 AND p.kind='not_sent'
+                 AND r.state='not_sent' AND r.writer_held=0)",
+                params![run_id, receipt_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false)
     }
 }

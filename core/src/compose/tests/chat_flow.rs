@@ -310,6 +310,7 @@ pub(super) struct Capture {
     pub(super) starts: Vec<wire::StartRequest>,
     pub(super) sent: Vec<(wire::Lease, wire::SendRequest)>,
     pub(super) releases: usize,
+    pub(super) interrupt_acquire: bool,
     pub(super) on_start: Option<Box<dyn FnOnce()>>,
 }
 
@@ -327,6 +328,7 @@ impl Capture {
 impl wire::ExecutionPort for Capture {
     fn acquire(&mut self, req: &wire::AcquireRequest) -> Option<wire::Lease> {
         self.acquired.push(req.clone());
+        assert!(!self.interrupt_acquire, "interrupted after registration");
         wire::ExecutionPort::acquire(&mut MockExecPort::default(), req)
     }
     fn start(&mut self, _: &wire::Lease, req: &wire::StartRequest) -> wire::StartAck {
@@ -757,5 +759,28 @@ fn v3_j02_reject() {
         );
         assert_eq!(port.counts(), [0; 4], "{bad}");
         assert_eq!(ledger(&core), [0; 4], "{bad}");
+    }
+}
+
+pub(super) fn interrupted_start(peer: crate::Core, replace: bool) -> Box<dyn FnOnce()> {
+    Box::new(move || {
+        let revoked = peer
+            .execution_revoke_read_grants_for_subject("srcA", "acctA", "profA")
+            .unwrap();
+        assert!(revoked > 0);
+        if replace {
+            peer.execution_register_read_grant("replacement", "srcA", "acctA", "profA", &exp_iso())
+                .unwrap();
+        }
+    })
+}
+
+pub(super) fn legacy_request(core: &mut crate::Core, s: &SessionPrincipal) -> SendRequest {
+    let old = ready_chat(core, s, "H-legacy", "legacy");
+    SendRequest {
+        request_id: "legacy-revoke".into(),
+        chat_id: old.chat_id,
+        message_id: old.message_id,
+        thread: old.thread,
     }
 }

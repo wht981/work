@@ -10,11 +10,15 @@ use handoff::api::execution::SubmitRun;
 use handoff::api::ApiError;
 use rusqlite::{OptionalExtension, Transaction};
 
+// Internal hand-off only. The adapter must never receive a read permission.
+// An unbound Dispatch submission has no Chat read grant.
+pub(super) type RegisteredSend = (AcquireRequest, Option<String>);
+
 pub(super) enum Submission {
     Replay(SubmitView),
     Registered {
         now_ms: i64,
-        acquire: AcquireRequest,
+        acquire: RegisteredSend,
     },
 }
 
@@ -40,7 +44,7 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &SubmitRun,
         meta: &ChatRunLinkMeta<'_>,
-    ) -> Result<AcquireRequest, ApiError> {
+    ) -> Result<RegisteredSend, ApiError> {
         match self.register_in_tx(tx, caller, now, req, Some(meta))? {
             Submission::Registered { acquire, .. } => Ok(acquire),
             Submission::Replay(_) => Err(request_mismatch()),
@@ -97,7 +101,17 @@ impl<P, W> crate::Core<P, W> {
                 return replay_submission(tx, caller, req, chat_meta, &outcome);
             }
         }
-        if bound {
+        let read_id = if bound {
+            let read = store::read_grant_effective(
+                tx,
+                &scope.source_id,
+                &scope.account_id,
+                &scope.profile_id,
+                now_ms,
+            )
+            .map_err(db_err)?
+            .filter(|r| !r.revoked && r.expires_at_ms > now_ms)
+            .ok_or_else(|| not_permitted("原对话读权已失效。"))?;
             let reserved = tx.execute(
                 "INSERT INTO compose_key_reservation(harness_id,model_id,generation,grant_id,scope_id)
                  SELECT harness_id,model_id,generation,grant_id,scope_id FROM compose_grant_binding
@@ -108,7 +122,10 @@ impl<P, W> crate::Core<P, W> {
             if reserved != 1 {
                 return Err(request_mismatch());
             }
-        }
+            Some(read.id)
+        } else {
+            None
+        };
         let spend = self.spend_for_attempt(
             tx,
             &scope,
@@ -188,7 +205,10 @@ impl<P, W> crate::Core<P, W> {
             limits_ref: scope.limits_ref,
         };
 
-        Ok(Submission::Registered { now_ms, acquire })
+        Ok(Submission::Registered {
+            now_ms,
+            acquire: (acquire, read_id),
+        })
     }
 }
 
