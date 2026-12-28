@@ -24,7 +24,10 @@ mod tests;
 mod time;
 
 mod access;
+mod catalog;
 mod claim;
+mod discovery;
+pub use discovery::{ClientObservation, EnvironmentSnapshot, ModelObservation};
 mod environments;
 mod inspection;
 mod journal;
@@ -347,11 +350,11 @@ impl<P, W> crate::Core<P, W> {
         if route.generation != env.generation {
             return Err(stale("路由属于旧连接或实例代次，须重新预览。"));
         }
-        let Some(scope) =
-            registry::scope(&self.db, &route.scope_id).map_err(|e| invalid(e.to_string()))?
-        else {
-            return Err(stale("路由的范围快照已失效。"));
-        };
+        let scope = catalog::current_scope(&self.db, &env, &chat.id, &route.scope_id)?;
+        let caps = catalog::current_catalog(&self.db, &scope)?;
+        if route.selection != scope.selection || route.capabilities_id != caps.id {
+            return Err(stale("路由引用的目录已更换，须重新预览。"));
+        }
         for (label, a, b) in [
             (
                 "Chat.locationId",

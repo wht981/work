@@ -32,14 +32,16 @@ P1-C 至 P1-J 及跨领域设计评审先读主线[公共 API 详细设计计划
 
 ## 写入前
 
+新增产品功能先按[功能派工](design/features/README.md#正式派工)查地图、已有 Issue 与 PR。新 `feature/` 任务的工单首行写 `Work-Feature: 功能编号`。规划方在派发前用 `git work lifecycle features plan --dispatch` 一次核对整批，执行方给 start 加自己的 `--feature-plan`，给 finish 加 `--feature-check`。存量任务及普通重构、文档和基建沿用原流程。
+
 1. 先读 [Issue 流程](engineering/ISSUES.md)，核对主工单、实际阻塞与开放 PR。每个写入分支绑定一张工单，使用 `类型/编号-主题`。用户指派既有工单时按约更新其进度标签，未获授权不新建或关闭远程记录。读 [Git 规范](engineering/GIT.md) 和 [任务归属](engineering/OWNERSHIP.md)。运行 `git work doctor`。
-2. P0 读 [任务书](engineering/FIRST-WAVE.md)，其余工作查 [开发计划](engineering/DELIVERY.md)、相关 [ADR](engineering/decisions/README.md) 和已确认反馈。先用 `git work lifecycle list` 查活跃分工。
+2. P0 读 [任务书](engineering/FIRST-WAVE.md)，其余工作查 [开发计划](engineering/DELIVERY.md)、相关 [ADR](engineering/decisions/README.md) 和已确认反馈。先用 `git work lifecycle list --brief --guide` 查活跃分工和适用条款。已知路径加 `--scope 路径`，有歧义用 `--issue 编号` 展开原记录。只读[流程说明](engineering/LIFECYCLE.md)中与本次有关的小节。
 3. 每个写入会话独占一个任务分支和工作树。主工作树只读或快进同步。按宿主要求从 main 创建并关联工作树，在新路径执行 `git work lifecycle start --help`，按任务归属文档领取范围。接手已有任务读对应 JSON、提交、测试和未测项，保留他人的工作。范围冲突先协商，继续独立部分。
 
 ## 实现与交付
 
 - 按 [质量规范](engineering/QUALITY.md) 测试。契约改变补 ADR 与兼容方案，迁移补恢复测试。修改保护规则需明确授权。在 [发布和回滚](engineering/RELEASE.md) 涉及的情形先核对目标、备份、恢复命令和独立授权。
-- 暂存自己的任务记录和明确路径，检查暂存差异和敏感材料，按独立结果本地提交。P0 维护本目录 HANDOFF.md。停工前更新接续点，交付前执行 `git work lifecycle finish`，随提交保存实际证据、风险和下一步。回复给分支、SHA、可试入口、实测、未知和待决定事项。
+- 暂存自己的任务记录和明确路径，检查暂存差异和敏感材料，按独立结果本地提交。P0 维护本目录 HANDOFF.md。停工前更新接续点，交付前执行 `git work lifecycle finish`，随提交保存实际证据、风险和下一步。可用 `--evidence auto` 汇入交接前观测。交付提交后在可信任务树用 `git work lifecycle check policy` 记录既有规则测试，用 `git work lifecycle evidence` 汇总，送审加 `--online`。未知、过期或风险判级均不能放宽现有门槛。回复给分支、SHA、可试入口、实测、未知和待决定事项。
 - 禁止绕过保护、在 main 提交、擅改规则。未经授权不重写历史、强推、丢弃改动、删分支或工作树、接管其他会话、推送、创建远程记录、合并或发布。
 - 获准后开草稿 PR。正文首行顶格写 Refs 加井号工单编号表示部分交付，或 Closes 加井号工单编号表示最终交付。Squash 正文保留 Refs 引用。按 [审查流程](engineering/REVIEW.md) 取得独立意见，不伪造审查人或验收。集成会话核对最新 HEAD、必需检查和本人对相应版本的合入授权，版本变化重新核对。合并不授予发布权限。
 

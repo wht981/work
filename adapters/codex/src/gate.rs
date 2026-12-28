@@ -195,6 +195,15 @@ impl Gate {
         }
     }
 
+    // A new process must not inherit even a read permission. Keep revision
+    // high-water marks so an old snapshot cannot be re-issued there.
+    pub(crate) fn fence_instance(&mut self) {
+        self.pending.clear();
+        for grant in self.grants.values_mut() {
+            grant.revoked = true;
+        }
+    }
+
     /// Validate before any frame is emitted.
     pub fn check(
         &self,

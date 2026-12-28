@@ -10,6 +10,59 @@ use handoff::api::files::{
 use std::rc::Rc;
 
 #[test]
+fn plain_material_reads_only_the_bound_location_and_relative_file() {
+    for (relative, bound, repository, allowed) in [
+        ("notes/chapter.txt", "location-1", None, true),
+        ("../outside.txt", "location-1", None, false),
+        ("/outside.txt", "location-1", None, false),
+        ("notes/chapter.txt", "other", None, false),
+        ("notes/chapter.txt", "location-1", Some("repo"), false),
+    ] {
+        let db = open_db();
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&db, "local", &access);
+        let reg = register_one(&db, "reg", snapshot("sel", "obj", "v1", Some("旧版")));
+        let scope = TestScope::granted("host-1", "root-1", Some("dir-1"));
+        let source = SourceMock::new();
+        let location = inspect_plain(&db, &scope, &source, &reg.source.id, 1, "loc");
+        assert!(location.repository_id.is_none() && location.worktree_id.is_none());
+        let version = VersionObservation {
+            version_id: "bound-file".into(),
+            content_id: "v2".into(),
+            kind: KIND_TEXT.into(),
+            content: Some("新版".into()),
+            seq: 2,
+            observed_at: "2026-12-25T00:01:00Z".into(),
+            location_id: Some(bound.into()),
+            repository_id: repository.map(str::to_owned),
+            commit_id: None,
+            relative_id: Some(relative.into()),
+        };
+        domain
+            .observe_material_version(&reg.material.id, &version)
+            .unwrap();
+        let selected = super::select_whole_text(&db, &reg.material.id, &version.version_id);
+        source.set_read(ReadReply {
+            text: "新版".into(),
+            content_id: "v2".into(),
+        });
+        let request = ReadMaterial {
+            location_id: location.id,
+            location_revision: location.revision,
+            reference_id: selected.reference.id,
+            expected_revision: selected.reference.revision,
+        };
+        let result = domain.read_material("read", &request, &scope, Some(&source));
+        if allowed {
+            assert!(matches!(result, Ok(ReadOutcome::Content(c)) if c.text == "新版"));
+        } else {
+            assert_eq!(result, Err(Failure::Denied));
+        }
+        assert_eq!(source.read_calls(), usize::from(allowed));
+    }
+}
+
+#[test]
 fn read_material_scope_revision_replay_and_fragment() {
     let db = open_db();
     let access = TestAccess::allow_all();

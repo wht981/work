@@ -5,7 +5,7 @@ use handoff::api::harness::PreviewSessionRoute;
 use handoff::api::{code, ApiError};
 
 /// Preview and its advertised alternatives must apply the same host limits.
-fn supported_by_host(action: &str, facts: &ScopeFacts) -> bool {
+pub(super) fn supported_by_host(action: &str, facts: &ScopeFacts) -> bool {
     match action {
         "inspect" => facts.inspect_side_effect_free,
         "subscribe" => facts.subscribe_side_effect_free,

@@ -6,10 +6,16 @@ use super::{
 };
 use crate::key::Sharing;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// 宿主内重建池时实例号和租约编号都会从头分配，代次不可再碰撞。
+// 只用于区分进程内的实例，不能从持久化记录恢复使用权。
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     /// 兼容键只指向启动中或可接单的实例，独占键不入索引。
     pub fn acquire(&self, key: &LeaseKey) -> Result<Lease, PoolError> {
+        let key = &key.clone().normalized();
         let mut inner = self.lock();
         while let Some(&id) = inner.index.get(key) {
             if let Some(Slot::Starting { waiters }) = inner.slots.get_mut(&id) {
@@ -96,8 +102,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
 
 impl Inner {
     fn started(&mut self, instance: u64, handle: Box<dyn ProcessHandle>) -> Lease {
-        self.next_generation += 1;
-        let generation = self.next_generation;
+        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         self.starts += 1;
         self.slots.insert(
             instance,

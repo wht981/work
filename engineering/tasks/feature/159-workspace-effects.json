@@ -1,0 +1,34 @@
+{
+  "branch": "feature/159-workspace-effects",
+  "issue": 159,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B5-01a2b329-261e-7e71-b508-a9e723420905",
+  "goal": "B5 #159 材料域只读预览、工作位置与版本校验、受限工作树新建及原 Run 核对（仅替身）",
+  "acceptance": "无 Git 可读，预览与越界、换 HEAD、脏状态变化零写。许可与快照匹配只模拟新建指定目标一次，原分支不动。中断重开只查原尝试，拒绝串号与重发。",
+  "scope": [
+    "core/src/materials/ports.rs",
+    "core/src/materials/domain/git_plan.rs",
+    "core/src/materials/domain/git_plan/",
+    "core/src/materials/domain/git_inspect.rs",
+    "core/src/materials/domain/location.rs",
+    "core/src/materials/domain/read.rs",
+    "core/src/materials/tests.rs",
+    "core/src/materials/tests/git_create.rs",
+    "core/src/materials/tests/git_fixture.rs",
+    "core/src/materials/tests/read.rs",
+    "core/src/materials/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 #159 独立工作树在线领取、离线替身开发、验证与本地提交。禁止真实项目或外部 Git 执行、修改公共契约、推送或建 PR。",
+  "evidence": "起点 600d0da 的 materials:: 38 项。0d0b948 至 c21ff68 增补越界、换址、快照漂移、串号与中断重放回归，曾独立复验 #156、#166，旧证据见 c21ff68。此次在 c21ff68 运行 sh app/cargo.sh test --locked --offline -p records --lib materials:: 通过 50 项。只加 create_non_head_base_ 前三例时 1 过 2 败，计划批准 sha-m 却创建在 sha-d，目标改为 sha-d 仍误签 verified。修复后按 core/src/materials/README.md 复跑非 HEAD 基准 4/4、git_create 15/15、材料域 54/54、records 库 478/478。临时副本只调整独立审查探针的替身构造参数，原断言 1/1 通过。均为静默替身，独占临时目录已清理。npm run lint、git work backend evolution、quality、api --peers 通过。改动的测试文件无 Clippy 提示，git_create.rs 超过 500 行复核后仅含受限创建场景与重开辅助。",
+  "risks": "替身仅在内存保留原 Run 的批准，重开的是隔离 SQLite。真实 Git、执行器进程重启、系统链接竞态、跨客户端及跨域装配未测。contracts/src/api/mod.rs 存量规模提示与本次无关。最终规则全套、组合预演、非作者复核与远端 CI 由主会话另核。",
+  "next": "按本次提交重跑 core/src/materials/README.md 中的 create_non_head_base_。审查探针使用 RepositoryDouble::new(&db, &plan)。后续获准的受信执行端须按原 Run 保留批准时的仓库、基准对象及目标身份，重新核实实际对象，证据不足停止创建或拒绝签回。",
+  "rollback": "停用创建，保留只读、预览和原尝试。仅按原 Run 核对自建对象，基准或目标证据不足保留未知，不自动重发或清理。",
+  "compatibility": "本轮仅变更测试替身、回归用例与交接说明。私有 RepositoryDouble 新建与重新批准时读取隔离 SQLite。生产代码、公共契约、GitRunPort 与表结构均沿用 c21ff68。",
+  "boundary": [
+    "materials=保留 PreviewGit 冻结计划，SubmitGit 独占登记后派发，原 Run 只由执行端核对。create_non_head_base_survives_interruption_and_reopen 验证原检出 sha-d 不变、只创建一次 sha-m，新批准不覆盖原尝试。create_non_head_base_rejects_replaced_or_missing_target_head 验证目标改写或缺失时拒绝签回。create_recheck_path_rebound_after_partial_cannot_verify 和 plain_material_reads_only_the_bound_location_and_relative_file 验证相邻行为不变。"
+  ]
+}

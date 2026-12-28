@@ -16,7 +16,11 @@ def positive(value):
 
 
 def main():
+    if sys.argv[1:2] == ["--features"]:
+        from flow.features import command
+        return command(["board", *sys.argv[2:]])
     parser = argparse.ArgumentParser(description="Work 全仓开发总览。默认离线，只读，无后台进程。")
+    parser.epilog = "按产品功能查看证据，使用 dashboard --features --help"
     parser.add_argument("--online", action="store_true", help="只读查询 wht981/work")
     parser.add_argument("--state", type=Path, help="仓外私有快照目录")
     parser.add_argument("--report", type=Path, help="#122 JSON 文件")

@@ -1,5 +1,7 @@
 # 全仓开发仪表盘
 
+按用户行为查看进度可用 `python3 -B tools/git_guard/dashboard --features`。追加 `--id CHAT-004` 展开一个功能，按需加 `--online` 或 `--json`。该视图与 `git work lifecycle features board` 使用同一份[功能地图和证据规则](../design/features/README.md)，默认离线，不更新仪表盘缓存。
+
 在可信 Work 工作树根目录运行，Python 3.9+ 标准库即可。Codex、Kimi 和后续 Agent 使用同一入口。本人看总览，主规划在汇总、选择预演范围和交接前刷新。各线在领任务、查冲突和复验时按需查变化。仅运行一次，无常驻任务、模型调用、桌面通知或网络监听。
 
 ```sh

@@ -2,7 +2,7 @@ use super::access::{ambiguous, hidden, invalid, stale};
 use super::read::env_to_public;
 use super::store::{grants, reads, registry};
 use super::time::parse_rfc3339_millis;
-use super::{store, HarnessPort, ReadGrantInput, ScopeFacts, ScopeSnapshot};
+use super::{catalog, store, HarnessPort, ReadGrantInput, ScopeFacts, ScopeSnapshot};
 use handoff::api::harness::{Harness, HarnessCapabilitiesChanged};
 use handoff::api::ApiError;
 use rusqlite::TransactionBehavior;
@@ -23,12 +23,18 @@ impl<P, W> crate::Core<P, W> {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| invalid(format!("存储不可用：{e}")))?;
         store::ensure(&tx).map_err(|e| invalid(format!("存储初始化失败：{e}")))?;
-        if harness.id.trim().is_empty()
-            || harness.source_id.trim().is_empty()
-            || harness.account_id.trim().is_empty()
-            || harness.profile_id.trim().is_empty()
+        if ![
+            &harness.id,
+            &harness.source_id,
+            &harness.account_id,
+            &harness.profile_id,
+            &harness.client_version,
+            &harness.protocol_version,
+        ]
+        .into_iter()
+        .all(|id| catalog::reference(id))
         {
-            return Err(invalid("Harness 的 id、来源、账户与档案都必须非空。"));
+            return Err(invalid("环境须使用有效的来源、账户、档案与版本引用。"));
         }
         let existing = registry::env(&tx, &harness.id).map_err(|e| invalid(e.to_string()))?;
         let row = match (existing, expected_revision) {
@@ -47,10 +53,16 @@ impl<P, W> crate::Core<P, W> {
                 {
                     return Err(ambiguous("换账号或档案必须另行登记，不能把旧记录改属。"));
                 }
-                let changed = old.client_version != harness.client_version
-                    || old.protocol_version != harness.protocol_version
-                    || old.display_name != harness.display_name;
+                let upgraded = old.client_version != harness.client_version
+                    || old.protocol_version != harness.protocol_version;
+                if upgraded {
+                    // No adapter here. Stop delivery now and let the next
+                    // port-equipped sweep release the retained handles.
+                    invalidate_generation(&tx, &old.id, old.generation, None)?;
+                }
+                let changed = upgraded || old.display_name != harness.display_name;
                 let row = registry::EnvRow {
+                    generation: old.generation + i64::from(upgraded),
                     revision: old.revision + i64::from(changed),
                     display_name: harness.display_name.clone(),
                     client_version: harness.client_version.clone(),
@@ -58,12 +70,13 @@ impl<P, W> crate::Core<P, W> {
                     ..old
                 };
                 tx.execute(
-                    "UPDATE harness_env SET revision=?, display_name=?, client_version=?, protocol_version=? WHERE id=?",
+                    "UPDATE harness_env SET revision=?, display_name=?, client_version=?, protocol_version=?, generation=? WHERE id=?",
                     rusqlite::params![
                         row.revision,
                         row.display_name,
                         row.client_version,
                         row.protocol_version,
+                        row.generation,
                         row.id
                     ],
                 )
@@ -97,8 +110,16 @@ impl<P, W> crate::Core<P, W> {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| invalid(e.to_string()))?;
         store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
-        if grant.id.trim().is_empty() {
-            return Err(invalid("读权登记标识必须非空。"));
+        if ![
+            &grant.id,
+            &grant.source_id,
+            &grant.account_id,
+            &grant.profile_id,
+        ]
+        .into_iter()
+        .all(|id| catalog::reference(id))
+        {
+            return Err(invalid("读权须使用有效的主体与登记引用。"));
         }
         let expires_at_ms = parse_rfc3339_millis(&grant.expires_at)
             .ok_or_else(|| invalid("读权有效期必须是合法 RFC3339 时间戳。"))?;
@@ -227,38 +248,7 @@ impl<P, W> crate::Core<P, W> {
                 rusqlite::params![generation, harness_id],
             )
             .map_err(|e| invalid(e.to_string()))?;
-            for sub in reads::subscriptions_of_harness(&tx, harness_id)
-                .map_err(|e| invalid(e.to_string()))?
-            {
-                reads::subscription_set_state_clear_handle(&tx, &sub.id, "stopped")
-                    .map_err(|e| invalid(e.to_string()))?;
-                if let Some(handle) = sub.handle {
-                    released.push(handle);
-                }
-            }
-            if let Some(caps) =
-                registry::caps_latest(&tx, harness_id).map_err(|e| invalid(e.to_string()))?
-            {
-                let payload = HarnessCapabilitiesChanged {
-                    event_id: store::next_id(&tx, "event", "hevent")
-                        .map_err(|e| invalid(e.to_string()))?,
-                    harness_id: harness_id.to_string(),
-                    scope_id: caps.scope_id.clone(),
-                    revision: caps.revision,
-                    reason: "generation".to_string(),
-                };
-                store::event_insert(
-                    &tx,
-                    &store::EventRow {
-                        event_id: payload.event_id.clone(),
-                        revision: caps.revision,
-                        kind: "HarnessCapabilitiesChanged".to_string(),
-                        payload: serde_json::to_string(&payload)
-                            .map_err(|e| invalid(e.to_string()))?,
-                    },
-                )
-                .map_err(|e| invalid(e.to_string()))?;
-            }
+            invalidate_generation(&tx, harness_id, env.generation, Some(&mut released))?;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
             generation
         };
@@ -269,4 +259,51 @@ impl<P, W> crate::Core<P, W> {
         }
         Ok(generation)
     }
+}
+
+fn invalidate_generation(
+    tx: &rusqlite::Transaction<'_>,
+    harness_id: &str,
+    generation: i64,
+    mut released: Option<&mut Vec<String>>,
+) -> Result<(), ApiError> {
+    for sub in
+        reads::subscriptions_of_harness(tx, harness_id).map_err(|e| invalid(e.to_string()))?
+    {
+        if let Some(handles) = &mut released {
+            reads::subscription_set_state_clear_handle(tx, &sub.id, "stopped")
+                .map_err(|e| invalid(e.to_string()))?;
+            if let Some(handle) = sub.handle {
+                handles.push(handle);
+            }
+        } else {
+            reads::subscription_set_state(tx, &sub.id, "stopped")
+                .map_err(|e| invalid(e.to_string()))?;
+        }
+    }
+    for caps in
+        registry::latest_per_scope(tx, Some(harness_id)).map_err(|e| invalid(e.to_string()))?
+    {
+        if caps.generation != generation {
+            continue;
+        }
+        let payload = HarnessCapabilitiesChanged {
+            event_id: store::next_id(tx, "event", "hevent").map_err(|e| invalid(e.to_string()))?,
+            harness_id: harness_id.to_string(),
+            scope_id: caps.scope_id.clone(),
+            revision: caps.revision,
+            reason: "generation".to_string(),
+        };
+        store::event_insert(
+            tx,
+            &store::EventRow {
+                event_id: payload.event_id.clone(),
+                revision: caps.revision,
+                kind: "HarnessCapabilitiesChanged".to_string(),
+                payload: serde_json::to_string(&payload).map_err(|e| invalid(e.to_string()))?,
+            },
+        )
+        .map_err(|e| invalid(e.to_string()))?;
+    }
+    Ok(())
 }
