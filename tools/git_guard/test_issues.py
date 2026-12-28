@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from issues import association, claim, commit_message, relation, transition, verify_pr
-from issue_events import issue_event, update_pr
+from issue_events import handle, issue_event, update_pr
 from lifecycle import no_overlap
 from guard import check_path
 
@@ -76,12 +76,46 @@ class Issues(unittest.TestCase):
         self.pr.update(draft=False, body="Refs #42\nReview-Head: " + "a"*40 + "\nReview-Result: pass")
         update_pr(self.pr, "a"*40)
         change.assert_called_with(issue(), "acceptance")
-        update_pr(self.pr, "a"*40, merged=True)
-        change.assert_called_with(issue(), "ready")
         change.reset_mock()
+        live.return_value = issue(state="acceptance")
+        update_pr(self.pr, "a"*40, merged=True)
+        change.assert_not_called()
         live.return_value = issue(state="needs-decision")
         update_pr(self.pr, "a"*40)
         change.assert_not_called()
+
+    @patch("issue_events.api")
+    @patch("issue_events.transition")
+    @patch("issue_events.live")
+    def test_merge_replay_preserves_review_and_later_assignments(self, live, change, api):
+        event = dict(repository={"full_name": "wht981/work"}, ref="refs/heads/main", after="c"*40)
+        self.pr.update(state="closed", draft=False, merged_at="2026-12-01T00:00:00Z",
+                       merge_commit_sha=event["after"])
+        api.return_value = [self.pr]
+        for body in ("Refs #42", "Closes #42"):
+            self.pr["body"] = body
+            for state in ("acceptance", "in-review", "in-progress", "backlog", "ready",
+                          "changes-requested", "needs-decision", "deferred", "blocked"):
+                with self.subTest(body=body, state=state):
+                    live.return_value = issue(state=state)
+                    change.reset_mock()
+                    handle(event)
+                    change.assert_not_called()
+
+        live.return_value = dict(issue(), state="closed", state_reason="completed")
+        api.side_effect = [[self.pr], []]
+        handle(event)
+        change.assert_called_once_with(live.return_value, "done")
+
+    @patch("issues.api")
+    def test_claim_needs_explicit_replanning_after_partial_delivery(self, api):
+        for state in ("acceptance", "in-review"):
+            api.return_value = issue(state=state)
+            with self.assertRaisesRegex(SystemExit, "不可重复领取"):
+                claim(42)
+        self.assertTrue(all(call.args == ("issues/42",) for call in api.call_args_list))
+        api.side_effect = [issue(state="ready"), [], None, issue(), issue()]
+        claim(42)
 
     @patch("issue_events.api")
     @patch("issue_events.transition")
