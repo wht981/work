@@ -1,7 +1,7 @@
 {
   "branch": "test/218-conversation-journey",
   "issue": 218,
-  "status": "active",
+  "status": "ready",
   "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
   "owner": "conversation-v7-218",
   "goal": "普通对话跨域联调验收",
@@ -12,5 +12,8 @@
   ],
   "depends": [
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
-  ]
+  ],
+  "evidence": "基线 2f5eefd2aa96453bf23714e086223cd768d1d3d7。python3 -EsB tools/git_guard/conversation.py --line V7 首次有用例 036aa8511d7c168448c2a04482c7ba0f5c5bbba2 共20通过13失败7忽略0。core/tests/conversation_journey/ 下 sending.rs:157 J02 错目标仍发1次、:231 J03 回滚残留1尝试，history.rs:144、178 J04 乱序与缺口、:257 J09 重建空，controls.rs:316 J06 无原轮审批和停止各1、:292 J10 撤权后仍控制。8f0c6d85e0e87983d83e28137f68505cc9a520b5 同命令单线仍13/20，失败同7项。隔离副本依次取 V1–V7 提交差异 01669d849f86c165b14bed7ffdf3b8e2fec4107b c5590c51c2344ac1e81d3a8c4a02236f8c78037f a8a67d64c8e06b86777d982af1e455a2bf969743 f73a931a49f77651623de15382947a63713bbc1e 15b83d7e1b98c01d7dc7209dfc111a55ad13be67 247163585a8c40cb95b17eaa155ec41672c336a8 8f0c6d85e0e87983d83e28137f68505cc9a520b5，同命令20/20，零忽略。单线 python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11，git work lifecycle check records 630/630，npm run lint、quality、backend 通过。",
+  "risks": "独立测试交接，缺 V1–V6 的单线仍红，禁止单独放行。main 后进至 18d802b，治理变化未并入。组合中基线兼容方法及导入有未使用警告。J08 用临时库故障和栈展开，无物理断电、UI、IPC、真实客户端、账号、模型或网络实测。",
+  "next": "按七线最终 SHA 隔离复跑 python3 -EsB tools/git_guard/conversation.py --complete 和原基线，核对 relay、独立审查，产品验收由本人决定。失败停止对应接线，保留尝试和写权，不重发。"
 }
