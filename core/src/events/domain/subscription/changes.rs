@@ -1,7 +1,7 @@
 //! 重放缓存与首次读取共用可见性判断。游标、缓存和进度使用同一笔事务。
 mod log;
 use super::super::{
-    cursor::{Binding, CursorRow, Target, Usage},
+    cursor::{Binding, CursorRow, MessageBaseline, Target, Usage},
     db_err, invalid, reset, store,
     visibility::public_row,
     ChangeBatchResult, DResult, EventsDomain, Failure, Reader,
@@ -73,7 +73,15 @@ impl EventsDomain<'_> {
         reader: &Reader,
         query: &ViewQuery,
         log: &LogRow,
+        baseline: &MessageBaseline,
     ) -> Option<(ViewChanged, Option<ViewRow>)> {
+        if log.new_fact.as_ref().is_some_and(|row| {
+            !row.deleted
+                && row.message_sequence().is_some()
+                && baseline.get(&row.row_id) == Some(&row.revision)
+        }) {
+            return None;
+        }
         let is_removal = log.new_fact.as_ref().is_none_or(|f| f.deleted);
         let old_vis = log
             .old_fact
@@ -140,6 +148,7 @@ impl EventsDomain<'_> {
         let stored: StoredBatch =
             serde_json::from_str(batch_json).map_err(|_| reset("批次缓存损坏"))?;
         let txn = stored.verify(tx, &reader.archive, sub_id, from, next)?;
+        let baseline = from.message_baseline()?;
         // 以原日志为准。缓存可能同时缺少一条变更、行和引用，不能只遍历剩余条目。
         let mut stmt = tx
             .prepare(
@@ -160,7 +169,7 @@ impl EventsDomain<'_> {
         for position in positions {
             let seq = position.map_err(db_err)?;
             let log = load_log_row(tx, seq)?.ok_or_else(|| reset("批次的原变更缺失"))?;
-            let visible = self.change_for_log(reader, query, &log);
+            let visible = self.change_for_log(reader, query, &log, &baseline);
             if seq > next.position {
                 if log.txn_seq == txn {
                     return Err(reset("下一游标切断了原事务"));
@@ -221,12 +230,13 @@ impl EventsDomain<'_> {
         logs: &[LogRow],
         reader: &Reader,
         query: &ViewQuery,
+        baseline: &MessageBaseline,
     ) -> (VisibleTxn, bool) {
         let mut selected = VisibleTxn::default();
         let mut txn = None;
         let mut more = false;
         for log in logs {
-            let change = self.change_for_log(reader, query, log);
+            let change = self.change_for_log(reader, query, log, baseline);
             if txn.is_some_and(|id| id != log.txn_seq) {
                 more |= change.is_some();
                 continue;
@@ -302,7 +312,8 @@ impl EventsDomain<'_> {
             return Ok(result);
         }
         let logs = load_after(&tx, &reader.archive, cursor.position)?;
-        let (selected, more) = self.first_visible_txn(&logs, reader, &query);
+        let mut baseline = cursor.message_baseline()?;
+        let (selected, more) = self.first_visible_txn(&logs, reader, &query, &baseline);
         let as_of = store::rfc3339(self.now);
         if selected.changes.is_empty() {
             let batch = ViewBatch {
@@ -321,10 +332,13 @@ impl EventsDomain<'_> {
             });
         };
 
+        for log in logs.iter().take_while(|l| l.seq <= selected.end_seq) {
+            baseline.remove(&log.row_id);
+        }
         let next_id = self.issue(
             &tx,
             &binding,
-            Target::Progress(&sub.id),
+            Target::Progress(&sub.id, &baseline),
             selected.end_seq,
             &as_of,
         )?;

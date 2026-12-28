@@ -3,6 +3,7 @@ mod ledger;
 mod projection;
 mod snapshot;
 mod stream;
+pub use stream::MessageStream;
 
 use super::{
     current_log_head, db_err, envelope::NormalizedEnvelope, DResult, Failure, IngestOutcome,

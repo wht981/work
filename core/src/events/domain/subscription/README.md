@@ -23,6 +23,12 @@
 
 遇到 `reset` 停止使用旧增量，经 `rebuild_view` 重新核权、取完整快照并读完分页，以末页的变更游标和新请求号订阅。重建失败保持暂停。收到 `denied` 不补查，重授后重新取页。来源投递的缺号由[消息流](../ingest/README.md)处理，订阅不按日志序号猜测被过滤的行。
 
+## 同一对话的并行查询
+
+查询 B 重建时可能先从 Chat 读到查询 A 尚在等候的消息。共享日志仍由[增量投影](../ingest/projection.rs)发布。B 的[末页游标](../query.rs)记录快照已包含、日志截点尚未覆盖的消息行 ID 与修订。翻页时日志已前进则保留冻结页的全部消息修订。[首读与缓存重放](changes.rs)按同一份记录去重，进度越过对应日志后移除记录。A 补齐缺号时仍能依序收到完整事务。见 `v4_j04_normal` 的 `parallel_rebuild`。
+
+Core 为游标、订阅和消息流绑定用途、来源、档案。老版本未绑定来源的句柄不可继续使用，按原查询重新取页并用新请求号订阅。读取共享行时还会核对消息的原路由和 Run，换来源不继承旧记录。见 `v4_j05_reject` 的 `reject_other_source`。未修改公共契约或表结构。
+
 运行 `sh app/cargo.sh test --locked --offline -p records --lib events::tests::stream::`。
 其中 `cached_replay_` 三项覆盖缓存同时缺行与引用、末游标前恢复可见，以及末游标后恢复可见与首读后新增消息的区别。
 `missing_cached_log_resets_instead_of_skipping_a_visible_message` 删除已成批的首条日志，
