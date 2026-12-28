@@ -3,7 +3,7 @@
 ## 模块边界
 
 - 稳定约束 草稿和接续位置归 Chat，消息提交复用既有写权，环境切换不改变原尝试。
-- 当前实现 打开草稿从 actions.rs 开始，保存前核对版本，调用方无需访问存储表。
+- 当前实现 草稿在保存前核对版本。目录限当前目标和代次，原生回复沿原发送的冻结路由登记。
 - 演化条件 如保存或恢复分别解释草稿版本，比较两处失败路径，优先统一版本判断。
 - 入口 `actions.rs#open_draft`
 - 反例 `tests.rs#draft_id_stable_and_required_for_save`
@@ -84,9 +84,10 @@ RelocateCheckpoint。
   目录外部刷新（`observe_catalog`）与原尝试核对（`reconcile`）各需有效
   `external_read`。公共 Auth 暂无 `dispose`/`external_read`/account/profile
   字段，当前为模块本地 `ChatAuth` 字段并登记为 #74 契约缺口。
-- **入站登记**：按 `(chatId, sourceRef)` 去重；同事件同内容幂等返回旧消息，
-  异内容拒绝并在 `chat_inbound_conflicts` 留痕、不覆盖；归档 Chat 拒绝
-  入站登记。
+- **入站登记**按 Chat、原路由和来源事件去重。两条已核实路由可有同号事件。
+  缺少路由时仍按原来的 Chat 和来源事件比对，不能借新增路由重写旧记录。
+  同事件同内容返回已存消息，异内容拒绝并在 `chat_inbound_conflicts` 留痕。
+  归档 Chat 拒绝新登记。
 - **只读视图的派生行**：ReadChat 的 targets 候选、impact 预览与分页游标
   会在本地写入短生命周期的派生行（`chat_targets`/`chat_impacts`/
   `chat_cursors`）以支持后续引用与分页；不产生业务事实、不登记 ChatChanged
@@ -95,9 +96,10 @@ RelocateCheckpoint。
 ## 环境切换与迟到回执
 
 - 每次 SelectChatTarget 选择序号单调递增（含切回 A：A1→B2→A3）。
-- 目录响应按（选择序号, revision）接纳：错序号、过期、不完整、修订不更高
-  一律丢弃，零副作用且从不清空有效目录；expiry 只是单次响应 TTL，不参与
-  新旧排序。
+- 预览、选择、目录、发送和主动核对都校验路由快照中的 Chat 与 routeId。
+  [目录接纳](actions/targets.rs)在同一事务中复核当前选择、目标路由和连接代次，
+  只比较同一代次内的修订。错路由、错代次、过期或不完整的响应不能替换可用目录。
+  换代后可从较小修订开始，必须重新取得许可。
 - 迟到回执只更新原 attempt，绝不触碰草稿、选区、其他聊天或其他尝试。
   Unknown 绝不自动重发。回执来源、账户、档案、线程、路由与代次逐项核对。
 - 许可绑定（环境, 模型, 连接代次）：跨环境切换不继承，同名环境换代后旧
@@ -145,8 +147,24 @@ requestId 账本含 principal、`chat_attempts` 含 principal、`chat_events`
 - `chat_attempts` 保存冻结请求，`compose_attempt_link` 关联 Run。实际许可和 Run 以派发账本为准。MockHarness 用 RefCell 模拟许可，跨账本一致性要另跑 `compose::`。
 - 入站冲突与回执来源不匹配的隔离留痕目前是模块内部表/返回值分类，
   契约未定义对应事件类型；如需对外事件由 #74 统一补契约。
-- 入站登记未独立建模 `source_run_id` 与尝试的强关联，仅按来源证据字段
-  比对与留存。
+
+### #155 普通对话的原请求与回复
+
+1. 选择 Session 时使用 Harness 的路由引用，普通对话可以不指定 Bot。同一次提交
+   重放原保存请求和发送请求，换正文或换消息沿用原键均拒绝。
+2. [域内入站接口](send/inbound.rs) `register_inbound_with_origin` 接收受信装配层提供的
+   `Some((原 Chat 请求号, &Run))`。D1 须用 `compose_attempt_link` 核实该请求、派发请求及
+   B2 Run 的对应关系，并核实 A6 来源、账号、档案、Session 和事件归属。不能从原生线程号、
+   当前选择或相似正文倒推。Chat 复核主体、Run 引用、原消息、环境和未发状态，
+   用冻结路由保存回复。登记回复不改变运行状态或写权。
+3. 无本地 Run 的原生历史仍可经 `register_inbound` 只带来源登记，路由留空。
+   直接声明原生回复属于某个 Work Run 而缺少受信关联时，拒绝新登记。
+   消息详情传入 Chat 时必须与消息归属相同。原生回复不能作为用户原话直接发送。
+4. [离线用例](lifecycle_tests.rs)用合成 Run 和路由验证 Kimi → Codex → Kimi 及 SQLite 重开。
+   跨域关联的实际读取由 D1 接线，组合验收由 D2 执行。本域不写 Run、不推断终态。
+   回退时冻结新发送，保留历史消息与未决尝试，只读核对原请求。
+
+在仓库根目录复跑 `sh app/cargo.sh test --locked --offline -p records --lib chat::lifecycle_tests::`。
 
 ## 测试
 

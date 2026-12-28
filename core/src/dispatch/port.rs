@@ -18,6 +18,17 @@ pub struct Lease {
     pub generation: i64,
 }
 
+impl Lease {
+    pub(super) fn matches(&self, request: &AcquireRequest) -> bool {
+        !self.id.trim().is_empty()
+            && self.source_id == request.source_id
+            && self.account_id == request.account_id
+            && self.profile_id == request.profile_id
+            && self.route_id == request.route_ref
+            && self.generation == request.generation
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AcquireRequest {
     pub run_id: String,
@@ -216,7 +227,8 @@ pub trait ExecutionPort {
     fn start(&mut self, lease: &Lease, request: &StartRequest) -> StartAck;
     /// Send exactly once. After this call an ambiguous result stays unknown.
     fn send(&mut self, lease: &Lease, request: &SendRequest) -> SendAck;
-    /// Always called once for every acquired lease, even after errors.
+    /// Called once after handling this send (including receipt commit or
+    /// rollback), also on unwind. Must not panic or imply a Run terminal state.
     fn release(&mut self, lease: &Lease);
     fn answer_approval(&mut self, request: &ApprovalAnswerRequest) -> AnswerAck;
     fn stop(&mut self, request: &StopRequest) -> StopAck;

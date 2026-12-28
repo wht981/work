@@ -1,0 +1,20 @@
+{
+  "branch": "fix/167-pending-writer",
+  "issue": 167,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-167-shared-writer",
+  "goal": "终态审批未决时，所有入口都遵守派发域的单一写权事实。",
+  "acceptance": "主线先红后绿。重开后旧入口、Chat 线程及路由别名新增尝试、预留、派发均为零。解除后新许可可用，跨主体互不误拦。",
+  "scope": [
+    "core/src/ledger.rs",
+    "core/src/compose/tests/writer.rs",
+    "core/src/compose/README.md"
+  ],
+  "depends": [],
+  "evidence": "基线 600d0daead676b0f400b67efc5abeeef046d233b 仅加回归，旧入口返回 Accepted 而非 Busy，Chat 线程及路由别名也未在登记前拒绝，新增三项全红。修正后 sh app/cargo.sh test --locked --offline -p records --lib compose::tests::writer:: 通过 4 项，去掉过滤后 465 项通过。三种终态都重开数据库，未决时零新增尝试、预留及发送，解决后许可可用。账号、档案、来源和独立线程均有对照。git work backend、backend evolution、npm run lint 与 git diff --check 通过。",
+  "risks": "仅用合成端口和本地 SQLite。依赖派发域正确维护 writer_held，不替代跨客户端独占。无真实服务、账号、UI、CI 和本人验收。#165 的原始阻塞须在包含此修复的实际版本上签回。",
+  "next": "从 core/src/compose/tests/writer.rs 三项 pending_approval_ 回归复跑。与 #166 当前提交隔离组合后运行 python3 -B tools/runtime-acceptance/run.py --only T9，核对旧入口和 Chat 计数。待正式集成后由 #155、#166 重新复验 #165。",
+  "rollback": "不迁移数据库。回退会恢复已知的重复写入问题，先关闭跨入口派发，保留未知状态与审批记录，禁止自动补发。",
+  "compatibility": "无契约和模式变化。仅派发写权以 writer_held 为准，旧执行与聊天维持各自状态判断。"
+}

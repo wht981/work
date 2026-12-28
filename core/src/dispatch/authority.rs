@@ -117,6 +117,9 @@ impl<P, W> crate::Core<P, W> {
         if current.as_deref() != Some(scope.target_version.as_str()) {
             return Err(stale("目标版本已变化或无法核实。"));
         }
+        if store::generation(tx, &scope.route_ref).map_err(db_err)? != Some(scope.generation) {
+            return Err(stale("原路由代次已变化或无法核实，重新冻结范围。"));
+        }
         let grant = store::grant_for_scope(tx, &scope.id, scope.revision)
             .map_err(db_err)?
             .ok_or_else(|| not_permitted("该范围尚无有效许可。"))?;
@@ -206,15 +209,7 @@ fn require_idle(
     {
         return Err(busy());
     }
-    if store::writer_by_action(
-        tx,
-        &scope.source_id,
-        &scope.account_id,
-        &scope.profile_id,
-        &scope.action,
-    )
-    .map_err(db_err)?
-    {
+    if store::writer_by_action(tx, scope).map_err(db_err)? {
         return Err(busy());
     }
     if crate::ledger::cross_writer_busy_excluding(

@@ -1,0 +1,26 @@
+{
+  "branch": "feature/161-director-proposals",
+  "issue": 161,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C1-01a2b329-329b-7062-a63a-2fe13b179d7a",
+  "goal": "C1 基于现有 Director 与提案事务，校验离线结构化意图、来源、角色和逐步依据，区分读取与待确认复核。",
+  "acceptance": "重放查阅、比较、请求复核、歧义与伪造授权，同输入版本最多一份有效提案，拒绝失效角色、来源和越界目标，任务、派发与新增权限均为零。",
+  "scope": [
+    "core/src/coordination/domain/director.rs",
+    "core/src/coordination/domain/proposal.rs",
+    "core/src/coordination/domain/proposal/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人已确认 #150 的 C1 #161 在线领取、隔离离线验证和本地提交。仅协调域 Director 与提案，禁止真实执行、外发和合入。",
+  "evidence": "本人决定“同一草案版本只保留一份，另一来源提示已存在，未获权不展示内容”。按同一用户、账号、档案和宿主核定草案版本覆盖结构化与普通 Director 提案。返工前 7c370b1fbc6d86ca3895116a59ea561fc018655d，仓外 independent_review_legacy_creation 两种顺序均得到两份 open、两条事件。首批 5 个 entry_points 用例 4 红 1 绿，双向重复、双连接竞争和普通入口核权未过，非 Director 对照通过。另测手工号与内部键重名，原错误提示不符，已修正。交付 core 树 70735fc2596a4f3b492bc9459909571421f686fe。仓外 7 个原审查探针中，两种顺序均只发一条提案事件，第二次均为 request_mismatch，旧选择风险另列。sh app/cargo.sh test --locked --offline -p records --lib 过滤 coordination::domain::proposal::tests::binding::uniqueness::entry_points:: 10/10，含同源、异源、同版取代拒绝、旧回执及身份隔离。competing_entry_points_share_a_single_writer 另跑 20 轮共 80 组通过。提案 37/37，coordination:: 110/110，records 库 499/499。未增任务、依赖、许可、Run 或步骤关联。npm run lint、git work backend、backend evolution、quality 及暂存差异检查通过。离线规范 83e971abf3823b27f6d637f8f99d9cba98beacd8。",
+  "risks": "仅离线合成数据，需可信宿主提供真实不可变 draftRef、来源及实时能力。原 select_coordination 在材料换版后仍可选中，对象不可见时仍可选中或重放理由和依据，探针均未派发。selection.rs 在本单范围外，主会话另行登记。#165 首次选择同事务校验和来源核对见 161-165-director-preselection 与 161-165-director-origin-scope。未改写历史重复数据。兼容普通请求号需查询既有台账，未测大规模台账与长时锁竞争。Clippy 仍提示 6 处离线入口未接及既有范围写法。未测实际装配、真实账号、模型、客户端、UI、外发和 CI，未代替原方复验、独立审查或本人验收。",
+  "next": "按本次实际 HEAD 由 #158 原方复验 158-161-bot-tool-ceiling。复跑 entry_points:: 和 t09。由主会话跟进旧选择入口的可见性与重放风险，#165 获权后在首次选择事务接入 validate_director_selection。最终全量规则、组合预演、独立审查及 CI 另行执行。",
+  "rollback": "暂停两个 Director 创建入口，保留普通非 Director 流程与历史记录。旧程序不能安全识别跨入口重复，不得退回后重放补发。核对身份、草案版本和记录归属后再恢复。",
+  "compatibility": "复用 coordination_request，不加写入、迁移或公共契约。普通 Director 请求保留原始请求号并在参数内绑定范围与具体来源，旧二元回执按原指纹只读重验，旧身份有歧义时拒绝读取。结构化回执及普通非 Director 手工指纹不变。同版不能重复创建或取代，使用新修订仍可显式取代。",
+  "boundary": [
+    "coordination=保留 两个 Director 创建入口在同一写事务先核权再查重，协调域唯一写入。ledger.rs 保持普通 requestId 全局去重并核对另一入口的草案范围。ordinary_then_structured_same_or_different_source 与反序和 competing_entry_points_share_a_single_writer 已变绿。非 Director 手工提案、选择写入、许可核销及派发边界不变。"
+  ]
+}

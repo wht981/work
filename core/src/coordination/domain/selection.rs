@@ -2,13 +2,60 @@ use super::{
     check_id, check_nonnegative, dedup_check, dedup_put, emit_proposal, fingerprint, now_millis,
     Dedup,
 };
-use crate::coordination::store::proposals;
+use crate::coordination::store::{journal, proposals};
 use crate::coordination::{
     clarify, db_err, hidden, invalid, stale, store, ActorContext, CoordResult, CoordinationDomain,
     SelectCoordinationResult, PROP_OPEN, PROP_SELECTED, PROP_STALE, PROP_WITHDRAWN,
 };
 use handoff::api::coordination::{CoordinationProposal, SelectCoordination};
 use rusqlite::{Connection, Transaction};
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct StepVersions {
+    pub target: String,
+    pub inputs: Vec<(String, String)>,
+}
+
+// Journal-only extension. Existing replies retain the same fields. Old
+// selections can still be viewed and replayed but cannot authorize new work.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SelectionReceipt {
+    #[serde(flatten)]
+    result: SelectCoordinationResult,
+    versions: std::collections::BTreeMap<String, StepVersions>,
+}
+
+pub(super) fn confirmed_versions(
+    db: &Connection,
+    actor: &ActorContext,
+    proposal: &CoordinationProposal,
+    step: &str,
+    confirmation: &str,
+) -> CoordResult<StepVersions> {
+    let missing = || stale("选择时的原始版本无法核实，请重新预览。");
+    let saved = journal::request(db, confirmation)
+        .map_err(db_err)?
+        .ok_or_else(missing)?;
+    if saved.action != "SelectCoordination" || saved.principal_key != super::principal_key(actor) {
+        return Err(hidden());
+    }
+    let original = SelectCoordination {
+        request_id: confirmation.to_owned(),
+        proposal_id: proposal.id.clone(),
+        expected_revision: proposal.revision.checked_sub(1).ok_or_else(missing)?,
+        choice: "select".into(),
+    };
+    if proposal.state != PROP_SELECTED || saved.params != fingerprint(&original)? {
+        return Err(missing());
+    }
+    let mut receipt: SelectionReceipt =
+        serde_json::from_str(&saved.result_json).map_err(|_| missing())?;
+    if receipt.result.proposal != *proposal || receipt.result.dispatched || receipt.result.replayed
+    {
+        return Err(missing());
+    }
+    receipt.versions.remove(step).ok_or_else(missing)
+}
 
 impl CoordinationDomain<'_> {
     pub(super) fn stale_bot_proposals(
@@ -57,53 +104,53 @@ impl CoordinationDomain<'_> {
                 .object_visible(actor, "CoordinationProposal", &p.id)
     }
 
-    pub(super) fn steps_ready_for_select(
+    /// Check the full stored inputs, including those trimmed from a view.
+    /// A replayed selection is never a substitute for this current snapshot.
+    pub(super) fn step_versions(
         &self,
         actor: &ActorContext,
         p: &CoordinationProposal,
-        steps: &[proposals::StepRow],
+        row: &proposals::StepRow,
         now_ms: i64,
-    ) -> CoordResult<()> {
+    ) -> CoordResult<StepVersions> {
         if p.uncertainty.is_some() {
             return Err(clarify(
                 "提议仍含 uncertainty，须先澄清并重新提议，停在澄清。",
             ));
         }
-        for row in steps {
-            if now_ms >= row.expires_ms {
-                return Err(clarify("步骤期限已到期，需重新预览。"));
-            }
-            let target = self
-                .facts
-                .target_fact(actor, &row.step.target_ref)
-                .filter(|t| t.valid)
-                .ok_or_else(|| clarify("步骤目标已不可核实，禁发。"))?;
-            if target
-                .version
-                .as_deref()
-                .is_none_or(|v| v.trim().is_empty())
-            {
-                return Err(clarify(
-                    "步骤尚无具体产物/目标版本，不能凭受理回执填产物，禁发。",
-                ));
-            }
-            for ir in &row.step.input_refs {
-                match self.facts.input_ref_version(actor, ir) {
-                    Some(f) if f.readable && !f.revoked && !f.version.trim().is_empty() => {}
-                    _ => return Err(clarify("步骤输入引用已撤回、不可读或缺版本，禁发。")),
+
+        if now_ms >= row.expires_ms {
+            return Err(clarify("步骤期限已到期，需重新预览。"));
+        }
+        let target = self
+            .facts
+            .target_fact(actor, &row.step.target_ref)
+            .filter(|t| t.valid)
+            .ok_or_else(|| clarify("步骤目标已不可核实，禁发。"))?;
+        let version = target
+            .version
+            .filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| clarify("步骤尚无具体产物/目标版本，不能凭受理回执填产物，禁发。"))?;
+        let mut inputs = Vec::new();
+        for ir in &row.step.input_refs {
+            match self.facts.input_ref_version(actor, ir) {
+                Some(f) if f.readable && !f.revoked && !f.version.trim().is_empty() => {
+                    inputs.push((ir.clone(), f.version))
                 }
-            }
-            let limit = self
-                .facts
-                .limit_fact(&row.step.limit_ref)
-                .filter(|l| l.valid && l.remaining_attempts > 0 && l.chain_remaining_attempts > 0)
-                .ok_or_else(|| clarify("步骤或全链额度不足/限额无效，禁发。"))?;
-            let _ = limit;
-            if !self.facts.return_scope_valid(&row.step.return_scope_ref) {
-                return Err(clarify("交还范围已失效，禁发。"));
+                _ => return Err(clarify("步骤输入引用已撤回、不可读或缺版本，禁发。")),
             }
         }
-        Ok(())
+        self.facts
+            .limit_fact(&row.step.limit_ref)
+            .filter(|l| l.valid && l.remaining_attempts > 0 && l.chain_remaining_attempts > 0)
+            .ok_or_else(|| clarify("步骤或全链额度不足/限额无效，禁发。"))?;
+        if !self.facts.return_scope_valid(&row.step.return_scope_ref) {
+            return Err(clarify("交还范围已失效，禁发。"));
+        }
+        Ok(StepVersions {
+            target: version,
+            inputs,
+        })
     }
 
     pub fn select_coordination(
@@ -117,17 +164,16 @@ impl CoordinationDomain<'_> {
         self.require_human(actor, "write")?;
         check_id(&req.proposal_id, "proposalId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
-        let initial = proposals::proposal(db, &req.proposal_id)
+        // A saved choice records a decision, not permission to read it later.
+        let tx = self.begin_tx(db)?;
+        let row = proposals::proposal(&tx, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if initial.prop.user_id != actor.user_id
-            || !self.facts.can_read_scope(actor, &initial.prop.scope_ref)
-        {
+        if row.prop.user_id != actor.user_id || !self.proposal_readable(actor, &row.prop) {
             return Err(hidden());
         }
 
         let params = fingerprint(req)?;
-        let tx = self.begin_tx(db)?;
         match dedup_check::<SelectCoordinationResult>(
             &tx,
             actor,
@@ -143,14 +189,6 @@ impl CoordinationDomain<'_> {
             Dedup::None => {}
         }
 
-        let row = proposals::proposal(&tx, &req.proposal_id)
-            .map_err(db_err)?
-            .ok_or_else(hidden)?;
-        if row.prop.user_id != actor.user_id
-            || !self.facts.can_read_scope(actor, &row.prop.scope_ref)
-        {
-            return Err(hidden());
-        }
         if row.prop.revision != req.expected_revision {
             return Err(stale("建议 expectedRevision 已过期。"));
         }
@@ -184,12 +222,19 @@ impl CoordinationDomain<'_> {
         }
 
         let steps = proposals::steps_for_proposal(&tx, &row.prop.id).map_err(db_err)?;
+        let mut versions = std::collections::BTreeMap::new();
         let next_state = match req.choice.as_str() {
             "select" => {
                 if row.prop.state != PROP_OPEN {
                     return Err(invalid("只有 open 建议可转为 selected。"));
                 }
-                self.steps_ready_for_select(actor, &row.prop, &steps, now_ms)?;
+                if row.prop.uncertainty.is_some() {
+                    return Err(clarify("提议仍待澄清。"));
+                }
+                for step in &steps {
+                    let snapshot = self.step_versions(actor, &row.prop, step, now_ms)?;
+                    versions.insert(step.step.id.clone(), snapshot);
+                }
                 PROP_SELECTED
             }
             "withdraw" => PROP_WITHDRAWN,
@@ -216,7 +261,10 @@ impl CoordinationDomain<'_> {
             "SelectCoordination",
             &req.request_id,
             &params,
-            &result,
+            &SelectionReceipt {
+                result: result.clone(),
+                versions,
+            },
             now,
         )?;
         tx.commit().map_err(db_err)?;

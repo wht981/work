@@ -1,0 +1,32 @@
+{
+  "branch": "feature/162-task-readiness",
+  "issue": 162,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C2-01a2b329-198e-70e3-ad83-bad4e3fd6af9",
+  "goal": "C2 接收已确认的手工任务草案，在项目域原图上原子校验、写入拆分及前置，按范围只读计算就绪与阻塞，不派发",
+  "acceptance": "菱形 A 完成后 B C 同时就绪、未决或失败不放行 D、独立 E 不变；回边、缺节点和旧图修订零写，同请求回放幂等；保留单边接口与多对多关联。",
+  "scope": [
+    "core/src/project/README.md",
+    "core/src/project/domain.rs",
+    "core/src/project/domain/dependency.rs",
+    "core/src/project/domain/tasks.rs",
+    "core/src/project/domain/transition.rs",
+    "core/src/project/domain/plan.rs",
+    "core/src/project/domain/readiness.rs",
+    "core/src/project/tests.rs",
+    "core/src/project/tests/readiness.rs",
+    "core/src/project/tests/plan.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 C2 #162 由本会话独树在线领取、离线开发验证和本地提交，公共入口交 D1。",
+  "evidence": "基线 600d0daead676b0f400b67efc5abeeef046d233b。sh app/cargo.sh test --locked --offline -p records --lib project:: 基线 44/44，新增 withdrawn_acceptance_reblocks_successor_without_reopening_task 在旧实现失败（撤回后等待为 []），修复后含装配 55/55。原接口菱形 A 完成后 B、C 同时就绪，两端完成才放行 D，E 独立。未确认、回边、缺节点和过期整批无写，回边比较 total_changes 及 12 表。注入末笔回执失败验证回滚和恢复，手工拆分同号回放与换参拒绝。双线程同一写者竞争另跑 20/20。sh app/cargo.sh test --locked --offline -p records --lib -- --test-threads=2 --quiet 全库 473/473，含上述测试。npm ci --offline、npm run lint、git work backend evolution、git work quality、git diff --cached --check 通过。D2 d88bbe8 的 T7/T8 合成函数与撤回反例另核对，见 relay 162-166-task-graph-scenarios。",
+  "risks": "内存 SQLite 和合成端口。图修订采用档案内 TaskChanged 最新 seq，独立任务变化也可能要求重读。判断以直接前置的有效完成为准，条件文字仅描述。证据可独立失效，依赖 #164 的当前版本裁决。确认引用、主体与范围须由 D1 可信宿主核验，本次未接公共入口。未验证候选组合 T7/T8/T10、多进程写者、断电恢复、真实客户端、账号、模型、UI、独立审查或本人验收。lint 保留既有复杂度提示与契约 889/888 历史提示。",
+  "next": "按 core/src/project/README.md 在此提交复跑 project::tests::readiness 和 project::tests::plan，由非作者对当前 SHA 独立复核。D1 #165 获授权后装配并核对撤权回放和作用域，C4 #164 复核交付换版，D2 #166 在组合候选验收。图过期重读并重新确认，未知先核对原请求。",
+  "boundary": [
+    "project=保留 由原项目域独占任务和前置，plan 组合存量建任务与加边操作，readiness 按范围读图，完成依据共用 transition 与 DeliveryEvidencePort。回边与末笔故障零残留，撤回后同图重查，关联、交付和装配回归通过。未增加跨域依赖或公共契约。"
+  ],
+  "rollback": "停用自动就绪消费，保留原任务、依赖、手工编辑和调度。无需数据库迁移，不删除已有图或请求记录。"
+}

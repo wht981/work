@@ -54,13 +54,15 @@ impl LeaseKey {
 
     /// 排序环境范围并返回自身，保证等价配置得到相等的键。
     pub fn normalized(mut self) -> Self {
-        self.env.sort();
+        // 同名项保持原顺序，不能用排序改变命令最终拿到的值。
+        self.env.sort_by(|a, b| a.0.cmp(&b.0));
         self
     }
 
-    /// 两个键兼容当且仅当双方都可共享且全部字段一致。
+    /// 与申请时的索引一致，环境变量排列顺序不影响兼容性。
     pub fn compatible_with(&self, other: &LeaseKey) -> bool {
-        self.sharing == Sharing::Shareable && self == other
+        self.sharing == Sharing::Shareable
+            && self.clone().normalized() == other.clone().normalized()
     }
 }
 

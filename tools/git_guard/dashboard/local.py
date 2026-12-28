@@ -9,7 +9,7 @@ from .common import BRANCH, caption, decode, read_file, require, run, sha, utc
 
 
 def git(*args, data=b""):
-    return run("git", "-c", "core.fsmonitor=false", *args, data=data)
+    return run("git", "-c", "core.fsmonitor=false", *args, data=data, foreign_tree=args[:1] == ("-C",))
 
 
 def blobs(refs):

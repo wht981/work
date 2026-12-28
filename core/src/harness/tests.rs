@@ -1,8 +1,10 @@
 //! Tests use fixed clocks, local SQLite and a scripted read-only port.
 mod binding;
 mod bound_replay;
+mod catalog;
 mod clock;
 mod directory;
+mod discovery;
 mod locality;
 mod observation;
 mod pagination;
@@ -13,8 +15,8 @@ use crate::harness::refresh::scope_key;
 use crate::harness::store::registry;
 use crate::harness::{
     CatalogPage, CatalogRequest, ChatPin, ChatTargetPin, HarnessPort, InspectRequest,
-    NativeObservation, ReadGrantInput, RoutePreview, ScopeFacts, ScopeSnapshot, SubscribeRequest,
-    MODE_NEW, MODE_RESUME,
+    NativeObservation, ReadGrantInput, RefreshOutcome, RoutePreview, ScopeFacts, ScopeSnapshot,
+    SubscribeRequest, MODE_NEW, MODE_RESUME,
 };
 use crate::Core;
 use handoff::api::harness::{Harness, PreviewSessionRoute, RefreshHarnessCapabilities, Session};
@@ -27,6 +29,7 @@ const PAST: &str = "2026-12-24T00:00:00Z";
 #[derive(Default)]
 struct MockPort {
     catalog_calls: usize,
+    before_catalog_reply: Option<Box<dyn FnOnce()>>,
     inspect_calls: usize,
     subscribe_calls: usize,
     unsubscribed: Vec<String>,
@@ -38,6 +41,9 @@ struct MockPort {
 impl HarnessPort for MockPort {
     fn read_catalog(&mut self, _request: &CatalogRequest) -> Option<CatalogPage> {
         self.catalog_calls += 1;
+        if let Some(change) = self.before_catalog_reply.take() {
+            change();
+        }
         self.page.clone()
     }
     fn inspect(&mut self, _request: &InspectRequest) -> Option<NativeObservation> {
@@ -126,6 +132,15 @@ fn page(scope: &ScopeSnapshot, facts: &ScopeFacts, generation: i64, revision: i6
     }
 }
 
+fn refresh(scope: &ScopeSnapshot, id: &str) -> RefreshHarnessCapabilities {
+    RefreshHarnessCapabilities {
+        request_id: id.into(),
+        harness_id: scope.harness_id.clone(),
+        scope_id: scope.scope_id.clone(),
+        selection: scope.selection,
+    }
+}
+
 struct World {
     core: Core,
     scope: ScopeSnapshot,
@@ -176,6 +191,11 @@ impl World {
 
     fn preview(&mut self, req: &PreviewSessionRoute) -> Result<RoutePreview, ApiError> {
         self.core.harness_preview_route(NOW, req)
+    }
+
+    fn refresh(&mut self, port: &mut MockPort, id: &str) -> Result<RefreshOutcome, ApiError> {
+        self.core
+            .harness_refresh_capabilities(port, NOW, &refresh(&self.scope, id))
     }
 
     fn resume_req(&self, session: &str) -> PreviewSessionRoute {

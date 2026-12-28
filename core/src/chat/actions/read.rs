@@ -141,7 +141,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                 missing,
             }));
         };
-        if route.chat_id != chat_id {
+        if !route.belongs_to(chat_id, route_id) {
             return Err(err(
                 code::TARGET_MISMATCH,
                 "路由归属与该对话不符。",
@@ -188,9 +188,9 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         let ready: bool = self
             .db
             .prepare(
-                "SELECT 1 FROM chat_catalog WHERE chat_id=? AND selection=? AND route_id=? AND complete=1 AND expires_at>?",
+                "SELECT 1 FROM chat_catalog WHERE chat_id=? AND selection=? AND route_id=? AND generation=? AND complete=1 AND expires_at>?",
             )
-            .and_then(|mut s| s.exists(params![chat_id, selection, route_id, self.now()]))
+            .and_then(|mut s| s.exists(params![chat_id, selection, route_id, route.generation, self.now()]))
             .map_err(persist_err)?;
         if !ready {
             missing.push("catalog".to_string());
@@ -260,6 +260,18 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             .ok_or_else(|| missing_target(ACTION, "messageId"))?;
         let message = store::get_message(self.db, message_id)?
             .ok_or_else(|| missing_target(ACTION, "messageId"))?;
+        if req
+            .chat_id
+            .as_ref()
+            .is_some_and(|id| id != &message.chat_id)
+        {
+            return Err(err(
+                code::TARGET_MISMATCH,
+                "消息不属于该对话。",
+                Some(ACTION.to_string()),
+                &["重读当前目标"],
+            ));
+        }
         let mut stmt = self
             .db
             .prepare(

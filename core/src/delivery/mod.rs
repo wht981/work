@@ -28,6 +28,7 @@ mod grouping;
 mod journal;
 mod project_evidence;
 mod read;
+mod recheck;
 mod registration;
 mod reports;
 mod rows;
@@ -43,6 +44,7 @@ use handoff::api::delivery::{
 };
 use handoff::api::ApiError;
 use journal::Request;
+pub use recheck::{PeerReview, ReviewChecklist, ReviewInput, ReviewKey, ReviewState, Verdict};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 

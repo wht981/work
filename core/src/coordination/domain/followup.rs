@@ -5,10 +5,51 @@ use crate::coordination::{
     CoordResult, CoordinationDomain, ExecutionCoordinationPort, FollowupAssessment,
     ProposeCoordinationResult,
 };
+use crate::delivery::{ReviewChecklist, ReviewKey, ReviewState};
 use handoff::api::coordination::ProposeCoordination;
 use rusqlite::Connection;
+use std::collections::BTreeSet;
+
+#[cfg(test)]
+mod tests;
+
+/// Local suggestions only. Seen keys belong to the caller's current archive.
+/// There is no reminder journal, proposal creation or external notification here.
+#[derive(Default, Debug)]
+pub struct ReviewFollowups<'a> {
+    pub review_requests: Vec<&'a ReviewKey>,
+    pub rework: Vec<&'a ReviewKey>,
+    pub awaiting_owner: Vec<&'a ReviewKey>,
+    pub recheck_tasks: BTreeSet<&'a str>,
+    pub reminders: BTreeSet<(ReviewState, ReviewKey)>,
+}
 
 impl CoordinationDomain<'_> {
+    /// Consume a fresh delivery snapshot. This does not authorize a run or
+    /// stand in for evaluate_followup, a tool return, or an owner decision.
+    pub fn review_followups<'a>(
+        checklist: &'a ReviewChecklist,
+        seen: &BTreeSet<(ReviewState, ReviewKey)>,
+    ) -> ReviewFollowups<'a> {
+        let mut plan = ReviewFollowups {
+            recheck_tasks: checklist.recheck_tasks().collect(),
+            ..ReviewFollowups::default()
+        };
+        for (key, state) in checklist.items() {
+            match state {
+                ReviewState::NeedsEvidence | ReviewState::NeedsReviewer => continue,
+                ReviewState::NeedsReview => plan.review_requests.push(key),
+                ReviewState::ChangesRequested => plan.rework.push(key),
+                ReviewState::AwaitingOwner => plan.awaiting_owner.push(key),
+            }
+            let reminder = (state, key.clone());
+            if !seen.contains(&reminder) {
+                plan.reminders.insert(reminder);
+            }
+        }
+        plan
+    }
+
     fn followup_precheck(
         &self,
         db: &Connection,

@@ -2,19 +2,83 @@ use super::RegisterInbound;
 use crate::chat::store::Dedup;
 use crate::chat::{
     begin_immediate, dedup_ids, err, iso8601, need_write, non_empty, persist_err, principal_key,
-    store, Chat, ChatAuth, ChatExecutionPort, ChatHarnessPort, ChatResult,
+    store, Chat, ChatAuth, ChatExecutionPort, ChatHarnessPort, ChatResult, FrozenSend,
 };
 use handoff::api::code;
+use handoff::api::execution::Run;
 use rusqlite::{params, OptionalExtension};
+
+fn verified_route(
+    db: &rusqlite::Connection,
+    auth: &ChatAuth,
+    req: &RegisterInbound,
+    origin: Option<(&str, &Run)>,
+) -> ChatResult<Option<String>> {
+    let mismatch = || {
+        err(
+            code::TARGET_MISMATCH,
+            "无法将回复核对到原发送。",
+            Some("RegisterInbound".into()),
+            &["按原运行核对"],
+        )
+    };
+    let Some((request_id, run)) = origin else {
+        // 无本地 Run 的历史可仅带来源。不能拿一个同号原生 ID 指认本地 Run。
+        if req.source == "native" && req.source_run_id.is_some() {
+            return Err(mismatch());
+        }
+        return Ok(None);
+    };
+    if req.source != "native"
+        || run.id.trim().is_empty()
+        || req.source_run_id.as_ref() != Some(&run.id)
+        || run.actor_id != auth.actor
+        || run.chat_id.as_ref() != Some(&req.chat_id)
+        || run.state == "not_sent"
+    {
+        return Err(mismatch());
+    }
+    // 路由可能已被移除。只取提交时的归属，不要求它仍是当前选择。
+    let json: String = db
+        .query_row(
+            "SELECT frozen FROM chat_attempts
+         WHERE request_id=? AND principal=? AND state<>'not_sent'",
+            params![request_id, principal_key(auth)],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(persist_err)?
+        .ok_or_else(mismatch)?;
+    let frozen: FrozenSend = serde_json::from_str(&json).map_err(persist_err)?;
+    if frozen.request_id != request_id
+        || frozen.chat_id != req.chat_id
+        || run.message_id.as_ref() != Some(&frozen.message_id)
+        || run.harness_id.as_ref() != Some(&frozen.harness_id)
+    {
+        return Err(mismatch());
+    }
+    Ok(Some(frozen.route_id))
+}
 
 impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
     /// 可信接入登记原生/机器人回复。user 来源只能由 SaveMessage 经绑定
-    /// 作者写入；bot/native 须带来源证据。按 (chatId, sourceRef) 去重：
+    /// 作者写入；bot/native 须带来源证据。按原路由内的来源事件去重：
     /// 同事件同内容幂等返回旧消息；同事件异内容隔离留痕并拒绝；归档拒绝。
     pub fn register_inbound(
         &mut self,
         auth: &ChatAuth,
         req: &RegisterInbound,
+    ) -> ChatResult<crate::chat::actions::SaveMessageResult> {
+        self.register_inbound_with_origin(auth, req, None)
+    }
+
+    /// 装配层须先核实来源与 Session，通过既有 Run 关联提供原 Chat 请求号和 Run。
+    /// 入站请求号只用于本次登记去重，绝不能充当发送请求号或 Run.id。
+    pub(crate) fn register_inbound_with_origin(
+        &mut self,
+        auth: &ChatAuth,
+        req: &RegisterInbound,
+        origin: Option<(&str, &Run)>,
     ) -> ChatResult<crate::chat::actions::SaveMessageResult> {
         const ACTION: &str = "RegisterInbound";
         need_write(auth)?;
@@ -29,7 +93,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             ));
         }
         if matches!(req.source.as_str(), "bot" | "native")
-            && req.source_ref.as_deref().unwrap_or("").is_empty()
+            && req.source_ref.as_deref().unwrap_or("").trim().is_empty()
         {
             return Err(err(
                 code::INVALID,
@@ -39,9 +103,14 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             ));
         }
         let principal = principal_key(auth);
-        let input = serde_json::to_string(req).map_err(persist_err)?;
+        let input = match origin {
+            Some((request, _)) => serde_json::to_string(&(req, request)),
+            None => serde_json::to_string(req),
+        }
+        .map_err(persist_err)?;
         let now = iso8601(self.harness.now());
         let tx = begin_immediate(self.db)?;
+        let route_id = verified_route(&tx, auth, req, origin)?;
         if let Dedup::Replay(json) =
             store::dedup_check(&tx, &req.request_id, &principal, ACTION, &input)?
         {
@@ -62,15 +131,17 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         if let Some(source_ref) = &req.source_ref {
             let existing: Option<String> = tx
                 .query_row(
-                    "SELECT id FROM chat_messages WHERE chat_id=? AND source_ref=?",
-                    params![chat.id, source_ref],
+                    "SELECT id FROM chat_messages WHERE chat_id=?1 AND source_ref=?2
+                     AND (route_id=?3 OR route_id IS NULL OR ?3 IS NULL)",
+                    params![chat.id, source_ref, route_id],
                     |r| r.get(0),
                 )
                 .optional()
                 .map_err(persist_err)?;
             if let Some(id) = existing {
                 let message = store::get_message(&tx, &id)?.expect("row exists");
-                let same = message.source == req.source
+                let same = message.route_id == route_id
+                    && message.source == req.source
                     && message.author_id == req.author_id
                     && message.source_run_id == req.source_run_id
                     && message.text == req.text
@@ -92,6 +163,9 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                     return Ok(result);
                 }
                 let mut diffs = Vec::new();
+                if message.route_id != route_id {
+                    diffs.push("routeId");
+                }
                 if message.source != req.source {
                     diffs.push("source");
                 }
@@ -141,7 +215,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             )
             .map_err(persist_err)?;
         tx.execute(
-            "INSERT INTO chat_messages VALUES(?,?,1,?,?,?,?,?,?,?,NULL,NULL,?)",
+            "INSERT INTO chat_messages VALUES(?,?,1,?,?,?,?,?,?,?,NULL,?,?)",
             params![
                 id,
                 chat.id,
@@ -152,6 +226,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                 req.source_ref,
                 req.text,
                 serde_json::to_string(&reference_ids).map_err(persist_err)?,
+                route_id,
                 now
             ],
         )

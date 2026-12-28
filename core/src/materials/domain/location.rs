@@ -3,7 +3,7 @@ use super::access::{require_repository_active, require_source_owner, scope_verdi
 use super::catalog::{fetch_location, fetch_source};
 use super::checkout::{ensure_repository, upsert_worktree_from_fact};
 use super::events::emit_event;
-use super::git_read::fetch_worktree;
+use super::git_read::{fetch_repository, fetch_worktree};
 use super::lookup::{request_key_check, Lookup};
 use super::requests::{decode_result, frozen_value};
 use super::{begin, check_id, check_revision, db_err};
@@ -27,7 +27,7 @@ struct LocationBinding<'a> {
 
 /// 核验候选定位串：只接受相对片段，拒绝绝对路径、`..` 段、NUL 与
 /// 控制字符。越界定位在调用外部端口之前即拒绝（外部读取增量为 0）。
-fn valid_relative_candidate(candidate_id: &str) -> bool {
+pub(super) fn valid_relative_candidate(candidate_id: &str) -> bool {
     if candidate_id.trim().is_empty() || candidate_id.contains('\0') {
         return false;
     }
@@ -47,7 +47,7 @@ fn valid_relative_candidate(candidate_id: &str) -> bool {
 
 /// 词法规范化绝对路径并检查包含关系：拒绝相对路径、`..` 段（逃逸）
 /// 与父目录外的前缀。返回 Some(规范化路径) 表示在授权根内。
-fn contained_absolute(root_path: &str, resolved_path: &str) -> Option<String> {
+pub(super) fn contained_absolute(root_path: &str, resolved_path: &str) -> Option<String> {
     fn normalize(path: &str) -> Option<String> {
         if !path.starts_with('/') || path.contains('\0') {
             return None;
@@ -262,11 +262,13 @@ impl MaterialsDomain<'_> {
         scope_verdict(scope, &post_query)?;
         let now = store::rfc3339(store::now_epoch());
         let tx = begin(self.db)?;
+        let mut existing_repo = false;
         let (repository_id, worktree_id, worktree_revision) =
             match (&fact.repository_id, &fact.worktree_id, &fact.worktree_fact) {
                 (None, None, None) => (None, None, None),
                 (None, _, _) => return Err(Failure::Unavailable("缺少仓库绑定".into())),
                 (Some(repo_id), maybe_wt_id, maybe_wt_fact) => {
+                    existing_repo = fetch_repository(&tx, repo_id)?.is_some();
                     let repo = ensure_repository(
                         &tx,
                         repo_id,
@@ -281,6 +283,12 @@ impl MaterialsDomain<'_> {
                     }
                     match maybe_wt_fact {
                         Some(wt_fact) => {
+                            if maybe_wt_id
+                                .as_ref()
+                                .is_some_and(|id| id != &wt_fact.worktree_id)
+                            {
+                                return stale("目录与检出登记的工作树身份不符");
+                            }
                             let wt = upsert_worktree_from_fact(&tx, &repo.id, wt_fact, &now)?;
                             if wt.directory_id != fact.directory_id {
                                 return stale("工作树与目录绑定不符");
@@ -334,6 +342,17 @@ impl MaterialsDomain<'_> {
                 || old.worktree_id != worktree_id
                 || old.worktree_revision != worktree_revision
         });
+        // 旧位置重绑、同仓库从新位置重新登记检出，都可能改变创建计划依据。
+        if changed || (existing.is_none() && existing_repo && worktree_id.is_some()) {
+            let previous = existing
+                .as_ref()
+                .and_then(|old| old.repository_id.as_deref());
+            tx.execute(
+                "UPDATE files_repositories SET revision=revision+1 WHERE id IN (?1, ?2)",
+                params![previous, repository_id],
+            )
+            .map_err(db_err)?;
+        }
         let location = match existing {
             Some(old) if !changed => old,
             Some(old) => {

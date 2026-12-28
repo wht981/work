@@ -1,0 +1,25 @@
+{
+  "branch": "fix/199-selection-visibility",
+  "issue": 199,
+  "status": "ready",
+  "base": "83e971abf3823b27f6d637f8f99d9cba98beacd8",
+  "owner": "main-selection-visibility",
+  "goal": "选择、撤回与请求重放仅对当前可见的提案返回结果",
+  "acceptance": "单独撤销对象可见性后首次选择、撤回与重放均与不存在同错，零新增事件，恢复可见后合法请求仍按原语义执行或重放。",
+  "scope": [
+    "core/src/coordination/domain/selection.rs",
+    "core/src/coordination/domain/swarm/fixture.rs",
+    "core/src/coordination/domain/swarm/tests.rs"
+  ],
+  "depends": [
+    "83e971abf3823b27f6d637f8f99d9cba98beacd8"
+  ],
+  "authorization": "本人确认单独建单修正选择入口的首次选择和回执重放，独立审查、复验及 CI 通过后在 #161 前合入。",
+  "evidence": "83e971a 上 selection_visibility 两条回归先后复现错误的 selected 与 replayed=true，修复后 2/2 通过。sh app/cargo.sh test --locked --offline -p records --lib 517/517，其中 coordination 93 项。rustfmt、git diff --check、git work backend、backend evolution、quality 通过。首次未安装 biome，按锁文件离线 npm ci 后 npm run lint 通过，保留既有规模提示。",
+  "risks": "仅本地 SQLite 与合成事实端口，依赖宿主提供当前对象可见性。未测实际账号、客户端、多进程授权变化与系统派发。材料换版、首次选择的完整版本接线仍归后续集成。本次未迁移数据库，未更改公共接口。",
+  "next": "在最终提交执行 sh app/cargo.sh test --locked --offline -p records --lib coordination::，核对首次选择、撤回、同号重放、异参、不可见与恢复，再和 #161 做离线组合预演、原方复验、独立审查及 CI。",
+  "boundary": [
+    "coordination=保留 selection.rs 已有 proposal_readable 同时核对范围和对象。选择事务先核对本人及可见性再查原回执，消除重复读取。selection_visibility_checks_current_access_before_replaying_a_receipt 先失败后通过。邻接的提案创建、任务派发和权限核销不变。"
+  ],
+  "rollback": "暂停选择和撤回，保留原状态与历史请求号。重新核实对象可见性，确认修复前禁止自动补发或派发。"
+}
