@@ -291,11 +291,10 @@ mod chat_recovery {
     use super::super::super::{
         ReceiptObservation, ReconcilePort, ReconcileRequest, ReturnProof, ReturnReconcileRequest,
     };
-    use super::super::temp_dispatch_db;
-    use super::{
-        caller, granted_scope, obs_for, store, Core, MockExec, EXP, KIND_ACCEPTED, NOW,
-        RUN_ACCEPTED,
+    use super::super::{
+        decide_allow, freeze, obs_at, request_approval, scope_with_target, temp_dispatch_db,
     };
+    use super::{caller, store, Core, MockExec, EXP, KIND_ACCEPTED, NOW, RUN_ACCEPTED};
 
     use crate::chat::{AttemptState, CatalogObservation, ReadChatResult, SendRequest, SendVerdict};
     use crate::compose::SessionPrincipal;
@@ -318,7 +317,7 @@ mod chat_recovery {
                 complete: true,
                 missing: None,
                 model_ids: vec!["local".into()],
-                actions: vec!["new".into()],
+                actions: vec!["new".into(), "send".into()],
                 evidence_id: "catalog".into(),
                 observed_at: NOW.into(),
                 expires_at: EXP.into(),
@@ -335,7 +334,7 @@ mod chat_recovery {
         }
     }
 
-    fn local_route(core: &mut Core, s: &SessionPrincipal, chat_id: &str) -> String {
+    fn local_route(core: &mut Core, s: &SessionPrincipal, chat_id: &str) -> (String, i64) {
         let harness = Harness {
             id: "fixture".into(),
             revision: 1,
@@ -376,36 +375,40 @@ mod chat_recovery {
             expires_at: EXP.into(),
         })
         .unwrap();
-        core.harness_refresh_capabilities(
-            &mut Catalog,
-            NOW,
-            &RefreshHarnessCapabilities {
-                request_id: "catalog".into(),
-                harness_id: harness.id.clone(),
-                scope_id: scope.scope_id.clone(),
-                selection: scope.selection,
-            },
-        )
-        .unwrap();
-        core.harness_preview_route(
-            NOW,
-            &PreviewSessionRoute {
-                chat_id: chat_id.into(),
-                harness_id: harness.id.clone(),
-                selection: scope.selection,
-                mode: "new".into(),
-                scope_id: scope.scope_id,
-                model_id: Some("local".into()),
-                session_id: None,
-                source_session_id: None,
-                cutoff_id: None,
-                material_ids: vec![],
-            },
-        )
-        .unwrap()
-        .route
-        .unwrap()
-        .id
+        let caps = core
+            .harness_refresh_capabilities(
+                &mut Catalog,
+                NOW,
+                &RefreshHarnessCapabilities {
+                    request_id: "catalog".into(),
+                    harness_id: harness.id.clone(),
+                    scope_id: scope.scope_id.clone(),
+                    selection: scope.selection,
+                },
+            )
+            .unwrap()
+            .capabilities;
+        let route = core
+            .harness_preview_route(
+                NOW,
+                &PreviewSessionRoute {
+                    chat_id: chat_id.into(),
+                    harness_id: harness.id.clone(),
+                    selection: scope.selection,
+                    mode: "new".into(),
+                    scope_id: scope.scope_id,
+                    model_id: Some("local".into()),
+                    session_id: None,
+                    source_session_id: None,
+                    cutoff_id: None,
+                    material_ids: vec![],
+                },
+            )
+            .unwrap()
+            .route
+            .unwrap();
+        assert_eq!(route.capabilities_id, caps.id);
+        (route.id, caps.revision)
     }
 
     fn read_view(view: &str, chat: &str) -> ReadChat {
@@ -443,7 +446,7 @@ mod chat_recovery {
             .chat
         });
 
-        let route = local_route(core, s, &chat.id);
+        let (route, capability_revision) = local_route(core, s, &chat.id);
         let (message, selection) = core.with_chat(s, CLOCK, None, None, |c| {
             let targets = c
                 .read_chat(
@@ -477,7 +480,7 @@ mod chat_recovery {
                         route_id: route.clone(),
                         selection: target.selection,
                         generation: 1,
-                        revision: 1,
+                        revision: capability_revision,
                         expires_at: CLOCK + 3600,
                         complete: true,
                         model_ids: vec!["local".into()],
@@ -501,14 +504,29 @@ mod chat_recovery {
             (saved.message, target.selection)
         });
 
-        let grant = granted_scope(core, &caller(), "s", "send", "route-1");
+        let c = s.dispatch_caller(s.source_id());
+        let mut scope = scope_with_target(
+            "s",
+            "chat.send",
+            &route,
+            &message.id,
+            &message.revision.to_string(),
+        );
+        scope.origin_id = chat.id.clone();
+        scope.content_ref = format!("{}@{}", message.id, message.revision);
+        scope.capability_revision = capability_revision;
+        core.execution_set_target_version(&message.id, &scope.target_version)
+            .unwrap();
+        freeze(core, &c, &scope);
+        request_approval(core, &c, &scope.id);
+        let grant = decide_allow(core, &c, &scope.id);
         core.compose_bind_chat_grant(s, &grant.id, "fixture", Some("local"), 1)
             .unwrap();
         let req = SendRequest {
             request_id: "send".into(),
             chat_id: chat.id,
             message_id: message.id,
-            thread: "route-1".into(),
+            thread: route.clone(),
         };
         (req, route, selection)
     }
@@ -578,15 +596,18 @@ mod chat_recovery {
         assert_eq!(original.grant_id, run.grant_id);
         assert_eq!(original.scope_id, run.scope_id);
         assert_eq!(original.route_ref, req.thread);
-        assert_eq!(original.content_ref, "content-1");
+        assert_eq!(original.target_id, req.message_id);
+        assert_eq!(
+            original.content_ref,
+            format!("{}@{}", req.message_id, run.target_version)
+        );
+        assert_eq!(original.origin_id, req.chat_id);
         assert_eq!(original.target_version, run.target_version);
         assert_eq!(original.origin_id, run.origin_id);
         assert_eq!(original.source_id, s.source_id());
         assert_eq!(original.account_id, s.account_id());
         assert_eq!(original.profile_id, s.profile_id());
         assert_eq!(original.generation, 1);
-
-        assert_eq!(original.target_id, super::super::TARGET);
     }
 
     #[test]
@@ -652,7 +673,10 @@ mod chat_recovery {
         assert_eq!(lookups.calls.len(), 1);
         assert_original(&lookups.calls[0], run, &req, &s);
 
-        let proof = obs_for(run, "accepted", KIND_ACCEPTED);
+        let proof = ReceiptObservation {
+            target_version: run.target_version.clone(),
+            ..obs_at(run, &route, "accepted", KIND_ACCEPTED)
+        };
         lookups.reply = Some(proof.clone());
         core.with_chat(&s, CLOCK, None, Some(&mut lookups), |chat| {
             let second = chat.reconcile(&auth, &req.request_id, "second").unwrap();
@@ -714,6 +738,7 @@ mod chat_recovery {
             else {
                 panic!("missing chat")
             };
+            assert_eq!(run.target_version, detail.message.revision.to_string());
             assert_eq!(page.chats[0].id, req.chat_id);
             assert!(detail.message.target_id.is_some());
             assert_eq!(page.chats[0].target_id, detail.message.target_id);
