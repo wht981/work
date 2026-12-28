@@ -52,6 +52,7 @@ fn v2_j02_reject() {
 #[test]
 fn v2_j05_reject() {
     switch_checks();
+    reconcile_original_after_switch();
     let mut db = crate::storage::memory().unwrap();
     let mut chat = rig(&mut db);
     let (id, first, rev) = send_ready(&mut chat, "repeat");
@@ -70,6 +71,70 @@ fn v2_j05_reject() {
         (chat.exec().sends.len(), chat.harness().spend_count()),
         (0, 0)
     );
+}
+
+fn reconcile_original_after_switch() {
+    use super::tests::receipt;
+    use super::{AttemptState, ReceiptKind, ReceiptVerdict};
+    let mut db = crate::storage::memory().unwrap();
+    let mut chat = rig(&mut db);
+    let (id, message, rev) = send_ready(&mut chat, "proof");
+    send(&mut chat, "K", &id, &message).unwrap();
+    let proof = receipt(
+        &chat,
+        "K",
+        &id,
+        &message,
+        2,
+        ReceiptKind::NotSentClaim,
+        "zero",
+    );
+    chat.harness_mut()
+        .add_route(route("B", &id, "A", Some("m8"), 1));
+    let (_, selection, _) = select_target(&mut chat, "switch-b", &id, rev, "B");
+    assert_eq!(
+        chat.apply_receipt(&proof).unwrap(),
+        ReceiptVerdict::Contradictory
+    );
+
+    for fault in ["request", "selection", "revision", "evidence", "account"] {
+        let mut wrong = proof.clone();
+        match fault {
+            "request" => wrong.request_id.push('2'),
+            "selection" => wrong.selection = selection,
+            "revision" => wrong.revision = 0,
+            "evidence" => wrong.evidence_id.clear(),
+            _ => wrong.account_id.push('2'),
+        }
+        chat.exec_mut().proof = Some(wrong);
+        let view = chat.reconcile(&auth(), "K", fault).unwrap();
+        assert_eq!(view.state, AttemptState::Unknown, "{fault}");
+        assert!(chat.attempt("K").unwrap().unwrap().writer);
+    }
+    chat.exec_mut().proof = Some(proof.clone());
+    let checked = chat.reconcile(&auth(), "K", "ok").unwrap();
+    assert_eq!(checked.state, AttemptState::NotSent);
+    assert!(checked.queried);
+    assert_eq!(
+        chat.apply_receipt(&proof).unwrap(),
+        ReceiptVerdict::Duplicate
+    );
+    assert_eq!(chat.exec().queries.len(), 6);
+    assert_eq!(chat.exec().sends.len(), 1);
+    assert_eq!(chat.harness().spend_count(), 1);
+    drop(chat);
+
+    let mut chat = rig(&mut db);
+    let attempt = chat.attempt("K").unwrap().unwrap();
+    assert!(!attempt.writer);
+    assert_eq!(attempt.revision, 2);
+    assert_eq!(super::store::selection(chat.db, &id).unwrap(), selection);
+    assert!(!chat.reconcile(&auth(), "K", "again").unwrap().queried);
+    assert_eq!(
+        send(&mut chat, "K", &id, &message).unwrap(),
+        SendVerdict::Attempt(AttemptState::NotSent)
+    );
+    assert!(chat.exec().sends.is_empty() && chat.exec().queries.is_empty());
 }
 
 fn switch_checks() {

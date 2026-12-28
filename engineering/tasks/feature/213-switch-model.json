@@ -14,13 +14,13 @@
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
   "feature_plan": "CHAT-021:39e02891dfd3f80846b6f8e052a327a844eb2c1a1af114f6560e8c13fbbd13b8",
-  "evidence": "实现 add3decbd930d711d53ff1c142cf2e9c451fad5a。基线 2f5eefd 在 core/src/chat/model_switch_tests.rs 的 v2_j02_reject（换账号）、v2_j05_reject（旧 A 消息）均错误进入 Attempt(Unknown)，首轮 0/2。修复后 python3 -EsB tools/git_guard/conversation.py --line V2 6/6。按 V3 约定检查实际合成出站，J05 初次未结即发下一轮得 NotSent，改为确认原轮终态后再发。临时 SQLite 和隔离目录已清理。git archive 导出 V1 01669d849f86c165b14bed7ffdf3b8e2fec4107b 加本单实现和记录，离线分别 --line V1 4/4、--line V2 6/6。git work lifecycle check records 632/632、lint（npm run lint）、backend、quality 通过，git work backend evolution 核对 20 份边界，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。隔离导出 V1 01669d8、V2 c5590c5、V3 a8a67d6 复跑 4+6+8 全通过，原提出方已复验登记回滚。按 214-213-catalog-send 补齐合成目录 new 和 send，npm run lint 通过。再加逐模型核实，对照只有 new 和具备 new/send 两组观测，均未自行获得许可（测试文件 d22cb861239555cccd5dffa8a8419fb26d946c04），复跑 V2 6/6。",
-  "risks": "旧缓存缺身份时拒发，须重选或更高修订。仅合成离线。三线同树复跑未证明完整装配，V1 逐模型能力与 V3 发送组合需单独复验。独立审查、CI、UI、IPC、真实账号、客户端、模型及本人验收未核。领取后 main 前进到 18d802b，差异为 #211 归档治理，未合入。",
-  "next": "复跑 V1→V2→V3 最新提交，核对目录动作、v2_j05_normal 出站及 V3/V7 登记回滚。查 relay 与最新主线，未签回不放行。异常停用切换与新发，保留原尝试和草稿，只读核对，不重发。产品验收由本人决定。",
+  "evidence": "模型切换 add3decbd930d711d53ff1c142cf2e9c451fad5a，逐模型依据 01c08c0fb74ccc2256adb22b7754a88ed6f08cba。基线 2f5eefd 的 v2_j02_reject（换号）、v2_j05_reject（旧 A 消息）误入 Attempt(Unknown) 0/2。改后 V2 6/6，01c08c0 与 V1 308b6ab、V3 95cd8e2 临时导出 4+6+8 全过，records 662、T0–T10 11 项均过。返工 214-213-verified-zero-claim、216-213-verified-zero-claim。V6 b642f67 加上述三线和 V5 15b83d7，在 receipts.rs:636 登记后启动前中断，隔离样例 peer_217_zero_proof_reopen:676 重开核对后 Dispatch not_sent/false、Chat Unknown/true，启动与发送 0/0。Chat 独立反例 model_switch_tests.rs:104 在 01c08c0 上预期 NotSent 得 Unknown。修复 send/receipt.rs 对象 dab329d1cf5e7120f0f2a5a51ddf6d9c3bd84d17 后 python3 -EsB tools/git_guard/conversation.py --line V2 6/6，sh app/cargo.sh test --locked --offline -p records --lib chat:: 56/56，npm run lint 和 git work quality 通过。",
+  "risks": "V3 必须核实原 Run、已落库的未发证据与写权，独立 Chat 端口测试不证明装配。V3 与 V6 返工后按实际提交另验。旧缓存缺身份须重选或更高修订。未测真实账号、客户端、模型请求、网络、掉电、UI、IPC、CI 和本人验收。main 18d802b 的 #211 归档治理未合入。",
+  "next": "复验 V3 和 V6 的登记中断与两次重开，查原提出方回执和新提交审查，未清不放行。异常停止相关接线，保留原尝试、证据和草稿，不重发。本人决定产品验收。",
   "boundary": [
-    "chat=保留 Chat 独占草稿、选择序号和冻结消息，在原事务插入尝试后立即交接既有端口，Harness 核实能力，Dispatch 独占许可核销和 Run。v2_j02_reject 核对换号、旧缓存、登记失败回滚与同号重试，v2_j05_reject 拒绝迟到目录及错配回执。"
+    "chat=保留 Chat 独占冻结输入、目标、草稿和尝试投影。Dispatch 负责持久凭证，装配层核实原 Run。v2_j05_reject 换目标后拒绝独立未发声明和五个错配，仅受信定向核对可解除原未知尝试写权，重开重放无外调。v2_j02_reject 仍验证登记回滚。"
   ],
-  "feature_check": "CHAT-021=core/tests/chat_model_switch.rs | python3 -EsB tools/git_guard/conversation.py --line V2 实测 6/6。样例目录含 new 与 send。J02 旧目标 0 次、新目标 B 1 次，核对路由、身份、消息版本和内容引用。J05 A→B→A 申请、启动、发出、释放各 3 次，重放新增 0，保留历史。J09 重开草稿与分页顺序一致，有效时 B 发 1 次，过期或下架 0 次。core/src/chat/model_switch_tests.rs 拒绝迟到旧 A、错来源、错配回执、跨环境及 Bot。",
+  "feature_check": "CHAT-021=core/tests/chat_model_switch.rs | python3 -EsB tools/git_guard/conversation.py --line V2 实测 6/6。J02 旧目标 0、新 B 1。J05 A→B→A 申请启动发出释放各 3 次，重放新增 0，历史路由与内容版本不变。J09 重开草稿与分页顺序一致，有效 B 发 1 次，过期或下架 0 次。core/src/chat/model_switch_tests.rs 另核原尝试已确认未发时新选择不变、写权解除、已耗许可不恢复。",
   "feature_impact": {
     "features": [
       "BOT-002",
@@ -47,6 +47,6 @@
       "SESSION-004",
       "SESSION-005"
     ],
-    "digest": "b90f270774070f65bf62e73c587a364a052e61ddf9ac67f0d72677721aaacdfa"
+    "digest": "1ea554ebeaa5f07658a05e525115a36324e0e2c6b9675b591c4a2e1e6c407aa2"
   }
 }

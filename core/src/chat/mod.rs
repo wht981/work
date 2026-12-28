@@ -188,8 +188,7 @@ pub enum DispatchResult {
     NotSent,
 }
 
-/// 回执证据类别。`NotSentClaim` 是「未发证明」：在已有派发证据的尝试上
-/// 出现属矛盾回执，一律隔离不生效。
+/// 独立传入的 `NotSentClaim` 不能释放写权。仅核对原未知尝试时接受已入账的未发证明。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReceiptKind {
     Ack,
@@ -236,7 +235,8 @@ pub trait ChatExecutionPort {
     /// 提交一次已冻结尝试。只在全部门控通过后调用，至多一次。
     fn submit(&mut self, frozen: &FrozenSend) -> DispatchResult;
     /// 对未知尝试的一次主动只读核对；模块保证每个 query_id 至多调用一次，
-    /// 且只在读取范围有效时调用。
+    /// 且只在读取范围有效时调用。只有已核实原请求、Run 和消息版本，且派发账本已
+    /// 持久确认未发并释放写权时，才允许返回 `NotSentClaim`。
     fn reconcile(&mut self, frozen: &FrozenSend, query_id: &str) -> Option<IncomingReceipt>;
 }
 
