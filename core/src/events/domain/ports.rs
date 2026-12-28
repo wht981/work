@@ -173,6 +173,15 @@ impl RowFact {
         }
     }
 
+    pub(super) fn message_sequence(&self) -> Option<u64> {
+        if self.source_kind != "Message" {
+            return None;
+        }
+        self.provenance
+            .iter()
+            .find_map(|p| p.strip_prefix("sequence:")?.parse().ok())
+    }
+
     pub fn hidden_summary(mut self) -> Self {
         self.summary_visible = false;
         self

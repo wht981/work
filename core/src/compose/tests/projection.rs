@@ -254,3 +254,427 @@ fn r2_f_r2_1_internal_events_projection_zero_residue_and_current_tombstones() {
     assert!(!access.row_permitted(&reader, "archive-1", &stale_live));
     assert!(access.row_permitted_for_removal(&reader, "archive-1", &stale_live));
 }
+
+mod conversation {
+    use super::super::{
+        now_s, read_chat_req, ready_chat, sql_count, view_query, MockExecPort, MockHarnessPort,
+        MockRecPort, ReadyChat,
+    };
+    use super::*;
+    use crate::chat::{ReadChatResult, RegisterInbound, SendRequest};
+    use crate::compose::{chat_event_to_incoming, SessionPrincipal};
+    use crate::harness::{self, HarnessPort};
+    use handoff::api::chat::{ReadChat, SaveMessage, SelectChatTarget};
+    use handoff::api::events::{QueryView, RebuildView, ViewQuery, ViewRow};
+    use handoff::api::execution::{ReadRun, Run};
+    use handoff::api::harness::{PreviewSessionRoute, RefreshHarnessCapabilities};
+
+    struct TwoModels(MockHarnessPort);
+    impl HarnessPort for TwoModels {
+        fn read_catalog(&mut self, req: &harness::CatalogRequest) -> Option<harness::CatalogPage> {
+            let mut page = self.0.read_catalog(req)?;
+            page.revision = 2;
+            page.model_ids.push("m8".into());
+            Some(page)
+        }
+        fn inspect(&mut self, _: &harness::InspectRequest) -> Option<harness::NativeObservation> {
+            panic!("unexpected lookup")
+        }
+        fn subscribe(&mut self, _: &harness::SubscribeRequest) -> Option<String> {
+            panic!("unexpected subscribe")
+        }
+        fn unsubscribe(&mut self, _: &str) {
+            panic!("unexpected unsubscribe")
+        }
+    }
+
+    struct Sent {
+        core: crate::Core,
+        who: SessionPrincipal,
+        a: ReadyChat,
+        run: Run,
+        exec: MockExecPort<'static>,
+    }
+
+    impl Sent {
+        fn new() -> Self {
+            let mut core = open_core();
+            let who = full_session();
+            let a = ready_chat(&mut core, &who, "v4-env", "v4-a");
+            let mut exec = MockExecPort::default();
+            core.with_chat(&who, now_s(), Some(&mut exec), None, |chat| {
+                chat.send_message(
+                    &who.chat_auth(),
+                    &SendRequest {
+                        request_id: "original".into(),
+                        chat_id: a.chat_id.clone(),
+                        message_id: a.message_id.clone(),
+                        thread: a.thread.clone(),
+                    },
+                )
+                .unwrap()
+            });
+            let mut runs = core
+                .execution_read_run(
+                    &who.dispatch_caller("srcA"),
+                    &ReadRun {
+                        request_id: None,
+                        run_id: None,
+                        message_id: Some(a.message_id.clone()),
+                    },
+                )
+                .unwrap()
+                .runs;
+            assert_eq!((runs.len(), exec.send_calls), (1, 1));
+            let run = runs.pop().unwrap();
+            Self {
+                core,
+                who,
+                a,
+                run,
+                exec,
+            }
+        }
+
+        fn route_b(&mut self) -> String {
+            let (scope_id, selection): (String, i64) = self
+                .core
+                .db
+                .query_row(
+                    "SELECT scope_id,selection FROM harness_route WHERE id=?",
+                    [&self.a.route_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            let mut catalog = TwoModels(MockHarnessPort::default());
+            self.core
+                .harness_refresh_capabilities(
+                    &mut catalog,
+                    &now_iso(),
+                    &RefreshHarnessCapabilities {
+                        request_id: uniq("refresh"),
+                        harness_id: self.a.harness_id.clone(),
+                        scope_id: scope_id.clone(),
+                        selection,
+                    },
+                )
+                .unwrap();
+            assert_eq!(catalog.0.catalog_calls, 1);
+            self.core
+                .harness_preview_route(
+                    &now_iso(),
+                    &PreviewSessionRoute {
+                        chat_id: self.a.chat_id.clone(),
+                        harness_id: self.a.harness_id.clone(),
+                        selection,
+                        mode: "new".into(),
+                        scope_id,
+                        model_id: Some("m8".into()),
+                        session_id: None,
+                        source_session_id: None,
+                        cutoff_id: None,
+                        material_ids: vec![],
+                    },
+                )
+                .unwrap()
+                .route
+                .unwrap()
+                .id
+        }
+
+        fn save_on(&self, route: &str, revision: i64) -> i64 {
+            let auth = self.who.chat_auth();
+            self.core.with_chat(&self.who, now_s(), None, None, |chat| {
+                let ReadChatResult::Targets(targets) = chat
+                    .read_chat(
+                        &auth,
+                        &ReadChat {
+                            route_id: Some(route.into()),
+                            ..read_chat_req("targets", &self.a.chat_id)
+                        },
+                    )
+                    .unwrap()
+                else {
+                    panic!("missing target")
+                };
+                let selected = chat
+                    .select_chat_target(
+                        &auth,
+                        &SelectChatTarget {
+                            request_id: uniq("pick"),
+                            chat_id: self.a.chat_id.clone(),
+                            expected_revision: revision,
+                            target_id: Some(targets.target.unwrap().id),
+                            location_id: None,
+                        },
+                    )
+                    .unwrap();
+                let saved = chat
+                    .save_message(
+                        &auth,
+                        &SaveMessage {
+                            request_id: uniq("message"),
+                            chat_id: self.a.chat_id.clone(),
+                            expected_revision: selected.chat.revision,
+                            text: "same input".into(),
+                            reference_ids: vec![],
+                            target_id: None,
+                            draft_revision: None,
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(saved.message.route_id.as_deref(), Some(route));
+                saved.chat_revision
+            })
+        }
+
+        fn reply(&self, run: &Run) -> Result<String, handoff::api::ApiError> {
+            self.core.with_chat(&self.who, now_s(), None, None, |c| {
+                c.register_inbound_with_origin(
+                    &self.who.chat_auth(),
+                    &RegisterInbound {
+                        request_id: uniq("late"),
+                        chat_id: self.a.chat_id.clone(),
+                        source: "native".into(),
+                        author_id: None,
+                        source_run_id: Some(run.id.clone()),
+                        source_ref: Some("vendor-1".into()),
+                        text: Some("late".into()),
+                        reference_ids: vec![],
+                    },
+                    Some(("original", run)),
+                )
+                .map(|s| s.message.id)
+            })
+        }
+
+        fn query(&self, id: &str, chat: &str) -> ViewQuery {
+            view_query(id, chat, self.who.scope(), "progress", "Chat")
+        }
+
+        fn rows(&self, q: &ViewQuery) -> Vec<ViewRow> {
+            self.core
+                .compose_query_view(
+                    &self.who,
+                    now_s(),
+                    &QueryView {
+                        query_id: q.id.clone(),
+                        page_cursor_id: None,
+                    },
+                    q,
+                )
+                .unwrap()
+                .rows
+        }
+
+        fn notifications(&self) -> Vec<IncomingEvent> {
+            self.core
+                .with_chat(&self.who, now_s(), None, None, |c| c.events(0).unwrap())
+                .iter()
+                .filter(|row| row.chat_id == self.a.chat_id && row.kind == "MessageSaved")
+                .map(|row| chat_event_to_incoming(row, "archive-1", "acctA"))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn v4_j05_normal() {
+        let mut sent = Sent::new();
+        let b = sent.route_b();
+        let revision = sent.save_on(&b, 3);
+        sent.save_on(&sent.a.route_id, revision);
+        let q = sent.query("a", &sent.a.chat_id);
+        let events = sent.notifications();
+        assert_eq!(events.len(), 3);
+        sent.core
+            .compose_ingest_events(&sent.who, now_s(), events)
+            .unwrap();
+        let before = sent.rows(&q);
+        let late = sent.reply(&sent.run).unwrap();
+        assert_eq!(sent.reply(&sent.run).unwrap(), late);
+        let mut events = sent.notifications();
+        assert_eq!(events.len(), 4);
+        let mut stream = sent
+            .core
+            .compose_message_stream(&sent.who, now_s(), &q.id, 3)
+            .unwrap();
+        sent.core
+            .compose_ingest_message(&sent.who, now_s(), &mut stream, 4, events.pop().unwrap())
+            .unwrap();
+        let rows = sent.rows(&q);
+        assert_eq!(rows[..3], before);
+        assert_eq!(rows[3].source_id, late);
+        assert!(rows[3].provenance.contains(&format!("run:{}", sent.run.id)));
+        for (row, route) in
+            rows.iter()
+                .zip([&sent.a.route_id, &b, &sent.a.route_id, &sent.a.route_id])
+        {
+            assert!(row.provenance.contains(&format!("route:{route}")));
+        }
+        let rebuilt = sent
+            .core
+            .compose_rebuild_view(&sent.who, now_s(), &RebuildView { query_id: q.id })
+            .unwrap();
+        assert_eq!(rebuilt.rows, rows);
+        assert_eq!(sent.exec.send_calls, 1);
+    }
+
+    #[test]
+    fn v4_j05_reject() {
+        reject_other_source();
+        let mut sent = Sent::new();
+        let other = ready_chat(&mut sent.core, &sent.who, "other-env", "other");
+        let mut wrong = sent.run.clone();
+        wrong.message_id = Some(other.message_id);
+        assert_eq!(
+            sent.reply(&wrong).unwrap_err().code,
+            handoff::api::code::TARGET_MISMATCH
+        );
+        assert_eq!(sent.notifications().len(), 1);
+        let a = sent.query("a", &sent.a.chat_id);
+        let b = sent.query("b", &other.chat_id);
+        assert!(sent.rows(&b).is_empty());
+        let mut stream = sent
+            .core
+            .compose_message_stream(&sent.who, now_s(), &b.id, 0)
+            .unwrap();
+        let late = sent.reply(&sent.run).unwrap();
+        let events = sent.notifications();
+        assert_eq!(
+            sent.core
+                .compose_ingest_message(&sent.who, now_s(), &mut stream, 1, events[1].clone()),
+            Err(crate::events::Failure::Denied)
+        );
+        sent.core
+            .compose_ingest_events(&sent.who, now_s(), events)
+            .unwrap();
+        assert_eq!(sent.rows(&a)[1].source_id, late);
+        assert!(sent.rows(&b).is_empty());
+        assert_eq!(
+            sql_count(&sent.core.db, "SELECT count(*) FROM events_log"),
+            2
+        );
+
+        sent.core
+            .execution_revoke_read_grants_for_subject("srcA", "acctA", "profA")
+            .unwrap();
+        let mut rec = MockRecPort {
+            supports: true,
+            ..Default::default()
+        };
+        let result = sent.core.with_chat(
+            &sent.who,
+            now_s(),
+            Some(&mut sent.exec),
+            Some(&mut rec),
+            |c| c.reconcile(&sent.who.chat_auth(), "original", "revoked"),
+        );
+        assert!(!result.unwrap().queried);
+        assert_eq!(
+            (
+                rec.lookup_calls,
+                rec.return_lookup_calls,
+                sent.exec.send_calls
+            ),
+            (0, 0, 1)
+        );
+    }
+
+    fn reject_other_source() {
+        use handoff::api::events::{ReadViewChanges, SubscribeView};
+        let sent = Sent::new();
+        let core = &sent.core;
+        let mut q = sent.query("original-source", &sent.a.chat_id);
+        q.limit = 1;
+        let page = |who, query: &ViewQuery, cursor| {
+            core.compose_query_view(
+                who,
+                now_s(),
+                &QueryView {
+                    query_id: query.id.clone(),
+                    page_cursor_id: cursor,
+                },
+                query,
+            )
+        };
+        let start = page(&sent.who, &q, None)
+            .unwrap()
+            .page
+            .change_cursor_id
+            .unwrap();
+        let mut old_stream = core
+            .compose_message_stream(&sent.who, now_s(), &q.id, 0)
+            .unwrap();
+        let sub = core
+            .compose_subscribe_view(
+                &sent.who,
+                now_s(),
+                &SubscribeView {
+                    query_id: q.id.clone(),
+                    change_cursor_id: start.clone(),
+                    request_id: uniq("src-a"),
+                },
+                &q,
+            )
+            .unwrap();
+        let read = ReadViewChanges {
+            subscription_id: sub.id,
+            change_cursor_id: start,
+        };
+        sent.reply(&sent.run).unwrap();
+        core.compose_ingest_events(&sent.who, now_s(), sent.notifications())
+            .unwrap();
+        let cached = core
+            .compose_read_view_changes(&sent.who, now_s(), &read)
+            .unwrap();
+        assert_eq!(cached.rows.len(), 2);
+        let cursor = page(&sent.who, &q, None)
+            .unwrap()
+            .page
+            .page_cursor_id
+            .unwrap();
+        core.execution_revoke_read_grants_for_subject("srcA", "acctA", "profA")
+            .unwrap();
+        core.execution_register_read_grant(
+            "only-b",
+            "srcB",
+            "acctA",
+            "profA",
+            &super::super::exp_iso(),
+        )
+        .unwrap();
+        let mut b = sent.who.clone();
+        b.source_id = "srcB".into();
+        assert!(core.compose_read_view_changes(&b, now_s(), &read).is_err());
+        assert!(page(&b, &q, Some(cursor)).is_err());
+        assert!(page(&b, &q, None).unwrap().rows.is_empty());
+        assert_eq!(
+            core.compose_ingest_message(
+                &b,
+                now_s(),
+                &mut old_stream,
+                1,
+                sent.notifications()[0].clone()
+            ),
+            Err(crate::events::Failure::Denied)
+        );
+        core.execution_register_read_grant(
+            "new-a",
+            "srcA",
+            "acctA",
+            "profA",
+            &super::super::exp_iso(),
+        )
+        .unwrap();
+        assert!(core
+            .compose_read_view_changes(&sent.who, now_s(), &read)
+            .is_err());
+        assert_eq!(page(&sent.who, &q, None).unwrap().rows.len(), 1);
+        q.id = "fresh-b".into();
+        assert!(page(&b, &q, None).unwrap().rows.is_empty());
+        assert!(core
+            .compose_rebuild_view(&b, now_s(), &RebuildView { query_id: q.id })
+            .is_err());
+        assert_eq!(sent.exec.send_calls, 1);
+    }
+}

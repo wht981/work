@@ -6,7 +6,8 @@ use crate::events::EventsDomain;
 use crate::events::Failure as EventsFailure;
 use crate::events::IncomingEvent;
 use crate::events::IngestOutcome;
-use crate::events::ViewPageResult;
+use crate::events::{MessageStream, ViewPageResult};
+use handoff::api::events::CancelView;
 use handoff::api::events::QueryView;
 use handoff::api::events::ReadViewChanges;
 use handoff::api::events::RebuildView;
@@ -36,6 +37,10 @@ impl<P, W> crate::Core<P, W> {
         let mut d = EventsDomain::new(&self.db, &access, &snapshots);
         d.set_now(now);
         d.set_local_archive(Some(session.archive.clone()));
+        // 查询仍按原主体和用途登记。短期句柄还须核对来源、档案，不能凭同修订跨来源重放。
+        d.bind_handles(
+            serde_json::json!([session.purpose, session.source_id, session.profile_id]).to_string(),
+        );
         f(&mut d)
     }
 
@@ -45,7 +50,48 @@ impl<P, W> crate::Core<P, W> {
         now: i64,
         events: Vec<IncomingEvent>,
     ) -> Result<Vec<IngestOutcome>, EventsFailure> {
-        self.with_events(session, now, |d| d.ingest_events(events))
+        self.with_events(session, now, |d| {
+            if events.iter().any(|e| e.kind == "MessageSaved") {
+                d.precheck_reader(&session.reader())?;
+            }
+            d.ingest_events(events)
+        })
+    }
+
+    /// 打开已登记的 Chat 进度流。after 必须等于已核实快照的连续消息数。
+    pub fn compose_message_stream(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        query_id: &str,
+        after: u64,
+    ) -> Result<MessageStream, EventsFailure> {
+        self.with_events(session, now, |d| {
+            d.history_stream(&session.reader(), query_id, after)
+        })
+    }
+
+    /// 仅投递已保存的 MessageSaved。序号取自 Chat Message.sequence，不能用 revision 代替。
+    pub fn compose_ingest_message(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        stream: &mut MessageStream,
+        sequence: u64,
+        event: IncomingEvent,
+    ) -> Result<Vec<IngestOutcome>, EventsFailure> {
+        self.with_events(session, now, |d| {
+            stream.ingest_history(d, &session.reader(), sequence, event)
+        })
+    }
+
+    pub fn compose_cancel_view(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        action: &CancelView,
+    ) -> Result<(), EventsFailure> {
+        self.with_events(session, now, |d| d.cancel_view(&session.reader(), action))
     }
 
     pub fn compose_query_view(

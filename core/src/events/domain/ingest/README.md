@@ -31,3 +31,20 @@
 - D1、B2 接线前只验证核心内合成来源。聊天快照覆盖范围见 relay `157-165-chat-snapshot`。
 
 [返回 Events](../../README.md)
+
+## 已落库的普通对话消息（#215）
+
+在 Core 用同一会话登记 Chat 的 progress 查询，翻完快照后从末页的变更游标订阅。
+调用 `compose_message_stream(&session, now, &query.id, after)`，其中 after 是这次可见快照的连续消息数。
+用 `chat_event_to_incoming` 映射 Chat 的 MessageSaved，再调用
+`compose_ingest_message(&session, now, &mut stream, sequence, event)`。
+sequence 来自已保存的 Message.sequence，跨轮次连续。装配端按消息核对原 Run 和冻结路由，不读取当前选择。
+同一条消息只走一条摄入路径。通用 `compose_ingest_events` 保留失效通知的到达顺序，不承担流排序。
+
+- 一条对话流只持有一个句柄。1、3 到达后，`stream.gap()` 返回 `Some(2)`，3 尚未可见。
+  补齐 2 后一起发布 2 和 3。遇到缺失、撤权、换代或超过缓冲窗口时，停止旧流，按原查询重取授权快照。
+  重建失败保持原视图，不用空页代替失败。不得把到达顺序当作重开截点。
+- 用 `compose_cancel_view` 传入要关闭的订阅 ID。取消旧订阅不会取消新句柄。
+  重建后重新订阅并重开流。再次授权也要用新游标、新请求号和新句柄。
+- 从仓库根运行 `python3 -EsB tools/git_guard/conversation.py --line V4`。八项对照在
+  `core/src/compose/tests/projection.rs` 和 `core/src/compose/tests/subscriptions.rs`。

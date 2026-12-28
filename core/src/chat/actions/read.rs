@@ -2,6 +2,7 @@ use super::{
     missing_target, ChatListPage, CorrectionView, DeleteImpact, MessageDetail, MessagePage,
     ReadChatResult, RestoreView, TargetPreview,
 };
+use crate::chat::catalog::{Identity, Models};
 use crate::chat::{
     err, iso8601, need_read, persist_err, store, AttemptView, Chat, ChatAuth, ChatExecutionPort,
     ChatHarnessPort, ChatResult, MaterialState,
@@ -32,7 +33,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         }
         match req.view.as_str() {
             "list" => self.read_list(req, limit),
-            "targets" => self.read_targets(req),
+            "targets" => self.read_targets(auth, req),
             "messages" => self.read_messages(req, limit),
             "detail" => self.read_detail(req),
             "checkpoints" => self.read_checkpoints(req),
@@ -122,7 +123,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
 
     /// targets 预览：按 routeId 在同 Chat 内解析 SessionRoute（relay
     /// 42-41 已确认归属规则），返回短期候选 id 或缺失项，不写默认值。
-    fn read_targets(&self, req: &ReadChat) -> ChatResult<ReadChatResult> {
+    fn read_targets(&self, auth: &ChatAuth, req: &ReadChat) -> ChatResult<ReadChatResult> {
         const ACTION: &str = "ReadChat/targets";
         let chat_id = req
             .chat_id
@@ -192,7 +193,11 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             )
             .and_then(|mut s| s.exists(params![chat_id, selection, route_id, route.generation, self.now()]))
             .map_err(persist_err)?;
-        if !ready {
+        if !ready
+            || !Models::load(self.db, chat_id, selection)?.is_some_and(|models| {
+                models.available() && Some(models.identity) == Identity::for_route(&route, auth)
+            })
+        {
             missing.push("catalog".to_string());
         }
         let target = store::get_target(self.db, &id)?.expect("just inserted");

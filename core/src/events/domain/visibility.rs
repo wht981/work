@@ -144,12 +144,32 @@ impl EventsDomain<'_> {
             }
         }
         facts.sort_by(|a, b| {
+            // 普通对话消息以 Chat 的持久序号排序，同秒和两位数 ID 也不乱序。
+            if query.entry == "Chat" && query.mode == "progress" {
+                let order = a.message_sequence().cmp(&b.message_sequence());
+                if !order.is_eq() {
+                    return order;
+                }
+            }
             b.updated_at
                 .as_deref()
                 .unwrap_or("")
                 .cmp(a.updated_at.as_deref().unwrap_or(""))
                 .then_with(|| a.row_id.cmp(&b.row_id))
         });
+        // 通用摄入仍按通知到达次序入账。仅在本次已获准的对话快照标出断点，
+        // 不能修改共享行，否则补齐后同修订会被误判为冲突。
+        if query.entry == "Chat" && query.mode == "progress" {
+            let mut expected = 1;
+            for fact in &mut facts {
+                if let Some(sequence) = fact.message_sequence() {
+                    if sequence > expected {
+                        fact.gaps.push(format!("消息缺口：{expected}"));
+                    }
+                    expected = sequence.saturating_add(1);
+                }
+            }
+        }
         Ok(facts)
     }
 }
