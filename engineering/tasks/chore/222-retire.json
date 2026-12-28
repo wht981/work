@@ -1,0 +1,20 @@
+{
+  "branch": "chore/222-retire",
+  "issue": 222,
+  "status": "ready",
+  "base": "18d802b3339aae790774cadf98506b8ef74b64d7",
+  "owner": "work-automated-retirement",
+  "goal": "仅在明确交还且合入后自动回收空闲工作树",
+  "acceptance": "临时仓库验证孤立回收、备份、撤销及多种禁用情形，不删除分支或聊天",
+  "scope": [
+    "tools/git_guard/flow/archive/",
+    "tools/git_guard/test_retire.py",
+    "engineering/lifecycle/ARCHIVE.md"
+  ],
+  "depends": [],
+  "authorization": "本人批准在 #174 下建单实施并独立复核后推送草稿 PR，仅明确交还的空闲工作树",
+  "evidence": "9 项自动回收临时仓库测试通过。独立复核发现末次占用检查中写入后立即关闭可能漏报，改为移至私有目录后复核文件与登记。去掉测试人工异常，迟到写入回原位与正常回收两项均通过。",
+  "risks": "仅限本机单用户且由原负责人确认不再共用，未测真实自动回收、断电或跨设备。保留迁出文件，不释放全部磁盘。",
+  "next": "按新提交独立复核并运行全套策略验证后推送草稿 PR。",
+  "rollback": "撤销未消费的许可，保留外部备份及待核对记录，另行授权恢复。"
+}
