@@ -37,7 +37,7 @@ impl EventsDomain<'_> {
 
     /// 身份可验证但撤权/过期时关闭该主体订阅并统一 denied；身份不可验证
     /// 一律拒绝且零副作用（不读写任何账本/订阅）。
-    pub(super) fn precheck_reader(&self, reader: &Reader) -> DResult<AccessGrant> {
+    pub(crate) fn precheck_reader(&self, reader: &Reader) -> DResult<AccessGrant> {
         let grant = self.access.grant(reader, self.now, None);
         if !grant.identity_verified {
             return Err(Failure::Denied);

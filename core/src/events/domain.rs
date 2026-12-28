@@ -40,6 +40,7 @@ use failure::{db_err, invalid, reset};
 
 pub use failure::{DResult, Failure};
 use ingest::Batch;
+pub use ingest::MessageStream;
 pub(crate) use ingest::{link_anchor_row_key, link_key};
 pub use ports::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, IncomingEvent, IngestOutcome,

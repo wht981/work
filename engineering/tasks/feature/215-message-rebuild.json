@@ -1,0 +1,23 @@
+{
+  "branch": "feature/215-message-rebuild",
+  "issue": 215,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v4-215",
+  "goal": "增量回复与历史同步",
+  "acceptance": "J04、J05、J09、J10 各交正常与拒绝对照、计数和故障复现，按 #215 逐条验证",
+  "scope": [
+    "core/src/events/",
+    "core/src/compose/events.rs",
+    "core/src/compose/incoming.rs",
+    "core/src/compose/ports/events_access.rs",
+    "core/src/compose/ports/snapshots.rs",
+    "core/src/compose/ports/snapshots/",
+    "core/src/compose/tests/projection.rs",
+    "core/src/compose/tests/subscriptions.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "EVENTS-002:fafb72dd7032415c67e2a53b0a3a40f34fc70834997fda994b3373fca3f6e63a"
+}

@@ -79,7 +79,7 @@ pub(super) struct QueryRow {
     purpose: String,
     pub spec: String,
     pub epoch: i64,
-    rebuilt: bool,
+    pub(super) rebuilt: bool,
 }
 
 pub(super) fn load_query(

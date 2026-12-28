@@ -5,7 +5,6 @@ use crate::events::LinkReadRequest;
 use crate::events::PairRead;
 use crate::events::SourceReadRequest;
 use crate::events::{RowFact, SnapshotReadPort};
-use rusqlite::params;
 use rusqlite::OptionalExtension;
 use serde_json::Value;
 
@@ -223,36 +222,6 @@ impl EventsSnapshotsAdapter<'_> {
                     draft_rev,
                     Some(chat::iso8601(1_700_000_000 + draft_rev)),
                     format!("checkpoint draft rev {draft_rev}"),
-                    vec!["progress".into()],
-                    Some(chat_id),
-                    scope,
-                )])
-            }
-            ("chat", "MessageSaved") => {
-                let cid = str_field("chatId")?;
-                let mid = str_field("messageId")?;
-                let (chat_id, rev, chat_gone): (String, i64, bool) = self
-                    .db
-                    .query_row(
-                        "SELECT m.chat_id, m.revision,
-                                EXISTS(SELECT 1 FROM chat_tombstones t WHERE t.id=m.chat_id)
-                         FROM chat_messages m WHERE m.id=?1 AND m.chat_id=?2",
-                        params![mid, cid],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )
-                    .optional()
-                    .ok()
-                    .flatten()?;
-                if chat_gone {
-                    return None;
-                }
-                Some(vec![base_row(
-                    format!("Message:{mid}"),
-                    "Message",
-                    mid.to_string(),
-                    rev,
-                    Some(chat::iso8601(1_700_000_000 + rev)),
-                    format!("message rev {rev}"),
                     vec!["progress".into()],
                     Some(chat_id),
                     scope,
