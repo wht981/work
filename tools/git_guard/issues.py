@@ -112,6 +112,8 @@ def transition(issue, new):
 
 def feature_link(issue, key):
     """Only an explicit, unique first line can associate a task with a product feature."""
+    from conversation import live_role
+    live_role(issue, key)
     lines = (issue.get("body") or "").splitlines()
     markers = [line for line in lines if re.match(r"(?i)^\s*Work-Feature\s*:", line)]
     if not key and not markers:

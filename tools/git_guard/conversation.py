@@ -100,19 +100,26 @@ def dispatch_key(n, item, key, scope):
     line = LINES.get(n)
     if not line:
         return key
-    if key != line.feature or set(line.scope) != scope:
+    if item.get("number") != n or key != line.feature or set(line.scope) != scope:
         raise ValueError(f"#{n} 功能或写入范围不匹配")
-    labels = {label["name"] for label in item["labels"]}
-    if line.branch.startswith("test/"):
-        marker = "Work-Scenario: " + key
-        body = (item.get("body") or "").splitlines()
-        markers = [s for s in body if re.match(r"(?i)^\s*Work-Scenario\s*:", s)]
-        if "type:test" not in labels or body[:1] != [marker] or markers != [marker]:
-            raise ValueError(f"#{n} 需要独立测试工单及唯一场景")
-        return ""
-    if "type:delivery" not in labels:
-        raise ValueError(f"#{n} 需要交付工单")
-    return key
+    return "" if line.branch.startswith("test/") else key
+
+
+def live_role(issue, key):
+    """Re-read type and unique routing marker at dispatch, claim and PR time."""
+    line = LINES.get(issue.get("number"))
+    if not line:
+        return
+    test = line.branch.startswith("test/")
+    kind = "type:test" if test else "type:delivery"
+    roles = {s["name"] for s in issue["labels"] if s["name"].startswith("type:")}
+    if roles != {kind} or key != ("" if test else line.feature):
+        raise SystemExit(f"{line.name} 角色或功能不匹配，需要 {kind}")
+    marker = ("Work-Scenario: " if test else "Work-Feature: ") + line.feature
+    body = (issue.get("body") or "").splitlines()
+    markers = [s for s in body if re.match(r"(?i)^\s*Work-(?:Scenario|Feature)\s*:", s)]
+    if body[:1] != [marker] or markers != [marker]:
+        raise SystemExit(f"{line.name} 需要唯一首行 {marker}")
 
 
 def expected(lines):

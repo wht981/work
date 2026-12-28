@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import conversation as batch
+import issues
 from flow.features import parser, query
 from flow.features.catalog import ROOT
 from flow.features.dispatch import ticket
@@ -78,15 +79,19 @@ class ConversationPlan(unittest.TestCase):
             self.assertEqual(len(data["lines"]), 7)
             self.assertEqual(set(data["tickets"].values()),
                              {task(n)["feature_plan"] for n in range(212, 218)})
+            for drift in (dict(issue(218), labels=issue(212)["labels"]),
+                          dict(issue(218), body="Work-Scenario: CHAT-021")):
+                live.side_effect = lambda n: drift if n == 218 else issue(n)
+                with self.assertRaises(ValueError):
+                    query(args)
             args.line = batch.proposals()
             with self.assertRaises(ValueError):
                 query(args)
 
     def test_spoofed_role_marker_or_assignment(self):
         v = batch.LINES[218]
-        for item in (issue(217), dict(issue(218), body="Work-Scenario: CHAT-003\nWork-Scenario: CHAT-010")):
-            with self.assertRaises(ValueError):
-                batch.dispatch_key(218, item, v.feature, set(v.scope))
+        with self.assertRaises(ValueError):
+            batch.dispatch_key(218, issue(217), v.feature, set(v.scope))
         for key, scope in [(v.feature, {"core/"}), ("CHAT-010", set(v.scope))]:
             with self.assertRaises(ValueError):
                 batch.dispatch_key(218, issue(218), key, scope)
@@ -98,6 +103,34 @@ class ConversationPlan(unittest.TestCase):
                 bad = dict(t, **change)
                 with self.assertRaises(SystemExit):
                     schema(bad, bad["branch"], True)
+
+    def test_live_role_at_dispatch_claim_and_final_pr(self):
+        for n in batch.LINES:
+            t, item = task(n), issue(n)
+            key = t.get("feature_plan", "").partition(":")[0]
+            wrong = issue(212 if n == 218 else 218)
+            pr = dict(head=dict(ref=t["branch"], sha=BASE), base=dict(ref="main"),
+                      draft=False, title="delivery", body=f"Closes #{n}\nWork-Relay: #{n} {BASE} clear")
+            with patch("issues.live", return_value=item), patch("issues.transition") as change, \
+                    patch("flow.features.dispatch.require_free"), \
+                    patch("flow.features.dispatch.baseline", return_value=BASE):
+                issues.claim(n, t)
+                change.assert_called_once_with(item, "in-progress")
+                with patch("issues.status", return_value="in-review"):
+                    self.assertTrue(issues.verify_pr(pr, t))
+            for drift in (dict(item, labels=wrong["labels"]),
+                          dict(item, labels=item["labels"] + wrong["labels"][:1]),
+                          dict(item, body=item["body"].replace(batch.LINES[n].feature, "CHAT-999")),
+                          dict(item, body=item["body"] + "Work-Scenario: CHAT-021"),
+                          dict(item, body=wrong["body"])):
+                with patch("issues.live", return_value=drift), patch("issues.transition") as change:
+                    with self.assertRaises(SystemExit):
+                        issues.feature_link(drift, key)
+                    with self.assertRaises(SystemExit):
+                        issues.claim(n, t)
+                    change.assert_not_called()
+                    with patch("issues.status", return_value="in-review"), self.assertRaises(SystemExit):
+                        issues.verify_pr(pr, t)
 
     def test_delivered_subset_does_not_certify_whole_batch(self):
         with tempfile.TemporaryDirectory() as d, redirect_stdout(StringIO()):
