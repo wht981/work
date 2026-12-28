@@ -123,7 +123,7 @@ class Return(unittest.TestCase):
         def late(path, admin):
             if path.name == "stage":
                 (path / "ignored").write_text("late write")
-                raise ValueError
+                # The writer already closed. The process scan reports idle.
         with patch.object(retire, "idle", side_effect=late):
             self.preserved()
         self.assertEqual((self.path / "ignored").read_text(), "late write")

@@ -46,14 +46,14 @@ def stamp(path):
     return [info.st_dev, info.st_ino]
 
 
-def workspace(root, path, branch, head):
+def workspace(root, path, branch, head, *, registered=None):
     require(path.is_absolute() and path.resolve() == path and path != root.parent)
     require((path / ".git").is_file() and git("-C", str(path), "rev-parse", "--show-toplevel") == str(path))
     require(git("-C", str(path), "symbolic-ref", "HEAD") == "refs/heads/" + branch)
     require(git("-C", str(path), "rev-parse", "HEAD") == head)
     admin = Path(git("-C", str(path), "rev-parse", "--absolute-git-dir"))
     require(admin.parent == root / "worktrees" and admin.resolve() == admin)
-    require((admin / "gitdir").read_text().strip() == str(path / ".git"))
+    require((admin / "gitdir").read_text().strip() == str((registered or path) / ".git"))
     for flag in ("locked", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                  "rebase-apply", "rebase-merge", "sequencer", "modules", "index.lock", "HEAD.lock"):
         require(not os.path.lexists(admin / flag))
@@ -175,7 +175,11 @@ def park(root, ticket, data, receipt):
         idle(stage, data["admin"])
         require(route(data["branch"])[1] == data["binding"])
         stage.rename(saved)
-        require(not os.path.lexists(stage))
+        # A writer may close before lsof reports it. Check the moved bytes and
+        # index again while the registration still identifies the staging name.
+        final = workspace(root, saved, data["branch"], data["head"], registered=stage)
+        require(final == dict(post, path=str(saved)))
+        require(not os.path.lexists(path) and not os.path.lexists(stage))
         git("worktree", "remove", str(stage))
     except BaseException:
         # Only undo our own move while the registration still points at stage.
