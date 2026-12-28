@@ -1,4 +1,4 @@
-"""One private review ledger per Git common directory. No network or chat text ingestion."""
+"""One private review ledger per Git common directory. Only archive rechecks request live GitHub evidence."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 import time
 
@@ -281,6 +282,12 @@ def inbox(data, branch, thread):
 
 
 def prompt():
+    from flow.archive.watch import notice
+    schedule = sys.argv[1:2] in (["prompt"], ["sync"]) and "--offline" not in sys.argv
+    return notice(schedule) + feedback_prompt()
+
+
+def feedback_prompt():
     # No free-form report content in hooks, even when a task runs from main.
     if not location().exists() and not location().with_name('work-relay-initialized').exists():
         return ''
@@ -388,7 +395,17 @@ def main():
         if cmd in ('report', 'import', 'reply'):
             s.add_argument('sha')
             s.add_argument('note')
+    for cmd in ('archive-nominate', 'archive-verify'):
+        s = sub.add_parser(cmd, help='对完整合入的旧延期反馈提名或独立复验')
+        s.add_argument('id')
+        s.add_argument('rev', type=int)
+        for key in ('sha', 'fix', 'landed', 'reviewer' if cmd == 'archive-nominate' else 'note'):
+            s.add_argument(key)
     args = p.parse_args()
+    if args.cmd in ('archive-nominate', 'archive-verify'):
+        from relay_archive import execute
+        print(execute(args))
+        return
     if args.cmd == 'kimi-id':
         import secrets
         print('kimi:' + secrets.token_hex(32))
@@ -397,6 +414,11 @@ def main():
         from kimi import start
         start(args.issue, identity())
         return
+    if args.cmd == 'inbox':
+        from flow.archive.watch import notice
+        warning = notice()
+        if warning:
+            print(warning, file=sys.stderr)
     with ledger(args.cmd in ('handoff', 'bind', 'report', 'import', 'reply', 'sent')) as data:
         result = run(args, data)
     print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False))

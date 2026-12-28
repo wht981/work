@@ -5,7 +5,7 @@ use super::access::{hidden, invalid, parse_now, require_grant};
 use super::catalog;
 use super::mode::{supported_by_host, Mode};
 use super::read::env_to_public;
-use super::store::{registry, sessions};
+use super::store::{grants::GrantRow, registry, sessions};
 use super::time::parse_rfc3339_millis;
 use super::{ScopeFacts, ScopeSnapshot};
 use handoff::api::execution::{ExecutionGrant, ExecutionScope};
@@ -91,20 +91,70 @@ impl<P, W> crate::Core<P, W> {
             .db
             .unchecked_transaction()
             .map_err(|e| invalid(e.to_string()))?;
-        let env = registry::env(&tx, &choice.harness_id)
+        let context = Discovery::current(
+            &tx,
+            now_ms,
+            &choice.chat_id,
+            &choice.harness_id,
+            &choice.scope_id,
+        )?;
+        if choice != &context.snapshot() {
+            return Err(hidden());
+        }
+        let legacy = authority.filter(|(scope, _)| scope.action == "execute-chat");
+        let snapshot = context.observe(&tx, now_ms, allowed, observation, legacy)?;
+        tx.commit().map_err(|e| invalid(e.to_string()))?;
+        Ok(snapshot)
+    }
+}
+
+/// A historical profile may be listed, but only the current selection
+/// may be checked with execution authority.
+pub(super) struct Discovery {
+    env: registry::EnvRow,
+    scope: registry::ScopeRow,
+    pub(super) grant: GrantRow,
+}
+
+impl Discovery {
+    pub(super) fn current(
+        tx: &Transaction<'_>,
+        now_ms: i64,
+        chat: &str,
+        harness: &str,
+        scope: &str,
+    ) -> Result<Self, ApiError> {
+        let env = registry::env(tx, harness)
             .map_err(|e| invalid(e.to_string()))?
             .ok_or_else(hidden)?;
-        let scope = catalog::current_scope(&tx, &env, &choice.chat_id, &choice.scope_id)?;
-        if choice.selection != scope.selection
-            || choice.generation != scope.generation
-            || choice.location_id != scope.location_id
-        {
+        let scope = catalog::current_scope(tx, &env, chat, scope)?;
+        let grant = require_grant(tx, &env, now_ms)?;
+        if !catalog::canonical(tx, &env)? {
             return Err(hidden());
         }
-        let grant = require_grant(&tx, &env, now_ms)?;
-        if !catalog::canonical(&tx, &env)? {
-            return Err(hidden());
+        Ok(Self { env, scope, grant })
+    }
+
+    fn snapshot(&self) -> ScopeSnapshot {
+        ScopeSnapshot {
+            scope_id: self.scope.id.clone(),
+            chat_id: self.scope.chat_id.clone(),
+            harness_id: self.scope.harness_id.clone(),
+            selection: self.scope.selection,
+            generation: self.scope.generation,
+            location_id: self.scope.location_id.clone(),
         }
+    }
+
+    pub(super) fn observe(
+        &self,
+        tx: &Transaction<'_>,
+        now_ms: i64,
+        allowed: &[(&str, &Path)],
+        observation: &ClientObservation<'_>,
+        authority: Option<(&ExecutionScope, &ExecutionGrant)>,
+    ) -> Result<EnvironmentSnapshot, ApiError> {
+        let Self { env, scope, grant } = self;
         let start = parse_now(observation.verified_at)?;
         let end = parse_now(observation.expires_at)?;
         if start >= end {
@@ -120,11 +170,11 @@ impl<P, W> crate::Core<P, W> {
             && observation.profile_id == env.profile_id
             && start <= now_ms
             && now_ms < end;
-        let facts = catalog::online(&scope).ok();
+        let facts = catalog::online(scope).ok();
         let readable = authenticated && observation.online && facts.is_some();
         let mut snapshot = EnvironmentSnapshot {
-            harness: env_to_public(&env),
-            scope: choice.clone(),
+            harness: env_to_public(env),
+            scope: self.snapshot(),
             installed,
             authenticated,
             readable,
@@ -137,10 +187,10 @@ impl<P, W> crate::Core<P, W> {
             actions: Vec::new(),
         };
         if grant.expires_at_ms < end {
-            snapshot.expires_at = grant.expires_at;
+            snapshot.expires_at = grant.expires_at.clone();
         }
         if let (Some(facts), Some(model)) = (facts.filter(|_| readable), &observation.model) {
-            let current = catalog::current_catalog(&tx, &scope).ok().filter(|caps| {
+            let current = catalog::current_catalog(tx, scope).ok().filter(|caps| {
                 catalog::fresh(caps, now_ms).is_ok()
                     && model.capabilities_id == caps.id
                     && model.revision == caps.revision
@@ -150,7 +200,7 @@ impl<P, W> crate::Core<P, W> {
                 snapshot.apply_model(&caps, model, &facts)?;
                 if let Some(pair) = authority {
                     snapshot.executable =
-                        snapshot.can_send(&tx, &env, &caps, &facts, pair, now_ms)?;
+                        snapshot.can_send(tx, env, &caps, &facts, pair, now_ms)?;
                 }
             }
         }
@@ -158,13 +208,12 @@ impl<P, W> crate::Core<P, W> {
             snapshot.limit_expiry(&scope.expires_at)?;
             snapshot.limit_expiry(&permission.expires_at)?;
         }
-        tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(snapshot)
     }
 }
 
 impl EnvironmentSnapshot {
-    fn limit_expiry(&mut self, deadline: &str) -> Result<(), ApiError> {
+    pub(super) fn limit_expiry(&mut self, deadline: &str) -> Result<(), ApiError> {
         if parse_now(deadline)? < parse_now(&self.expires_at)? {
             self.expires_at = deadline.to_string();
         }
@@ -180,6 +229,9 @@ impl EnvironmentSnapshot {
         self.capabilities_id = Some(caps.id.clone());
         self.capability_revision = Some(caps.revision);
         self.model_id = Some(model.model_id.into());
+        if parse_now(&caps.observed_at)? > parse_now(&self.verified_at)? {
+            self.verified_at = caps.observed_at.clone();
+        }
         self.limit_expiry(&caps.expires_at)?;
         self.actions = caps
             .actions
@@ -210,7 +262,6 @@ impl EnvironmentSnapshot {
             || execution.revision < 1
             || grant.scope_id != execution.id
             || grant.scope_revision != execution.revision
-            || execution.action != "execute-chat"
             || execution.account_id != env.account_id
             || execution.profile_id != env.profile_id
             || execution.capability_revision != caps.revision
@@ -253,5 +304,54 @@ impl EnvironmentSnapshot {
         Ok(Mode::parse(&req)?
             .assess(tx, &req, env, caps, facts, now_ms)
             .is_ok())
+    }
+}
+
+impl<P, W> crate::Core<P, W> {
+    /// One passive projection per host observation, in input order. A
+    /// previous profile can be inspected without selecting it. Hidden
+    /// profiles are omitted and missing evidence never implies a model.
+    pub fn harness_model_catalog(
+        &self,
+        now: &str,
+        chat_id: &str,
+        allowed: &[(&str, &Path)],
+        observations: &[(&str, &ClientObservation<'_>)],
+    ) -> Result<Vec<EnvironmentSnapshot>, ApiError> {
+        let now_ms = parse_now(now)?;
+        let tx = self
+            .db
+            .unchecked_transaction()
+            .map_err(|e| invalid(e.to_string()))?;
+        super::store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
+        let mut entries = Vec::new();
+        for &(id, observation) in observations {
+            let Some(scope) = registry::latest_choice(&tx, chat_id, Some(id))
+                .map_err(|e| invalid(e.to_string()))?
+            else {
+                continue;
+            };
+            let Some(env) = registry::env(&tx, id).map_err(|e| invalid(e.to_string()))? else {
+                continue;
+            };
+            if scope.generation != env.generation || !catalog::canonical(&tx, &env)? {
+                continue;
+            }
+            let Some(grant) = super::store::grants::grant_for(
+                &tx,
+                &env.source_id,
+                &env.account_id,
+                &env.profile_id,
+                now_ms,
+            )
+            .map_err(|e| invalid(e.to_string()))?
+            else {
+                continue;
+            };
+            let context = Discovery { env, scope, grant };
+            entries.push(context.observe(&tx, now_ms, allowed, observation, None)?);
+        }
+        tx.commit().map_err(|e| invalid(e.to_string()))?;
+        Ok(entries)
     }
 }

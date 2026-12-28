@@ -35,6 +35,8 @@ mod mode;
 mod read;
 mod refresh;
 mod route;
+mod selection;
+pub use selection::ModelSelection;
 mod session;
 mod subscriptions;
 use access::{ambiguous, hidden, invalid, session_unavailable, stale};

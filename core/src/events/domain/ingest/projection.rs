@@ -188,8 +188,13 @@ impl Projection {
         }
         for fact in snapshot.rows {
             let key = (n.archive.clone(), fact.row_id.clone());
-            let current = self.load(db, &key)?.current.as_ref();
-            if !delta.accepts(current, &fact) {
+            let state = self.load(db, &key)?;
+            // 重建只更新最新事实和本查询快照。相同的消息可能尚未发布到共享投影。
+            let unpublished = fact.message_sequence().is_some()
+                && !fact.deleted
+                && state.current.as_ref() == Some(&fact)
+                && state.visible.as_ref() != Some(&fact);
+            if !delta.accepts(state.current.as_ref(), &fact) && !unpublished {
                 continue;
             }
             self.replace(key, fact, &mut delta);

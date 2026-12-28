@@ -166,11 +166,12 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         non_empty(&req.message_id, "messageId", ACTION)?;
         let principal = principal_key(auth);
 
-        if let Some(state) = replay(self.db, &principal, req)? {
+        let tx = super::begin_immediate(self.db)?;
+        if let Some(state) = replay(&tx, &principal, req)? {
             return Ok(SendVerdict::Attempt(state));
         }
-        let frozen = freeze::resolve(self.db, req, |id| self.harness.route(id))?;
-        let registered = match registration::register(self.db, &self.harness, &principal, &frozen)?
+        let frozen = freeze::resolve(&tx, req, |id| self.harness.route(id))?;
+        let registered = match registration::register(tx, &self.harness, auth, &principal, &frozen)?
         {
             Registration::Blocked(reason) => return Ok(SendVerdict::Blocked(reason.to_string())),
             Registration::Committed(attempt) => attempt,

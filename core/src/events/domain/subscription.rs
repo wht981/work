@@ -66,12 +66,12 @@ struct CheckedSubscription<'a> {
 }
 
 impl SubRow {
-    fn belongs_to(&self, reader: &Reader) -> bool {
+    fn belongs_to(&self, reader: &Reader, purpose: &str) -> bool {
         self.archive == reader.archive
             && self.principal == reader.principal
             && self.account == reader.account
             && self.scope == reader.scope
-            && self.purpose == reader.purpose
+            && self.purpose == purpose
     }
 }
 
@@ -86,13 +86,14 @@ impl EventsDomain<'_> {
     }
 
     fn sub_binding_ok(
+        &self,
         sub: &SubRow,
         reader: &Reader,
         grant: &AccessGrant,
         generation: i64,
         query_epoch: i64,
     ) -> bool {
-        sub.belongs_to(reader)
+        sub.belongs_to(reader, self.handle_purpose(reader))
             && sub.auth_revision == grant.revision
             && sub.generation == generation
             && sub.query_epoch == query_epoch
@@ -121,7 +122,7 @@ impl EventsDomain<'_> {
             return Err(Failure::Denied);
         };
 
-        if !sub.belongs_to(reader) {
+        if !sub.belongs_to(reader, self.handle_purpose(reader)) {
             return Err(Failure::Denied);
         }
         let qrow = load_query(self.db, &sub.archive, &sub.query_id)
@@ -136,7 +137,7 @@ impl EventsDomain<'_> {
         if sub.state == "closed" {
             return Err(Failure::Closed);
         }
-        if !Self::sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
+        if !self.sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
             || self.now >= sub.expires_epoch
         {
             Self::close_sub_tx(&tx, &sub.id)?;
@@ -181,6 +182,7 @@ impl EventsDomain<'_> {
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let frozen = json!({
             "reader": reader,
+            "binding": self.handle_purpose(reader),
             "queryId": action.query_id,
             "spec": qrow.spec,
             "changeCursorId": action.change_cursor_id,
@@ -208,7 +210,7 @@ impl EventsDomain<'_> {
             if sub.state == "closed" {
                 return Err(Failure::Closed);
             }
-            if !Self::sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
+            if !self.sub_binding_ok(&sub, reader, &grant, generation, qrow.epoch)
                 || self.now >= sub.expires_epoch
             {
                 Self::close_sub_tx(&tx, &sub.id)?;
@@ -251,7 +253,7 @@ impl EventsDomain<'_> {
                 reader.principal,
                 reader.account,
                 reader.scope,
-                reader.purpose,
+                self.handle_purpose(reader),
                 query.entry,
                 query.id,
                 qrow.spec,
@@ -300,7 +302,7 @@ impl EventsDomain<'_> {
             return Ok(());
         };
 
-        if !sub.belongs_to(reader) {
+        if !sub.belongs_to(reader, self.handle_purpose(reader)) {
             // 他人的句柄对调用者同样无内容，不影响他人。
             tx.commit().map_err(db_err)?;
             return Ok(());

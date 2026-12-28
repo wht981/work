@@ -1,5 +1,5 @@
 //! 单条已归属消息流。只暂存契约内的失效通知，不存消息正文或派发凭据。
-//! 序号和 Run 归属由可信调用方带外给出，不能从 MessageSaved.revision 推算。
+//! 单个 Run 按可信端给定的顺序投递。跨 Run 的 Chat 历史流按本地消息序号复核。
 use super::super::{
     db_err, invalid, normalize_event, query::load_query, reset, store, DResult, EventsDomain,
     Failure, IncomingEvent, IngestOutcome, Reader,
@@ -10,13 +10,15 @@ use std::collections::BTreeMap;
 
 const MAX_GAP: u64 = 64;
 
-pub(crate) struct MessageStream {
+pub struct MessageStream {
     reader: Reader,
+    handle_purpose: String,
     query: ViewQuery,
     query_epoch: i64,
     generation: i64,
     grant_revision: i64,
-    run_id: String,
+    grant_expires_at: i64,
+    stream_id: String,
     closed: bool,
     next: u64,
     pending: BTreeMap<u64, NormalizedEnvelope>,
@@ -24,11 +26,41 @@ pub(crate) struct MessageStream {
 
 impl EventsDomain<'_> {
     /// 只供核心装配。调用方持有每条流的唯一实例，重开须先核对完整快照截点。
+    pub(crate) fn history_stream(
+        &self,
+        reader: &Reader,
+        query_id: &str,
+        after: u64,
+    ) -> DResult<MessageStream> {
+        let stream = self.message_stream(reader, query_id, query_id, after)?;
+        let row = load_query(self.db, &reader.archive, query_id)
+            .map_err(db_err)?
+            .ok_or(Failure::Denied)?;
+        let facts = self.collect_visible_facts(
+            self.db,
+            reader,
+            &reader.archive,
+            &stream.query,
+            row.rebuilt,
+        )?;
+        let mut count = 0;
+        for fact in facts.iter().filter(|r| r.source_kind == "Message") {
+            count += 1;
+            if fact.message_sequence() != Some(count) {
+                return Err(reset(format!("消息历史缺口：{count}")));
+            }
+        }
+        if count != after {
+            return Err(reset("消息流起点与可见快照不符"));
+        }
+        Ok(stream)
+    }
+
     pub(crate) fn message_stream(
         &self,
         reader: &Reader,
         query_id: &str,
-        run_id: &str,
+        stream_id: &str,
         after: u64,
     ) -> DResult<MessageStream> {
         self.precheck_reader(reader)?;
@@ -47,16 +79,18 @@ impl EventsDomain<'_> {
         {
             return Err(Failure::Denied);
         }
-        if !store::non_empty(run_id) || query.entry != "Chat" || query.mode != "progress" {
-            return Err(invalid("消息流需要已归属的 Run 和 Chat 进度查询"));
+        if !store::non_empty(stream_id) || query.entry != "Chat" || query.mode != "progress" {
+            return Err(invalid("消息流需要可信标识和 Chat 进度查询"));
         }
         Ok(MessageStream {
             reader: reader.clone(),
+            handle_purpose: self.handle_purpose(reader).into(),
             query,
             query_epoch: row.epoch,
             generation: self.generation()?,
             grant_revision: grant.revision,
-            run_id: run_id.into(),
+            grant_expires_at: grant.expires_at,
+            stream_id: stream_id.into(),
             closed: false,
             next: after.checked_add(1).ok_or_else(|| reset("消息序号溢出"))?,
             pending: BTreeMap::new(),
@@ -65,7 +99,7 @@ impl EventsDomain<'_> {
 }
 
 impl MessageStream {
-    pub(crate) fn gap(&self) -> Option<u64> {
+    pub fn gap(&self) -> Option<u64> {
         (!self.pending.is_empty()).then_some(self.next)
     }
 
@@ -87,7 +121,7 @@ impl MessageStream {
             .ok_or(Failure::Denied)?;
         EventsDomain::ensure_query_owner(&row, &self.reader)?;
         let grant = domain.precheck_query(&self.reader, &self.query)?;
-        if grant.revision != self.grant_revision {
+        if grant.revision != self.grant_revision || domain.now >= self.grant_expires_at {
             return Err(Failure::Denied);
         }
         if domain.generation()? != self.generation || row.epoch != self.query_epoch {
@@ -96,16 +130,29 @@ impl MessageStream {
         Ok(())
     }
 
+    pub(crate) fn ingest_history(
+        &mut self,
+        domain: &EventsDomain<'_>,
+        reader: &Reader,
+        sequence: u64,
+        mut event: IncomingEvent,
+    ) -> DResult<Vec<IngestOutcome>> {
+        event.epoch.get_or_insert(self.generation);
+        let query_id = self.query.id.clone();
+        self.ingest(domain, reader, &query_id, sequence, event)
+    }
+
     pub(crate) fn ingest(
         &mut self,
         domain: &EventsDomain<'_>,
         reader: &Reader,
-        run_id: &str,
+        stream_id: &str,
         sequence: u64,
         event: IncomingEvent,
     ) -> DResult<Vec<IngestOutcome>> {
         if reader != &self.reader
-            || run_id != self.run_id
+            || self.handle_purpose != domain.handle_purpose(reader)
+            || stream_id != self.stream_id
             || event.archive != reader.archive
             || event.account != reader.account
             || event.payload["chatId"].as_str() != Some(&self.query.anchor_id)
@@ -142,7 +189,10 @@ impl MessageStream {
             return Err(invalid("消息标识不能为空"));
         }
         if sequence.saturating_sub(self.next) > MAX_GAP {
-            return Err(reset("消息缺口超过保留范围"));
+            return Err(reset(format!(
+                "消息缺口超过保留范围，缺少序号 {}",
+                self.next
+            )));
         }
 
         self.enqueue(domain, sequence, normalized)
@@ -203,6 +253,9 @@ impl MessageStream {
             let [row] = snapshot.rows.as_slice() else {
                 return Err(reset("消息快照无法唯一定位"));
             };
+            if row.message_sequence().is_some_and(|seq| seq != next) {
+                return Err(reset(format!("消息缺口：期望序号 {next}")));
+            }
             if row.source_kind != "Message"
                 || row.row_id != format!("Message:{}", row.source_id)
                 || Some(row.source_id.as_str()) != event.payload["messageId"].as_str()
