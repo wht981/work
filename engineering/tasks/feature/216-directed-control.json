@@ -1,0 +1,56 @@
+{
+  "branch": "feature/216-directed-control",
+  "issue": 216,
+  "status": "ready",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v5-216",
+  "goal": "审批归属与定向停止",
+  "acceptance": "J06、J07、J10 各交正常与拒绝对照、计数和故障复现，按 #216 逐条验证",
+  "scope": [
+    "core/src/dispatch/approval.rs",
+    "core/src/dispatch/stop.rs",
+    "core/src/dispatch/store/controls.rs",
+    "core/src/dispatch/tests/approval.rs",
+    "core/src/dispatch/tests/stop.rs",
+    "core/src/dispatch/tests/directed.rs",
+    "core/tests/runtime_controls.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "EXECUTION-002:c80c548c56fd59b75a98ae81275fb395c19cdd0faf4c03b816bd238555f7b983",
+  "evidence": "实现 e5a3bcec4852ff06902cef9044f65d91090fe109。212-216-stop-expiry 修前 v5_j10_expired_stop 两例均错误返回 effects-ref，修后 2/2，原方已独立复验实现版。python3 -EsB tools/git_guard/conversation.py --line V5 必测 6/6，补充 4/4。sh app/cargo.sh test --locked --offline -p records 635 单元、31 集成通过。python3 -EsB tools/runtime-acceptance/run.py 离线 T0–T10 11/11。git work lifecycle check backend、quality、lint（npm run lint）通过，UI 27、Rust 190 条提示。git work backend evolution 核对 20 个边界。组合 V2 6f31282、V3 aa5a7ff、V5 e5a3bce、V7 2ccc655 单作业定向复跑 v7_j06、v7_j07、v7_j10 正反 6/6 及到期两例 2/2。",
+  "risks": "仅离线合成，未测真实账号、客户端、审批、模型、UI、IPC、CI。未合并最新 main，组合只复跑本次相关路径。正式审批和停止仍依赖宿主传入可信时间和原生轮次。未代本人验收。",
+  "next": "以交接后完整 SHA 补交 212-216-stop-expiry 的 fixed，原方复验，集成方按依赖顺序核对主线及组合。失败时停发新控制，保留原 Run 和未知结果，按原请求核对。",
+  "boundary": [
+    "dispatch=保留 审批和停止在去重前共用 check_authority 核对撤回、许可与执行范围期限。端口返回后仍记录确认并核对撤回。v5_j10_expired_stop 首次与重放均拒绝到期请求，事件与原 Run 不变。v5_j07_reject 保留自然完成终态。未改厂商协议、进程池及写权释放规则。"
+  ],
+  "feature_check": "EXECUTION-002=core/src/dispatch/tests/stop.rs | python3 -EsB tools/git_guard/conversation.py --line V5 正反 6/6、补充 4/4。A 待审时 B 继续输出，切读 B 后 A 拒绝只投递 1 次，错主体、错轮次、旧连接和旧实例投递 0。停 B 不动 A，两个租约各释放 1 次。v5_j10_expired_stop 到期前 1 毫秒首次加重放共外调 1 次，到期及后 1 毫秒新请求与重放均 authorization_expired，新增外调和事件为 0，不披露 effects-ref。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "82341f86c647335a4872f3720f57e1fd3d6d7e27e5255a7710c0bfcdf29fa002"
+  }
+}
