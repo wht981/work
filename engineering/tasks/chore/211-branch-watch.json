@@ -1,0 +1,22 @@
+{
+  "branch": "chore/211-branch-watch",
+  "issue": 211,
+  "status": "ready",
+  "base": "7e1f224a8213a6bb384b9262c39c8c2546db05b0",
+  "owner": "work-branch-watch",
+  "goal": "识别已消失的远端任务分支，阻止误推并自动留可复核备份",
+  "acceptance": "无删除、无覆盖，断网未知，首次推送可用，丢失引用阻止重建，恢复演练通过",
+  "scope": [
+    "tools/git_guard/guard.py",
+    "tools/git_guard/relay.py",
+    "tools/git_guard/flow/archive/",
+    "tools/git_guard/test_branch_watch.py",
+    "engineering/lifecycle/ARCHIVE.md"
+  ],
+  "depends": [],
+  "authorization": "本人批准 #174 下执行单，既有会话入口、推送保护和自动归档，独立复核后推送草稿。不删除分支或工作树。",
+  "evidence": "基线先快进到 #210 的 9a6eee3。python3 -EsB -m unittest discover -s tools/git_guard -p test_branch_watch.py -v，7 项通过。首次验证发现 p0 旧分支 prune 后可误推，修复后临时库真实推送被拦，带锁工作树和草稿保留，实测后台归档、重现、并发推进、损坏包与锚点冲突。",
+  "risks": "本机只能识别本克隆见过或有上游依据的分支。提示在后续会话触发，不是常驻进程。只保存已提交内容。未测试真实远端删除、跨机器、断电。",
+  "next": "独立核对实际提交，保护检查和复验后推送草稿，不自动合入或清理。",
+  "rollback": "停用候选版本需按授权回退本次代码。保留所有原分支、工作树、备份和恢复锚点。"
+}

@@ -158,22 +158,37 @@ def check_push():
         check_branch(branch)
         require(target == "refs/heads/" + branch and sha == value("rev-parse", "HEAD"),
                 "只允许当前任务 HEAD 推送到同名分支")
+        if set(old) == {"0"}:
+            from flow.archive.watch import check_creation
+            check_creation(branch)
         require(set(old) == {"0"} or ancestor(old, sha), "禁止非快进推送，请先同步")
         base = "refs/remotes/origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
         check_range(branch, base, sha)
 
 
 def check_refs(phase):
-    if phase != "prepared":
+    if phase not in ("prepared", "committed"):
         return
+    tracking = []
     for line in sys.stdin:
         old, new, ref = line.split()
-        if ref != "refs/heads/main":
+        # Record existing tracking refs before prune, new refs only after commit.
+        if ref.startswith("refs/remotes/origin/"):
+            oid = old if phase == "prepared" else new
+            # Unconditional deletes can report zero for both values. Consult the
+            # still-live ref, not just the transaction's optional expected value.
+            deleting = phase == "prepared" and set(new) == {"0"} and exists(ref)
+            if deleting or (re.fullmatch("[0-9a-f]{40}", oid) and set(oid) != {"0"}):
+                tracking.append(ref.removeprefix("refs/remotes/origin/"))
+        if phase != "prepared" or ref != "refs/heads/main":
             continue
         require(set(new) != {"0"}, "禁止删除本地主线")
         require(exists("refs/remotes/origin/main") and new == value("rev-parse", "refs/remotes/origin/main")
                 and (set(old) == {"0"} or ancestor(old, new)),
                 "本地 main 只允许快进到已获取的 origin/main")
+    if tracking:
+        from flow.archive.watch import remember_tracking
+        remember_tracking(tracking)
 
 
 def install(verify):
