@@ -1,0 +1,17 @@
+{
+  "branch": "feature/212-model-catalog",
+  "issue": 212,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v1-212",
+  "goal": "环境与模型选择",
+  "acceptance": "J01、J02 各交正常与拒绝对照、计数和故障复现，按 #212 逐条验证",
+  "scope": [
+    "core/src/harness/",
+    "core/src/compose/tests/harness.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "HARNESS-001:7c170231437688e6cef63534a0a01935e657312e987f52118a0e237d1ccfd23d"
+}
