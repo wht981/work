@@ -99,7 +99,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             .harness
             .route(&frozen.route_id)
             .map(|r| {
-                r.chat_id == frozen.chat_id
+                r.belongs_to(&frozen.chat_id, &frozen.route_id)
                     && r.harness_id == frozen.harness_id
                     && r.source_id == frozen.source_id
                     && r.account_id == frozen.account_id

@@ -1,0 +1,29 @@
+{
+  "branch": "feature/155-chat-lifecycle",
+  "issue": 155,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-b1-01a2b329-10c5-7ce3-943c-f3085226684e",
+  "goal": "普通 Chat 不依赖 Bot，保留发送快照与原请求关联，切换 Session 后按原发送定位回复。",
+  "acceptance": "离线 Kimi→Codex→Kimi，重开保留草稿与原消息。双击只提交一次，同号异文拒绝，错路由和迟到证据不改当前稿，Run 仅引用执行域。",
+  "scope": [
+    "core/src/chat/mod.rs",
+    "core/src/chat/lifecycle_tests.rs",
+    "core/src/chat/send/inbound.rs",
+    "core/src/chat/actions/targets.rs",
+    "core/src/chat/actions/read.rs",
+    "core/src/chat/send/freeze.rs",
+    "core/src/chat/send/reconcile.rs",
+    "core/src/chat/README.md"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 B1 #155 单独在线领取、离线开发验证和本地提交，限 Chat 及任务记录。",
+  "evidence": "基线 600d0da，产品提交 14d2c5f8b8fcea6aca8dd2f3d9897cf029bde615，最终追加测试整理和交接。sh app/cargo.sh test --locked --offline -p records --lib chat:: 基线 44/44。新增 5 个反例在未修复版全失败，覆盖错路由目录、错代次、快照错配、跨 Chat 读详情、未核实 Run。修复后同命令 54/54。最终 sh app/cargo.sh test --locked --offline -p records --lib -- chat:: compose:: dispatch:: harness:: 通过 177 项（54+30+42+51）。Kimi→Codex→Kimi 使用同号线程和事件，两次模拟提交各 1，重开恢复 4 条消息、草稿、反向选区和滚动位置，迟到终态只改原尝试。双击重放冻结一次，同号异文拒绝。既有 compose 组合验证一次本地核销和一个 Run、重复外调 0、关联写入失败整笔回滚。全部使用隔离临时目录与合成数据，真实外发 0。git work backend、backend evolution、quality、npm run lint 通过，改动文件无新增 Clippy 提示。git work test 首轮临时库同步 3 项失败（含离线回退），通过 xcrun 定位同版 Apple Git 2.50.1 直接放在本次 PATH 首位，完整重跑 144+2 通过。",
+  "risks": "B1 仅校验受信原请求与 Run 快照，不直查跨域表。155-165-chat-run-origin 同意延期，D1 #165 核实 compose_attempt_link 与 A6 #154 来源、Session 及 B2 #156 Run 后再装配，D2 #166 另验组合。原生入站声明本地 Run 时须经域内 register_inbound_with_origin，未提供可信关联拒绝，旧外部历史只保留来源。165-155-pending-writer 已确认延期，ledger 对 failed 且仍占写权可能漏判，相关跨账本新写暂缓。未测真实客户端、账号、模型、审批与中断、三方联调、进程崩溃或掉电、UI、远程 CI。B6 只针对 14d2c5f 的归属反馈独立复验，最终 SHA 仍需复核及本人验收。",
+  "next": "从 core/src/chat/README.md 的 #155 与 lifecycle_tests.rs 开始。sh app/cargo.sh test --locked --offline -p records --lib chat::lifecycle_tests:: 应为 10 项，再复跑上述四域并核对 160-155-context-origin 新 SHA。D1、A6、B2 接线前不开放真实发送。需要回退时冻结新发送，保留历史消息和未决记录，按原尝试只读核对，不补发。",
+  "boundary": [
+    "chat=保留 目标选择与目录接纳归 actions，发送冻结、原生回复和核对归 send。mod.rs 501 行复核后只增加测试注册与 RouteSnapshot 私有归属判断，不新增跨域依赖、存储或公开入口。current_selection_cannot_admit_another_routes_catalog 拒绝错路由，wrong_run_or_principal_cannot_consume_an_inbound_event 验证拒绝不消耗事件。授权、写权和 Run 仍由原账本管理。"
+  ]
+}

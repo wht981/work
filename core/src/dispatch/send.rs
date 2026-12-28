@@ -2,14 +2,26 @@ use super::access::{begin, db_err, passed, unavailable};
 use super::events::{emit_receipt_recorded, emit_run_changed};
 use super::runs::run_to_public;
 use super::{
-    store, AcquireRequest, ExecutionPort, SendAck, SendRequest, StartAck, StartRequest, SubmitView,
-    KIND_NOT_SENT, RUN_NOT_SENT, RUN_UNKNOWN,
+    store, AcquireRequest, ExecutionPort, Lease, SendAck, SendRequest, StartAck, StartRequest,
+    SubmitView, KIND_NOT_SENT, RUN_NOT_SENT, RUN_UNKNOWN,
 };
 use handoff::api::ApiError;
 
+/// Keep the transport lease through receipt commit or rollback. Unwinding
+/// releases it too, without changing the attempt or its logical writer.
+struct AcquiredLease<'a> {
+    port: &'a mut dyn ExecutionPort,
+    lease: Lease,
+}
+
+impl Drop for AcquiredLease<'_> {
+    fn drop(&mut self) {
+        self.port.release(&self.lease);
+    }
+}
+
 impl<P, W> crate::Core<P, W> {
-    /// No registration, grant consumption or replay here. Only a newly
-    /// committed attempt can reach this external phase.
+    /// Only a newly committed attempt can reach this external phase.
     pub(super) fn send_registered(
         &self,
         now: &str,
@@ -20,60 +32,54 @@ impl<P, W> crate::Core<P, W> {
         let Some(lease) = port.acquire(&acquire) else {
             return self.finish_not_sent(&acquire.run_id, now, "acquire-failed");
         };
-        let lease_result: Result<SendAck, ApiError> = (|| {
-            if !self.execution_send_authority_holds(&acquire, now_ms)? {
-                return Ok(SendAck::ZeroSend("authority-lost-before-send".to_string()));
-            }
-            match port.start(
-                &lease,
-                &StartRequest {
-                    run_id: acquire.run_id.clone(),
-                    route_ref: acquire.route_ref.clone(),
-                    generation: acquire.generation,
-                    amount: 1,
-                },
-            ) {
-                StartAck::Started => {}
-                StartAck::ZeroSend(reason) => {
+        let held = AcquiredLease { port, lease };
+        let lease = &held.lease;
+        if !lease.matches(&acquire) {
+            return self.finish_not_sent(&acquire.run_id, now, "lease-mismatch");
+        }
+        if !self.execution_send_authority_holds(&acquire, now_ms)? {
+            return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-send");
+        }
+        let start = StartRequest {
+            run_id: acquire.run_id.clone(),
+            route_ref: acquire.route_ref.clone(),
+            generation: acquire.generation,
+            amount: 1,
+        };
+        if let StartAck::ZeroSend(reason) = held.port.start(lease, &start) {
+            let reason = if reason.trim().is_empty() {
+                "start-refused"
+            } else {
+                &reason
+            };
+            return self.finish_not_sent(&acquire.run_id, now, reason);
+        }
+
+        // Started may already have had effects. Loss of authority here forbids
+        // sending but cannot prove zero effects. Read back the original Run.
+        if self.execution_send_authority_holds(&acquire, now_ms)? {
+            let request = SendRequest {
+                run_id: acquire.run_id.clone(),
+                route_ref: acquire.route_ref,
+                generation: acquire.generation,
+                target_id: acquire.target_id,
+                target_version: acquire.target_version,
+                content_ref: acquire.content_ref,
+            };
+            match held.port.send(lease, &request) {
+                SendAck::ZeroSend(reason) => {
                     let reason = if reason.trim().is_empty() {
-                        "start-refused".to_string()
+                        "send-refused-zero-send"
                     } else {
-                        reason
+                        &reason
                     };
-                    return Ok(SendAck::ZeroSend(reason));
+                    return self.finish_not_sent(&acquire.run_id, now, reason);
                 }
+                SendAck::Observed(obs) if obs.matches_run_id(&acquire.run_id) => {
+                    self.execution_observe_receipt(now, &obs)?;
+                }
+                SendAck::Unknown | SendAck::Observed(_) => {}
             }
-            // Loss of authority after `Started` keeps the run unknown and never
-            // sends; the lease is still always released below.
-            if !self.execution_send_authority_holds(&acquire, now_ms)? {
-                return Ok(SendAck::Unknown);
-            }
-            Ok(port.send(
-                &lease,
-                &SendRequest {
-                    run_id: acquire.run_id.clone(),
-                    route_ref: acquire.route_ref.clone(),
-                    generation: acquire.generation,
-                    target_id: acquire.target_id.clone(),
-                    target_version: acquire.target_version.clone(),
-                    content_ref: acquire.content_ref.clone(),
-                },
-            ))
-        })();
-        port.release(&lease);
-        match lease_result? {
-            SendAck::ZeroSend(reason) => {
-                let reason = if reason.trim().is_empty() {
-                    "send-refused-zero-send".to_string()
-                } else {
-                    reason
-                };
-                return self.finish_not_sent(&acquire.run_id, now, &reason);
-            }
-            SendAck::Observed(obs) if obs.matches_run_id(&acquire.run_id) => {
-                self.execution_observe_receipt(now, &obs)?;
-            }
-            SendAck::Unknown | SendAck::Observed(_) => {}
         }
         let current = store::run(&self.db, &acquire.run_id)
             .map_err(db_err)?
@@ -107,9 +113,7 @@ impl<P, W> crate::Core<P, W> {
             return Err(unavailable("许可记录丢失。"));
         };
         let target = store::target_version(&tx, &current_scope.target_id).map_err(db_err)?;
-        let generation = store::generation(&tx, &current_scope.route_ref)
-            .map_err(db_err)?
-            .unwrap_or(current_scope.generation);
+        let generation = store::generation(&tx, &attempt.route_ref).map_err(db_err)?;
         let holds = current_run.state == RUN_UNKNOWN
             && current_run.writer_held
             && current_run.generation == current_scope.generation
@@ -122,7 +126,9 @@ impl<P, W> crate::Core<P, W> {
             && !passed(now_ms, current_grant.expires_at_ms)
             && !passed(now_ms, current_scope.expires_at_ms)
             && target.as_deref() == Some(current_scope.target_version.as_str())
-            && generation == current_scope.generation;
+            && current_run.route_ref == attempt.route_ref
+            && current_run.generation == attempt.generation
+            && generation == Some(attempt.generation);
         tx.commit().map_err(db_err)?;
         Ok(holds)
     }

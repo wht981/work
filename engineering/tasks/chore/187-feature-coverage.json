@@ -1,0 +1,25 @@
+{
+  "branch": "chore/187-feature-coverage",
+  "issue": 187,
+  "status": "ready",
+  "base": "c31d7fb22ed679aa91687fb371a417ef7c8ea9b3",
+  "owner": "work-feature-coverage",
+  "goal": "沿用 #186，按产品行为串联八个 API 领域、只读并行预检和工作树证据",
+  "acceptance": "覆盖八域正式动作，缺口可见。工单或路径重叠与共同复验分别列示。拒绝非法范围，Git 字面文件名不妨碍定位。跨树只读取目标仓库上下文，错版、缺证、未授权不作通过。无关任务零提示，相关提示不超过 500 字符。",
+  "scope": [
+    "design/features/",
+    "tools/git_guard/flow/features/",
+    "tools/git_guard/dashboard/common.py",
+    "tools/git_guard/dashboard/local.py",
+    "tools/git_guard/flow/brief.py",
+    "tools/git_guard/test_features.py",
+    "engineering/STAGES.md"
+  ],
+  "depends": [
+    "c31d7fb22ed679aa91687fb371a417ef7c8ea9b3"
+  ],
+  "authorization": "本人授权在 #185 下建扩展工单 #187、登记其他领域，接入并行范围与证据检查，沿用保护，仅推送和开草稿 PR。",
+  "evidence": "前置 #186 合入 c31d7fb。新专项用例在原工具六项失败。候选 features check 通过 59 项、8 个领域 72/72 动作，原十场景和 T0 至 T10 保留。test_features.py 25 项、盘点 6 项及带调用方 GIT_DIR 的归档演练通过。候选 plan 只读识别 #162 与 #159 的实际写入重叠，单列共同场景 T6。关联工作树实测 52 棵干净、当前树 1 棵有改动。无关、Chat、整个核心目录提示为 0、270、450 字符。records 清单 505 项中找到全部 94 个具名测试。主线与候选 quality 通过。",
+  "risks": "工作线预检只核对本机已登记范围和显式输入，异机分工、未领取的改动、远端独有分支仍需另查。接口与测试存在不代表交付。未做真实账户、模型请求、UI、产品验收或独立审查。主线工具在关联树会把调用方 Git 目录带到归档演练，需在主工作树复跑主线工具并用候选复验原环境。",
+  "next": "按本次提交重跑规范快照、隔离测试、具名观测和 CI，草稿 PR 交独立审查，合入另核对授权。平行规划先查 features show、board 与 plan，实际范围经原流程领取。"
+}
