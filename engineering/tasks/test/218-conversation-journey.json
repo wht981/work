@@ -1,0 +1,19 @@
+{
+  "branch": "test/218-conversation-journey",
+  "issue": 218,
+  "status": "ready",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v7-218",
+  "goal": "普通对话跨域联调验收",
+  "acceptance": "J01、J02、J03、J04、J05、J06、J07、J08、J09、J10 各交正常与拒绝对照、计数和故障复现，按 #218 逐条验证",
+  "scope": [
+    "core/tests/conversation_journey.rs",
+    "core/tests/conversation_journey/"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "evidence": "基线 2f5eefd2aa96453bf23714e086223cd768d1d3d7。python3 -EsB tools/git_guard/conversation.py --line V7 初版 036aa8511d7c168448c2a04482c7ba0f5c5bbba2 单线 13/20，忽略0。core/tests/conversation_journey/ 下 sending.rs:157 J02 错目标仍发、:231 J03 残留尝试，history.rs:144、178 J04 乱序和缺口、:257 J09 重建空，controls.rs:316 J06 无原轮控制、:292 J10 撤权控制。09722261424fadd50c835dede933a332d616b5f9 同7败。返工 e2aa5ef12809bcbcd6c26bce9e32c9cab449e70a 同命令单线 12/20，8败0忽略。J07 controls.rs:232 自然完成后误报 confirmed，J10 sending.rs:51 保留 execute 只撤读权仍申请、启动、发送、释放、建尝试、建 Run 和核销各1。隔离副本 18d802b3339aae790774cadf98506b8ef74b64d7 加 V1–V6 依次 308b6abb64d8a14f4fb27e993e6aa470d40563fc 01c08c0fb74ccc2256adb22b7754a88ed6f08cba 95cd8e234e8af8c5ce09524305baa83f184fa608 f73a931a49f77651623de15382947a63713bbc1e 15b83d7e1b98c01d7dc7209dfc111a55ad13be67 b642f67151187de7c0140dd7f896eefb5358524f 与返工 V7，--line V7 20/20，--complete 58/58。J10 同主体相同未用许可正常各1、撤读权全0且未花费，旧重放与控制反例通过。J07 停止返回 rejected，用终态当前修订再停为 TARGET_MISMATCH，无第二次投递。单线 python3 -EsB tools/runtime-acceptance/run.py 11/11，npm run lint、fmt、quality、backend 通过。",
+  "risks": "单线缺 V1–V6 仍红。J02 V7 核对目录、身份和实际出站，逐模型 send 由 V1 308b6ab 的 compose/tests/harness.rs v1_j02_normal 正反对照。J06 V7 Wire 不模拟旧实例，连接及实例换代拒投由 V5 15b83d7 的 core/tests/runtime_controls.rs v5_j06_reject 覆盖，两项均在 --complete 实跑。J08 使用临时库故障和栈展开，未测断电、真实客户端、模型、账号、UI、IPC 或网络。组合基线兼容代码有6个未用提示。主线治理变化未并入。#215 双查询与切来源问题另有 relay 阻塞，58 项未覆盖。",
+  "next": "等待 #214、#216 按新 SHA 独立复验。复查 #215 双查询重建和来源重授后，按实际提交重跑受影响组合。失败保留原记录、停止相关接线，不重发。主线同步、独立审查和产品验收另核。"
+}
