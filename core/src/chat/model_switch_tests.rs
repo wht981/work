@@ -1,9 +1,16 @@
 //! 同环境的模型切换。路由号和模型显示名都不能单独证明身份。
+use super::tests::MockExec;
 use super::tests::{auth, observe, rig, route, select_target, send, send_ready};
 use super::SendVerdict;
+use super::{
+    Chat, ChatHarnessPort, GrantKey, GrantState, MaterialInfo, MaterialState, RouteSnapshot,
+    SendRequest,
+};
 
 #[test]
 fn v2_j02_reject() {
+    reject_unbound_cache();
+    rollback_registration();
     for changed in [
         "account",
         "profile",
@@ -162,4 +169,104 @@ fn switch_checks() {
     );
     assert_eq!(chat.exec().sends[0].text, "新 A");
     assert!(chat.exec().sends[0].reference_ids.is_empty());
+}
+
+fn reject_unbound_cache() {
+    let mut db = crate::storage::memory().unwrap();
+    let mut chat = rig(&mut db);
+    let (id, message, _) = send_ready(&mut chat, "legacy");
+    chat.db
+        .execute("UPDATE chat_catalog SET model_ids=?", [r#"["m7"]"#])
+        .unwrap();
+    assert_eq!(
+        send(&mut chat, "send", &id, &message).unwrap(),
+        SendVerdict::Blocked("catalog".into())
+    );
+    assert_eq!(chat.harness().spend_count(), 0);
+    assert!(observe(&mut chat, &id, "route-A", 1, 2, &["m7"]));
+    send(&mut chat, "send", &id, &message).unwrap();
+    assert_eq!(chat.exec().sends.len(), 1);
+}
+
+// 仅证明 Chat 交接登记的时序，不假设组合层使用哪张预留表。
+struct RegistrationProbe {
+    route: RouteSnapshot,
+    calls: std::cell::Cell<usize>,
+}
+
+impl ChatHarnessPort for RegistrationProbe {
+    fn route(&self, id: &str) -> Option<RouteSnapshot> {
+        (id == self.route.route_id).then(|| self.route.clone())
+    }
+    fn grant(&self, _: &GrantKey) -> Option<GrantState> {
+        Some(GrantState::Fresh)
+    }
+    fn now(&self) -> i64 {
+        1000
+    }
+    fn online(&self) -> bool {
+        true
+    }
+    fn read_live(&self, _: &GrantKey) -> bool {
+        false
+    }
+    fn material(&self, _: &str) -> Option<MaterialInfo> {
+        None
+    }
+    fn material_version(&self, _: &str, _: &str) -> MaterialState {
+        MaterialState::Missing
+    }
+
+    fn spend_grant(&self, tx: &rusqlite::Transaction<'_>, key: &GrantKey) -> bool {
+        let json: String = tx
+            .query_row(
+                "SELECT frozen FROM chat_attempts a WHERE a.rowid=last_insert_rowid()
+             AND a.request_id='atomic' AND a.state='unknown'
+             AND NOT EXISTS (SELECT 1 FROM chat_requests r WHERE r.request_id=a.request_id)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let frozen: super::FrozenSend = serde_json::from_str(&json).unwrap();
+        assert_eq!(frozen.route_id, self.route.route_id);
+        assert_eq!(frozen.model_id, key.model_id);
+        self.calls.set(self.calls.get() + 1);
+        self.calls.get() > 1
+    }
+}
+
+fn rollback_registration() {
+    let mut db = crate::storage::memory().unwrap();
+    let mut setup = rig(&mut db);
+    let (id, message, _) = send_ready(&mut setup, "rollback");
+    let probe = RegistrationProbe {
+        route: setup.harness().routes["route-A"].clone(),
+        calls: 0.into(),
+    };
+    drop(setup);
+    let mut chat = Chat::new(&db, probe, MockExec::default()).unwrap();
+    let req = SendRequest {
+        request_id: "atomic".into(),
+        chat_id: id,
+        message_id: message,
+        thread: "route-A".into(),
+    };
+    assert!(chat.send_message(&auth(), &req).is_err());
+    assert!(chat.attempt("atomic").unwrap().is_none());
+    assert!(chat.exec().sends.is_empty());
+    assert_eq!(chat.harness().calls.get(), 1);
+    let sent = chat.send_message(&auth(), &req).unwrap();
+    assert_eq!(chat.send_message(&auth(), &req).unwrap(), sent);
+    let wrong = SendRequest {
+        thread: "other".into(),
+        ..req
+    };
+    assert_eq!(
+        chat.send_message(&auth(), &wrong).unwrap_err().code,
+        handoff::api::code::REQUEST_MISMATCH
+    );
+    assert_eq!(
+        (chat.harness().calls.get(), chat.exec().sends.len()),
+        (2, 1)
+    );
 }

@@ -6,7 +6,7 @@ use crate::chat::{
     principal_key, store, CatalogObservation, Chat, ChatAuth, ChatExecutionPort, ChatHarnessPort,
     ChatResult,
 };
-use handoff::api::chat::SelectChatTarget;
+use handoff::api::chat::{Chat as ChatRecord, ChatTarget, SelectChatTarget};
 use handoff::api::code;
 use rusqlite::params;
 
@@ -166,27 +166,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                 ));
             }
             if switching {
-                let mismatch = || {
-                    err(
-                        code::TARGET_MISMATCH,
-                        "换模型须保留当前普通对话的环境、来源、账号和档案。",
-                        Some(ACTION.into()),
-                        &["重读当前目标", "保留草稿"],
-                    )
-                };
-                let old_id = chat.target_id.as_deref().ok_or_else(mismatch)?;
-                let old = store::get_target(&tx, old_id)?.ok_or_else(mismatch)?;
-                let prior = Models::load(&tx, &chat.id, current)?.ok_or_else(mismatch)?;
-                let next = Identity::for_route(&route, auth).ok_or_else(mismatch)?;
-                if chat.state != "active"
-                    || old.chat_id != chat.id
-                    || old.bot_id.is_some()
-                    || target.bot_id.is_some()
-                    || !prior.identity.same_environment(&next)
-                {
-                    return Err(mismatch());
-                }
-                Models::pin_switch(&tx, &route, selection, next)?;
+                pin_model_switch(&tx, auth, &chat, &target, &route, current)?;
             }
             let effective_location = req.location_id.as_ref().or(target.location_id.as_ref());
             if let Some(location) = effective_location {
@@ -224,19 +204,12 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             None,
             None,
         )?;
-        // 缺失条件：新选择尚无可用目录时告知调用方，不写默认值。
-        let mut missing = Vec::new();
-        if req.target_id.is_some() {
-            let ready: bool = tx
-                .prepare(
-                    "SELECT 1 FROM chat_catalog WHERE chat_id=? AND selection=? AND complete=1 AND expires_at>?",
-                )
-                .and_then(|mut s| s.exists(params![chat.id, selection, now_ts]))
-                .map_err(persist_err)?;
-            if !ready {
-                missing.push("catalog".to_string());
-            }
-        }
+        // 新序号没有已核实的目录。切回同一路由也必须重新接纳。
+        let missing = if req.target_id.is_some() {
+            vec!["catalog".to_string()]
+        } else {
+            vec![]
+        };
         let chat = store::get_chat(&tx, &chat.id)?.expect("just updated");
         let result = SelectChatTargetResult {
             chat,
@@ -255,4 +228,35 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         tx.commit().map_err(persist_err)?;
         Ok(result)
     }
+}
+
+fn pin_model_switch(
+    tx: &rusqlite::Transaction<'_>,
+    auth: &ChatAuth,
+    chat: &ChatRecord,
+    target: &ChatTarget,
+    route: &crate::chat::RouteSnapshot,
+    current: i64,
+) -> ChatResult<()> {
+    let mismatch = || {
+        err(
+            code::TARGET_MISMATCH,
+            "换模型须保留当前普通对话的环境、来源、账号和档案。",
+            Some("SelectChatTarget".into()),
+            &["重读当前目标", "保留草稿"],
+        )
+    };
+    let old_id = chat.target_id.as_deref().ok_or_else(mismatch)?;
+    let old = store::get_target(tx, old_id)?.ok_or_else(mismatch)?;
+    let prior = Models::load(tx, &chat.id, current)?.ok_or_else(mismatch)?;
+    let next = Identity::for_route(route, auth).ok_or_else(mismatch)?;
+    if chat.state != "active"
+        || old.chat_id != chat.id
+        || old.bot_id.is_some()
+        || target.bot_id.is_some()
+        || !prior.identity.same_environment(&next)
+    {
+        return Err(mismatch());
+    }
+    Models::pin_switch(tx, route, current + 1, next)
 }

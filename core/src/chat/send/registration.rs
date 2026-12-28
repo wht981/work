@@ -109,7 +109,7 @@ pub(super) fn register<'a>(
     let now = harness.now();
     if !catalog::permits(&tx, auth, frozen, now)? {
         return Ok(Registration::Blocked("catalog"));
-    };
+    }
     let key = frozen.grant_key();
     require_grant(harness, &key)?;
 

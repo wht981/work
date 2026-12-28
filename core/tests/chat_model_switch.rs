@@ -446,7 +446,6 @@ fn v2_j02_normal() {
         SendVerdict::Blocked("catalog".into())
     );
     wire.counts(0);
-    fail_registration(&db, &core, &b, &mut wire);
     assert_eq!(
         submit(&core, &mut wire, &b, CLOCK),
         SendVerdict::Attempt(AttemptState::Unknown)
@@ -667,48 +666,4 @@ fn v2_j09_reject() {
             "保留草稿"
         );
     });
-}
-
-// 与 V3 共用的事务边界。预留时必须恰好能看到本次尝试，尚无请求去重结果。
-fn fail_registration(db: &Database, core: &Core, b: &Turn, wire: &mut Wire) {
-    let conn = rusqlite::Connection::open(db.0.join("chat.sqlite")).unwrap();
-    conn.execute_batch(
-        "
-        CREATE TRIGGER check_order BEFORE INSERT ON compose_key_reservation
-        WHEN NOT EXISTS (
-            SELECT 1 FROM chat_attempts a WHERE a.rowid=last_insert_rowid()
-            AND a.request_id='send-'||a.message_id AND a.state='unknown'
-            AND NOT EXISTS (SELECT 1 FROM chat_requests r WHERE r.request_id=a.request_id)
-        ) BEGIN SELECT RAISE(ABORT,'wrong order'); END;
-        CREATE TRIGGER fail_registration AFTER INSERT ON compose_key_reservation
-        BEGIN SELECT RAISE(FAIL,'injected failure'); END;
-    ",
-    )
-    .unwrap();
-    let s = session();
-    core.with_chat(&s, CLOCK, Some(wire), None, |c| {
-        let req = SendRequest {
-            chat_id: b.message.chat_id.clone(),
-            message_id: b.message.id.clone(),
-            request_id: format!("send-{}", b.message.id),
-            thread: b.route.id.clone(),
-        };
-        assert!(c.send_message(&s.chat_auth(), &req).is_err());
-        assert!(c.attempt(&req.request_id).unwrap().is_none());
-    });
-    for sql in [
-        "SELECT count(*) FROM chat_requests WHERE action='SendMessage'",
-        "SELECT count(*) FROM compose_key_reservation",
-        "SELECT count(*) FROM dispatch_run",
-        "SELECT count(*) FROM dispatch_grant WHERE spent_by IS NOT NULL",
-    ] {
-        assert_eq!(
-            conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(),
-            0,
-            "{sql}"
-        );
-    }
-    wire.counts(0);
-    conn.execute_batch("DROP TRIGGER fail_registration")
-        .unwrap();
 }
