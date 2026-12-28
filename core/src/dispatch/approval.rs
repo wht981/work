@@ -326,20 +326,20 @@ pub(super) fn control_grant(
 }
 
 /// Check the underlying execution grant and scope even for local replays.
-fn check_authority(
+pub(super) fn check_authority(
     tx: &Transaction<'_>,
     run: &store::RunRow,
     now_ms: i64,
 ) -> Result<store::ScopeRow, ApiError> {
     let grant = control_grant(tx, &run.grant_id)?;
     if passed(now_ms, grant.expires_at_ms) {
-        return Err(expired("执行许可已过有效期，不答复审批。"));
+        return Err(expired("执行许可已过有效期，禁止控制和读取旧结果。"));
     }
     let scope = store::scope(tx, &run.scope_id)
         .map_err(db_err)?
         .ok_or_else(hidden)?;
     if passed(now_ms, scope.expires_at_ms) {
-        return Err(expired("执行范围已过有效期，不答复审批。"));
+        return Err(expired("执行范围已过有效期，禁止控制和读取旧结果。"));
     }
 
     Ok(scope)

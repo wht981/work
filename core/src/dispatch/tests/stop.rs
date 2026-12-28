@@ -7,6 +7,61 @@ use handoff::api::code;
 use handoff::api::execution::{ReadRun, RevokeExecutionGrant, StopRun};
 
 #[test]
+fn v5_j10_expired_stop_cannot_call_or_register() {
+    check_stop_expiry(false);
+}
+
+#[test]
+fn v5_j10_expired_stop_replay_cannot_disclose_effects() {
+    check_stop_expiry(true);
+}
+
+fn check_stop_expiry(replay: bool) {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let run = accepted_setup(&mut core, &c, "s1", "route-1");
+    let req = StopRun {
+        request_id: "timed-stop".into(),
+        expected_revision: run.revision,
+        run_id: run.id.clone(),
+    };
+    let mut port = MockExec::ready();
+    port.stop_ack = Some(StopAck::Confirmed {
+        effects_ref: Some("effects-ref".into()),
+    });
+    if replay {
+        let before = "2026-12-25T00:59:59.999Z";
+        let first = core
+            .execution_stop_run(&c, before, &req, &mut port)
+            .unwrap();
+        assert_eq!(first.stop.effects_ref.as_deref(), Some("effects-ref"));
+        assert!(
+            core.execution_stop_run(&c, before, &req, &mut port)
+                .unwrap()
+                .replayed
+        );
+        assert_eq!(port.stop_calls, 1);
+    }
+    let events = core.execution_events().unwrap();
+    let stored = store::run(&core.db, &run.id).unwrap();
+    for now in [super::EXP, "2026-12-25T01:00:00.001Z"] {
+        let result = core.execution_stop_run(&c, now, &req, &mut port);
+        assert_eq!(result.unwrap_err().code, code::AUTHORIZATION_EXPIRED);
+        assert_eq!(port.stop_calls, usize::from(replay));
+        assert_eq!(core.execution_events().unwrap(), events);
+        assert_eq!(store::run(&core.db, &run.id).unwrap(), stored);
+        assert_eq!(
+            store::stop_for_run(&core.db, &run.id).unwrap().is_some(),
+            replay
+        );
+        assert_eq!(
+            store::request(&core.db, &req.request_id).unwrap().is_some(),
+            replay
+        );
+    }
+}
+
+#[test]
 fn stop_run_targeted_once_and_rejections() {
     let mut core = Core::memory().unwrap();
     let c = caller();

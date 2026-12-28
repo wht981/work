@@ -2,7 +2,7 @@ use super::access::{
     begin, db_err, hidden, invalid, parse_now, require_perm, stale, target_mismatch, uncertain,
     visible_run,
 };
-use super::approval::control_grant;
+use super::approval::{check_authority, control_grant};
 use super::events::emit_stop_changed;
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
 use super::{
@@ -33,7 +33,7 @@ impl<P, W> crate::Core<P, W> {
         req: &StopRun,
         port: &mut dyn ExecutionPort,
     ) -> Result<StopView, ApiError> {
-        let _ = parse_now(now)?;
+        let now_ms = parse_now(now)?;
         require_perm(caller, "execute")?;
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
@@ -48,8 +48,8 @@ impl<P, W> crate::Core<P, W> {
         if caller.manager || !visible_run(caller, &run) {
             return Err(hidden());
         }
-        // Revocation fences both a new stop and disclosure of cached effects.
-        control_grant(&tx, &run.grant_id)?;
+        // Check both deadlines before registering a stop or revealing cached effects.
+        check_authority(&tx, &run, now_ms)?;
         let params = fingerprint(&serde_json::json!({
             "runId": req.run_id,
             "expectedRevision": req.expected_revision,
