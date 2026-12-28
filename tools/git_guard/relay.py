@@ -1,4 +1,4 @@
-"""One private review ledger per Git common directory. No network or chat text ingestion."""
+"""One private review ledger per Git common directory. Only archive rechecks request live GitHub evidence."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -395,7 +395,17 @@ def main():
         if cmd in ('report', 'import', 'reply'):
             s.add_argument('sha')
             s.add_argument('note')
+    for cmd in ('archive-nominate', 'archive-verify'):
+        s = sub.add_parser(cmd, help='对完整合入的旧延期反馈提名或独立复验')
+        s.add_argument('id')
+        s.add_argument('rev', type=int)
+        for key in ('sha', 'fix', 'landed', 'reviewer' if cmd == 'archive-nominate' else 'note'):
+            s.add_argument(key)
     args = p.parse_args()
+    if args.cmd in ('archive-nominate', 'archive-verify'):
+        from relay_archive import execute
+        print(execute(args))
+        return
     if args.cmd == 'kimi-id':
         import secrets
         print('kimi:' + secrets.token_hex(32))

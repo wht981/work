@@ -1,0 +1,21 @@
+{
+  "branch": "chore/224-relay-archive",
+  "issue": 224,
+  "status": "ready",
+  "base": "18d802b3339aae790774cadf98506b8ef74b64d7",
+  "owner": "relay-archive-review",
+  "goal": "验证已合入的过期非阻塞延期反馈，独立补验保留原身份和历史",
+  "acceptance": "完整合入和实际修复可核，保留历史，拒绝自签、重复、漂移和阻塞项",
+  "scope": [
+    "tools/git_guard/relay.py",
+    "tools/git_guard/relay_archive.py",
+    "tools/git_guard/test_relay_archive.py",
+    "engineering/COLLABORATION.md"
+  ],
+  "depends": [],
+  "authorization": "本人明确允许独立修复，审查与 CI 通过后合入并按原反馈复验",
+  "evidence": "首轮 relay 13 项通过。独立审查另复现同工单早期分支参与者可签回。已按工单排除历任，归档专项七项通过，含来源、目标、修复三方原分支及交接历史的提名和签回拒绝。在线只读核对 7 张工单、PR 与落地版本。",
+  "risks": "仅同克隆台账和已登记身份，未登记参与关系和行为证据仍须独立核查。未在合入前写真实复验记录。",
+  "next": "新版独立复核及 CI 后合入，再由指定非参与者在主线复验登记。",
+  "rollback": "回退入口，保留历史和所附证据，不删台账。"
+}
