@@ -1,7 +1,7 @@
 {
   "branch": "feature/215-message-rebuild",
   "issue": 215,
-  "status": "active",
+  "status": "ready",
   "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
   "owner": "conversation-v4-215",
   "goal": "增量回复与历史同步",
@@ -19,5 +19,29 @@
   "depends": [
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
-  "feature_plan": "EVENTS-002:fafb72dd7032415c67e2a53b0a3a40f34fc70834997fda994b3373fca3f6e63a"
+  "feature_plan": "EVENTS-002:fafb72dd7032415c67e2a53b0a3a40f34fc70834997fda994b3373fca3f6e63a",
+  "evidence": "实现 6503fcdcde0811702693e3932addb78258f71ae4，基线 2f5eefd2aa96453bf23714e086223cd768d1d3d7。基线加测试的首次失败在 compose/tests/subscriptions.rs 的 v4_j09_normal（重开重建 0/12）与 v4_j10_normal（撤权重授后旧缓存仍返回 1 行）。实现后 CARGO_TARGET_DIR=$PWD/target/v4-check python3 -EsB tools/git_guard/conversation.py --line V4 8/8，首次并跑 8 项通过但 rustdoc 缺 rusqlite rlib 整体退出 1，独立目录重跑退出 0。sh app/cargo.sh test --locked --offline -p records 共 664/664，含 638 库测试和 26 集成。python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11（3 Rust、8 模拟）。git work lifecycle check 的 quality、backend、lint 通过，npm run lint 无阻断。v4_j05_normal 在同环境 m7→m8→m7 核对迟到回复仍归原 Run 与路由，v4_j05_reject 错配不写入且撤权外查 0、发送总数 1。#218 用 8f0c6d8 对 J04/J09 独立复验 4/4，三条 relay 在实现 SHA 为 pass。全程使用合成数据、内存库和独立临时 SQLite，重开用例关闭后清理。",
+  "risks": "通用 compose_ingest_events 按到达顺序写失效通知，按序补读必须使用 compose_message_stream 与 compose_ingest_message。流缓冲仅在内存，重启须以完整快照重开。Clippy 在 visibility.rs 标出一次嵌套提示，已核对为仅在授权 Chat 消息中标出缺口。未组合 V3、七线、真实客户端、账号、网络、UI 或 IPC，未审查、未验收。主线 #221 只改归档相关工具与记录，未合入任务分支。",
+  "next": "核对交接提交只改变本记录，按最终 SHA 请 #218 再签回三条 relay。V3 实际候选就绪后按计划隔离复跑。见 core/src/events/domain/ingest/README.md。故障时停用序号流，保留旧入口、原尝试及最后有效快照，禁止重发。产品验收由本人决定。",
+  "boundary": [
+    "events=保留 Events 独占乱序缓冲、去重、游标和投影。同一序号重复只入账一次，缺 2 时不投递 3，缺行重建失败保留旧页与句柄，见 v4_j04_reject。",
+    "compose=保留 只读 Chat 归属、原 Run 关联和授权账本，消息增量与重建共用映射。错轮次不入账，重授同修订也不能打开旧缓存，见 v4_j05_reject、v4_j10_normal。"
+  ],
+  "feature_check": "EVENTS-002=core/src/compose/tests/subscriptions.rs | python3 -EsB tools/git_guard/conversation.py --line V4 在 6503fcdcde0811702693e3932addb78258f71ae4 通过 8/8。输入 1、3、2、2 依次补读 1、空、2+3、空，缺号 2 可查。退订旧句柄不影响新订阅，重开后 12 条六页完整行相等。撤权后拒绝缓存、旧页、续读和重建，外查 0，重授后仅新订阅有效。",
+  "feature_impact": {
+    "features": [
+      "BOT-005",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-010",
+      "CHAT-014",
+      "CHAT-016",
+      "EVENTS-001",
+      "EVENTS-002",
+      "EVENTS-003",
+      "SESSION-003",
+      "SESSION-006"
+    ],
+    "digest": "ab7da15d2641decb26f0a2cf1668ebc509b9a41a832527067b7acf6ffd3b6592"
+  }
 }
