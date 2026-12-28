@@ -138,6 +138,14 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-BM | Chat、Session 与 Bot 功能地图及按需查询 | [#186](https://github.com/wht981/work/issues/186) | — | = |
 | P2-BN | 八域功能地图与并行开发范围核对 | [#187](https://github.com/wht981/work/issues/187) | — | = |
 | P2-BO | 产品功能派工、领取与交付检查 | [#190](https://github.com/wht981/work/issues/190) | — | = |
+| P2-BP | 环境与模型选择 | [#212](https://github.com/wht981/work/issues/212) | — | = |
+| P2-BQ | 同一对话切换模型 | [#213](https://github.com/wht981/work/issues/213) | — | = |
+| P2-BR | 普通对话单次发送 | [#214](https://github.com/wht981/work/issues/214) | — | = |
+| P2-BS | 增量回复与历史同步 | [#215](https://github.com/wht981/work/issues/215) | — | = |
+| P2-BT | 审批归属与定向停止 | [#216](https://github.com/wht981/work/issues/216) | — | = |
+| P2-BU | 断线恢复与回执核对 | [#217](https://github.com/wht981/work/issues/217) | — | = |
+| P2-BV | 普通对话跨域联调验收 | [#218](https://github.com/wht981/work/issues/218) | — | = |
+| P2-BW | 普通对话分工与离线验收检查 | [#219](https://github.com/wht981/work/issues/219) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

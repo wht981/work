@@ -34,6 +34,7 @@ def parser():
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("--json", action="store_true")
         if mode == "plan":
+            cmd.add_argument("--conversation", action="store_true", help="展开 #150 普通对话七条分工")
             cmd.add_argument("--dispatch", action="store_true", help="只读核对主线、工单与 PR，生成分工回执")
             cmd.add_argument("--line", action="append", default=[],
                              help="功能编号[@工单号]=仓库相对路径，重复同一标识可追加范围")
@@ -74,7 +75,12 @@ def query(args):
     if mode == "plan":
         from lifecycle import active
         from .plan import plan
-        return dict(out, plan=plan(cards, args.line, list(active()), dispatching=args.dispatch))
+        lines = args.line
+        if args.conversation:
+            from conversation import proposals
+            need(not lines, "--conversation 已含七项，不可混用 --line")
+            lines = proposals()
+        return dict(out, plan=plan(cards, lines, list(active()), dispatching=args.dispatch))
     if mode == "summary":
         return dict(out, total=len(cards), areas={area: dict(Counter(
             c["decision"] for c in cards.values() if c["area"] == area)) for area in AREAS})

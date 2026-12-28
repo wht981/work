@@ -1,0 +1,29 @@
+{
+  "branch": "chore/219-conversation-plan",
+  "issue": 219,
+  "status": "ready",
+  "base": "9a6eee39b01c8874b18985fc79d6257b17169dd8",
+  "owner": "conversation-plan-219",
+  "goal": "登记普通对话七条分工和组合顺序，接入派工与离线用例 CI",
+  "acceptance": "七单无范围重叠，六份功能回执与独立测试分开，缺项、空跑、忽略和越界拒绝，保留既有检查",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/RUNTIME-PLAN.md",
+    "engineering/CONVERSATION-PLAN.md",
+    "tools/git_guard/flow/features/__init__.py",
+    "tools/git_guard/flow/features/dispatch.py",
+    "tools/git_guard/conversation.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/quality.py",
+    "tools/git_guard/test_conversation.py"
+  ],
+  "depends": [
+    "9a6eee39b01c8874b18985fc79d6257b17169dd8"
+  ],
+  "authorization": "本人授权配套维护单、修改相关保护文件和接入 CI，经主会话独立审查复验及 CI 后集成，不改 UI 或远端保护配置",
+  "evidence": "候选 tools/git_guard/test_conversation.py 7 项、test_issue*.py 9 项、test_feature*.py 37 项通过，七项范围试排无冲突。独立临时 Rust 包经 cargo 离线实跑过滤 V3 8 项、全批 58 项，忽略和空跑均返回非零。真实候选无交付时 --complete 拒绝。git work backend、quality 与候选 quality.py 通过。七张单逐一回读依赖 #219。按 211-219-conversation-role 补入派工后角色和场景漂移测试，在领取与正式送审时拒绝错配，保留六张功能回执和一张独立测试单。",
+  "risks": "仅验证派工、归属和测试执行情况，合成 Rust 用例不验证产品行为。跨线实际组合、真实账号、UI 和本人验收未测。",
+  "next": "主会话独立复核此 SHA 和 CI 通过后按授权合入。以同一 main 预检七单，按线自动领取，实际组合按完整模式和 T0–T10 复验。"
+}
