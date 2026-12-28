@@ -2,7 +2,8 @@
 use super::ports::{AcceptanceQuery, DeliveryFact, DeliveryQuery, ReturnQuery};
 use super::{
     basis, check_id, check_revision, conflict, invalid, port_outcome, store, Failure, PortResult,
-    ProjectDomain, PHASE_ACTIVE, PHASE_CANCELLED, PHASE_COMPLETED, PHASE_PENDING, PHASE_REVIEW,
+    ProjectDomain, TaskRow, PHASE_ACTIVE, PHASE_CANCELLED, PHASE_COMPLETED, PHASE_PENDING,
+    PHASE_REVIEW,
 };
 use handoff::api::project::{ChangeTask, Task};
 
@@ -33,6 +34,36 @@ impl ProjectDomain<'_> {
             return basis("交付修订不匹配");
         }
         Ok(fact)
+    }
+
+    /// 进入完成阶段和读取前置条件时，同样核对本轮登记的交付与当前有效判断。
+    pub(super) fn verify_recorded_completion(&self, row: &TaskRow) -> PortResult<()> {
+        let task = &row.task;
+        let (Some(id), Some(version), Some(revision)) =
+            (&task.delivery_id, &task.version, row.delivery_revision)
+        else {
+            return basis("缺交付引用、版本或修订");
+        };
+        if !task.review_required {
+            self.verify_delivery(&task.id, id, version, revision)?;
+            return Ok(());
+        }
+        let fact = port_outcome(
+            self.delivery.check_acceptance(&AcceptanceQuery {
+                delivery_id: id.clone(),
+                task_id: task.id.clone(),
+                version: version.clone(),
+                criteria: task.criteria.clone(),
+            }),
+            "缺验收提供方",
+        )?;
+        if fact.delivery_revision != revision {
+            return basis("交付修订已变化");
+        }
+        if fact.decisions.is_empty() || !fact.decisions.iter().all(|d| d.accepted) {
+            return basis("必需判断未全部有效验收");
+        }
+        Ok(())
     }
 
     pub fn change_task(&self, actor: &str, req: &ChangeTask) -> PortResult<Task> {
@@ -141,8 +172,7 @@ impl ProjectDomain<'_> {
                             if req.version.is_some() || req.reason.is_some() {
                                 return invalid("接手不接受 version 或 reason");
                             }
-                            let from_returned_review = phase == PHASE_REVIEW && row.returned;
-                            if phase != PHASE_PENDING && !from_returned_review {
+                            if !row.can_take_over() {
                                 return invalid("当前阶段不能接手");
                             }
                             let basis_id = req.basis_id.as_deref().map(store::trim_owned);
@@ -237,37 +267,7 @@ impl ProjectDomain<'_> {
                                 if row.returned {
                                     return basis("已退回，等重新接手");
                                 }
-                                let delivery_id = row
-                                    .task
-                                    .delivery_id
-                                    .clone()
-                                    .ok_or_else(|| Failure::Basis("缺交付引用".to_string()))?;
-                                let version = row
-                                    .task
-                                    .version
-                                    .clone()
-                                    .ok_or_else(|| Failure::Basis("缺交付版本".to_string()))?;
-                                let delivery_revision = row
-                                    .delivery_revision
-                                    .ok_or_else(|| Failure::Basis("缺交付修订".to_string()))?;
-                                // F 行：核对交付、对象、版本、标准、有效决定及各自修订。
-                                let fact = port_outcome(
-                                    self.delivery.check_acceptance(&AcceptanceQuery {
-                                        delivery_id,
-                                        task_id: task_id.clone(),
-                                        version,
-                                        criteria: row.task.criteria.clone(),
-                                    }),
-                                    "缺验收提供方",
-                                )?;
-                                if fact.delivery_revision != delivery_revision {
-                                    return basis("交付修订已变化");
-                                }
-                                if fact.decisions.is_empty()
-                                    || !fact.decisions.iter().all(|d| d.accepted)
-                                {
-                                    return basis("必需判断未全部有效验收");
-                                }
+                                self.verify_recorded_completion(&row)?;
                                 row.task.phase = PHASE_COMPLETED.to_string();
                             } else {
                                 match phase.as_str() {
@@ -296,16 +296,7 @@ impl ProjectDomain<'_> {
                                         if row.returned {
                                             return basis("已退回，等重新接手");
                                         }
-                                        let d = row.task.delivery_id.clone().ok_or_else(|| {
-                                            Failure::Basis("缺交付引用".to_string())
-                                        })?;
-                                        let v = row.task.version.clone().ok_or_else(|| {
-                                            Failure::Basis("缺交付版本".to_string())
-                                        })?;
-                                        let r = row.delivery_revision.ok_or_else(|| {
-                                            Failure::Basis("缺交付修订".to_string())
-                                        })?;
-                                        self.verify_delivery(&task_id, &d, &v, r)?;
+                                        self.verify_recorded_completion(&row)?;
                                     }
                                     _ => return invalid("当前阶段不能完成"),
                                 }
