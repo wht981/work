@@ -1,7 +1,7 @@
 {
   "branch": "feature/216-directed-control",
   "issue": 216,
-  "status": "active",
+  "status": "ready",
   "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
   "owner": "conversation-v5-216",
   "goal": "审批归属与定向停止",
@@ -18,5 +18,39 @@
   "depends": [
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
-  "feature_plan": "EXECUTION-002:c80c548c56fd59b75a98ae81275fb395c19cdd0faf4c03b816bd238555f7b983"
+  "feature_plan": "EXECUTION-002:c80c548c56fd59b75a98ae81275fb395c19cdd0faf4c03b816bd238555f7b983",
+  "evidence": "实现 d3f9a26df1a1012a243456dc23b48001285435e9。python3 -EsB tools/git_guard/conversation.py --line V5 必测 6/6，补充 2/2。sh app/cargo.sh test --locked --offline -p records 633 单元、31 集成均通过。python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。npm run lint 五项通过，UI 27、Rust 190 提示，改动文件无 Clippy 提示。git work backend、quality 通过。临时 SQLite 与合成端口自动清理。首败保留于 core/src/dispatch/tests/directed.rs v5_j10_reject 撤权后仍外调 1 次、v5_j10_normal 同名管理者读到缓存，tests/stop.rs v5_j07_missing_native_turn_cannot_target_controls 缺轮次外调 2 次，core/tests/runtime_controls.rs v5_j07_reject 先完成仍记 confirmed、v5_j10_withdraw_during_control_records_ack_without_disclosing_it 在途撤权泄露效果引用。复验撤权后新请求及重放外查、外调、重试均为 0，在途结果入账但不返回。单独导出 #218 036aa8511d7c168448c2a04482c7ba0f5c5bbba2 复验其反例覆盖，sh app/cargo.sh test --locked --offline -p records --test conversation_journey -- v7_j06_ v7_j07_ v7_j10_reject 在未包含 V5 的旧实现上 3 过 2 败，controls.rs:316 缺轮次调用 (1,1)、:292 撤权与管理身份四项异常。两条 relay 仅签回能检出故障，不计组合通过。",
+  "risks": "领取后 main 变为 18d802b3339aae790774cadf98506b8ef74b64d7，#221 仅治理和归档，无 Core 差异，未同步进交付分支。物理身份由合成适配器核对，核心只持路由代次。未做 V3 组合、跨线流和订阅验收、UI、IPC、真实账户、客户端、模型、CI 或独立审查。",
+  "next": "V3 实际候选就绪后按计划隔离复验 J06/J07/J10，核对 relay 216-218-control-revocation 与 216-218-native-turn-required。先核最新 main，再由本人决定产品验收和送审。",
+  "boundary": [
+    "dispatch=保留 审批和停止共享原执行许可撤回检查，停止确认在第二笔事务重读原 Run，Run 终态仍由回执决定，未决审批继续约束写权。v5_j07_reject 在停止期间注入自然完成，迟到确认不覆盖成功，进程池和协议接口不变。"
+  ],
+  "feature_check": "EXECUTION-002=core/tests/runtime_controls.rs | python3 -EsB tools/git_guard/conversation.py --line V5 通过 6/6 及 2 项补充。A 待审时 B 进展入账，切读 B 后 A 拒绝仅投递 1 次，同号 B 仍待审。错主体、错轮次、旧连接和旧实例投递 0。定向停 B 一次，A 保持可写，两份派发租约各释放 1 次。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "ba095c4418e8491abeb54afc700f14139ea0cfd15fa5c107754800facd97e2bd"
+  }
 }
