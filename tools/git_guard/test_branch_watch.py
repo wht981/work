@@ -59,6 +59,9 @@ class Published(unittest.TestCase):
         self.git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
         self.git("config", "--add", "remote.origin.fetch", "^refs/heads/" + BRANCH)
         self.git("push", "origin", "HEAD:" + BRANCH, error="同名跟踪映射")
+        self.git("config", "--replace-all", "remote.origin.fetch", "+refs/heads/*:refs/remotes/team/*")
+        self.git("config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        self.git("push", "origin", "HEAD:" + BRANCH, error="同名跟踪映射")
         self.assertEqual("", self.git("ls-remote", "origin", "refs/heads/" + BRANCH))
 
     def test_prune_and_dirty_linked_tree(self):

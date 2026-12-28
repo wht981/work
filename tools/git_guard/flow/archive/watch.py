@@ -61,8 +61,9 @@ def check_publication(branch, remote, creating):
     specs = [spec.removeprefix("+") for spec in result.stdout.splitlines()]
     full = "refs/heads/*:refs/remotes/origin/*"
     exact = f"refs/heads/{branch}:refs/remotes/origin/{branch}"
-    if (result.returncode or not ({full, exact} & set(specs))
-            or any(spec.startswith("^") for spec in specs)):
+    # Push records only the first matching destination. A second matching
+    # refspec cannot guarantee that the origin tracking ref will be created.
+    if result.returncode or specs not in ([full], [exact]):
         raise SystemExit("Work Git: 无法确认同名跟踪映射，暂停首次推送。请核对 origin 的单分支或排除配置。")
 
 
