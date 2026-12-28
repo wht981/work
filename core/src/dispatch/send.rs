@@ -22,13 +22,18 @@ impl Drop for AcquiredLease<'_> {
 
 impl<P, W> crate::Core<P, W> {
     /// Only a newly committed attempt can reach this external phase.
-    pub(super) fn send_registered(
+    pub(crate) fn send_registered(
         &self,
         now: &str,
         now_ms: i64,
-        acquire: AcquireRequest,
+        (acquire, read_id): super::submit::RegisteredSend,
         port: &mut dyn ExecutionPort,
     ) -> Result<SubmitView, ApiError> {
+        // The composed path prepares this value before Chat commits. Even a
+        // retained value from a failed commit cannot acquire a lease.
+        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
+            return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-acquire");
+        }
         let Some(lease) = port.acquire(&acquire) else {
             return self.finish_not_sent(&acquire.run_id, now, "acquire-failed");
         };
@@ -37,7 +42,7 @@ impl<P, W> crate::Core<P, W> {
         if !lease.matches(&acquire) {
             return self.finish_not_sent(&acquire.run_id, now, "lease-mismatch");
         }
-        if !self.execution_send_authority_holds(&acquire, now_ms)? {
+        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
             return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-send");
         }
         let start = StartRequest {
@@ -57,7 +62,7 @@ impl<P, W> crate::Core<P, W> {
 
         // Started may already have had effects. Loss of authority here forbids
         // sending but cannot prove zero effects. Read back the original Run.
-        if self.execution_send_authority_holds(&acquire, now_ms)? {
+        if self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
             let request = SendRequest {
                 run_id: acquire.run_id.clone(),
                 route_ref: acquire.route_ref,
@@ -96,6 +101,7 @@ impl<P, W> crate::Core<P, W> {
     fn execution_send_authority_holds(
         &self,
         attempt: &AcquireRequest,
+        read_id: Option<&str>,
         now_ms: i64,
     ) -> Result<bool, ApiError> {
         let tx = begin(&self.db)?;
@@ -114,7 +120,23 @@ impl<P, W> crate::Core<P, W> {
         };
         let target = store::target_version(&tx, &current_scope.target_id).map_err(db_err)?;
         let generation = store::generation(&tx, &attempt.route_ref).map_err(db_err)?;
-        let holds = current_run.state == RUN_UNKNOWN
+        // New read grants authorize new actions only. A bound legacy send
+        // must keep its original grant just like an ordinary chat.send.
+        let chat_authorized = match read_id {
+            Some(id) => store::read_grant(&tx, id)
+                .map_err(db_err)?
+                .is_some_and(|read| {
+                    !read.revoked
+                        && read.expires_at_ms > now_ms
+                        && read.source_id == attempt.source_id
+                        && read.account_id == attempt.account_id
+                        && read.profile_id == attempt.profile_id
+                        && self.compose_chat_send_current(&attempt.run_id, now_ms)
+                }),
+            None => current_run.action != "chat.send",
+        };
+        let holds = chat_authorized
+            && current_run.state == RUN_UNKNOWN
             && current_run.writer_held
             && current_run.generation == current_scope.generation
             && current_run.grant_id == current_grant.id
@@ -128,7 +150,16 @@ impl<P, W> crate::Core<P, W> {
             && target.as_deref() == Some(current_scope.target_version.as_str())
             && current_run.route_ref == attempt.route_ref
             && current_run.generation == attempt.generation
-            && generation == Some(attempt.generation);
+            && generation == Some(attempt.generation)
+            && current_scope.source_id == attempt.source_id
+            && current_scope.account_id == attempt.account_id
+            && current_scope.profile_id == attempt.profile_id
+            && current_scope.route_ref == attempt.route_ref
+            && current_scope.target_id == attempt.target_id
+            && current_scope.target_version == attempt.target_version
+            && current_scope.content_ref == attempt.content_ref
+            && current_scope.capability_revision == attempt.capability_revision
+            && current_scope.limits_ref == attempt.limits_ref;
         tx.commit().map_err(db_err)?;
         Ok(holds)
     }

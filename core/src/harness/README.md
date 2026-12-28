@@ -3,7 +3,7 @@
 ## 模块边界
 
 - 稳定约束 环境路由必须匹配当前 Chat 选择、账号档案、目录、代次和位置，本域不授予执行权限，也不管理服务进程。
-- 当前实现 catalog.rs 核验当前选择和目录，mod.rs 核验目标和位置。discovery.rs 组合宿主证据，mode.rs 判断宿主能力。claim.rs 裁决绑定，mod.rs 持有写事务。
+- 当前实现 catalog.rs 核验当前选择和目录，mod.rs 核验目标和位置。discovery.rs 组合宿主证据，selection.rs 在原路由事务中核对普通对话选择，mode.rs 判断宿主能力。claim.rs 裁决绑定，mod.rs 持有写事务。
 - 演化条件 若客户端开始返回不同的逐模型能力，先以同名模型和缺证据反例核实可信来源。跨模块类型和授权装配交集成方。
 - 入口 `mod.rs#harness_resolve_target`
 - 反例 `tests.rs#resolve_rejects_old_generation_and_location_drift`
@@ -29,6 +29,15 @@
 6. 同请求号同参数只重放原结果，不改变当前目录判断。新请求遇到同修订时，核对完整性、缺页原因、证据引用、核实与截止时刻、模型和动作。冲突时不写入新快照，不恢复旧路由。若前后都是残页，仍只返回原残页，在 `missing` 标明 `revision_mismatch`。补页合并取最晚核实时间与最早截止时间，没有交集则拒绝合并。尚未生效的快照仅可标时查看，到达截止时刻立即停用。残页链过期后，显式重选环境再开始新的目录读取。
 
 最小复跑命令为 `sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery`。查看 [账号切换、离线与缓存反例](tests/catalog.rs) 和 [单模型与授权失效表](tests/discovery.rs)。D1 仍需把实时核实接入装配层。基线 compose 按代次读路由、按环境查最高目录修订的路径不能作为新执行依据，见 relay 154-165-route-freshness。D2 负责组合验收。
+
+## 普通对话选模型（#212）
+
+1. 先按上面的离线流程登记、显式选择环境并刷新。按 Chat 调用 `harness_model_catalog`，每项提供环境 ID 和一份宿主核实的 `ClientObservation`。两份档案的同名模型分别保留，同一环境有两个模型就传两份逐模型证据。只读各档案最近一次选择，未获读权的档案不返回。没有匹配的模型证据时只显示环境状态。浏览不会更改选择、启动或派发。
+2. 确定环境后，用当前范围、明确模型和最新宿主证据调用 `harness_preview_model`。在原预览事务内核对该模型同时支持请求的会话方式和发送，失败不留下新路由。切回历史环境须重新选择范围、刷新和预览。成功得到进程内的 `ModelSelection`，`route()` 给出原 SessionRoute，`basis()` 给出来源、账号、档案、代次、模型、目录 ID、修订和共同有效期。
+3. V2 通过原有 targets 和 select_chat_target 选择该路由，按 **Chat 自己的选择序号** 提交 CatalogObservation，期限用 `expires_at_seconds()` 向下取整。使用前用新时钟和最新核实事实调用 `harness_check_model`。传 None 仅核实选择。V3 可传入可信装配方刚核实的用户 Message、chat.send 范围和许可，核对作者、对话、路由、消息 ID、十进制修订、内容引用（消息 ID@修订）及单次许可状态。旧发现入口继续只接受 execute-chat。Harness 不签发或核销许可，当前 Chat 目标、发送时的授权账本及实际出站仍须由组合层复核。
+4. 缺页、切号、撤权、过期、重新刷新（含相同目录修订）或读权替换后停止使用原依据。保留草稿，显式重选并重新申请发送许可。重开进程后重新预览。接线失败时保留旧的只读展示，不按同名模型回退。
+
+复跑 `python3 -EsB tools/git_guard/conversation.py --line V1`。J01 的[接线与可续写草稿](../compose/tests/harness.rs)覆盖无许可拒发。J02 的[同名模型与旧目录](tests/discovery/selection.rs)覆盖同账号两个档案的 m7、同环境 m7 → m8 → m7、同修订恢复和新修订拒旧。[组合测试 v1_j02_normal](../compose/tests/harness.rs) 先取得真实核心的离线许可，收窄逐模型动作后复核失败，核销与出站均为零。显式提供完整证据再复核，调用 send_message，在合成端口记录一次发送、一次释放，核对原消息版本与 Run。真实出站另验。
 
 ## 对外行为
 

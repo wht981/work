@@ -20,6 +20,7 @@
 //! 本模块已在 `core/src/lib.rs` 正式注册；`run_tests.sh` 检测到注册后直接运行测试。
 //! 许可核销与 Run 登记通过 `compose` 适配器汇入 `dispatch` 单一权威账本。
 mod actions;
+mod catalog;
 mod send;
 mod store;
 
@@ -27,6 +28,8 @@ mod store;
 mod lifecycle_tests;
 #[cfg(test)]
 mod locality_tests;
+#[cfg(test)]
+mod model_switch_tests;
 
 #[cfg(test)]
 mod scenario_tests;
@@ -144,8 +147,8 @@ pub struct MaterialInfo {
 pub trait ChatHarnessPort {
     fn route(&self, route_id: &str) -> Option<RouteSnapshot>;
     fn grant(&self, key: &GrantKey) -> Option<GrantState>;
-    /// 在提交事务内核销单次许可；已核销/不存在返回 false。#70 实现时
-    /// 必须在同一 SQLite 事务内完成，保证与尝试登记同生共死。
+    /// 紧接 chat_attempts 插入，尚未写 chat_requests。受信适配器须先核对
+    /// tx.last_insert_rowid() 对应的冻结输入，再同事务登记。false 回滚，禁止外调。
     fn spend_grant(&self, tx: &rusqlite::Transaction<'_>, key: &GrantKey) -> bool;
     /// 核心时钟（逻辑秒），用于目录有效期、许可到期与游标过期判定。
     fn now(&self) -> i64;
@@ -185,8 +188,7 @@ pub enum DispatchResult {
     NotSent,
 }
 
-/// 回执证据类别。`NotSentClaim` 是「未发证明」：在已有派发证据的尝试上
-/// 出现属矛盾回执，一律隔离不生效。
+/// 独立传入的 `NotSentClaim` 不能释放写权。仅核对原未知尝试时接受已入账的未发证明。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReceiptKind {
     Ack,
@@ -233,7 +235,8 @@ pub trait ChatExecutionPort {
     /// 提交一次已冻结尝试。只在全部门控通过后调用，至多一次。
     fn submit(&mut self, frozen: &FrozenSend) -> DispatchResult;
     /// 对未知尝试的一次主动只读核对；模块保证每个 query_id 至多调用一次，
-    /// 且只在读取范围有效时调用。
+    /// 且只在读取范围有效时调用。只有已核实原请求、Run 和消息版本，且派发账本已
+    /// 持久确认未发并释放写权时，才允许返回 `NotSentClaim`。
     fn reconcile(&mut self, frozen: &FrozenSend, query_id: &str) -> Option<IncomingReceipt>;
 }
 
