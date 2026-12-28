@@ -12,6 +12,7 @@ const MAX_GAP: u64 = 64;
 
 pub struct MessageStream {
     reader: Reader,
+    handle_purpose: String,
     query: ViewQuery,
     query_epoch: i64,
     generation: i64,
@@ -83,6 +84,7 @@ impl EventsDomain<'_> {
         }
         Ok(MessageStream {
             reader: reader.clone(),
+            handle_purpose: self.handle_purpose(reader).into(),
             query,
             query_epoch: row.epoch,
             generation: self.generation()?,
@@ -149,6 +151,7 @@ impl MessageStream {
         event: IncomingEvent,
     ) -> DResult<Vec<IngestOutcome>> {
         if reader != &self.reader
+            || self.handle_purpose != domain.handle_purpose(reader)
             || stream_id != self.stream_id
             || event.archive != reader.archive
             || event.account != reader.account

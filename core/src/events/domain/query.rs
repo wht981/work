@@ -2,7 +2,7 @@
 mod rebuild;
 use super::{
     current_log_head,
-    cursor::{Binding, Target, Usage},
+    cursor::{Binding, MessageBaseline, Target, Usage},
     db_err, invalid, reset, store,
     visibility::public_row,
     DResult, EventsDomain, Failure, Reader, RowFact, ViewPageResult,
@@ -271,9 +271,10 @@ impl EventsDomain<'_> {
                 None,
             )
         } else {
+            let baseline = unpublished_messages(tx, binding, facts, position)?;
             (
                 None,
-                Some(self.issue(tx, binding, Target::Start, position, &as_of)?),
+                Some(self.issue(tx, binding, Target::Start(&baseline), position, &as_of)?),
             )
         };
         Ok(ViewPageResult {
@@ -287,4 +288,36 @@ impl EventsDomain<'_> {
             rows,
         })
     }
+}
+
+fn unpublished_messages(
+    tx: &Transaction<'_>,
+    binding: &Binding<'_>,
+    facts: &[RowFact],
+    position: i64,
+) -> DResult<MessageBaseline> {
+    let mut pending = MessageBaseline::new();
+    if binding.query_epoch == 1 || binding.query.entry != "Chat" || binding.query.mode != "progress"
+    {
+        return Ok(pending);
+    }
+    // 续页期间日志可能已前进。此时须以首屏冻结的行判断，不能用当前投影排除它们。
+    let advanced = current_log_head(tx)? != position;
+    let mut projected = tx.prepare(
+        "SELECT json_extract(fact,'$.revision') FROM events_projection WHERE archive=?1 AND row_id=?2"
+    ).map_err(db_err)?;
+    for row in facts.iter().filter(|row| row.message_sequence().is_some()) {
+        if advanced
+            || projected
+                .query_row(rusqlite::params![binding.reader.archive, row.row_id], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()
+                .map_err(db_err)?
+                != Some(row.revision)
+        {
+            pending.insert(row.row_id.clone(), row.revision);
+        }
+    }
+    Ok(pending)
 }

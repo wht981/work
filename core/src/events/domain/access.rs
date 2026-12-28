@@ -13,7 +13,7 @@ impl EventsDomain<'_> {
                 reader.principal,
                 reader.account,
                 reader.scope,
-                reader.purpose
+                self.handle_purpose(reader)
             ],
         )
         .map_err(db_err)?;
@@ -21,14 +21,14 @@ impl EventsDomain<'_> {
         Ok(())
     }
 
-    fn close_query_subscriptions(&self, archive: &str, query_id: &str) -> DResult<()> {
+    fn close_query_subscriptions(&self, reader: &Reader, query_id: &str) -> DResult<()> {
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         // 范围缩小：关闭该查询订阅是一次性状态迁移（已 closed 不重复写），
         // 后续重放统一 Denied；不删除批次/游标缓存。
         tx.execute(
             "UPDATE events_subscriptions SET state='closed'
-             WHERE archive=?1 AND query_id=?2 AND state != 'closed'",
-            rusqlite::params![archive, query_id],
+             WHERE archive=?1 AND query_id=?2 AND purpose=?3 AND state != 'closed'",
+            rusqlite::params![reader.archive, query_id, self.handle_purpose(reader)],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
@@ -61,8 +61,7 @@ impl EventsDomain<'_> {
             return Err(Failure::Denied);
         }
         if !grant.allowed || self.now >= grant.expires_at {
-            self.close_query_subscriptions(&reader.archive, &query.id)
-                .ok();
+            self.close_query_subscriptions(reader, &query.id).ok();
             return Err(Failure::Denied);
         }
         Ok(grant)

@@ -135,6 +135,13 @@ impl<'a> EventsAccessAdapter<'a> {
         if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
             return false;
         }
+        if row.source_kind == "Message" {
+            return super::EventsSnapshotsAdapter {
+                db: self.db,
+                session: self.session,
+            }
+            .permits_message(anchor, row);
+        }
         if row.source_kind == "TaskLink" {
             let Some(rest) = row.source_id.strip_prefix("TaskLink|") else {
                 return false;

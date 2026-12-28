@@ -521,6 +521,7 @@ mod conversation {
 
     #[test]
     fn v4_j05_reject() {
+        reject_other_source();
         let mut sent = Sent::new();
         let other = ready_chat(&mut sent.core, &sent.who, "other-env", "other");
         let mut wrong = sent.run.clone();
@@ -577,5 +578,103 @@ mod conversation {
             ),
             (0, 0, 1)
         );
+    }
+
+    fn reject_other_source() {
+        use handoff::api::events::{ReadViewChanges, SubscribeView};
+        let sent = Sent::new();
+        let core = &sent.core;
+        let mut q = sent.query("original-source", &sent.a.chat_id);
+        q.limit = 1;
+        let page = |who, query: &ViewQuery, cursor| {
+            core.compose_query_view(
+                who,
+                now_s(),
+                &QueryView {
+                    query_id: query.id.clone(),
+                    page_cursor_id: cursor,
+                },
+                query,
+            )
+        };
+        let start = page(&sent.who, &q, None)
+            .unwrap()
+            .page
+            .change_cursor_id
+            .unwrap();
+        let mut old_stream = core
+            .compose_message_stream(&sent.who, now_s(), &q.id, 0)
+            .unwrap();
+        let sub = core
+            .compose_subscribe_view(
+                &sent.who,
+                now_s(),
+                &SubscribeView {
+                    query_id: q.id.clone(),
+                    change_cursor_id: start.clone(),
+                    request_id: uniq("src-a"),
+                },
+                &q,
+            )
+            .unwrap();
+        let read = ReadViewChanges {
+            subscription_id: sub.id,
+            change_cursor_id: start,
+        };
+        sent.reply(&sent.run).unwrap();
+        core.compose_ingest_events(&sent.who, now_s(), sent.notifications())
+            .unwrap();
+        let cached = core
+            .compose_read_view_changes(&sent.who, now_s(), &read)
+            .unwrap();
+        assert_eq!(cached.rows.len(), 2);
+        let cursor = page(&sent.who, &q, None)
+            .unwrap()
+            .page
+            .page_cursor_id
+            .unwrap();
+        core.execution_revoke_read_grants_for_subject("srcA", "acctA", "profA")
+            .unwrap();
+        core.execution_register_read_grant(
+            "only-b",
+            "srcB",
+            "acctA",
+            "profA",
+            &super::super::exp_iso(),
+        )
+        .unwrap();
+        let mut b = sent.who.clone();
+        b.source_id = "srcB".into();
+        assert!(core.compose_read_view_changes(&b, now_s(), &read).is_err());
+        assert!(page(&b, &q, Some(cursor)).is_err());
+        assert!(page(&b, &q, None).unwrap().rows.is_empty());
+        assert_eq!(
+            core.compose_ingest_message(
+                &b,
+                now_s(),
+                &mut old_stream,
+                1,
+                sent.notifications()[0].clone()
+            ),
+            Err(crate::events::Failure::Denied)
+        );
+        core.execution_register_read_grant(
+            "new-a",
+            "srcA",
+            "acctA",
+            "profA",
+            &super::super::exp_iso(),
+        )
+        .unwrap();
+        assert!(core
+            .compose_read_view_changes(&sent.who, now_s(), &read)
+            .is_err());
+        assert_eq!(page(&sent.who, &q, None).unwrap().rows.len(), 1);
+        q.id = "fresh-b".into();
+        assert!(page(&b, &q, None).unwrap().rows.is_empty());
+        assert!(core
+            .compose_rebuild_view(&b, now_s(), &RebuildView { query_id: q.id })
+            .is_err());
+        assert_eq!(sent.exec.send_calls, 1);
     }
 }

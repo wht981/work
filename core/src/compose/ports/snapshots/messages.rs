@@ -9,6 +9,10 @@ const MESSAGES: &str = "
         m.id IN (SELECT json_extract(q.result,'$.message.id') FROM chat_requests q
                 WHERE q.action IN ('SaveMessage','RegisterInbound') AND q.principal=?2
                   AND json_extract(q.result,'$.message.chatId')=?1)
+        AND (m.route_id IS NULL OR EXISTS(
+          SELECT 1 FROM harness_route route JOIN harness_env env ON env.id=route.harness_id
+          WHERE route.id=m.route_id AND route.chat_id=m.chat_id
+            AND env.source_id=?3 AND env.account_id=?5 AND env.profile_id=?6))
         AND (m.source_run_id IS NULL OR EXISTS(
           SELECT 1 FROM dispatch_run r
           JOIN compose_attempt_link l ON l.run_id=r.id AND l.dispatch_request_id=r.request_id
@@ -28,6 +32,30 @@ const MESSAGES: &str = "
  WHERE m.chat_id=?1 AND NOT EXISTS(SELECT 1 FROM chat_tombstones WHERE id=m.chat_id)";
 
 impl EventsSnapshotsAdapter<'_> {
+    // 共享投影、缓存和续页都要按原路由复核；当前账号的另一个来源不能借用旧归属。
+    pub(in crate::compose::ports) fn permits_message(&self, chat: &str, fact: &RowFact) -> bool {
+        let s = self.session;
+        self.db
+            .query_row(
+                &format!("{MESSAGES} AND m.id=?7"),
+                params![
+                    chat,
+                    crate::chat::principal_key(&s.chat_auth()),
+                    s.source_id,
+                    s.actor_id,
+                    s.account_id,
+                    s.profile_id,
+                    fact.source_id
+                ],
+                |row| self.message_row(chat, row),
+            )
+            .is_ok_and(|current| {
+                current.provenance == fact.provenance
+                    && current.row_id == fact.row_id
+                    && current.revision >= fact.revision
+            })
+    }
+
     fn message_row(&self, chat: &str, row: &Row<'_>) -> rusqlite::Result<RowFact> {
         if !row.get::<_, bool>(7)? {
             return Err(rusqlite::Error::QueryReturnedNoRows);

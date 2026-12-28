@@ -37,6 +37,10 @@ impl<P, W> crate::Core<P, W> {
         let mut d = EventsDomain::new(&self.db, &access, &snapshots);
         d.set_now(now);
         d.set_local_archive(Some(session.archive.clone()));
+        // 查询仍按原主体和用途登记。短期句柄还须核对来源、档案，不能凭同修订跨来源重放。
+        d.bind_handles(
+            serde_json::json!([session.purpose, session.source_id, session.profile_id]).to_string(),
+        );
         f(&mut d)
     }
 

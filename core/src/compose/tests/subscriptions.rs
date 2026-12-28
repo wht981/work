@@ -504,6 +504,7 @@ mod conversation {
 
     #[test]
     fn v4_j04_normal() {
+        parallel_rebuild();
         let h = History::new(open_core(), 2);
         let mut sub = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
         let mut stream = h.stream(0);
@@ -547,6 +548,47 @@ mod conversation {
         assert_eq!(h.read(&new).unwrap().rows[0].source_id, "msg-4");
         rows.extend(h.read(&new).unwrap().rows);
         assert_eq!(rows, h.pages(h.rebuild().unwrap()).0);
+    }
+
+    // 另一个查询先看到已保存的 2、3，不能抢走原订阅尚未收到的增量。
+    fn parallel_rebuild() {
+        let mut h = History::new(open_core(), 2);
+        let mut a = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
+        let mut stream = h.stream(0);
+        let (one, two, three) = (h.save(1), h.save(2), h.save(3));
+        h.push(&mut stream, 1, &one).unwrap();
+        h.push(&mut stream, 3, &three).unwrap();
+        assert_eq!(stream.gap(), Some(2));
+        let initial = h.read(&a).unwrap();
+        assert_eq!(initial.rows.len(), 1);
+        a.change_cursor_id = initial.batch.next_cursor_id;
+
+        h.query.id = "parallel".into();
+        h.page(None).unwrap();
+        let (snapshot, cursor) = h.pages(h.rebuild().unwrap());
+        assert_eq!(snapshot.len(), 3);
+        let b = h.subscribe(&cursor);
+        assert!(h.read(&a).unwrap().changes.is_empty());
+        h.push(&mut stream, 2, &two).unwrap();
+        assert_eq!(stream.gap(), None);
+        let repaired = h.read(&a).unwrap();
+        assert_eq!(repaired.rows, snapshot[1..]);
+        assert_eq!(h.read(&a).unwrap(), repaired);
+        a.change_cursor_id = repaired.batch.next_cursor_id;
+        assert!(h.read(&b).unwrap().changes.is_empty());
+        assert_eq!(
+            h.push(&mut stream, 2, &two).unwrap(),
+            [IngestOutcome::Replayed]
+        );
+        assert!(h.read(&a).unwrap().changes.is_empty());
+        h.push(&mut stream, 4, &h.save(4)).unwrap();
+        let later = h.read(&b).unwrap();
+        assert_eq!(later.rows.len(), 1);
+        assert_eq!(later.rows[0].source_id, "msg-4");
+        assert_eq!(h.read(&b).unwrap(), later);
+        assert_eq!(h.read(&a).unwrap().rows, later.rows);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_log"), 4);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_seen"), 4);
     }
 
     #[test]

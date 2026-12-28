@@ -1,7 +1,11 @@
 //! 游标签发与解析。调用方提供已核准的完整绑定和用途，不操作游标表。
-use super::{db_err, reset, store, AccessGrant, DResult, EventsDomain, Failure, Reader, RowFact};
+use super::{db_err, reset, store, AccessGrant, DResult, EventsDomain, Reader, RowFact};
 use handoff::api::events::ViewQuery;
 use rusqlite::{Connection, OptionalExtension, Transaction};
+use std::collections::BTreeMap;
+
+// 重建快照可能早于共享日志看见消息。只在变更游标里冻结未发布的行号和修订。
+pub(super) type MessageBaseline = BTreeMap<String, i64>;
 
 pub(super) struct Binding<'a> {
     pub reader: &'a Reader,
@@ -20,8 +24,8 @@ pub(super) enum Usage<'a> {
 
 pub(super) enum Target<'a> {
     Page { offset: usize, rows: &'a [RowFact] },
-    Start,
-    Progress(&'a str),
+    Start(&'a MessageBaseline),
+    Progress(&'a str, &'a MessageBaseline),
 }
 
 #[derive(Clone, Debug)]
@@ -98,10 +102,15 @@ impl EventsDomain<'_> {
             generation,
             query_epoch,
         } = *binding;
-        let (kind, offset, snapshot, owner_subscription) = match target {
-            Target::Page { offset, rows } => ("page", offset as i64, Some(rows), None),
-            Target::Start => ("change", 0, None, None),
-            Target::Progress(sub) => ("change", 0, None, Some(sub)),
+        let (kind, offset, snapshot_json, owner_subscription) = match target {
+            Target::Page { offset, rows } => (
+                "page",
+                offset as i64,
+                Some(serde_json::to_string(rows).map_err(db_err)?),
+                None,
+            ),
+            Target::Start(rows) => ("change", 0, encode_baseline(rows)?, None),
+            Target::Progress(sub, rows) => ("change", 0, encode_baseline(rows)?, Some(sub)),
         };
         let seq = store::next_meta(conn, "cursor_seq").map_err(db_err)?;
         let id = format!("cur-{seq}");
@@ -110,13 +119,6 @@ impl EventsDomain<'_> {
             .saturating_add(self.cursor_ttl)
             .min(grant.expires_at);
         let expires_at = store::rfc3339(expires_epoch);
-        let snapshot_json = match snapshot {
-            Some(rows) => Some(
-                serde_json::to_string(rows)
-                    .map_err(|e| Failure::Unavailable(format!("快照序列化失败：{e}")))?,
-            ),
-            None => None,
-        };
         conn.execute(
             "INSERT INTO events_cursors(
                 id, kind, archive, principal, account, scope, purpose, entry, query_id, spec,
@@ -130,7 +132,7 @@ impl EventsDomain<'_> {
                 reader.principal,
                 reader.account,
                 reader.scope,
-                reader.purpose,
+                self.handle_purpose(reader),
                 query.entry,
                 query.id,
                 spec,
@@ -181,7 +183,7 @@ impl EventsDomain<'_> {
             || cursor.principal != reader.principal
             || cursor.account != reader.account
             || cursor.scope != reader.scope
-            || cursor.purpose != reader.purpose
+            || cursor.purpose != self.handle_purpose(reader)
             || cursor.entry != query.entry
             || cursor.query_id != query.id
             || cursor.spec != spec
@@ -222,7 +224,22 @@ impl EventsDomain<'_> {
     }
 }
 
+fn encode_baseline(rows: &MessageBaseline) -> DResult<Option<String>> {
+    (!rows.is_empty())
+        .then(|| serde_json::to_string(rows))
+        .transpose()
+        .map_err(db_err)
+}
+
 impl CursorRow {
+    pub(super) fn message_baseline(&self) -> DResult<MessageBaseline> {
+        self.snapshot_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map(Option::unwrap_or_default)
+            .map_err(|_| reset("变更游标的消息截点损坏"))
+    }
     // 同时覆盖调用方提交的游标和缓存批次持有的下一游标。过期不关闭订阅。
     fn check_lifetime(&self, now: i64, floor: i64) -> DResult<()> {
         if self.position < floor {
