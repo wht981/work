@@ -82,6 +82,28 @@ class Deferred(unittest.TestCase):
         with self.assertRaises(SystemExit):
             archive.execute(self.a)
 
+    def test_earlier_partial_participants_cannot_be_nominated_or_sign(self):
+        for n in (1, 2, 3):
+            for field in ('retired', 'handoffs'):
+                with self.subTest(issue=n, history=field):
+                    with relay.ledger(True) as data:
+                        data.clear()
+                        data.update(copy.deepcopy(self.before))
+                    self.actor.return_value = self.ids[0]
+                    archive.execute(self.a)
+                    old = f'fix/{n}-partial'
+                    with relay.ledger(True) as data:
+                        if field == 'retired':
+                            data[field] = {old: self.ids[4]}
+                        else:
+                            data[field] = [dict(branch=old, previous=self.ids[4], successor=self.ids[5])]
+                    with self.assertRaises(SystemExit):
+                        self.verify()
+                    self.actor.return_value = self.ids[0]
+                    with self.assertRaises(SystemExit):
+                        archive.execute(self.a)
+                    self.assertEqual(self.read()['cases'], self.before['cases'])
+
     def test_only_stale_agreed_deferral(self):
         for field, changes in ((None, dict(level='block')), (-1, dict(action='pass')),
                                (-2, dict(action='reject')), (-1, dict(note='延期至 #30')),

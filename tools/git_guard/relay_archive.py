@@ -53,11 +53,21 @@ def plan(data, a):
     excluded = {operator}
     for branch in branches:
         excluded.update(relay.participants(data, branch, None if branch == a.fix else item))
+    # A completed partial delivery may have changed branches before this case
+    # existed, so the case history alone cannot identify all former authors.
+    issues = {number(b) for b in branches}
+    for retired, thread in data.get('retired', {}).items():
+        if number(retired) in issues:
+            excluded.add(thread)
+    for entry in data.get('handoffs', []):
+        if number(entry['branch']) in issues:
+            excluded.update((entry['previous'], entry['successor']))
     require(relay.THREAD.fullmatch(reviewer) and reviewer not in excluded,
             '须由未参与原任务及后续修复的独立聊天复验')
     heads = {branch: relay.head(branch) for branch in branches}
     require(heads[item['target']] == a.sha, '目标已变化')
     return dict(reviewer=reviewer, operator=operator, main=main_head(), heads=heads,
+                participants=preview.digest(sorted(excluded)),
                 target=item['target'], fix=a.fix, landed=a.landed, rev=a.rev, original=preview.digest(item))
 
 
