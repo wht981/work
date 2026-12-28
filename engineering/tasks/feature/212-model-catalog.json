@@ -1,7 +1,7 @@
 {
   "branch": "feature/212-model-catalog",
   "issue": 212,
-  "status": "active",
+  "status": "ready",
   "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
   "owner": "conversation-v1-212",
   "goal": "环境与模型选择",
@@ -13,5 +13,30 @@
   "depends": [
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
-  "feature_plan": "HARNESS-001:7c170231437688e6cef63534a0a01935e657312e987f52118a0e237d1ccfd23d"
+  "feature_plan": "HARNESS-001:7c170231437688e6cef63534a0a01935e657312e987f52118a0e237d1ccfd23d",
+  "evidence": "实现 c3e70c0ca23651ff3123c62818d2ef8f15c429ef。隔离 SQLite、合成时钟和端口。python3 -EsB tools/git_guard/conversation.py --line V1 4/4，目录查询模型调用 0，J01 无授权零尝试零 Run，J02 逐项反例见 tests/discovery/selection.rs。npm run test:contract 通过 Node 15、handoff 32、records 634+26。python3 -EsB tools/runtime-acceptance/run.py 干净提交 T0–T10 11/11（3 Rust 核心、8 Python 模拟）。git work backend evolution 已核 20 域。主线前进导致第一次 lifecycle lint 观测失效，按 18d802b 规范重跑 git work lifecycle check lint（npm run lint）和 backend 均通过，原有提示未越界处理。",
+  "risks": "仅离线选择依据。宿主须提供即时事实和许可，Chat 选择及派发事务由下游复核。未组合 V2/V3、未验真实账号客户端、模型、UI、IPC、CI、独立审查或产品。领取后 main 前进到 18d802b，差异为 #211 归档治理工具，未合入本分支。",
+  "next": "V2/V3 按 core/src/harness/README.md 普通对话选模型，在隔离副本用实际 SHA 复跑同名档案与旧目录。检查最新主线、relay 签回和组合结果后再送审。失败停用相关接线，保留草稿和旧只读展示，不自动换号或重发。本人决定产品验收。",
+  "boundary": [
+    "harness=保留 目录与单模型证据由 Harness 判断，沿用 route 预览事务，未核实 send 时回滚路由和序号。v1_j02_reject 验证旧依据和错内容拒绝，v1_j01_reject 验证 Chat 草稿可续写，进程与许可核销仍归池和 Dispatch。"
+  ],
+  "feature_check": "HARNESS-001=core/src/harness/tests/discovery/selection.rs | python3 -EsB tools/git_guard/conversation.py --line V1 实测 4/4。J02 两档案 m7 分别可查，m7→m8→m7 不继承路由许可，失联同修订恢复、换修订、缺页、切号、撤权、到期均拒绝旧依据。J01 见 core/src/compose/tests/harness.rs，拒发并续写原草稿，申请/启动/派发 0/0/0。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-014",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "1a55e17a4cfbf955d0c8a6c218c3c90e4a87e8d356fcf89840a0cfbb7414c517"
+  }
 }
