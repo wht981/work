@@ -1,0 +1,56 @@
+{
+  "branch": "feature/217-reconcile-reopen",
+  "issue": 217,
+  "status": "ready",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v6-217",
+  "goal": "断线恢复与回执核对",
+  "acceptance": "J08、J09、J10 各交正常与拒绝对照、计数和故障复现，按 #217 逐条验证",
+  "scope": [
+    "core/src/dispatch/reconcile.rs",
+    "core/src/dispatch/receipt.rs",
+    "core/src/dispatch/tests/reconcile.rs",
+    "core/src/dispatch/tests/receipts.rs",
+    "core/src/dispatch/tests/recovery.rs",
+    "core/src/dispatch/tests/reconnect.rs",
+    "core/tests/chat_recovery.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "CHAT-014:9c8a6b5142ca1d06ac8866b0f311e1f8533dc14aed558a0d93ce15c3798985cc",
+  "evidence": "派发实现 549bb1d02125cd3b1194a75960f79ec599449074。临时 SQLite、合成端口及静默临时目录，测试后清理。python3 -EsB tools/git_guard/conversation.py --line V6 6/6。core/src/dispatch/tests/recovery.rs v6_j08_reject 登记前和回执入库前 SQLite 触发器中止，登记后和写出后端口栈展开，四点按时序发送 0/0/1/1，重开重发 0，首点无 Run，后三者 unknown 持锁；v6_j08_normal 申请失败有证据才记 not_sent。reconnect.rs v6_j09_reject 停止 1、错账号同号和迟到中断均不入账，未决审批竞争发送 0，解决后新尝试发送 1。reconcile.rs v6_j10_reject 首次失败位于改前测试第 347 行，查询中撤权后错误返回 succeeded 修订 2，修复后仍 unknown 修订 1，撤权后新查及重放外查 0。v6_j10_normal 跨账号同查询号与缓存错指拒绝。sh app/cargo.sh test --locked --offline -p records --lib 分别过滤 dispatch:: 67、chat:: 54 通过。git work lifecycle check records 636/636，backend、quality、lint（npm run lint）通过，改动位置无新增复杂度提示。python3 -EsB tools/runtime-acceptance/run.py T0–T10 离线 11/11。返工依据 214-217-recovery-binding，V3 组合首次失败于 2471635 receipts.rs:618，旧通用样例预期 Unknown 得 NotSent。改为 chat.send 绑定实际 Chat、消息修订、目录和线程，临时副本 V1 01669d8、V2 c5590c5、V3 a8a67d6、V5 15b83d7、V6 2471635 加 receipts.rs 2a48619 复跑 conversation.py --line V3、V5、V6 各 8/8、6/6、6/6。按 214-217-catalog-send 再显式声明 send（634976d），本树 V6 6/6、records --lib 636/636、npm run lint 通过。\n本轮 213-217-zero-proof-reopen 和 214-217-proof-bridge 返工仅改 dispatch/tests/recovery.rs（bc8fde9）与 receipts.rs（abc4d61）。隔离副本 V1 308b6ab、V2 01c08c0、V3 95cd8e2、V5 15b83d7、V6 b642f67 加新增断点，v6_j08_zero_proof_reopen 初次在 recovery.rs:532 失败，Dispatch 已未发且释锁，Chat 仍 unknown 占写权。单线旧 Chat 同样不支持转交，不能单凭单线通过认定组合通过。V6 单线 python3 -EsB tools/git_guard/conversation.py --line V6 必测 6/6，另跑新增 1 项。sh app/cargo.sh test --locked --offline -p records --lib -- dispatch:: chat:: compose:: 158/158（含重叠），npm run lint 通过。临时 SQLite，V1 f11f38d、V2 6f31282、V3 aa5a7ff、V5 e5a3bce 叠加本次工作区两份测试，单任务定向 records --lib -- review214_ v3_j v6_j v2_j v5_j --test-threads=1 --nocapture 26/26，含两项额外撤权对照。另以 V3 605dd30 复核同一 core 并定向复跑 10/10。严格组合验收在上述副本用 set -o pipefail 后执行 sh app/cargo.sh test --locked --offline -p records --lib v6_j08_zero_proof_reopen -- --nocapture 2>&1 | grep -Fx 'zero-proof dispatch=not_sent/false chat=not_sent/false'，只接受双侧均未发且已释锁。原许可仍核销，登记后中断，申请 1、启动与发送 0、外查 1、回执 1、重开重发 0，新稿与选择保留。",
+  "risks": "单线基线的旧 Chat 和 Compose 尚未转交主动核对的未发证明，Dispatch 独立测试只验证本域事实和重开一致性。Chat 终态和写权必须以 V2、V3 同时在场的严格组合命令验收。主线前进至 18d802b，治理变动未合入。未重跑整批预演，未测真实掉电、客户端、账号、模型、外部网络、UI、IPC、CI 和本人验收。",
+  "next": "原提出方按本提交和 V2、V3 修订版在隔离副本复验。集成方统一重跑七线。遇到未知或错配保留原尝试与写权，停止接线，禁止自动重发。本人决定产品验收。",
+  "boundary": [
+    "dispatch=保留 原 Run、核对权限和回执仍由 Dispatch 裁决，组合层和 Chat 各由原方修正。v6_j08_zero_proof_reopen 验证登记后中断、两次重开、只查一次、原许可不返还、回执去重，v6_j10_reject 验证在途撤权不落账。未改相邻领域或厂商协议。"
+  ],
+  "feature_check": "CHAT-014=core/src/dispatch/tests/receipts.rs | python3 -EsB tools/git_guard/conversation.py --line V6 必测 6/6。v6_j09_normal 先未知后受理，原尝试核对 2、发送 1、回执 1，保留新稿、目标与写权。另在 V2 6f31282、V3 aa5a7ff 组合执行 recovery.rs 的 v6_j08_zero_proof_reopen，单次外查确认未发，重开重放不再外查或重发，严格比对 Dispatch 与 Chat 均 not_sent 且写权 false。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "4d799842f674af5d6d7bfe4d92ebd831b87b3246240ec571f7bfaac6d9230ae2"
+  }
+}
