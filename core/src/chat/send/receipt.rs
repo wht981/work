@@ -11,9 +11,12 @@ fn transition(
     state: AttemptState,
     revision: i64,
     receipt: &IncomingReceipt,
+    queried: Option<&FrozenSend>,
 ) -> Result<(AttemptState, bool), ReceiptVerdict> {
     // 归属逐字段比对原尝试冻结输入，含来源环境、来源账户与档案。
-    if frozen.message_id != receipt.message_id
+    if queried.is_some_and(|original| original != frozen)
+        || frozen.request_id != receipt.request_id
+        || frozen.message_id != receipt.message_id
         || frozen.chat_id != receipt.chat_id
         || frozen.route_id != receipt.route_id
         || frozen.selection != receipt.selection
@@ -39,7 +42,10 @@ fn transition(
             }
             (AttemptState::Accepted, true)
         }
-        // 「未发」出现在已有派发证据的尝试上：矛盾，隔离不生效。
+        // 仅受信核对端口可转交已落账的未发证明。事务内重读状态，不能覆盖抢先到达的受理。
+        ReceiptKind::NotSentClaim if queried.is_some() && state == AttemptState::Unknown => {
+            (AttemptState::NotSent, false)
+        }
         ReceiptKind::NotSentClaim => return Err(ReceiptVerdict::Contradictory),
         kind => {
             let terminal = kind.terminal_state().expect("terminal kind");
@@ -55,7 +61,15 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
     /// 写权；任何不匹配、重复、过旧、矛盾一律零副作用忽略。回执无权
     /// 清稿、换焦点或恢复许可。
     pub fn apply_receipt(&mut self, receipt: &IncomingReceipt) -> ChatResult<ReceiptVerdict> {
-        if receipt.evidence_id.is_empty() {
+        self.record_receipt(receipt, None)
+    }
+
+    pub(super) fn record_receipt(
+        &mut self,
+        receipt: &IncomingReceipt,
+        queried: Option<&FrozenSend>,
+    ) -> ChatResult<ReceiptVerdict> {
+        if receipt.evidence_id.trim().is_empty() {
             return Ok(ReceiptVerdict::NoEvidence);
         }
         let tx = begin_immediate(self.db)?;
@@ -82,7 +96,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         };
         let frozen: FrozenSend = serde_json::from_str(&frozen_json).map_err(persist_err)?;
 
-        let (new_state, writer) = match transition(&frozen, state, revision, receipt) {
+        let (new_state, writer) = match transition(&frozen, state, revision, receipt, queried) {
             Ok(change) => change,
             Err(rejected) => return Ok(rejected),
         };

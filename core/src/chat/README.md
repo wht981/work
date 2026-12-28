@@ -93,6 +93,28 @@ RelocateCheckpoint。
   `chat_cursors`）以支持后续引用与分页；不产生业务事实、不登记 ChatChanged
   事件、不调用外部端口。ReadChat 仍为零外调本地读取。
 
+## 同一环境切换模型（#213）
+
+首次从 `ReadChat/targets` 得到候选，用 `select_chat_target` 选择并接纳目录。后续在
+同一 Chat 预览新路由，向 [switch_model](actions/targets.rs) 传入 `SelectChatTarget`。
+它沿用原选择事务，要求已有环境依据，拒绝跨环境、换来源、切号、换档案和涉及 Bot
+的切换。它只更改下一条的目标，保留原尝试、草稿、接续点和消息，未取得新目录时不发。
+
+- 可信装配方核实当前 Harness 能力，再用返回的 **Chat 选择序号** 调用
+  `observe_catalog`。目录的路由、连接代次、修订、有效期和模型列表来自该次核实。
+  每次切换都取新序号。重开后重读并复核，过期或下架时保留选择，不代选。
+- [目录缓存](catalog.rs)在原 `chat_catalog.model_ids` JSON 中存模型列表及来源身份。
+  换模型时先写未就绪行，记下当时最后一条消息的序号。即使切回同一目标引用，
+  旧消息也不能以新请求号再次出站。已登记请求仍按原主体和参数重放。
+  旧版仅有名称数组的缓存不能发送，须取得更高修订或重新选择。表和公共契约不变。
+- 新消息用 `save_message` 绑定当前目标。组合样例中 `chat.send` 用 SessionRoute ID
+  作为线程和路由引用，用消息 ID、十进制修订及 `ID@修订` 作为目标和内容引用。
+  [真实 Core 离线对照](../../tests/chat_model_switch.rs)在合成执行端口记录每次申请、
+  启动、发出和释放，按出站路由回查模型。该样例只提供本轮合成内容，不搬运历史。
+- [反例](model_switch_tests.rs)覆盖旧 A 迟到、同号错主体回执、同路由身份变化和登记失败。
+  复跑 `python3 -EsB tools/git_guard/conversation.py --line V2`。V1 实时能力复核和
+  V3 许可到账本的组合须按各自候选另验。异常时停新发送，保留草稿，按原尝试核对。
+
 ## 环境切换与迟到回执
 
 - 每次 SelectChatTarget 选择序号单调递增（含切回 A：A1→B2→A3）。

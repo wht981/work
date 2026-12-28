@@ -127,7 +127,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             .reconcile(&frozen, query_id)
             .filter(|receipt| receipt.request_id == request_id)
         {
-            self.apply_receipt(&receipt)?;
+            self.record_receipt(&receipt, Some(&frozen))?;
         }
         let (state, _, _) = self.attempt_state(request_id)?.expect("attempt exists");
         Ok(ReconcileResult {
