@@ -1,5 +1,5 @@
 //! Project reads these facts on its own connection, including inside a write transaction.
-use super::{DeliveryApi, EvidenceDecisionRow, EvidenceDeliveryRow};
+use super::{eligibility, DeliveryApi, EvidenceDecisionRow, EvidenceDeliveryRow};
 use rusqlite::{params, Connection, OptionalExtension};
 
 impl DeliveryApi {
@@ -44,28 +44,14 @@ impl DeliveryApi {
             "SELECT p.id, p.revision, d.id, d.revision, p.criterion, d.delivery_id, d.version,
                     d.action, p.state,
                     EXISTS(SELECT 1 FROM dapi_decisions d2 WHERE d2.supersedes_id=d.id),
-                    (p.decision_id = d.id)
+                    (p.decision_id IS d.id)
              FROM dapi_points p
              JOIN dapi_decisions d ON d.id = p.decision_id
              WHERE p.delivery_id=?1 AND p.criterion=?2
              ORDER BY p.id",
         )?;
         let rows = stmt
-            .query_map(params![delivery_id, criterion], |r| {
-                Ok(EvidenceDecisionRow {
-                    point_id: r.get(0)?,
-                    point_revision: r.get(1)?,
-                    decision_id: r.get(2)?,
-                    decision_revision: r.get(3)?,
-                    criterion: r.get(4)?,
-                    delivery_id: r.get(5)?,
-                    version: r.get(6)?,
-                    action: r.get(7)?,
-                    point_state: r.get(8)?,
-                    superseded_decision: r.get(9)?,
-                    is_current: r.get(10)?,
-                })
-            })?
+            .query_map(params![delivery_id, criterion], |r| decision_fact(db, r))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok((total, rows))
     }
@@ -79,27 +65,33 @@ impl DeliveryApi {
             "SELECT p.id, p.revision, d.id, d.revision, p.criterion, d.delivery_id, d.version,
                     d.action, p.state,
                     EXISTS(SELECT 1 FROM dapi_decisions d2 WHERE d2.supersedes_id=d.id),
-                    (p.decision_id = d.id)
+                    (p.decision_id IS d.id)
              FROM dapi_decisions d
              JOIN dapi_points p ON p.id = d.point_id
              WHERE d.id=?1",
             [decision_id],
-            |r| {
-                Ok(EvidenceDecisionRow {
-                    point_id: r.get(0)?,
-                    point_revision: r.get(1)?,
-                    decision_id: r.get(2)?,
-                    decision_revision: r.get(3)?,
-                    criterion: r.get(4)?,
-                    delivery_id: r.get(5)?,
-                    version: r.get(6)?,
-                    action: r.get(7)?,
-                    point_state: r.get(8)?,
-                    superseded_decision: r.get(9)?,
-                    is_current: r.get(10)?,
-                })
-            },
+            |r| decision_fact(db, r),
         )
         .optional()
     }
+}
+
+fn decision_fact(db: &Connection, r: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceDecisionRow> {
+    let point_id: String = r.get(0)?;
+    let decision_id: String = r.get(2)?;
+    let is_current =
+        r.get::<_, bool>(10)? && eligibility::decision_is_current(db, &point_id, &decision_id);
+    Ok(EvidenceDecisionRow {
+        point_id,
+        point_revision: r.get(1)?,
+        decision_id,
+        decision_revision: r.get(3)?,
+        criterion: r.get(4)?,
+        delivery_id: r.get(5)?,
+        version: r.get(6)?,
+        action: r.get(7)?,
+        point_state: r.get(8)?,
+        superseded_decision: r.get(9)?,
+        is_current,
+    })
 }

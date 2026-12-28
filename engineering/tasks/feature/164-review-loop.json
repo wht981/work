@@ -1,0 +1,34 @@
+{
+  "branch": "feature/164-review-loop",
+  "issue": 164,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-C4-01a2b329-3de5-7650-bac4-77040a9f5dab",
+  "goal": "C4 复用交付域版本、任务集合与证据判断，生成只读独立复核、返工、复验清单及去重提醒。",
+  "acceptance": "两个交付与三组任务集合覆盖 T8，部分重叠、自审和旧 SHA 放行均为 0，重复提醒合并，历史可追，新增本人验收、执行及外发均为 0，回归 T10 交还边界。",
+  "scope": [
+    "core/src/delivery/mod.rs",
+    "core/src/delivery/support.rs",
+    "core/src/delivery/eligibility.rs",
+    "core/src/delivery/project_evidence.rs",
+    "core/src/delivery/rows.rs",
+    "core/src/delivery/recheck.rs",
+    "core/src/delivery/tests.rs",
+    "core/src/delivery/tests/recheck.rs",
+    "core/src/delivery/README.md",
+    "core/src/coordination/domain/followup.rs",
+    "core/src/coordination/domain/followup/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮授权 #150 下 #164 独立树在线领取、离线开发、静默验证与本地提交，公共接线由 D1 负责，不推送或合入。",
+  "evidence": "起点 600d0daead676b0f400b67efc5abeeef046d233b，首交 d5a2a599466203c5d96499b469433c1bc52ab76e 的原复验矩阵与证据见该版任务记录。本轮从首交返工，修复 580f8cc2b52df34639ba443b8b4a92dad95f8e6e。两版各自独立归档，用审查反例 reviewer_source_delivery_replaced_only_at_same_sha 验证。只将来源交付在 C 版更正，清单均为 NeedsEvidence。旧版新决定 accepted=true、既有决定 current=true，退出 101。修复版两项均为 false，退出 0。最小复跑 sh app/cargo.sh test --locked --offline -p records --lib same_version_source_replacement，生产修复前 3 项失败，修复后 3 项通过。新建 accept 和 adopt 拒绝且零写入，两种项目查询均将原决定列为失效，同请求重放和历史保留。新旧证据混入两种次序均拒绝，更正后新证据允许 AB 对 BA，拒绝 AB 对 BC。相同命令换过滤名 delivery:: 61、coordination:: 74、project::tests:: 43、e2e_loop2_material_version_delivery_acceptance_version_rules_and_revoke 与 coord_three_phase_link_return_reconcile_bridge_on_real_core 各 1 通过，均计入 git work lifecycle check records 的 471 项全过。npm run lint、npm run lint:rust -- --report、git work backend、backend evolution、quality、guard range 通过，改动的 Rust 文件无新增提示。使用本地合成输入和独立临时库，临时归档与备份已清理。",
+  "risks": "本轮离线规范 173f09710aa5137c0787e8e1c534d2ff3b800522，按授权保持原分支基线，未合并主线。未验证与新主线的组合、真实来源、客户端、账号、模型、正式装配、跨进程压力、CI 或本人验收。清单仍依赖宿主核实作者与复核结果，缺修订对照时复验全组，已读键由调用方保留。旧决定可追溯，来源更正不会自动补证或产生新决定。",
+  "next": "按交接后完整 HEAD 复跑 same_version_source_replacement 与 README 两条入口。核对 relay 最新目标和版本，原提出方独立复验。主会话负责全量规则、组合预演、独立审查与 CI，本人验收另列。公共入口、任务修订和组合验证由原分工后续接入，保留 #109 状态。",
+  "rollback": "暂停复验和提醒可停用 review_checklist、review_followups。保留手工复核和来源有效性检查，无需迁移或改写历史。原决定精确重放零写入，需重新验收时另取有效依据并由本人显式决定。",
+  "boundary": [
+    "delivery=合并 复验清单、决定写入和项目读事务在 support::load_pool 统一检查来源交付是否被更正。same_version_source_replacement_keeps_the_decision_only_as_history 验证同版更正后决定只留历史，原写入入口和事务不变。",
+    "coordination=保留 跟进仅读清单，不另行判断来源或写入决定。repeated_review_request_is_one_reminder_and_only_unresolved_tasks_need_recheck 仍合并提醒并保持零写入。"
+  ]
+}
