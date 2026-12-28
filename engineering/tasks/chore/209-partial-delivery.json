@@ -1,0 +1,20 @@
+{
+  "branch": "chore/209-partial-delivery",
+  "issue": 209,
+  "status": "ready",
+  "base": "7e1f224a8213a6bb384b9262c39c8c2546db05b0",
+  "owner": "main-issue-maintenance",
+  "goal": "防止部分交付合入后重复领取",
+  "acceptance": "部分交付保持验收或待审，人工状态和后续分工受保护，离线回归通过",
+  "scope": [
+    "tools/git_guard/issue_events.py",
+    "tools/git_guard/test_issues.py",
+    "engineering/ISSUES.md"
+  ],
+  "depends": [],
+  "authorization": "本人授权 #209 工单流转、回归与文档，复核后推送草稿，不合入",
+  "evidence": "Python 3 -EsB unittest discover -s tools/git_guard -p test_issues.py，旧实现把 acceptance 退回 ready，修复后 9 项通过。核验 GitHub main 规则要求 work-git-policy，GitHub Actions 15368。",
+  "risks": "未向真实工作流投递合并事件。保留合入前状态，缺少成功检查事件仍需核实。",
+  "next": "按本次提交独立复核并推送草稿，合入另授权。",
+  "rollback": "回退本次事件分支和测试，逐单按真实证据校正。"
+}

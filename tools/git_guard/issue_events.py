@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from issues import REPO, MANUAL, api, live, number, relation, require, status, transition
+from issues import REPO, api, live, number, relation, require, status, transition
 
 
 def issue_event(n):
@@ -38,18 +38,16 @@ def update_pr(pr, head, merged=False):
     if not merged and pr["state"] != "open":
         return
     n = number(pr["head"]["ref"])
-    final = relation(pr.get("body"), n)
+    relation(pr.get("body"), n)
     issue = live(n)
     if issue["state"] == "closed":
         issue_event(n)
-    elif status(issue) not in MANUAL:
-        if merged:
-            if not final:  # GitHub closes final deliveries. Never close an Issue from this script.
-                transition(issue, "ready")
-        elif status(issue) in {"in-progress", "in-review", "acceptance"}:
-            stamped = re.findall(r"^Review-Head: ([a-f0-9]{40})\s*$", pr["body"], re.M)
-            reviewed = not pr["draft"] and stamped == [head] and "Review-Result: pass" in pr["body"]
-            transition(issue, "acceptance" if reviewed else "in-review")
+    # A merge may arrive after a new assignment. Only PR checks advance an open
+    # issue to review/acceptance. Reopening it for another claim is explicit.
+    elif not merged and status(issue) in {"in-progress", "in-review", "acceptance"}:
+        stamped = re.findall(r"^Review-Head: ([a-f0-9]{40})\s*$", pr["body"], re.M)
+        reviewed = not pr["draft"] and stamped == [head] and "Review-Result: pass" in pr["body"]
+        transition(issue, "acceptance" if reviewed else "in-review")
 
 
 def handle(event):
