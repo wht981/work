@@ -1,0 +1,16 @@
+{
+  "branch": "test/218-conversation-journey",
+  "issue": 218,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v7-218",
+  "goal": "普通对话跨域联调验收",
+  "acceptance": "J01、J02、J03、J04、J05、J06、J07、J08、J09、J10 各交正常与拒绝对照、计数和故障复现，按 #218 逐条验证",
+  "scope": [
+    "core/tests/conversation_journey.rs",
+    "core/tests/conversation_journey/"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ]
+}
