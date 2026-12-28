@@ -223,27 +223,33 @@ fn v7_j07_reject() {
                 .recorded
         );
     }));
-    core.execution_stop_run(&who, NOW, &b.stop(), &mut wire)
+    let result = core
+        .execution_stop_run(&who, NOW, &b.stop(), &mut wire)
         .unwrap();
+    let completed = run(&core, &b.user, &b.turn);
+    assert_eq!(completed.state, "succeeded");
+    assert!(completed.revision > b.run.revision);
+    assert_eq!(result.stop.state, "rejected");
     assert!(
         !core
             .execution_observe_receipt(NOW, &wire.receipt(1, "interrupted"))
             .unwrap()
             .recorded
     );
-    assert_eq!(b.state(&core), "succeeded");
+    assert_eq!(run(&core, &b.user, &b.turn), completed);
     assert_eq!(a.state(&core), "accepted");
-    assert!(core
-        .execution_stop_run(
-            &who,
-            NOW,
-            &StopRun {
-                request_id: "again".into(),
-                ..b.stop()
-            },
-            &mut wire
-        )
-        .is_err());
+    let again = StopRun {
+        request_id: "again".into(),
+        expected_revision: completed.revision,
+        ..b.stop()
+    };
+    assert_eq!(
+        core.execution_stop_run(&who, NOW, &again, &mut wire)
+            .unwrap_err()
+            .code,
+        handoff::api::code::TARGET_MISMATCH
+    );
+    assert_eq!(run(&core, &b.user, &b.turn), completed);
     assert_eq!(wire.stops.len(), 1);
     assert_eq!(wire.counts(), [2; 4]);
     assert_ne!(wire.releases[0], wire.releases[1]);

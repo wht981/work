@@ -21,6 +21,44 @@ fn unapproved(core: &mut Core, s: &SessionPrincipal, wire: &mut Wire) -> Turn {
     t
 }
 
+// Both J10 cases start with one unspent approval and no previous writer.
+// Revoke only the source read grant, keeping the caller and execute unchanged.
+pub fn first_send_with_read_grant(revoke: bool) {
+    let db = Scratch::new();
+    let mut core = db.open();
+    let mut wire = Wire::default();
+    let s = user("a");
+    let t = ready(&mut core, &s, &mut wire);
+    let unused = "SELECT count(*) FROM dispatch_grant WHERE spent_by IS NULL";
+    let spent = "SELECT count(*) FROM dispatch_grant WHERE spent_by IS NOT NULL";
+    let ledger = || {
+        [
+            db.count("SELECT count(*) FROM chat_attempts"),
+            db.count("SELECT count(*) FROM dispatch_run"),
+            db.count(spent),
+        ]
+    };
+    assert_eq!(db.count(unused), 1);
+    assert_eq!(ledger(), [0; 3]);
+    assert_eq!(wire.counts(), [0; 4]);
+    if revoke {
+        assert!(core
+            .execution_revoke_read_grant(&format!("read-{}", s.profile_id()))
+            .unwrap());
+    }
+    let result = send(&core, &s, &mut wire, &t.req);
+    if revoke {
+        assert_eq!((wire.counts(), ledger()), ([0; 4], [0; 3]), "{result:?}");
+        assert_eq!(db.count(unused), 1);
+        assert!(!matches!(result, Ok(SendVerdict::Attempt(_))));
+    } else {
+        assert_eq!(result.unwrap(), SendVerdict::Attempt(AttemptState::Unknown));
+        assert_sent(&core, &s, &t, &wire, 0, "A");
+        assert_eq!(ledger(), [1; 3]);
+        assert_eq!(db.count(unused), 0);
+    }
+}
+
 #[test]
 fn v7_j01_normal() {
     let db = Scratch::new();

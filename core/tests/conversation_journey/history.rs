@@ -324,6 +324,7 @@ fn v7_j09_reject() {
 
 #[test]
 fn v7_j10_normal() {
+    super::sending::first_send_with_read_grant(false);
     let db = Scratch::new();
     let core = db.open();
     let s = user("a");
@@ -364,6 +365,7 @@ fn v7_j10_normal() {
 
 #[test]
 fn v7_j10_reject() {
+    super::sending::first_send_with_read_grant(true);
     let db = Scratch::new();
     let mut core = db.open();
     let mut wire = Wire::default();
