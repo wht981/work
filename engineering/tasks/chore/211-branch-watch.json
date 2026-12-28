@@ -1,0 +1,22 @@
+{
+  "branch": "chore/211-branch-watch",
+  "issue": 211,
+  "status": "ready",
+  "base": "7e1f224a8213a6bb384b9262c39c8c2546db05b0",
+  "owner": "work-branch-watch",
+  "goal": "识别已消失的远端任务分支，阻止误推并自动留可复核备份",
+  "acceptance": "无删除、无覆盖，断网未知，首次推送可用，丢失引用阻止重建，恢复演练通过",
+  "scope": [
+    "tools/git_guard/guard.py",
+    "tools/git_guard/relay.py",
+    "tools/git_guard/flow/archive/",
+    "tools/git_guard/test_branch_watch.py",
+    "engineering/lifecycle/ARCHIVE.md"
+  ],
+  "depends": [],
+  "authorization": "本人批准 #174 下执行单，既有会话入口、推送保护和自动归档，独立复核后推送草稿。不删除分支或工作树。",
+  "evidence": "同步主线 #210 的 9a6eee3。test_branch_watch.py 九项临时仓库测试通过，带锁脏工作树、首次发布、后台归档、prune 后拒绝误建、恢复冲突和并发推进。审查 7f7beaf 发现单分支克隆与裸 URL 漏判、悬空符号锚点覆盖，3b502cd 已按真实 Git 复验修复。二审发现双正向映射反例，加严首次发布映射后重跑 test_no_silent_publication_without_tracking，裸 URL、单分支、负映射、双正向均被拒，远端无新增。",
+  "risks": "本机依据已见历史和同名上游判断。首次发布只能通过读写一致的 origin 和唯一标准或精确映射。后台按会话请求触发，不保存未提交文件。未在真实仓库删分支，未测断电或跨机。",
+  "next": "按实际 SHA 独立复验并执行策略检查，通过后送草稿审查，不合入或清理。",
+  "rollback": "另行授权回退本次代码，不移除备份、工作树或分支。"
+}
