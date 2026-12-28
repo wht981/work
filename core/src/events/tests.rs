@@ -359,5 +359,6 @@ mod rebuild;
 mod replay;
 mod retention;
 mod revocation;
+mod stream;
 mod subscriptions;
 mod views;
