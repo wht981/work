@@ -7,12 +7,13 @@ use crate::events::ProjectionReadRequest;
 use crate::events::RowFact;
 use crate::events::RowsRead;
 use crate::events::SnapshotReadPort;
-use crate::events::SourceReadRequest;
+use crate::events::{SourceReadRequest, ViewAccessPort};
 use rusqlite::params;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 
 mod incoming;
+mod messages;
 
 fn base_row(
     row_id: String,
@@ -125,8 +126,11 @@ impl EventsSnapshotsAdapter<'_> {
 
 impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
     fn read_rows(&self, req: &SourceReadRequest) -> RowsRead {
-        if req.account != self.session.account_id {
+        if req.account != self.session.account_id || req.archive != self.session.archive {
             return RowsRead::Unavailable("账户与当前会话不符".to_string());
+        }
+        if req.source == "chat" && req.kind == "MessageSaved" {
+            return self.message_saved(req);
         }
         match self.row_for_event(req) {
             Some(rows) => RowsRead::Rows(rows),
@@ -182,6 +186,35 @@ impl SnapshotReadPort for EventsSnapshotsAdapter<'_> {
     fn read_projection(&self, req: &ProjectionReadRequest) -> RowsRead {
         if !self.session.has("read") {
             return RowsRead::Unavailable("读权不可用".to_string());
+        }
+        if req.query.entry == "Chat" && req.query.mode == "progress" {
+            let access = super::EventsAccessAdapter {
+                db: self.db,
+                session: self.session,
+                now: req.now,
+            };
+            if !access.grant(&req.reader, req.now, Some(&req.query)).allowed
+                || req.reader != self.session.reader()
+                || req.archive != self.session.archive
+                || req.query.scope_id != self.session.scope
+            {
+                return RowsRead::Unavailable("消息快照主体或范围不符".into());
+            }
+            let chat = &req.query.anchor_id;
+            match self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM chat_chats WHERE id=?)",
+                [chat],
+                |r| r.get::<_, bool>(0),
+            ) {
+                Ok(true) => {
+                    return match self.message_history(chat) {
+                        Ok(rows) => RowsRead::Rows(rows),
+                        Err(_) => RowsRead::Unavailable("消息历史有缺口或来源无法核对".into()),
+                    }
+                }
+                Ok(false) => {}
+                Err(_) => return RowsRead::Unavailable("无法核对对话锚点".into()),
+            }
         }
         let scope = Some(self.session.scope.clone());
         let mut rows: Vec<RowFact> = Vec::new();

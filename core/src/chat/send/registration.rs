@@ -1,10 +1,10 @@
 use super::ACTION;
 use crate::chat::{
-    begin_immediate, err, iso8601, persist_err, store, AttemptState, ChatHarnessPort, ChatResult,
+    catalog, err, iso8601, persist_err, store, AttemptState, ChatAuth, ChatHarnessPort, ChatResult,
     FrozenSend, GrantKey, GrantState, SendVerdict,
 };
 use handoff::api::code;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, Transaction};
 
 // 发送和主动核对沿用同一份冻结身份。
 impl FrozenSend {
@@ -36,40 +36,6 @@ impl FrozenSend {
         }
         Ok(())
     }
-}
-
-fn catalog_time(
-    db: &Connection,
-    harness: &impl ChatHarnessPort,
-    frozen: &FrozenSend,
-) -> ChatResult<Option<i64>> {
-    // 目录就绪：当前选择序号的完整、未过期目录，且代次一致、模型在列。
-    let catalog: Option<(String, i64, i64, String)> = db
-        .query_row(
-            "SELECT route_id,generation,expires_at,model_ids FROM chat_catalog
-                 WHERE chat_id=? AND selection=? AND complete=1",
-            params![frozen.chat_id, frozen.selection],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()
-        .map_err(persist_err)?;
-    let now = harness.now();
-    let ready = match &catalog {
-        Some((catalog_route, catalog_generation, expires_at, model_ids)) => {
-            catalog_route == &frozen.route_id
-                && *catalog_generation == frozen.generation
-                && now < *expires_at
-                && match &frozen.model_id {
-                    Some(model) => serde_json::from_str::<Vec<String>>(model_ids)
-                        .map(|ids| ids.contains(model))
-                        .unwrap_or(false),
-                    None => true,
-                }
-        }
-        None => false,
-    };
-
-    Ok(ready.then_some(now))
 }
 
 fn require_grant(harness: &impl ChatHarnessPort, key: &GrantKey) -> ChatResult<()> {
@@ -119,8 +85,9 @@ pub(super) enum Registration<'a> {
 
 /// 登记阶段拿不到派发端口。事务提交后才允许调用方传递已冻结的尝试。
 pub(super) fn register<'a>(
-    db: &Connection,
+    tx: Transaction<'_>,
     harness: &impl ChatHarnessPort,
+    auth: &ChatAuth,
     principal: &str,
     frozen: &'a FrozenSend,
 ) -> ChatResult<Registration<'a>> {
@@ -135,21 +102,17 @@ pub(super) fn register<'a>(
     ))
     .map_err(persist_err)?;
 
-    frozen.require_writer(db, "目标线程写权被占用。")?;
+    frozen.require_writer(&tx, "目标线程写权被占用。")?;
     if !harness.online() {
         return Ok(Registration::Blocked("offline"));
     }
-    let Some(now) = catalog_time(db, harness, frozen)? else {
+    let now = harness.now();
+    if !catalog::permits(&tx, auth, frozen, now)? {
         return Ok(Registration::Blocked("catalog"));
-    };
+    }
     let key = frozen.grant_key();
     require_grant(harness, &key)?;
 
-    let tx = begin_immediate(db)?;
-    frozen.require_writer(&tx, "目标线程写权已被其他执行账本占用。")?;
-    if !harness.spend_grant(&tx, &key) {
-        return Err(persist_err("许可核销与尝试登记未同事务完成"));
-    }
     tx.execute(
         "INSERT INTO chat_attempts VALUES(?,?,?,?,?,?,?,?,?, 'unknown', 0, 1, ?)",
         params![
@@ -166,6 +129,11 @@ pub(super) fn register<'a>(
         ],
     )
     .map_err(persist_err)?;
+    // 组合层用本连接的 last_insert_rowid 核对本次冻结输入。两者之间不能插入
+    // 其他写入，且在登记成功前不得写去重结果。任一步失败均回滚整笔事务。
+    if !harness.spend_grant(&tx, &key) {
+        return Err(persist_err("许可核销与尝试登记未同事务完成"));
+    }
     store::dedup_record(
         &tx,
         &frozen.request_id,

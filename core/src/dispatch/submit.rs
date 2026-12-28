@@ -10,17 +10,50 @@ use handoff::api::execution::SubmitRun;
 use handoff::api::ApiError;
 use rusqlite::{OptionalExtension, Transaction};
 
+// Internal hand-off only. The adapter must never receive a read permission.
+// An unbound Dispatch submission has no Chat read grant.
+pub(super) type RegisteredSend = (AcquireRequest, Option<String>);
+
 pub(super) enum Submission {
     Replay(SubmitView),
     Registered {
         now_ms: i64,
-        acquire: AcquireRequest,
+        acquire: RegisteredSend,
     },
 }
 
 impl<P, W> crate::Core<P, W> {
     pub(super) fn register_attempt(
         &self,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &SubmitRun,
+        chat_meta: Option<&ChatRunLinkMeta<'_>>,
+    ) -> Result<Submission, ApiError> {
+        let tx = begin(&self.db)?;
+        let submission = self.register_in_tx(&tx, caller, now, req, chat_meta)?;
+        tx.commit().map_err(db_err)?;
+        Ok(submission)
+    }
+
+    /// No port is reachable until Chat commits the enclosing transaction.
+    pub(crate) fn register_chat_in_tx(
+        &self,
+        tx: &Transaction<'_>,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &SubmitRun,
+        meta: &ChatRunLinkMeta<'_>,
+    ) -> Result<RegisteredSend, ApiError> {
+        match self.register_in_tx(tx, caller, now, req, Some(meta))? {
+            Submission::Registered { acquire, .. } => Ok(acquire),
+            Submission::Replay(_) => Err(request_mismatch()),
+        }
+    }
+
+    fn register_in_tx(
+        &self,
+        tx: &Transaction<'_>,
         caller: &DispatchCaller,
         now: &str,
         req: &SubmitRun,
@@ -34,9 +67,8 @@ impl<P, W> crate::Core<P, W> {
         if req.request_id.trim().is_empty() {
             return Err(invalid("requestId 必须非空。"));
         }
-        let tx = begin(&self.db)?;
-        store::ensure(&tx).map_err(db_err)?;
-        let scope = store::scope(&tx, &req.scope_id)
+        store::ensure(tx).map_err(db_err)?;
+        let scope = store::scope(tx, &req.scope_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if !visible_scope(caller, &scope) || caller.actor_id != scope.actor_id {
@@ -49,31 +81,53 @@ impl<P, W> crate::Core<P, W> {
             "scopeId": req.scope_id,
             "expectedRevision": req.expected_revision,
         }))?;
+        // A chat-bound scope cannot be used to bypass the Chat checks via
+        // direct SubmitRun, even if the caller knows the scope identifier.
+        let bound = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM compose_grant_binding WHERE scope_id=?1)",
+                [&scope.id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(db_err)?;
+        if (bound && chat_meta.is_none()) || (scope.action == "chat.send" && !bound) {
+            return Err(not_permitted("须通过已绑定的原对话发送。"));
+        }
         // Permission checks ran first; now the ledger can replay safely.
-        match check_request(&tx, &req.request_id, "SubmitRun", caller, &params)? {
+        match check_request(tx, &req.request_id, "SubmitRun", caller, &params)? {
             Dedup::None => {}
             Dedup::Pending => return Err(uncertain("上次同标识提交状态不明，不重复派发。")),
             Dedup::Replay(outcome) => {
-                let id = replay_id(&outcome)?;
-                let run = store::run(&tx, &id).map_err(db_err)?.ok_or_else(hidden)?;
-                if !visible_run(caller, &run) {
-                    return Err(hidden());
-                }
-                let grant = store::grant(&tx, &run.grant_id)
-                    .map_err(db_err)?
-                    .ok_or_else(hidden)?;
-                if grant.revoked {
-                    return Err(withdrawn("许可已撤回，不返回旧提交结果。"));
-                }
-                tx.commit().map_err(db_err)?;
-                return Ok(Submission::Replay(SubmitView {
-                    run: run_to_public(&run),
-                    replayed: true,
-                }));
+                return replay_submission(tx, caller, req, chat_meta, &outcome);
             }
         }
+        let read_id = if bound {
+            let read = store::read_grant_effective(
+                tx,
+                &scope.source_id,
+                &scope.account_id,
+                &scope.profile_id,
+                now_ms,
+            )
+            .map_err(db_err)?
+            .filter(|r| !r.revoked && r.expires_at_ms > now_ms)
+            .ok_or_else(|| not_permitted("原对话读权已失效。"))?;
+            let reserved = tx.execute(
+                "INSERT INTO compose_key_reservation(harness_id,model_id,generation,grant_id,scope_id)
+                 SELECT harness_id,model_id,generation,grant_id,scope_id FROM compose_grant_binding
+                 WHERE scope_id=?1 ON CONFLICT(harness_id,model_id,generation) DO UPDATE SET
+                 grant_id=excluded.grant_id,scope_id=excluded.scope_id",
+                [&scope.id],
+            ).map_err(db_err)?;
+            if reserved != 1 {
+                return Err(request_mismatch());
+            }
+            Some(read.id)
+        } else {
+            None
+        };
         let spend = self.spend_for_attempt(
-            &tx,
+            tx,
             &scope,
             req.expected_revision,
             now_ms,
@@ -91,7 +145,18 @@ impl<P, W> crate::Core<P, W> {
             origin_id: scope.origin_id.clone(),
             message_id: chat_meta.map(|m| m.message_id.to_string()),
             chat_id: chat_meta.map(|m| m.chat_id.to_string()),
-            session_id: None,
+            session_id: if scope.action == "chat.send" {
+                tx.query_row(
+                    "SELECT session_id FROM harness_route WHERE id=?1",
+                    [&scope.route_ref],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?
+                .flatten()
+            } else {
+                None
+            },
             harness_id: chat_meta.map(|m| m.harness_id.to_string()),
             bot_id: None,
             parent_run_id: None,
@@ -108,23 +173,22 @@ impl<P, W> crate::Core<P, W> {
             created_at: now.to_string(),
             writer_held: true,
         };
-        store::run_insert(&tx, &run).map_err(db_err)?;
+        store::run_insert(tx, &run).map_err(db_err)?;
         if let Some(meta) = chat_meta {
-            link_chat(&tx, meta, &run)?;
+            link_chat(tx, meta, &run)?;
+            if bound && !self.compose_chat_send_current(&run.id, now_ms) {
+                return Err(not_permitted("发送依据已变更，保留原稿。"));
+            }
         }
-        emit_run_changed(&tx, now, &run.id, RUN_UNKNOWN, None, 1)?;
+        emit_run_changed(tx, now, &run.id, RUN_UNKNOWN, None, 1)?;
         insert_request(
-            &tx,
+            tx,
             &req.request_id,
             "SubmitRun",
             caller,
             &params,
             &ok_outcome("run", &run.id),
         )?;
-        tx.commit().map_err(db_err)?;
-
-        // External phase: the transaction is committed, so a crash from here
-        // on can only recover through the unknown attempt.
         let acquire = AcquireRequest {
             run_id: run.id,
             scope_id: scope.id,
@@ -141,7 +205,10 @@ impl<P, W> crate::Core<P, W> {
             limits_ref: scope.limits_ref,
         };
 
-        Ok(Submission::Registered { now_ms, acquire })
+        Ok(Submission::Registered {
+            now_ms,
+            acquire: (acquire, read_id),
+        })
     }
 }
 
@@ -173,4 +240,45 @@ fn link_chat(
         .map_err(db_err)?;
     }
     Ok(())
+}
+
+fn replay_submission(
+    tx: &Transaction<'_>,
+    caller: &DispatchCaller,
+    req: &SubmitRun,
+    chat_meta: Option<&ChatRunLinkMeta<'_>>,
+    outcome: &str,
+) -> Result<Submission, ApiError> {
+    let id = replay_id(outcome)?;
+    let run = store::run(tx, &id).map_err(db_err)?.ok_or_else(hidden)?;
+    if !visible_run(caller, &run) {
+        return Err(hidden());
+    }
+    if let Some(meta) = chat_meta {
+        let linked = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM compose_attempt_link WHERE chat_request_id=?1
+                         AND run_id=?2 AND dispatch_request_id=?3)",
+                rusqlite::params![meta.chat_request_id, run.id, req.request_id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(db_err)?;
+        if !linked
+            || run.chat_id.as_deref() != Some(meta.chat_id)
+            || run.message_id.as_deref() != Some(meta.message_id)
+            || run.harness_id.as_deref() != Some(meta.harness_id)
+        {
+            return Err(request_mismatch());
+        }
+    }
+    let grant = store::grant(tx, &run.grant_id)
+        .map_err(db_err)?
+        .ok_or_else(hidden)?;
+    if grant.revoked {
+        return Err(withdrawn("许可已撤回，不返回旧提交结果。"));
+    }
+    Ok(Submission::Replay(SubmitView {
+        run: run_to_public(&run),
+        replayed: true,
+    }))
 }

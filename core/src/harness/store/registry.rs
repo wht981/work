@@ -112,10 +112,19 @@ pub fn scope(db: &Connection, id: &str) -> Result<Option<ScopeRow>> {
 
 /// The newest selection registered for one chat.
 pub fn scope_latest(db: &Connection, chat_id: &str) -> Result<Option<ScopeRow>> {
+    latest_choice(db, chat_id, None)
+}
+
+/// Only catalog display may look up a previously selected environment.
+pub fn latest_choice(
+    db: &Connection,
+    chat_id: &str,
+    harness_id: Option<&str>,
+) -> Result<Option<ScopeRow>> {
     Ok(db
         .query_row(
-            "SELECT id,chat_id,harness_id,selection,generation,location_id,facts FROM harness_scope WHERE chat_id=? ORDER BY selection DESC LIMIT 1",
-            [chat_id],
+            "SELECT id,chat_id,harness_id,selection,generation,location_id,facts FROM harness_scope WHERE chat_id=?1 AND (?2 IS NULL OR harness_id=?2) ORDER BY selection DESC LIMIT 1",
+            params![chat_id, harness_id],
             |row| {
                 Ok(ScopeRow {
                     id: row.get(0)?,

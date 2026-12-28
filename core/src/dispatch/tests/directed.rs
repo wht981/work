@@ -328,3 +328,160 @@ fn missing_optional_native_id_allows_late_binding_and_never_erases_it() {
     assert_eq!(done.native_run_id, progress.native_run_id);
     assert_eq!(done.state, super::KIND_SUCCEEDED);
 }
+
+mod controls {
+    use super::*;
+    use crate::dispatch::{DispatchCaller, RunApprovalObservation};
+    use handoff::api::execution::{AnswerRunApproval, RevokeExecutionGrant, Run, StopRun};
+
+    fn controls(core: &mut Core) -> (DispatchCaller, Run, AnswerRunApproval, StopRun) {
+        let (who, run) = unknown_with_read(core);
+        let accepted = core
+            .execution_observe_receipt(NOW, &super::super::obs_for(&run, "accepted", KIND_ACCEPTED))
+            .unwrap()
+            .run
+            .unwrap();
+        let approval = core
+            .execution_record_run_approval(
+                NOW,
+                &RunApprovalObservation {
+                    run_id: run.id.clone(),
+                    scope_id: run.scope_id,
+                    route_id: "route-1".into(),
+                    generation: 1,
+                    item_id: "tool".into(),
+                    native_approval_id: "7".into(),
+                    expires_at: super::super::EXP.into(),
+                },
+            )
+            .unwrap();
+        let answer = AnswerRunApproval {
+            request_id: "answer".into(),
+            approval_id: approval.id,
+            expected_revision: approval.revision,
+            decision: "allow".into(),
+        };
+        let stop = StopRun {
+            request_id: "stop".into(),
+            run_id: run.id,
+            expected_revision: accepted.revision,
+        };
+        (who, accepted, answer, stop)
+    }
+
+    #[test]
+    fn v5_j10_normal() {
+        let mut core = Core::memory().unwrap();
+        let (who, run, answer, stop) = controls(&mut core);
+        let mut port = MockExec::ready();
+        let mut rec = MockRec {
+            capable: true,
+            ..Default::default()
+        };
+        let q = reconcile_req("q", run.revision, &run.id);
+        assert!(
+            !core
+                .execution_reconcile_run(&who, NOW, &q, &mut rec)
+                .unwrap()
+                .queried
+        );
+        for replay in [false, true] {
+            let a = core
+                .execution_answer_approval(&who, NOW, &answer, &mut port)
+                .unwrap();
+            let b = core
+                .execution_stop_run(&who, NOW, &stop, &mut port)
+                .unwrap();
+            assert_eq!((a.replayed, b.replayed), (replay, replay));
+            assert_eq!(
+                (a.approval.run_id, b.stop.run_id),
+                (run.id.clone(), run.id.clone())
+            );
+        }
+        let viewer = DispatchCaller::new("srcA", "user", "acct", "prof", &["read"]);
+        for other in [viewer, who.clone().as_manager()] {
+            assert_eq!(
+                core.execution_answer_approval(&other, NOW, &answer, &mut port)
+                    .unwrap_err()
+                    .code,
+                code::NOT_PERMITTED
+            );
+            assert_eq!(
+                core.execution_stop_run(&other, NOW, &stop, &mut port)
+                    .unwrap_err()
+                    .code,
+                code::NOT_PERMITTED
+            );
+        }
+        assert_eq!(
+            (
+                port.answer_calls,
+                port.stop_calls,
+                port.external_calls(),
+                rec.lookup_calls
+            ),
+            (1, 1, 2, 0)
+        );
+    }
+
+    #[test]
+    fn v5_j10_reject() {
+        for cached in [false, true] {
+            let mut core = Core::memory().unwrap();
+            let (who, run, answer, stop) = controls(&mut core);
+            let q = reconcile_req("q", run.revision, &run.id);
+            let mut rec = MockRec {
+                capable: true,
+                ..Default::default()
+            };
+            if cached {
+                let mut initial = MockExec::ready();
+                core.execution_answer_approval(&who, NOW, &answer, &mut initial)
+                    .unwrap();
+                core.execution_stop_run(&who, NOW, &stop, &mut initial)
+                    .unwrap();
+                core.execution_reconcile_run(&who, NOW, &q, &mut rec)
+                    .unwrap();
+                assert_eq!((initial.answer_calls, initial.stop_calls), (1, 1));
+            }
+            let grant = store::grant(&core.db, &run.grant_id).unwrap().unwrap();
+            core.execution_revoke_grant(
+                &who,
+                NOW,
+                &RevokeExecutionGrant {
+                    request_id: "withdraw".into(),
+                    grant_id: grant.id,
+                    expected_revision: grant.revision,
+                },
+            )
+            .unwrap();
+            let before = core.execution_events().unwrap();
+            let mut port = MockExec::ready();
+            for _ in 0..2 {
+                let answer_result = core.execution_answer_approval(&who, NOW, &answer, &mut port);
+                let stop_result = core.execution_stop_run(&who, NOW, &stop, &mut port);
+                let query = core.execution_reconcile_run(&who, NOW, &q, &mut rec);
+                let send =
+                    core.execution_submit_run(&who, NOW, &submit_req("s1", "sub-1"), &mut port);
+                assert_eq!(
+                    (port.external_calls(), port.release_calls, rec.lookup_calls),
+                    (0, 0, 0),
+                    "cached={cached}"
+                );
+                for error in [
+                    answer_result.unwrap_err(),
+                    stop_result.unwrap_err(),
+                    query.unwrap_err(),
+                    send.unwrap_err(),
+                ] {
+                    assert_eq!(error.code, code::AUTHORIZATION_WITHDRAWN);
+                }
+            }
+            assert_eq!(before, core.execution_events().unwrap());
+            assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+            for id in ["answer", "stop", "q"] {
+                assert_eq!(store::request(&core.db, id).unwrap().is_some(), cached);
+            }
+        }
+    }
+}
