@@ -1,0 +1,17 @@
+{
+  "branch": "feature/213-switch-model",
+  "issue": 213,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v2-213",
+  "goal": "同一对话切换模型",
+  "acceptance": "J02、J05、J09 各交正常与拒绝对照、计数和故障复现，按 #213 逐条验证",
+  "scope": [
+    "core/src/chat/",
+    "core/tests/chat_model_switch.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "CHAT-021:39e02891dfd3f80846b6f8e052a327a844eb2c1a1af114f6560e8c13fbbd13b8"
+}
