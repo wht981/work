@@ -204,7 +204,9 @@ impl<P, W> crate::Core<P, W> {
     }
 
     // chat.send uses immutable SessionRoute -> model/catalog and
-    // Message -> revision/content. Legacy opaque thread aliases are only
+    // Message -> revision/content. Catalog actions are a necessary bound.
+    // Trusted selection must also check the host's per-model observation.
+    // Legacy opaque thread aliases are only
     // meaningful on the original, unambiguous first turn.
     fn chat_scope_matches(&self, run_id: &str, route_id: &str, now_ms: i64) -> bool {
         self.db.query_row(
@@ -232,6 +234,8 @@ impl<P, W> crate::Core<P, W> {
                     SELECT 1 FROM harness_session h WHERE h.id=r.session_id AND h.state='bound'
                       AND h.harness_id=e.id AND h.chat_id=r.chat_id)))
                AND ((s.action='chat.send' AND s.origin_id=d.chat_id AND s.route_ref=r.id
+                 AND EXISTS(SELECT 1 FROM json_each(k.actions) WHERE value=r.mode)
+                 AND EXISTS(SELECT 1 FROM json_each(k.actions) WHERE value='send')
                  AND s.target_id=d.message_id AND s.target_version=CAST(json_extract(a.frozen,'$.messageRevision') AS TEXT)
                  AND s.content_ref=s.target_id||'@'||s.target_version)
                  OR (s.action IN ('execute','execute-chat') AND s.route_ref<>r.id

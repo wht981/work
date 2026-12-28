@@ -622,3 +622,157 @@ fn withdraw_during_lookup() {
     assert_eq!(sql_count(&core.db, "SELECT count(*) FROM chat_receipts"), 0);
     assert_eq!(ledger(&core), [1; 4]);
 }
+
+// A model-specific offline catalog for ordinary sends. The shared legacy
+// MockHarnessPort only advertises browsing and opening new sessions.
+use crate::harness::{
+    CatalogPage, CatalogRequest, ClientObservation, HarnessPort, InspectRequest, ModelObservation,
+    NativeObservation, ReadGrantInput, ScopeFacts, SubscribeRequest,
+};
+use handoff::api::harness::{
+    Harness, PreviewSessionRoute, RefreshHarnessCapabilities, SessionRoute,
+};
+use std::path::Path;
+
+struct ModelCatalog(super::MockHarnessPort);
+impl HarnessPort for ModelCatalog {
+    fn read_catalog(&mut self, req: &CatalogRequest) -> Option<CatalogPage> {
+        let mut page = self.0.read_catalog(req)?;
+        page.actions.push("send".into());
+        Some(page)
+    }
+    fn inspect(&mut self, _: &InspectRequest) -> Option<NativeObservation> {
+        panic!("inspect")
+    }
+    fn subscribe(&mut self, _: &SubscribeRequest) -> Option<String> {
+        panic!("subscribe")
+    }
+    fn unsubscribe(&mut self, _: &str) {
+        panic!("unsubscribe")
+    }
+}
+
+fn register_environment(
+    core: &mut crate::Core,
+    s: &SessionPrincipal,
+    chat: &str,
+    env: &str,
+) -> crate::harness::ScopeSnapshot {
+    core.harness_register(
+        &Harness {
+            id: env.into(),
+            revision: 1,
+            display_name: env.into(),
+            source_id: s.source_id().into(),
+            account_id: s.account_id().into(),
+            profile_id: s.profile_id().into(),
+            client_version: "1".into(),
+            protocol_version: "1".into(),
+        },
+        None,
+    )
+    .unwrap();
+    let choice = core
+        .harness_select_scope(
+            chat,
+            env,
+            None,
+            ScopeFacts {
+                online: true,
+                compatible: true,
+                bounded: true,
+                can_create_independent: true,
+                disclose_ok: true,
+                host_id: "host".into(),
+                root_id: "root".into(),
+                directory_id: "directory".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    core.harness_register_read_grant(&ReadGrantInput {
+        id: format!("rg-{env}"),
+        source_id: s.source_id().into(),
+        account_id: s.account_id().into(),
+        profile_id: s.profile_id().into(),
+        expires_at: super::exp_iso(),
+    })
+    .unwrap();
+    choice
+}
+
+pub(super) fn model_route(
+    core: &mut crate::Core,
+    s: &SessionPrincipal,
+    chat: &str,
+    env: &str,
+) -> SessionRoute {
+    let now = now_iso();
+    let end = super::exp_iso();
+    let choice = register_environment(core, s, chat, env);
+    let caps = core
+        .harness_refresh_capabilities(
+            &mut ModelCatalog(Default::default()),
+            &now,
+            &RefreshHarnessCapabilities {
+                request_id: format!("refresh-{env}"),
+                harness_id: env.into(),
+                scope_id: choice.scope_id.clone(),
+                selection: choice.selection,
+            },
+        )
+        .unwrap()
+        .capabilities;
+    let path = Path::new("/fixture/bin/client");
+    let discover = |actions: &[&str]| {
+        let client = ClientObservation {
+            source_id: s.source_id(),
+            executable: Some(path),
+            account_id: Some(s.account_id()),
+            profile_id: s.profile_id(),
+            client_version: "1",
+            protocol_version: "1",
+            generation: 1,
+            online: true,
+            verified_at: &now,
+            expires_at: &end,
+            model: Some(ModelObservation {
+                capabilities_id: &caps.id,
+                revision: caps.revision,
+                model_id: "m7",
+                actions,
+            }),
+        };
+        core.harness_discover(&now, &choice, &[(s.source_id(), path)], &client, None)
+            .unwrap()
+    };
+    // A catalog that mentions send does not grant it to every model.
+    assert_eq!(discover(&["new"]).actions, ["new"]);
+    let verified = discover(&["new", "send"]);
+    assert!(verified.actions.iter().any(|a| a == "new"));
+    assert!(verified.actions.iter().any(|a| a == "send"));
+    let route = core
+        .harness_preview_route(
+            &now,
+            &PreviewSessionRoute {
+                chat_id: chat.into(),
+                harness_id: env.into(),
+                selection: choice.selection,
+                mode: "new".into(),
+                scope_id: choice.scope_id,
+                model_id: verified.model_id,
+                session_id: None,
+                source_session_id: None,
+                cutoff_id: None,
+                material_ids: vec![],
+            },
+        )
+        .unwrap()
+        .route
+        .unwrap();
+    assert_eq!(
+        Some(&route.capabilities_id),
+        verified.capabilities_id.as_ref()
+    );
+    route
+}

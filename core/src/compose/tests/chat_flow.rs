@@ -296,7 +296,7 @@ fn ready_route_source(core: &crate::Core, route_id: &str) -> String {
     core.db.query_row("SELECT e.source_id FROM harness_route r JOIN harness_env e ON e.id=r.harness_id WHERE r.id=?1", [route_id], |r| r.get(0)).unwrap()
 }
 
-use super::{exp_iso, open_core, read_chat_req, setup_harness_route, uniq};
+use super::{exp_iso, open_core, read_chat_req, uniq};
 use crate::chat::{AttemptState, CatalogObservation, ReadChatResult, SendVerdict};
 use crate::compose::SessionPrincipal;
 use crate::dispatch as wire;
@@ -406,7 +406,7 @@ pub(super) fn draft(
             .unwrap();
         (chat, saved.draft)
     });
-    let route = setup_harness_route(core, s, &chat.id, env, "m7");
+    let route = super::chat_replay::model_route(core, s, &chat.id, env);
     let message = core.with_chat(s, now_s(), Some(port), None, |c| {
         let ReadChatResult::Targets(page) = c
             .read_chat(
@@ -716,6 +716,7 @@ fn v3_j02_reject() {
         "content",
         "capability",
         "origin",
+        "no-send",
         "partial",
         "expired",
         "model",
@@ -740,6 +741,7 @@ fn v3_j02_reject() {
             .compose_bind_chat_grant(&s, &grant, "A", Some("other"), 1)
             .is_err());
         let fault = match bad {
+            "no-send" => "UPDATE harness_caps SET actions=json_array('new')",
             "partial" => "UPDATE harness_caps SET complete=0",
             "expired" => "UPDATE harness_caps SET expires_at_ms=0",
             "model" => "UPDATE harness_route SET model_id='other'",
