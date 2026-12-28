@@ -1,5 +1,3 @@
-use super::effective_read_grant;
-use super::now_ms_of;
 use crate::compose::SessionPrincipal;
 use crate::events::AccessGrant;
 use crate::events::Reader;
@@ -82,8 +80,14 @@ impl<'a> EventsAccessAdapter<'a> {
             let chat_live: bool = self
                 .db
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM chat_chats c WHERE c.id=?1 AND NOT EXISTS (SELECT 1 FROM chat_tombstones t WHERE t.id=c.id))",
-                    [anchor],
+                    "SELECT EXISTS(SELECT 1 FROM chat_chats c WHERE c.id=?1
+                      AND NOT EXISTS (SELECT 1 FROM chat_tombstones t WHERE t.id=c.id)
+                      AND EXISTS (SELECT 1 FROM chat_requests q WHERE q.action='CreateChat'
+                          AND q.principal=?2 AND json_extract(q.result,'$.chat.id')=c.id))",
+                    params![
+                        anchor,
+                        crate::chat::principal_key(&self.session.chat_auth())
+                    ],
                     |r| r.get(0),
                 )
                 .unwrap_or(false);
@@ -118,7 +122,7 @@ impl<'a> EventsAccessAdapter<'a> {
             || reader.scope != self.session.scope
             || reader.purpose != self.session.purpose
             || !self.session.has("read")
-            || !self.read_grant_live(&reader.account)
+            || self.read_binding(self.now).is_none()
         {
             return false;
         }
@@ -130,6 +134,13 @@ impl<'a> EventsAccessAdapter<'a> {
         };
         if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
             return false;
+        }
+        if row.source_kind == "Message" {
+            return super::EventsSnapshotsAdapter {
+                db: self.db,
+                session: self.session,
+            }
+            .permits_message(anchor, row);
         }
         if row.source_kind == "TaskLink" {
             let Some(rest) = row.source_id.strip_prefix("TaskLink|") else {
@@ -167,17 +178,31 @@ impl<'a> EventsAccessAdapter<'a> {
         true
     }
 
-    fn read_grant_live(&self, account: &str) -> bool {
-        match effective_read_grant(
-            self.db,
-            None,
-            account,
-            &self.session.profile_id,
-            now_ms_of(self.now),
-        ) {
-            Some((revoked, exp_ms, _)) => !revoked && exp_ms > now_ms_of(self.now),
-            None => true,
+    // 新许可的 revision 也从 1 开始。撤回行单向保留，累计撤回次数随会话
+    // 修订单调前进，即使两次补读之间已经重授，旧游标也不能命中缓存。
+    fn read_binding(&self, now: i64) -> Option<(i64, i64)> {
+        Self::read_authority(self.db, self.session).filter(|(_, expires)| now < *expires)
+    }
+
+    pub(super) fn read_authority(db: &Connection, s: &SessionPrincipal) -> Option<(i64, i64)> {
+        if !s.has("read") {
+            return None;
         }
+        let (count, revoked, latest): (i64, i64, Option<i64>) = db
+            .query_row(
+                "SELECT count(*), count(*) FILTER (WHERE revoked<>0 AND source_id=?3),
+                    max(expires_at_ms) FILTER (WHERE revoked=0 AND source_id=?3)
+             FROM dispatch_read_grant WHERE account_id=?1 AND profile_id=?2",
+                params![s.account_id, s.profile_id, s.source_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .ok()?;
+        // 没有外部授权记录的本地会话仍使用本地读权。
+        let mut expires = s.grant_expires_at;
+        if count != 0 {
+            expires = expires.min(latest? / 1000);
+        }
+        Some((s.grant_revision.checked_add(revoked)?, expires))
     }
 }
 
@@ -201,22 +226,14 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
         let context_ok = reader.account == self.session.account_id
             && reader.scope == self.session.scope
             && reader.purpose == self.session.purpose;
-        let mut allowed =
-            context_ok && self.session.has("read") && self.read_grant_live(&reader.account);
-        let mut revision = self.session.grant_revision;
-        if allowed {
-            if let Some((_, _, rev)) = effective_read_grant(
-                self.db,
-                None,
-                &reader.account,
-                &self.session.profile_id,
-                now_ms_of(now),
-            ) {
-                revision = rev;
-            }
-        }
+        let Some((revision, expires_at)) = self.read_binding(now) else {
+            return AccessGrant::denied(self.session.grant_revision);
+        };
+        let mut allowed = context_ok && self.session.has("read");
         if let Some(q) = query {
-            if !self.anchor_permitted(&q.anchor_id, &self.session.user_id) {
+            if q.scope_id != reader.scope
+                || !self.anchor_permitted(&q.anchor_id, &self.session.user_id)
+            {
                 allowed = false;
             }
         }
@@ -224,7 +241,7 @@ impl ViewAccessPort for EventsAccessAdapter<'_> {
             allowed,
             identity_verified: true,
             revision,
-            expires_at: self.session.grant_expires_at,
+            expires_at,
         }
     }
 

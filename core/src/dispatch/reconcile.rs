@@ -1,5 +1,6 @@
 use super::access::{
-    begin, db_err, hidden, invalid, parse_now, require_perm, stale, unavailable, uncertain,
+    begin, db_err, hidden, invalid, parse_now, request_mismatch, require_perm, stale, unavailable,
+    uncertain, withdrawn,
 };
 use super::read_grant::authorize_lookup;
 use super::receipt::apply_observation;
@@ -22,25 +23,41 @@ impl<P, W> crate::Core<P, W> {
         req: &ReconcileRun,
         port: &mut dyn ReconcilePort,
     ) -> Result<ReconcileView, ApiError> {
-        let lookup = match register_query(&self.db, caller, now, req, port)? {
+        let now_ms = parse_now(now)?;
+        let (lookup, read_id) = match register_query(&self.db, caller, now_ms, req, port)? {
             Query::Local(view) => return Ok(view),
-            Query::Registered(request) => request,
+            Query::Registered(request, read_id) => (request, read_id),
         };
         let observation = port.lookup(&lookup);
 
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
-        if let Some(obs) = observation.filter(|obs| obs.matches_run_id(&lookup.run_id)) {
-            let _ = apply_observation(&tx, now, &obs)?;
-        }
+        // Lookup runs outside the transaction. Close Q even on revocation:
+        // a new grant permits a fresh Q, never the old in-flight reply.
         store::request_finish(&tx, &req.request_id, &ok_outcome("run", &lookup.run_id))
             .map_err(db_err)?;
-        tx.commit().map_err(db_err)?;
-        let current = store::run(&self.db, &lookup.run_id)
+        let current = store::run(&tx, &lookup.run_id)
             .map_err(db_err)?
             .ok_or_else(|| unavailable("尝试记录丢失。"))?;
+        let original = store::read_grant(&tx, &read_id).map_err(db_err)?;
+        let authority = if original.is_some_and(|grant| !grant.revoked) {
+            authorize_lookup(&tx, caller, &current, now_ms)
+        } else {
+            Err(withdrawn("本次核对读权已撤回，丢弃在途结果。"))
+        };
+        if let Err(err) = authority {
+            tx.commit().map_err(db_err)?;
+            return Err(err);
+        }
+        let updated = match observation {
+            Some(obs) if obs.matches_run_id(&lookup.run_id) => {
+                apply_observation(&tx, now, &obs)?.run
+            }
+            _ => None,
+        };
+        tx.commit().map_err(db_err)?;
         Ok(ReconcileView {
-            run: run_to_public(&current),
+            run: updated.unwrap_or_else(|| run_to_public(&current)),
             queried: true,
             replayed: false,
             reason: None,
@@ -50,18 +67,17 @@ impl<P, W> crate::Core<P, W> {
 
 enum Query {
     Local(ReconcileView),
-    Registered(ReconcileRequest),
+    Registered(ReconcileRequest, String),
 }
 
 /// A lookup can escape only after its pending request has committed.
 fn register_query(
     db: &rusqlite::Connection,
     caller: &DispatchCaller,
-    now: &str,
+    now_ms: i64,
     req: &ReconcileRun,
     port: &dyn ReconcilePort,
 ) -> Result<Query, ApiError> {
-    let now_ms = parse_now(now)?;
     require_perm(caller, "read")?;
     require_perm(caller, "external_read")?;
     if req.request_id.trim().is_empty() {
@@ -81,11 +97,12 @@ fn register_query(
     match check_request(&tx, &req.request_id, "ReconcileRun", caller, &params)? {
         Dedup::Pending => return Err(uncertain("上次同标识核对中断，结果未知，禁止重复外调。")),
         Dedup::Replay(outcome) => {
-            let id = replay_id(&outcome)?;
-            let current = store::run(&tx, &id).map_err(db_err)?.ok_or_else(hidden)?;
+            if replay_id(&outcome)? != run.id {
+                return Err(request_mismatch());
+            }
             tx.commit().map_err(db_err)?;
             return Ok(Query::Local(ReconcileView {
-                run: run_to_public(&current),
+                run: run_to_public(&run),
                 queried: false,
                 replayed: true,
                 reason: Some("重复核对标识只重读本地结果。".to_string()),
@@ -122,6 +139,16 @@ fn register_query(
             reason: Some("适配器不能证明无副作用核对路径，零查询。".to_string()),
         }));
     }
+    let read_id = store::read_grant_effective(
+        &tx,
+        &run.source_id,
+        &run.account_id,
+        &run.profile_id,
+        now_ms,
+    )
+    .map_err(db_err)?
+    .ok_or_else(hidden)?
+    .id;
     insert_request(
         &tx,
         &req.request_id,
@@ -132,7 +159,7 @@ fn register_query(
     )?;
     tx.commit().map_err(db_err)?;
 
-    Ok(Query::Registered(lookup))
+    Ok(Query::Registered(lookup, read_id))
 }
 
 fn needs_lookup(run: &store::RunRow, expected_revision: i64) -> Result<bool, ApiError> {

@@ -16,9 +16,9 @@ mod tests;
 pub(crate) use domain::{link_anchor_row_key, link_key};
 pub use domain::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, EventsDomain, Failure,
-    IncomingEvent, IngestOutcome, LinkFact, LinkReadRequest, PairRead, ProjectionReadRequest,
-    QuarantineEntry, Reader, RowFact, RowsRead, SnapshotReadPort, SourceReadRequest,
-    ViewAccessPort, ViewPageResult,
+    IncomingEvent, IngestOutcome, LinkFact, LinkReadRequest, MessageStream, PairRead,
+    ProjectionReadRequest, QuarantineEntry, Reader, RowFact, RowsRead, SnapshotReadPort,
+    SourceReadRequest, ViewAccessPort, ViewPageResult,
 };
 
 /// 幂等初始化全部 `events_*` 表；可重复调用。正式环境已由 `core/migrations/004.sql`

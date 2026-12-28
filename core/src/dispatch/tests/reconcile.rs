@@ -300,3 +300,151 @@ fn missing_receipt_reopens_with_one_lookup_per_query_and_no_second_send() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+// The second connection changes authority after Q is durable, before its
+// directed reply reaches the receipt transaction.
+struct RevokingLookup {
+    peer: Core,
+    renew: bool,
+    calls: usize,
+    reply: ReceiptObservation,
+}
+
+impl ReconcilePort for RevokingLookup {
+    fn supports_reconcile(&self, _: &ReconcileRequest) -> bool {
+        true
+    }
+
+    fn lookup(&mut self, request: &ReconcileRequest) -> Option<ReceiptObservation> {
+        self.calls += 1;
+        assert_eq!(request.run_id, self.reply.run_id);
+        assert!(self.peer.execution_revoke_read_grant("rg1").unwrap());
+        if self.renew {
+            self.peer
+                .execution_register_read_grant("during", "srcA", "acct", "prof", EXP)
+                .unwrap();
+        }
+        Some(self.reply.clone())
+    }
+
+    fn supports_return(&self, _: &ReturnReconcileRequest) -> bool {
+        false
+    }
+
+    fn lookup_return(&mut self, _: &ReturnReconcileRequest) -> Option<ReturnProof> {
+        panic!("unexpected tool lookup")
+    }
+}
+
+#[test]
+fn v6_j10_reject() {
+    for renew in [false, true] {
+        revoke_before_reply(renew);
+    }
+}
+
+fn revoke_before_reply(renew: bool) {
+    let path = temp_dispatch_db("revoke-in-flight");
+    let mut core = Core::open(&path).unwrap();
+    let (c, run) = super::unknown_with_read(&mut core);
+    let mut port = RevokingLookup {
+        peer: Core::open(&path).unwrap(),
+        renew,
+        calls: 0,
+        reply: obs_for(&run, "late", super::super::KIND_SUCCEEDED),
+    };
+    let query = reconcile_req("in-flight", 1, &run.id);
+    let events = core.execution_events().unwrap();
+    let result = core.execution_reconcile_run(&c, NOW, &query, &mut port);
+    assert_eq!(port.calls, 1);
+    assert_eq!(result.unwrap_err().code, code::AUTHORIZATION_WITHDRAWN);
+    if renew {
+        assert!(core.execution_revoke_read_grant("during").unwrap());
+    }
+    drop(port);
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    let mut denied = MockRec {
+        capable: true,
+        lookup_result: Some(obs_for(&run, "late", KIND_ACCEPTED)),
+        ..Default::default()
+    };
+    for q in [&query, &reconcile_req("after-revoke", 1, &run.id)] {
+        let err = core
+            .execution_reconcile_run(&c, NOW, q, &mut denied)
+            .unwrap_err();
+        assert_eq!(err.code, code::AUTHORIZATION_WITHDRAWN);
+    }
+    assert_eq!(denied.lookup_calls, 0);
+    assert_eq!(core.execution_events().unwrap(), events);
+    assert!(core.execution_receipts(&run.id).unwrap().is_empty());
+    let row = store::run(&core.db, &run.id).unwrap().unwrap();
+    assert_eq!(
+        (row.state.as_str(), row.revision, row.writer_held),
+        (RUN_UNKNOWN, 1, true)
+    );
+
+    // Revocation must not leave a permanent pending query or resurrect its reply.
+    core.execution_register_read_grant("new", "srcA", "acct", "prof", EXP)
+        .unwrap();
+    let replay = core
+        .execution_reconcile_run(&c, NOW, &query, &mut denied)
+        .unwrap();
+    assert!(replay.replayed && !replay.queried);
+    assert_eq!(replay.run, run);
+    assert_eq!(denied.lookup_calls, 0);
+    let fresh = core
+        .execution_reconcile_run(&c, NOW, &reconcile_req("new", 1, &run.id), &mut denied)
+        .unwrap();
+    assert_eq!(
+        (fresh.run.state.as_str(), denied.lookup_calls),
+        (RUN_ACCEPTED, 1)
+    );
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn v6_j10_normal() {
+    let mut core = Core::memory().unwrap();
+    let (c, run) = super::unknown_with_read(&mut core);
+    let mut rec = MockRec {
+        capable: true,
+        lookup_result: Some(obs_for(&run, "accept", KIND_ACCEPTED)),
+        ..Default::default()
+    };
+    let q = reconcile_req("same-id", 1, &run.id);
+    let mut other = c.clone();
+    other.account_id = "other".into();
+    granted_scope(&mut core, &other, "s2", "edit", "route-1");
+    let foreign = submit_lost(&mut core, &other, "s2", "sub-2");
+    core.execution_register_read_grant("rg2", "srcA", "other", "prof", EXP)
+        .unwrap();
+    let first = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+    assert_eq!(first.run.state, RUN_ACCEPTED);
+    assert!(first.queried);
+    let collision = reconcile_req("same-id", 1, &foreign.id);
+    let err = core
+        .execution_reconcile_run(&other, NOW, &collision, &mut rec)
+        .unwrap_err();
+    assert_eq!(err.code, code::REQUEST_MISMATCH);
+    let replay = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+    assert!(replay.replayed && !replay.queried);
+    assert_eq!(replay.run, first.run);
+
+    // A mismatched persisted result must never redirect this authorized read.
+    store::request_finish(
+        &core.db,
+        &q.request_id,
+        &super::super::request::ok_outcome("run", &foreign.id),
+    )
+    .unwrap();
+    let err = core
+        .execution_reconcile_run(&c, NOW, &q, &mut rec)
+        .unwrap_err();
+    assert_eq!(err.code, code::REQUEST_MISMATCH);
+    assert_eq!(rec.lookup_calls, 1);
+    assert!(core.execution_receipts(&foreign.id).unwrap().is_empty());
+    assert_eq!(core.execution_receipts(&run.id).unwrap().len(), 1);
+}

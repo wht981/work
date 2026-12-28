@@ -40,6 +40,7 @@ use failure::{db_err, invalid, reset};
 
 pub use failure::{DResult, Failure};
 use ingest::Batch;
+pub use ingest::MessageStream;
 pub(crate) use ingest::{link_anchor_row_key, link_key};
 pub use ports::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, IncomingEvent, IngestOutcome,
@@ -57,6 +58,7 @@ pub struct EventsDomain<'c> {
     cursor_ttl: i64,
     subscription_ttl: i64,
     local_archive: Option<String>,
+    handle_binding: Option<String>,
 }
 
 impl<'c> EventsDomain<'c> {
@@ -73,7 +75,16 @@ impl<'c> EventsDomain<'c> {
             cursor_ttl: 60,
             subscription_ttl: 120,
             local_archive: None,
+            handle_binding: None,
         }
+    }
+
+    pub(crate) fn bind_handles(&mut self, binding: String) {
+        self.handle_binding = Some(binding);
+    }
+
+    fn handle_purpose<'a>(&'a self, reader: &'a Reader) -> &'a str {
+        self.handle_binding.as_deref().unwrap_or(&reader.purpose)
     }
 
     pub fn set_now(&mut self, now: i64) {

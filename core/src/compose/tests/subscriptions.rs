@@ -288,3 +288,465 @@ fn m7_context_and_revoked_read_grant_closes_subscriptions_and_nonerror_mapping()
         Some(code::TARGET_MISSING)
     );
 }
+
+mod conversation {
+    use super::super::{temp_db_path, uniq};
+    use super::*;
+    use crate::compose::{chat_event_to_incoming, SessionPrincipal};
+    use crate::events::{Failure, ViewPageResult};
+    use handoff::api::events::{CancelView, RebuildView, ViewRow};
+
+    struct History {
+        core: crate::Core,
+        who: SessionPrincipal,
+        query: ViewQuery,
+    }
+
+    impl History {
+        fn new(core: crate::Core, limit: i64) -> Self {
+            let who = full_session();
+            let chat = core.with_chat(&who, now_s(), None, None, |c| {
+                c.create_chat(
+                    &who.chat_auth(),
+                    &CreateChat {
+                        request_id: uniq("create"),
+                        title: "offline".into(),
+                        source_chat_id: None,
+                        expected_revision: None,
+                        cutoff_message_id: None,
+                        cutoff_revision: None,
+                        reference_ids: vec![],
+                    },
+                )
+                .unwrap()
+                .chat
+            });
+            let mut query = view_query("history", &chat.id, who.scope(), "progress", "Chat");
+            query.limit = limit;
+            Self { core, who, query }
+        }
+
+        fn save(&self, n: u64) -> IncomingEvent {
+            self.core
+                .with_chat(&self.who, now_s() + n as i64, None, None, |c| {
+                    let reply = crate::chat::RegisterInbound {
+                        request_id: uniq("reply"),
+                        chat_id: self.query.anchor_id.clone(),
+                        source: "native".into(),
+                        author_id: None,
+                        source_run_id: None,
+                        source_ref: Some(format!("ref-{n}")),
+                        text: Some("private body".into()),
+                        reference_ids: vec![],
+                    };
+                    let saved = c.register_inbound(&self.who.chat_auth(), &reply).unwrap();
+                    assert_eq!(saved.message.sequence, n as i64);
+                    let row = c.events(0).unwrap().pop().unwrap();
+                    assert_eq!(row.message_id.as_ref(), Some(&saved.message.id));
+                    chat_event_to_incoming(&row, "archive-1", self.who.account_id())
+                })
+        }
+
+        fn publish(&self, n: u64) {
+            let result = self
+                .core
+                .compose_ingest_events(&self.who, now_s(), vec![self.save(n)])
+                .unwrap();
+            assert!(matches!(result.as_slice(), [IngestOutcome::Applied { .. }]));
+        }
+
+        fn page(&self, page_cursor_id: Option<String>) -> Result<ViewPageResult, Failure> {
+            self.core.compose_query_view(
+                &self.who,
+                now_s(),
+                &QueryView {
+                    query_id: self.query.id.clone(),
+                    page_cursor_id,
+                },
+                &self.query,
+            )
+        }
+
+        fn rebuild(&self) -> Result<ViewPageResult, Failure> {
+            self.core.compose_rebuild_view(
+                &self.who,
+                now_s(),
+                &RebuildView {
+                    query_id: self.query.id.clone(),
+                },
+            )
+        }
+
+        fn pages(&self, mut page: ViewPageResult) -> (Vec<ViewRow>, String) {
+            let mut rows = page.rows;
+            while let Some(cursor) = page.page.page_cursor_id {
+                page = self.page(Some(cursor)).unwrap();
+                rows.extend(page.rows);
+            }
+            (rows, page.page.change_cursor_id.unwrap())
+        }
+
+        fn subscribe(&self, cursor: &str) -> ReadViewChanges {
+            let sub = self
+                .core
+                .compose_subscribe_view(
+                    &self.who,
+                    now_s(),
+                    &SubscribeView {
+                        query_id: self.query.id.clone(),
+                        change_cursor_id: cursor.into(),
+                        request_id: uniq("open"),
+                    },
+                    &self.query,
+                )
+                .unwrap();
+            ReadViewChanges {
+                subscription_id: sub.id,
+                change_cursor_id: cursor.into(),
+            }
+        }
+
+        fn read(&self, sub: &ReadViewChanges) -> Result<crate::events::ChangeBatchResult, Failure> {
+            self.core.compose_read_view_changes(&self.who, now_s(), sub)
+        }
+
+        fn cancel(&self, sub: &ReadViewChanges) {
+            self.core
+                .compose_cancel_view(
+                    &self.who,
+                    now_s(),
+                    &CancelView {
+                        subscription_id: sub.subscription_id.clone(),
+                    },
+                )
+                .unwrap();
+        }
+
+        fn stream(&self, after: u64) -> crate::events::MessageStream {
+            self.core
+                .compose_message_stream(&self.who, now_s(), &self.query.id, after)
+                .unwrap()
+        }
+
+        fn push(
+            &self,
+            stream: &mut crate::events::MessageStream,
+            n: u64,
+            event: &IncomingEvent,
+        ) -> Result<Vec<IngestOutcome>, Failure> {
+            self.core
+                .compose_ingest_message(&self.who, now_s(), stream, n, event.clone())
+        }
+
+        fn grant(&self, id: &str) {
+            self.core
+                .execution_register_read_grant(id, "srcA", "acctA", "profA", &exp_iso())
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn v4_j09_normal() {
+        let path = temp_db_path("v4-pages");
+        let mut h = History::new(crate::Core::open(&path).unwrap(), 2);
+        for n in 1..=12 {
+            h.publish(n);
+        }
+        let (before, cursor) = h.pages(h.page(None).unwrap());
+        assert_eq!(before.len(), 12);
+        let old = h.subscribe(&cursor);
+        drop(h.core);
+        h.core = crate::Core::open(&path).unwrap();
+
+        let (rebuilt, next) = h.pages(h.rebuild().unwrap());
+        assert_eq!(rebuilt, before);
+        let ids: Vec<_> = (1..=12).map(|n| format!("msg-{n}")).collect();
+        assert_eq!(
+            rebuilt
+                .iter()
+                .map(|r| r.source_id.clone())
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert!(rebuilt
+            .iter()
+            .all(|r| r.provenance.contains(&"source:native".into())
+                && !r.summary.contains("private body")));
+        assert_eq!(h.read(&old), Err(Failure::Closed));
+        let new = h.subscribe(&next);
+        assert!(h.read(&new).unwrap().rows.is_empty());
+        h.publish(13);
+        assert_eq!(h.read(&new).unwrap().rows[0].source_id, "msg-13");
+        assert_eq!(h.pages(h.page(None).unwrap()).0.len(), 13);
+        drop(h);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn v4_j10_normal() {
+        let h = History::new(open_core(), 2);
+        h.grant("initial");
+        let cursor = h.page(None).unwrap().page.change_cursor_id.unwrap();
+        let old = h.subscribe(&cursor);
+        h.publish(1);
+        assert_eq!(h.read(&old).unwrap().rows.len(), 1);
+        let mut stale = h.stream(1);
+        let second = h.save(2);
+        // 两次补读之间完成撤权、重授。两张许可的初始修订都是 1。
+        h.core.execution_revoke_read_grant("initial").unwrap();
+        h.grant("fresh");
+        assert_eq!(h.read(&old), Err(Failure::Closed));
+        let fresh = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
+        assert_eq!(h.push(&mut stale, 2, &second), Err(Failure::Denied));
+        h.push(&mut h.stream(1), 2, &second).unwrap();
+        assert_eq!(h.read(&fresh).unwrap().rows[0].source_id, "msg-2");
+    }
+
+    #[test]
+    fn v4_j04_normal() {
+        parallel_rebuild();
+        let h = History::new(open_core(), 2);
+        let mut sub = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
+        let mut stream = h.stream(0);
+        let events = [h.save(1), h.save(2), h.save(3)];
+        let mut rows = vec![];
+        for (n, ids, gap) in [
+            (1, vec!["msg-1"], None),
+            (3, vec![], Some(2)),
+            (2, vec!["msg-2", "msg-3"], None),
+            (2, vec![], None),
+        ] {
+            let outcomes = h.push(&mut stream, n, &events[n as usize - 1]).unwrap();
+            if n == 2 && ids.is_empty() {
+                assert_eq!(outcomes, [IngestOutcome::Replayed]);
+            }
+            assert_eq!(stream.gap(), gap);
+            let batch = h.read(&sub).unwrap();
+            assert_eq!(h.read(&sub).unwrap(), batch);
+            assert_eq!(batch.changes.len(), ids.len());
+            assert_eq!(
+                batch
+                    .rows
+                    .iter()
+                    .map(|r| r.source_id.as_str())
+                    .collect::<Vec<_>>(),
+                ids
+            );
+            rows.extend(batch.rows);
+            sub.change_cursor_id = batch.batch.next_cursor_id;
+        }
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_log"), 3);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_seen"), 3);
+        let (snapshot, cursor) = h.pages(h.page(None).unwrap());
+        assert_eq!(rows, snapshot);
+        h.cancel(&sub);
+        let new = h.subscribe(&cursor);
+        h.cancel(&sub);
+        assert_eq!(h.read(&sub), Err(Failure::Closed));
+        assert!(h.read(&new).unwrap().rows.is_empty());
+        h.push(&mut stream, 4, &h.save(4)).unwrap();
+        assert_eq!(h.read(&new).unwrap().rows[0].source_id, "msg-4");
+        rows.extend(h.read(&new).unwrap().rows);
+        assert_eq!(rows, h.pages(h.rebuild().unwrap()).0);
+    }
+
+    // 另一个查询先看到已保存的 2、3，不能抢走原订阅尚未收到的增量。
+    fn parallel_rebuild() {
+        let mut h = History::new(open_core(), 2);
+        let mut a = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
+        let mut stream = h.stream(0);
+        let (one, two, three) = (h.save(1), h.save(2), h.save(3));
+        h.push(&mut stream, 1, &one).unwrap();
+        h.push(&mut stream, 3, &three).unwrap();
+        assert_eq!(stream.gap(), Some(2));
+        let initial = h.read(&a).unwrap();
+        assert_eq!(initial.rows.len(), 1);
+        a.change_cursor_id = initial.batch.next_cursor_id;
+
+        h.query.id = "parallel".into();
+        h.page(None).unwrap();
+        let (snapshot, cursor) = h.pages(h.rebuild().unwrap());
+        assert_eq!(snapshot.len(), 3);
+        let b = h.subscribe(&cursor);
+        assert!(h.read(&a).unwrap().changes.is_empty());
+        h.push(&mut stream, 2, &two).unwrap();
+        assert_eq!(stream.gap(), None);
+        let repaired = h.read(&a).unwrap();
+        assert_eq!(repaired.rows, snapshot[1..]);
+        assert_eq!(h.read(&a).unwrap(), repaired);
+        a.change_cursor_id = repaired.batch.next_cursor_id;
+        assert!(h.read(&b).unwrap().changes.is_empty());
+        assert_eq!(
+            h.push(&mut stream, 2, &two).unwrap(),
+            [IngestOutcome::Replayed]
+        );
+        assert!(h.read(&a).unwrap().changes.is_empty());
+        h.push(&mut stream, 4, &h.save(4)).unwrap();
+        let later = h.read(&b).unwrap();
+        assert_eq!(later.rows.len(), 1);
+        assert_eq!(later.rows[0].source_id, "msg-4");
+        assert_eq!(h.read(&b).unwrap(), later);
+        assert_eq!(h.read(&a).unwrap().rows, later.rows);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_log"), 4);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_seen"), 4);
+    }
+
+    #[test]
+    fn v4_j04_reject() {
+        let batch = History::new(open_core(), 5);
+        let events = [batch.save(1), batch.save(2), batch.save(3)];
+        batch
+            .core
+            .compose_ingest_events(
+                &batch.who,
+                now_s(),
+                vec![events[0].clone(), events[2].clone()],
+            )
+            .unwrap();
+        assert_eq!(batch.page(None).unwrap().rows[1].gaps, ["消息缺口：2"]);
+        batch
+            .core
+            .compose_ingest_events(&batch.who, now_s(), vec![events[1].clone()])
+            .unwrap();
+        assert!(batch
+            .page(None)
+            .unwrap()
+            .rows
+            .iter()
+            .all(|row| row.gaps.is_empty()));
+
+        let h = History::new(open_core(), 5);
+        let sub = h.subscribe(&h.page(None).unwrap().page.change_cursor_id.unwrap());
+        let mut stream = h.stream(0);
+        let first = h.save(1);
+        let second = h.save(2);
+        let third = h.save(3);
+        h.push(&mut stream, 1, &first).unwrap();
+        h.push(&mut stream, 3, &third).unwrap();
+        assert_eq!(stream.gap(), Some(2));
+        h.core
+            .db
+            .execute("DELETE FROM chat_messages WHERE sequence=2", [])
+            .unwrap();
+        assert!(matches!(h.rebuild(),Err(Failure::Unavailable(detail)) if detail.contains("缺口")));
+        assert!(matches!(
+            h.push(&mut stream, 2, &second),
+            Err(Failure::Unavailable(detail)) if detail.contains("缺口")
+        ));
+        assert_eq!(h.read(&sub).unwrap().rows.len(), 1);
+        assert_eq!(h.page(None).unwrap().page.row_ids, ["Message:msg-1"]);
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_seen"), 1);
+        let mut stream = h.stream(1);
+        assert!(
+            matches!(h.push(&mut stream,67,&third),Err(Failure::Reset(detail)) if detail.contains("缺口") && detail.contains('2'))
+        );
+        assert_eq!(h.push(&mut stream, 2, &second), Err(Failure::Closed));
+    }
+
+    #[test]
+    fn v4_j09_reject() {
+        let h = History::new(open_core(), 1);
+        h.publish(1);
+        h.publish(2);
+        let stale = h.page(None).unwrap().page.page_cursor_id.unwrap();
+        let third = h.save(3);
+        h.core
+            .compose_ingest_events(&h.who, now_s(), vec![third.clone()])
+            .unwrap();
+        assert_eq!(
+            h.core
+                .compose_ingest_events(&h.who, now_s(), vec![third.clone()])
+                .unwrap(),
+            [IngestOutcome::Replayed]
+        );
+        let (current, _) = h.pages(h.rebuild().unwrap());
+        assert_eq!(current.len(), 3);
+        assert!(matches!(h.page(Some(stale)), Err(Failure::Reset(_))));
+        let mut foreign = h.who.clone();
+        foreign.account_id = "other".into();
+        let mut q = h.query.clone();
+        q.id = "other-query".into();
+        assert!(matches!(
+            h.core.compose_query_view(
+                &foreign,
+                now_s(),
+                &QueryView {
+                    query_id: q.id.clone(),
+                    page_cursor_id: None
+                },
+                &q
+            ),
+            Err(Failure::Denied)
+        ));
+        let mut wrong = third;
+        wrong.account = foreign.account_id.clone();
+        assert!(h
+            .core
+            .compose_ingest_events(&foreign, now_s(), vec![wrong])
+            .is_err());
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_log"), 3);
+        assert_eq!(h.pages(h.page(None).unwrap()).0, current);
+    }
+
+    #[test]
+    fn v4_j10_reject() {
+        let h = History::new(open_core(), 1);
+        h.grant("first");
+        let start = h.page(None).unwrap().page.change_cursor_id.unwrap();
+        let sub = h.subscribe(&start);
+        let mut stream = h.stream(0);
+        h.push(&mut stream, 1, &h.save(1)).unwrap();
+        h.push(&mut stream, 2, &h.save(2)).unwrap();
+        let late = h.save(3);
+        h.push(&mut stream, 4, &h.save(4)).unwrap();
+        assert_eq!(stream.gap(), Some(3));
+        let page = h.page(None).unwrap().page.page_cursor_id.unwrap();
+        let first = h.read(&sub).unwrap();
+        assert_eq!(first.rows.len(), 1);
+        assert_eq!(
+            sql_count(&h.core.db, "SELECT count(*) FROM events_batches"),
+            1
+        );
+        h.core.execution_revoke_read_grant("first").unwrap();
+        assert_eq!(h.push(&mut stream, 3, &late), Err(Failure::Denied));
+        assert_eq!(stream.gap(), None);
+        assert_eq!(h.read(&sub), Err(Failure::Denied));
+        let next = ReadViewChanges {
+            change_cursor_id: first.batch.next_cursor_id,
+            ..sub.clone()
+        };
+        assert_eq!(h.read(&next), Err(Failure::Denied));
+        assert!(matches!(h.page(Some(page.clone())), Err(Failure::Denied)));
+        assert!(matches!(h.rebuild(), Err(Failure::Denied)));
+        use crate::events::{ProjectionReadRequest, RowsRead, SnapshotReadPort};
+        let snapshots = crate::compose::EventsSnapshotsAdapter::for_core(&h.core, &h.who);
+        assert!(matches!(
+            snapshots.read_projection(&ProjectionReadRequest {
+                reader: h.who.reader(),
+                archive: "archive-1".into(),
+                query: h.query.clone(),
+                now: now_s()
+            }),
+            RowsRead::Unavailable(_)
+        ));
+        assert_eq!(
+            h.core
+                .compose_ingest_events(&h.who, now_s(), vec![late.clone()]),
+            Err(Failure::Denied)
+        );
+        assert_eq!(sql_count(&h.core.db, "SELECT count(*) FROM events_log"), 2);
+        assert_eq!(
+            sql_count(&h.core.db, "SELECT count(*) FROM events_query_snapshots"),
+            0
+        );
+        assert_eq!(
+            sql_count(&h.core.db, "SELECT count(*) FROM dispatch_request"),
+            0
+        );
+        h.grant("second");
+        assert_eq!(h.read(&sub), Err(Failure::Closed));
+        assert_eq!(h.push(&mut stream, 3, &late), Err(Failure::Closed));
+        assert!(matches!(h.page(Some(page)), Err(Failure::Reset(_))));
+        assert_eq!(h.pages(h.rebuild().unwrap()).0.len(), 4);
+    }
+}

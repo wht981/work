@@ -7,6 +7,61 @@ use handoff::api::code;
 use handoff::api::execution::{ReadRun, RevokeExecutionGrant, StopRun};
 
 #[test]
+fn v5_j10_expired_stop_cannot_call_or_register() {
+    check_stop_expiry(false);
+}
+
+#[test]
+fn v5_j10_expired_stop_replay_cannot_disclose_effects() {
+    check_stop_expiry(true);
+}
+
+fn check_stop_expiry(replay: bool) {
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    let run = accepted_setup(&mut core, &c, "s1", "route-1");
+    let req = StopRun {
+        request_id: "timed-stop".into(),
+        expected_revision: run.revision,
+        run_id: run.id.clone(),
+    };
+    let mut port = MockExec::ready();
+    port.stop_ack = Some(StopAck::Confirmed {
+        effects_ref: Some("effects-ref".into()),
+    });
+    if replay {
+        let before = "2026-12-25T00:59:59.999Z";
+        let first = core
+            .execution_stop_run(&c, before, &req, &mut port)
+            .unwrap();
+        assert_eq!(first.stop.effects_ref.as_deref(), Some("effects-ref"));
+        assert!(
+            core.execution_stop_run(&c, before, &req, &mut port)
+                .unwrap()
+                .replayed
+        );
+        assert_eq!(port.stop_calls, 1);
+    }
+    let events = core.execution_events().unwrap();
+    let stored = store::run(&core.db, &run.id).unwrap();
+    for now in [super::EXP, "2026-12-25T01:00:00.001Z"] {
+        let result = core.execution_stop_run(&c, now, &req, &mut port);
+        assert_eq!(result.unwrap_err().code, code::AUTHORIZATION_EXPIRED);
+        assert_eq!(port.stop_calls, usize::from(replay));
+        assert_eq!(core.execution_events().unwrap(), events);
+        assert_eq!(store::run(&core.db, &run.id).unwrap(), stored);
+        assert_eq!(
+            store::stop_for_run(&core.db, &run.id).unwrap().is_some(),
+            replay
+        );
+        assert_eq!(
+            store::request(&core.db, &req.request_id).unwrap().is_some(),
+            replay
+        );
+    }
+}
+
+#[test]
 fn stop_run_targeted_once_and_rejections() {
     let mut core = Core::memory().unwrap();
     let c = caller();
@@ -257,4 +312,56 @@ fn stop_preserves_a_second_active_run_and_its_writer() {
     assert_eq!(port.stops[0].route_id, "route-1");
     assert_eq!(store::run(&core.db, &b.id).unwrap().unwrap(), before);
     assert!(store::stop_for_run(&core.db, &b.id).unwrap().is_none());
+}
+
+#[test]
+fn v5_j07_missing_native_turn_cannot_target_controls() {
+    use super::super::RunApprovalObservation;
+    use handoff::api::execution::AnswerRunApproval;
+
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    granted_scope(&mut core, &c, "s1", "edit", "route-1");
+    let run = submit_lost(&mut core, &c, "s1", "send");
+    let mut accepted = super::obs_for(&run, "old-adapter", "accepted");
+    accepted.native_run_id = None;
+    let run = core
+        .execution_observe_receipt(NOW, &accepted)
+        .unwrap()
+        .run
+        .unwrap();
+    let approval = core
+        .execution_record_run_approval(
+            NOW,
+            &RunApprovalObservation {
+                run_id: run.id.clone(),
+                scope_id: run.scope_id,
+                route_id: "route-1".into(),
+                generation: 1,
+                item_id: "tool".into(),
+                native_approval_id: "7".into(),
+                expires_at: super::EXP.into(),
+            },
+        )
+        .unwrap();
+    let mut port = MockExec::ready();
+    let answer = AnswerRunApproval {
+        request_id: "answer".into(),
+        approval_id: approval.id,
+        expected_revision: approval.revision,
+        decision: "allow".into(),
+    };
+    let stop = StopRun {
+        request_id: "stop".into(),
+        run_id: run.id.clone(),
+        expected_revision: run.revision,
+    };
+    let before = core.execution_events().unwrap();
+    let answered = core.execution_answer_approval(&c, NOW, &answer, &mut port);
+    let stopped = core.execution_stop_run(&c, NOW, &stop, &mut port);
+    assert_eq!(port.external_calls(), 0);
+    assert_eq!(answered.unwrap_err().code, code::TARGET_MISMATCH);
+    assert_eq!(stopped.unwrap_err().code, code::TARGET_MISMATCH);
+    assert_eq!(before, core.execution_events().unwrap());
+    assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
 }

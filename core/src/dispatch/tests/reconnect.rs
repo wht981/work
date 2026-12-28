@@ -181,3 +181,93 @@ fn generation_exhaustion_never_wraps_or_reactivates_an_old_writer() {
         Some(i64::MAX)
     );
 }
+
+#[test]
+fn v6_j09_reject() {
+    use super::super::{KIND_INTERRUPTED, KIND_SUCCEEDED, RUN_ACCEPTED};
+    let path = super::temp_dispatch_db("stop-reopen");
+    let mut core = Core::open(&path).unwrap();
+    let c = caller();
+    let (run, approval) = setup_accepted_with_approval(&mut core, &c);
+    let next = granted_scope(&mut core, &c, "next", "send", "route-1");
+    let stop = StopRun {
+        request_id: "stop".into(),
+        run_id: run.id.clone(),
+        expected_revision: run.revision,
+    };
+    let mut port = MockExec::ready();
+    let view = core.execution_stop_run(&c, NOW, &stop, &mut port).unwrap();
+    assert_eq!(view.stop.state, "confirmed");
+    assert_eq!(port.stops[0].run_id, run.id);
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    assert!(
+        core.execution_stop_run(&c, NOW, &stop, &mut port)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(port.stop_calls, 1);
+    let accepted = store::run(&core.db, &run.id).unwrap().unwrap();
+    assert_eq!(accepted.state, RUN_ACCEPTED);
+    assert!(accepted.writer_held);
+    let end = obs_for(&run, "end", KIND_SUCCEEDED);
+    let mut wrong = end.clone();
+    wrong.account_id = "other".into();
+    let events = core.execution_events().unwrap();
+    assert!(
+        !core
+            .execution_observe_receipt(NOW, &wrong)
+            .unwrap()
+            .recorded
+    );
+    assert_eq!(store::run(&core.db, &run.id).unwrap().unwrap(), accepted);
+    assert_eq!(core.execution_events().unwrap(), events);
+
+    // The stop ACK cannot preempt natural completion. Neither a duplicate
+    // nor a late interruption can resolve the outstanding approval.
+    assert!(core.execution_observe_receipt(NOW, &end).unwrap().recorded);
+    let events = core.execution_events().unwrap();
+    drop(core);
+    let core = Core::open(&path).unwrap();
+    for late in [end, obs_for(&run, "late-stop", KIND_INTERRUPTED)] {
+        assert!(!core.execution_observe_receipt(NOW, &late).unwrap().recorded);
+    }
+    assert_eq!(core.execution_events().unwrap(), events);
+    assert_eq!(core.execution_receipts(&run.id).unwrap().len(), 2);
+    let terminal = store::run(&core.db, &run.id).unwrap().unwrap();
+    assert_eq!(terminal.state, KIND_SUCCEEDED);
+    assert_eq!(terminal.revision, run.revision + 1);
+    assert!(terminal.writer_held);
+
+    let peer = Core::open(&path).unwrap();
+    let req = submit_req("next", "take");
+    let err = peer
+        .execution_submit_run(&c, NOW, &req, &mut port)
+        .unwrap_err();
+    assert_eq!(err.code, code::WRITE_LOCK_HELD);
+    assert!(store::grant(&peer.db, &next.id)
+        .unwrap()
+        .unwrap()
+        .spent_by
+        .is_none());
+    assert_eq!((port.acquire_calls, port.send_calls), (0, 0));
+    core.execution_resolve_approval_externally(NOW, &approval.id, DECISION_DENY)
+        .unwrap();
+    let new = peer.execution_submit_run(&c, NOW, &req, &mut port).unwrap();
+    assert_ne!(new.run.id, run.id);
+    assert_eq!(
+        (port.acquire_calls, port.send_calls, port.release_calls),
+        (1, 1, 1)
+    );
+    assert!(
+        store::run(&core.db, &new.run.id)
+            .unwrap()
+            .unwrap()
+            .writer_held
+    );
+    assert!(!store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    drop(peer);
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}

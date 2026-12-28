@@ -253,3 +253,333 @@ fn start_race_loses_authority_keeps_unknown_and_never_sends() {
     }
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn v6_j08_normal() {
+    let path = temp_dispatch_db("zero-proof");
+    let c = caller();
+    let req = submit_req("s", "once");
+    let mut core = Core::open(&path).unwrap();
+    granted_scope(&mut core, &c, "s", "send", "route-1");
+    let mut refused = MockExec::default();
+    let run = core
+        .execution_submit_run(&c, NOW, &req, &mut refused)
+        .unwrap()
+        .run;
+    assert_eq!(
+        (
+            refused.acquire_calls,
+            refused.start_calls,
+            refused.send_calls
+        ),
+        (1, 0, 0)
+    );
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    let mut live = MockExec::ready();
+    let replay = core.execution_submit_run(&c, NOW, &req, &mut live).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.run, run);
+    assert_eq!(run.state, RUN_NOT_SENT);
+    let receipts = core.execution_receipts(&run.id).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].evidence_id, "acquire-failed");
+    assert!(!store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    core.execution_register_read_grant("read", "srcA", "acct", "prof", EXP)
+        .unwrap();
+    let mut rec = MockRec {
+        capable: true,
+        ..Default::default()
+    };
+    let view = core
+        .execution_reconcile_run(
+            &c,
+            NOW,
+            &reconcile_req("q", run.revision, &run.id),
+            &mut rec,
+        )
+        .unwrap();
+    assert_eq!(view.run, run);
+    assert!(!view.queried);
+    assert_eq!((rec.lookup_calls, live.external_calls()), (0, 0));
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Interruption {
+    BeforeRegistration,
+    Registered,
+    Written,
+    BeforeReceipt,
+}
+
+fn interrupt_submission(core: &Core, cut: Interruption, port: &mut MockExec) {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    match cut {
+        Interruption::BeforeRegistration => core
+            .db
+            .execute_batch(
+                "CREATE TEMP TRIGGER cut BEFORE INSERT ON dispatch_run
+             BEGIN SELECT RAISE(ABORT,'no-registration'); END;",
+            )
+            .unwrap(),
+        Interruption::Registered => port.on_acquire = Some(|_| panic!("registered")),
+        Interruption::Written => port.on_send = Some(Box::new(|| panic!("written"))),
+        Interruption::BeforeReceipt => {
+            port.send_accept = true;
+            core.db
+                .execute_batch(
+                    "CREATE TEMP TRIGGER cut BEFORE INSERT ON dispatch_receipt
+                 BEGIN SELECT RAISE(ABORT,'no-receipt'); END;",
+                )
+                .unwrap();
+        }
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        core.execution_submit_run(&caller(), NOW, &submit_req("s", "once"), port)
+    }));
+    match cut {
+        Interruption::BeforeRegistration => assert!(result
+            .unwrap()
+            .unwrap_err()
+            .reason
+            .contains("no-registration")),
+        Interruption::BeforeReceipt => {
+            assert!(result.unwrap().unwrap_err().reason.contains("no-receipt"))
+        }
+        Interruption::Registered => assert_eq!(
+            result.unwrap_err().downcast_ref::<&str>(),
+            Some(&"registered")
+        ),
+        Interruption::Written => {
+            assert_eq!(result.unwrap_err().downcast_ref::<&str>(), Some(&"written"))
+        }
+    }
+}
+
+#[test]
+fn v6_j08_reject() {
+    use Interruption::*;
+    for (cut, counts) in [
+        (BeforeRegistration, (0, 0, 0, 0)),
+        (Registered, (1, 0, 0, 0)),
+        (Written, (1, 1, 1, 1)),
+        (BeforeReceipt, (1, 1, 1, 1)),
+    ] {
+        let path = temp_dispatch_db("interrupted");
+        let mut core = Core::open(&path).unwrap();
+        let c = caller();
+        let grant = granted_scope(&mut core, &c, "s", "send", "route-1");
+        granted_scope(&mut core, &c, "next", "edit", "route-1");
+        core.execution_set_scope_limit("s", 1).unwrap();
+        core.execution_register_read_grant("read", "srcA", "acct", "prof", EXP)
+            .unwrap();
+        let mut port = MockExec::ready();
+        interrupt_submission(&core, cut, &mut port);
+        drop(core);
+        let core = Core::open(&path).unwrap();
+        let view = core
+            .execution_read_run(
+                &c,
+                &handoff::api::execution::ReadRun {
+                    request_id: Some("once".into()),
+                    run_id: None,
+                    message_id: None,
+                },
+            )
+            .unwrap();
+        let spent = store::grant(&core.db, &grant.id).unwrap().unwrap().spent_by;
+        if cut == BeforeRegistration {
+            // An aborted insert has no attempt, not a fabricated not_sent Run.
+            assert!(view.runs.is_empty());
+            assert!(spent.is_none());
+            assert!(store::request(&core.db, "once").unwrap().is_none());
+            assert_eq!(store::scope_limit(&core.db, "s").unwrap(), Some(1));
+            assert!(!store::writer_by_route(&core.db, "srcA", "acct", "prof", "route-1").unwrap());
+        } else {
+            assert_eq!(view.runs.len(), 1);
+            let run = &view.runs[0];
+            assert_eq!(spent.as_ref(), Some(&run.id));
+            assert_eq!(store::scope_limit(&core.db, "s").unwrap(), Some(0));
+            assert_eq!((run.state.as_str(), run.revision), (RUN_UNKNOWN, 1));
+            assert!(core.execution_receipts(&run.id).unwrap().is_empty());
+            let replay = core
+                .execution_submit_run(&c, NOW, &submit_req("s", "once"), &mut port)
+                .unwrap();
+            assert!(replay.replayed);
+            assert_eq!(&replay.run, run);
+            let mut rec = MockRec {
+                capable: true,
+                ..Default::default()
+            };
+            let q = reconcile_req("only", 1, &run.id);
+            let missing = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+            assert!(missing.queried);
+            assert_eq!(&missing.run, run);
+            assert!(
+                core.execution_reconcile_run(&c, NOW, &q, &mut rec)
+                    .unwrap()
+                    .replayed
+            );
+            assert_eq!(rec.lookup_calls, 1);
+            let err = core
+                .execution_submit_run(&c, NOW, &submit_req("next", "take"), &mut port)
+                .unwrap_err();
+            assert_eq!(err.code, code::WRITE_LOCK_HELD);
+            assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+        }
+        assert_eq!(
+            (
+                port.acquire_calls,
+                port.start_calls,
+                port.send_calls,
+                port.release_calls
+            ),
+            counts,
+            "{cut:?}"
+        );
+        drop(core);
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+fn registered_chat(
+    path: &std::path::Path,
+) -> (
+    crate::compose::SessionPrincipal,
+    crate::chat::SendRequest,
+    String,
+    i64,
+    MockExec,
+) {
+    use super::receipts::chat_recovery::{approved_turn, CLOCK};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut core = Core::open(path).unwrap();
+    let (s, req, route, selection) = approved_turn(&mut core);
+    let mut exec = MockExec::ready();
+    exec.on_acquire = Some(|_| panic!("registered"));
+    let stopped = catch_unwind(AssertUnwindSafe(|| {
+        core.with_chat(&s, CLOCK, Some(&mut exec), None, |chat| {
+            chat.send_message(&s.chat_auth(), &req)
+        })
+    }));
+    assert_eq!(
+        stopped.unwrap_err().downcast_ref::<&str>(),
+        Some(&"registered")
+    );
+    assert_eq!(
+        (exec.acquire_calls, exec.start_calls, exec.send_calls),
+        (1, 0, 0)
+    );
+    (s, req, route, selection, exec)
+}
+
+// Dispatch owns the durable zero-send proof. Drive its query through the
+// original Chat so the test also covers the request-to-Run mapping.
+#[test]
+fn v6_j08_zero_proof_reopen() {
+    use super::receipts::chat_recovery::{save_new_draft, CLOCK};
+
+    let path = temp_dispatch_db("registered-chat");
+    let (s, req, route, selection, mut exec) = registered_chat(&path);
+    let auth = s.chat_auth();
+
+    let core = Core::open(&path).unwrap();
+    let runs = core
+        .execution_read_run(
+            &caller(),
+            &handoff::api::execution::ReadRun {
+                request_id: Some(format!("{}:submit", req.request_id)),
+                run_id: None,
+                message_id: None,
+            },
+        )
+        .unwrap()
+        .runs;
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0];
+    assert_eq!(run.state, RUN_UNKNOWN);
+    assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    let draft = save_new_draft(&core, &s, &req.chat_id);
+    let proof = super::ReceiptObservation {
+        target_version: run.target_version.clone(),
+        ..super::obs_at(run, &route, "zero-proof", KIND_NOT_SENT)
+    };
+    let mut look = MockRec {
+        capable: true,
+        lookup_result: Some(proof.clone()),
+        ..Default::default()
+    };
+    let projected = core.with_chat(&s, CLOCK, None, Some(&mut look), |chat| {
+        let prior = chat.attempt(&req.request_id).unwrap().unwrap();
+        assert!(prior.writer);
+        assert_eq!(prior.state, RUN_UNKNOWN);
+        let first = chat
+            .reconcile(&auth, &req.request_id, "prove-zero")
+            .unwrap();
+        assert!(first.queried);
+        let attempt = chat.attempt(&req.request_id).unwrap().unwrap();
+        assert_eq!(first.state.as_str(), attempt.state);
+        assert!(matches!(attempt.state.as_str(), RUN_UNKNOWN | RUN_NOT_SENT));
+        assert_eq!(attempt.writer, first.state.live());
+        attempt
+    });
+    assert_eq!(look.lookup_calls, 1);
+    let row = store::run(&core.db, &run.id).unwrap().unwrap();
+    assert_eq!(
+        (row.state.as_str(), row.revision, row.writer_held),
+        (RUN_NOT_SENT, run.revision + 1, false)
+    );
+    let receipts = core.execution_receipts(&run.id).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].kind, KIND_NOT_SENT);
+    assert_eq!(receipts[0].event_id, proof.event_id);
+    assert_eq!(receipts[0].evidence_id, proof.evidence_id);
+    let events = core.execution_events().unwrap();
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    core.with_chat(&s, CLOCK, Some(&mut exec), Some(&mut look), |chat| {
+        for q in ["prove-zero", "after-reopen"] {
+            let result = chat.reconcile(&auth, &req.request_id, q).unwrap();
+            let attempt = chat.attempt(&req.request_id).unwrap().unwrap();
+            assert_eq!(attempt.route_id, route);
+            assert_eq!(attempt.selection, selection);
+            assert_eq!(attempt, projected);
+            assert_eq!(result.state.as_str(), attempt.state);
+            assert_eq!(
+                chat.send_message(&auth, &req).unwrap(),
+                crate::chat::SendVerdict::Attempt(result.state)
+            );
+        }
+        assert_eq!(chat.open_draft(&auth, &req.chat_id).unwrap(), draft);
+    });
+    assert!(
+        !core
+            .execution_observe_receipt(NOW, &proof)
+            .unwrap()
+            .recorded
+    );
+    assert_eq!(look.lookup_calls, 1);
+    assert_eq!(exec.external_calls(), 1);
+    assert_eq!(core.execution_receipts(&run.id).unwrap(), receipts);
+    assert_eq!(core.execution_events().unwrap(), events);
+    assert_eq!(store::run(&core.db, &run.id).unwrap().unwrap(), row);
+    // The combined V2/V3/V6 check also compares the Chat projection to
+    // Dispatch. The pre-bridge Chat on the standalone base cannot project it.
+    eprintln!(
+        "zero-proof dispatch={}/{} chat={}/{}",
+        row.state, row.writer_held, projected.state, projected.writer
+    );
+    assert_eq!(
+        store::grant(&core.db, &run.grant_id)
+            .unwrap()
+            .unwrap()
+            .spent_by,
+        Some(run.id.clone())
+    );
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}
