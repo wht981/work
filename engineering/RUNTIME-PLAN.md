@@ -1,5 +1,7 @@
 # P2-BF · 运行时离线接口样例 v1
 
+后续[普通对话七线](CONVERSATION-PLAN.md)复用本样例的授权和回执边界。#165 保留为基线，#214 负责单次出站，#217 负责失联核对，#218 独立复验组合。样例通过不代表这些功能已经交付。
+
 [#165](https://github.com/wht981/work/issues/165) 属于 [#150](https://github.com/wht981/work/issues/150)。原分工基线为 `600d0daead676b0f400b67efc5abeeef046d233b`，本次同步主线 `b0647613861c3e993a22d74c9921477e21560320`。本版只在 `records` 的单元测试里注册 [runtime](../core/src/compose/runtime/mod.rs)。不对外导出类型，不装配真实驱动，不增加桌面命令、依赖、数据库或迁移。宿主只装配，身份来自受信会话。领域判断仍由核心原入口作出。
 
 ```sh

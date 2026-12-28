@@ -59,6 +59,8 @@ def schema(data, branch, ready=False, archived=False):
     require(isinstance(deps, list) and all(isinstance(d, str) and SHA.fullmatch(d)
             for d in deps + [data["base"]]), "基线和依赖必须是完整提交 SHA")
     require(data.get("status") in ("active", "ready"), "任务状态无效")
+    from conversation import assignment
+    assignment(data)
     if ready:
         require(data["status"] == "ready", "交付前运行 finish 补齐交接")
     if data["status"] == "ready":

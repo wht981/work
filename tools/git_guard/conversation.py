@@ -1,0 +1,181 @@
+"""Offline ordinary-chat batch. Does not open accounts, dispatch work or sign acceptance."""
+import argparse
+from collections import Counter
+from pathlib import Path
+import json
+import re
+import subprocess
+from typing import NamedTuple
+
+
+class Line(NamedTuple):
+    name: str
+    branch: str
+    feature: str
+    cases: tuple
+    join: tuple
+    scope: tuple
+
+
+ALL = tuple(range(1, 11))
+LINES = {
+    212: Line("V1", "feature/212-model-catalog", "HARNESS-001",
+              (1, 2), (), (
+                  "core/src/harness/",
+                  "core/src/compose/tests/harness.rs",
+              )),
+    213: Line("V2", "feature/213-switch-model", "CHAT-021",
+              (2, 5, 9), ("V1",), (
+                  "core/src/chat/",
+                  "core/tests/chat_model_switch.rs",
+              )),
+    214: Line("V3", "feature/214-conversation-send", "CHAT-010",
+              (1, 2, 3, 10), ("V1", "V2"), (
+                  "core/src/compose/chat.rs",
+                  "core/src/compose/ports.rs",
+                  "core/src/compose/ports/chat_harness.rs",
+                  "core/src/compose/tests/chat_flow.rs",
+                  "core/src/compose/tests/chat_replay.rs",
+                  "core/src/dispatch/submit.rs",
+                  "core/src/dispatch/send.rs",
+              )),
+    215: Line("V4", "feature/215-message-rebuild", "EVENTS-002",
+              (4, 5, 9, 10), ("V3",), (
+                  "core/src/events/",
+                  "core/src/compose/events.rs",
+                  "core/src/compose/incoming.rs",
+                  "core/src/compose/ports/events_access.rs",
+                  "core/src/compose/ports/snapshots.rs",
+                  "core/src/compose/ports/snapshots/",
+                  "core/src/compose/tests/projection.rs",
+                  "core/src/compose/tests/subscriptions.rs",
+              )),
+    216: Line("V5", "feature/216-directed-control", "EXECUTION-002",
+              (6, 7, 10), ("V3",), (
+                  "core/src/dispatch/approval.rs",
+                  "core/src/dispatch/stop.rs",
+                  "core/src/dispatch/store/controls.rs",
+                  "core/src/dispatch/tests/approval.rs",
+                  "core/src/dispatch/tests/stop.rs",
+                  "core/src/dispatch/tests/directed.rs",
+                  "core/tests/runtime_controls.rs",
+              )),
+    217: Line("V6", "feature/217-reconcile-reopen", "CHAT-014",
+              (8, 9, 10), ("V3", "V5"), (
+                  "core/src/dispatch/reconcile.rs",
+                  "core/src/dispatch/receipt.rs",
+                  "core/src/dispatch/tests/reconcile.rs",
+                  "core/src/dispatch/tests/receipts.rs",
+                  "core/src/dispatch/tests/recovery.rs",
+                  "core/src/dispatch/tests/reconnect.rs",
+                  "core/tests/chat_recovery.rs",
+              )),
+    218: Line("V7", "test/218-conversation-journey", "CHAT-003",
+              ALL, ("V1", "V2", "V3", "V4", "V5", "V6"), (
+                  "core/tests/conversation_journey.rs",
+                  "core/tests/conversation_journey/",
+              )),
+}
+
+
+def proposals():
+    return [f"{line.feature}@{n}={path}" for n, line in LINES.items() for path in line.scope]
+
+
+def assignment(task):
+    line = LINES.get(task.get("issue"))
+    if not line:
+        return
+    if task["branch"] != line.branch or sorted(task["scope"]) != sorted(line.scope):
+        raise SystemExit(f"{line.name} 分支或独占范围与普通对话计划不符")
+    key = line.feature if line.branch.startswith("feature/") else ""
+    binding = task.get("feature_plan", "")
+    if not isinstance(binding, str) or binding.partition(":")[0] != key:
+        raise SystemExit(f"{line.name} 主功能与普通对话计划不符")
+    if not task["depends"]:
+        raise SystemExit(f"{line.name} 须登记已合入的分工基线")
+
+
+def dispatch_key(n, item, key, scope):
+    line = LINES.get(n)
+    if not line:
+        return key
+    if key != line.feature or set(line.scope) != scope:
+        raise ValueError(f"#{n} 功能或写入范围不匹配")
+    labels = {label["name"] for label in item["labels"]}
+    if line.branch.startswith("test/"):
+        marker = "Work-Scenario: " + key
+        body = (item.get("body") or "").splitlines()
+        markers = [s for s in body if re.match(r"(?i)^\s*Work-Scenario\s*:", s)]
+        if "type:test" not in labels or body[:1] != [marker] or markers != [marker]:
+            raise ValueError(f"#{n} 需要独立测试工单及唯一场景")
+        return ""
+    if "type:delivery" not in labels:
+        raise ValueError(f"#{n} 需要交付工单")
+    return key
+
+
+def expected(lines):
+    return {f"{line.name.lower()}_j{case:02d}_{kind}" for line in lines
+            for case in line.cases for kind in ("normal", "reject")}
+
+
+def verify(lines, output):
+    required = expected(lines)
+    found = Counter()
+    for row in output.splitlines():
+        match = re.fullmatch(r"test (?:\w+::)*(v\d+_j\d+_\w+) \.\.\. (.+)", row)
+        if match and match[1] in required:
+            if match[2] != "ok":
+                raise SystemExit("用例未通过 " + match[1])
+            found[match[1]] += 1
+    bad = sorted(name for name in required if found[name] != 1)
+    if bad or not required:
+        raise SystemExit("普通对话用例缺失、重复或空跑 " + " ".join(bad))
+    return len(required)
+
+
+def selected(root, *, line=None, complete=False):
+    requested = [v for v in LINES.values() if line is None or v.name == line]
+    ready = []
+    for number, candidate in LINES.items():
+        record = root / f"engineering/tasks/{candidate.branch}.json"
+        if candidate not in requested or not record.is_file():
+            continue
+        task = json.loads(record.read_text(encoding="utf-8"))
+        if task.get("issue") != number or (complete and task.get("status") != "ready"):
+            raise SystemExit(f"#{number} 任务记录错配或未交付")
+        assignment(task)
+        ready.append(candidate)
+    missing = [v.name for v in requested if v not in ready]
+    if missing:
+        message = "普通对话待交付 " + ", ".join(missing)
+        if complete or line:
+            raise SystemExit(message)
+        print(message)
+    return ready
+
+
+def run(*, line=None, complete=False, env=None):
+    lines = selected(Path("."), line=line, complete=complete)
+    if not lines:
+        return
+    command = ["sh", "app/cargo.sh", "test", "--locked", "--offline", "-p", "records",
+               "--color", "never", "--", "--format", "pretty",
+               *(v.name.lower() + "_j" for v in lines)]
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE, env=env)
+    print(result.stdout, end="")
+    result.check_returncode()
+    count = verify(lines, result.stdout)
+    print("普通对话离线测试", *(v.name for v in lines), count, "项通过，组合与本人验收另核")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--line", choices=[v.name for v in LINES.values()])
+    group.add_argument("--complete", action="store_true")
+    args = parser.parse_args()
+    from quiet import isolated
+    with isolated() as environment:
+        run(line=args.line, complete=args.complete, env=environment)

@@ -101,6 +101,9 @@ def check():
                                         ("lint", "typecheck", "test", "build")]):
                 with isolated() as env:
                     subprocess.run(cmd, check=True, env=env)
+            from conversation import run as check_conversation
+            with isolated() as env:
+                check_conversation(env=env)
     else:
         print("根工程尚未创建，应用检查未运行")
     print("文档、任务、决策和发布记录检查通过")
