@@ -17,11 +17,11 @@ use records::dispatch::{
     ToolReturnRequest,
 };
 use records::harness::{
-    CatalogPage, CatalogRequest, HarnessPort, InspectRequest, NativeObservation, ReadGrantInput,
-    ScopeFacts, ScopeSnapshot, SubscribeRequest,
+    CatalogPage, CatalogRequest, ClientObservation, HarnessPort, InspectRequest, ModelObservation,
+    NativeObservation, ReadGrantInput, ScopeFacts, ScopeSnapshot, SubscribeRequest,
 };
 use records::Core;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Database(PathBuf);
 impl Database {
@@ -77,7 +77,7 @@ impl HarnessPort for Catalog {
             complete: true,
             missing: None,
             model_ids: models(),
-            actions: vec!["new".into()],
+            actions: vec!["new".into(), "send".into()],
             evidence_id: "catalog".into(),
             observed_at: NOW.into(),
             expires_at: EXP.into(),
@@ -190,6 +190,38 @@ struct Turn {
     selection: i64,
 }
 
+// 目录里的动作全集不能证明某个模型可发。这里仅核实逐模型能力，许可另行申请。
+fn verify_model(core: &Core, scope: &ScopeSnapshot, route: &SessionRoute, model: &str) {
+    let s = session();
+    let path = Path::new("/fixture/bin/client");
+    for actions in [&["new"][..], &["new", "send"][..]] {
+        let client = ClientObservation {
+            source_id: s.source_id(),
+            executable: Some(path),
+            account_id: Some(s.account_id()),
+            profile_id: s.profile_id(),
+            client_version: "1",
+            protocol_version: "1",
+            generation: scope.generation,
+            online: true,
+            verified_at: NOW,
+            expires_at: EXP,
+            model: Some(ModelObservation {
+                capabilities_id: &route.capabilities_id,
+                revision: 1,
+                model_id: model,
+                actions,
+            }),
+        };
+        let basis = core
+            .harness_discover(NOW, scope, &[(s.source_id(), path)], &client, None)
+            .unwrap();
+        assert_eq!(basis.model_id, route.model_id);
+        assert_eq!(basis.actions, actions);
+        assert!(!basis.executable);
+    }
+}
+
 fn choose(core: &mut Core, scope: &ScopeSnapshot, rev: i64, model: &str) -> Turn {
     let s = session();
     let auth = s.chat_auth();
@@ -212,6 +244,7 @@ fn choose(core: &mut Core, scope: &ScopeSnapshot, rev: i64, model: &str) -> Turn
         .unwrap()
         .route
         .unwrap();
+    verify_model(core, scope, &route, model);
     core.with_chat(&s, CLOCK, None, None, |c| {
         let ReadChatResult::Targets(page) = c
             .read_chat(
