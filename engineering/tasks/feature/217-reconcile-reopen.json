@@ -1,0 +1,22 @@
+{
+  "branch": "feature/217-reconcile-reopen",
+  "issue": 217,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v6-217",
+  "goal": "断线恢复与回执核对",
+  "acceptance": "J08、J09、J10 各交正常与拒绝对照、计数和故障复现，按 #217 逐条验证",
+  "scope": [
+    "core/src/dispatch/reconcile.rs",
+    "core/src/dispatch/receipt.rs",
+    "core/src/dispatch/tests/reconcile.rs",
+    "core/src/dispatch/tests/receipts.rs",
+    "core/src/dispatch/tests/recovery.rs",
+    "core/src/dispatch/tests/reconnect.rs",
+    "core/tests/chat_recovery.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "CHAT-014:9c8a6b5142ca1d06ac8866b0f311e1f8533dc14aed558a0d93ce15c3798985cc"
+}

@@ -253,3 +253,194 @@ fn start_race_loses_authority_keeps_unknown_and_never_sends() {
     }
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn v6_j08_normal() {
+    let path = temp_dispatch_db("zero-proof");
+    let c = caller();
+    let req = submit_req("s", "once");
+    let mut core = Core::open(&path).unwrap();
+    granted_scope(&mut core, &c, "s", "send", "route-1");
+    let mut refused = MockExec::default();
+    let run = core
+        .execution_submit_run(&c, NOW, &req, &mut refused)
+        .unwrap()
+        .run;
+    assert_eq!(
+        (
+            refused.acquire_calls,
+            refused.start_calls,
+            refused.send_calls
+        ),
+        (1, 0, 0)
+    );
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    let mut live = MockExec::ready();
+    let replay = core.execution_submit_run(&c, NOW, &req, &mut live).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.run, run);
+    assert_eq!(run.state, RUN_NOT_SENT);
+    let receipts = core.execution_receipts(&run.id).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].evidence_id, "acquire-failed");
+    assert!(!store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    core.execution_register_read_grant("read", "srcA", "acct", "prof", EXP)
+        .unwrap();
+    let mut rec = MockRec {
+        capable: true,
+        ..Default::default()
+    };
+    let view = core
+        .execution_reconcile_run(
+            &c,
+            NOW,
+            &reconcile_req("q", run.revision, &run.id),
+            &mut rec,
+        )
+        .unwrap();
+    assert_eq!(view.run, run);
+    assert!(!view.queried);
+    assert_eq!((rec.lookup_calls, live.external_calls()), (0, 0));
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Interruption {
+    BeforeRegistration,
+    Registered,
+    Written,
+    BeforeReceipt,
+}
+
+fn interrupt_submission(core: &Core, cut: Interruption, port: &mut MockExec) {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    match cut {
+        Interruption::BeforeRegistration => core
+            .db
+            .execute_batch(
+                "CREATE TEMP TRIGGER cut BEFORE INSERT ON dispatch_run
+             BEGIN SELECT RAISE(ABORT,'no-registration'); END;",
+            )
+            .unwrap(),
+        Interruption::Registered => port.on_acquire = Some(|_| panic!("registered")),
+        Interruption::Written => port.on_send = Some(Box::new(|| panic!("written"))),
+        Interruption::BeforeReceipt => {
+            port.send_accept = true;
+            core.db
+                .execute_batch(
+                    "CREATE TEMP TRIGGER cut BEFORE INSERT ON dispatch_receipt
+                 BEGIN SELECT RAISE(ABORT,'no-receipt'); END;",
+                )
+                .unwrap();
+        }
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        core.execution_submit_run(&caller(), NOW, &submit_req("s", "once"), port)
+    }));
+    match cut {
+        Interruption::BeforeRegistration => assert!(result
+            .unwrap()
+            .unwrap_err()
+            .reason
+            .contains("no-registration")),
+        Interruption::BeforeReceipt => {
+            assert!(result.unwrap().unwrap_err().reason.contains("no-receipt"))
+        }
+        Interruption::Registered => assert_eq!(
+            result.unwrap_err().downcast_ref::<&str>(),
+            Some(&"registered")
+        ),
+        Interruption::Written => {
+            assert_eq!(result.unwrap_err().downcast_ref::<&str>(), Some(&"written"))
+        }
+    }
+}
+
+#[test]
+fn v6_j08_reject() {
+    use Interruption::*;
+    for (cut, counts) in [
+        (BeforeRegistration, (0, 0, 0, 0)),
+        (Registered, (1, 0, 0, 0)),
+        (Written, (1, 1, 1, 1)),
+        (BeforeReceipt, (1, 1, 1, 1)),
+    ] {
+        let path = temp_dispatch_db("interrupted");
+        let mut core = Core::open(&path).unwrap();
+        let c = caller();
+        let grant = granted_scope(&mut core, &c, "s", "send", "route-1");
+        granted_scope(&mut core, &c, "next", "edit", "route-1");
+        core.execution_set_scope_limit("s", 1).unwrap();
+        core.execution_register_read_grant("read", "srcA", "acct", "prof", EXP)
+            .unwrap();
+        let mut port = MockExec::ready();
+        interrupt_submission(&core, cut, &mut port);
+        drop(core);
+        let core = Core::open(&path).unwrap();
+        let view = core
+            .execution_read_run(
+                &c,
+                &handoff::api::execution::ReadRun {
+                    request_id: Some("once".into()),
+                    run_id: None,
+                    message_id: None,
+                },
+            )
+            .unwrap();
+        let spent = store::grant(&core.db, &grant.id).unwrap().unwrap().spent_by;
+        if cut == BeforeRegistration {
+            // An aborted insert has no attempt, not a fabricated not_sent Run.
+            assert!(view.runs.is_empty());
+            assert!(spent.is_none());
+            assert!(store::request(&core.db, "once").unwrap().is_none());
+            assert_eq!(store::scope_limit(&core.db, "s").unwrap(), Some(1));
+            assert!(!store::writer_by_route(&core.db, "srcA", "acct", "prof", "route-1").unwrap());
+        } else {
+            assert_eq!(view.runs.len(), 1);
+            let run = &view.runs[0];
+            assert_eq!(spent.as_ref(), Some(&run.id));
+            assert_eq!(store::scope_limit(&core.db, "s").unwrap(), Some(0));
+            assert_eq!((run.state.as_str(), run.revision), (RUN_UNKNOWN, 1));
+            assert!(core.execution_receipts(&run.id).unwrap().is_empty());
+            let replay = core
+                .execution_submit_run(&c, NOW, &submit_req("s", "once"), &mut port)
+                .unwrap();
+            assert!(replay.replayed);
+            assert_eq!(&replay.run, run);
+            let mut rec = MockRec {
+                capable: true,
+                ..Default::default()
+            };
+            let q = reconcile_req("only", 1, &run.id);
+            let missing = core.execution_reconcile_run(&c, NOW, &q, &mut rec).unwrap();
+            assert!(missing.queried);
+            assert_eq!(&missing.run, run);
+            assert!(
+                core.execution_reconcile_run(&c, NOW, &q, &mut rec)
+                    .unwrap()
+                    .replayed
+            );
+            assert_eq!(rec.lookup_calls, 1);
+            let err = core
+                .execution_submit_run(&c, NOW, &submit_req("next", "take"), &mut port)
+                .unwrap_err();
+            assert_eq!(err.code, code::WRITE_LOCK_HELD);
+            assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+        }
+        assert_eq!(
+            (
+                port.acquire_calls,
+                port.start_calls,
+                port.send_calls,
+                port.release_calls
+            ),
+            counts,
+            "{cut:?}"
+        );
+        drop(core);
+        std::fs::remove_file(path).unwrap();
+    }
+}
