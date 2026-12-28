@@ -12,4 +12,22 @@
 进度游标到期时返回 Reset，订阅仍为 live。撤权后相同请求应返回 Denied。
 再跑 `events::tests::atomicity::failed_next_progress`，确认第二次补读失败后旧批次仍能重放，已提交事件仍可去重。
 
+## 缺口与恢复
+
+首读在内部批次缓存记录本档案当时最后一条日志的位置 `read_through`。它可能晚于本批末游标。重放先核权，核对订阅、游标、进度和原事务，再按日志顺序检查两个区间。
+
+- 从起始游标之后到本批末游标，逐条核对当前可见变更、原批次引用及行内容。已隐藏的行仍占原引用位置，返回值只从获准的日志生成。若缓存漏掉可见变更，或原先跳过的行恢复可见，返回 `reset`，避免旧游标跳过消息。引用错位、内容变化或原日志缺失也不能交付半批。
+- 从末游标之后到首读截点，按当前可见性重新判断 `more`。恢复可见的后续消息可从末游标取得。首读之后才写入的消息仍可补读，不改变旧批次的 `more`。
+
+旧缓存没有 `read_through`，或该截点早于末游标、无法在原档案定位时，返回 `reset`。此字段仅用于内部缓存，不修改公共游标、批次或 SQLite 表结构。
+
+遇到 `reset` 停止使用旧增量，经 `rebuild_view` 重新核权、取完整快照并读完分页，以末页的变更游标和新请求号订阅。重建失败保持暂停。收到 `denied` 不补查，重授后重新取页。来源投递的缺号由[消息流](../ingest/README.md)处理，订阅不按日志序号猜测被过滤的行。
+
+运行 `sh app/cargo.sh test --locked --offline -p records --lib events::tests::stream::`。
+其中 `cached_replay_` 三项覆盖缓存同时缺行与引用、末游标前恢复可见，以及末游标后恢复可见与首读后新增消息的区别。
+`missing_cached_log_resets_instead_of_skipping_a_visible_message` 删除已成批的首条日志，
+`changed_visible_log_cannot_replace_an_already_delivered_batch` 隐藏首行后改写第二行的同修订摘要，
+`cached_batch_requires_matching_change_metadata_and_exact_row_references` 验证批次截点、修订、行引用和内容，
+`expired_cursor_rebuilds_filtered_snapshot_and_rejects_delayed_old_stream` 验证过期后重建、过滤与重订阅。
+
 [返回 Events](../../README.md)

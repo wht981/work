@@ -142,6 +142,7 @@ pub struct ReadReply {
 
 pub trait SourceReadPort {
     fn inspect(&self, req: &InspectRequest) -> PortResult<InspectReply>;
+    /// 打开文件时仍须核对根和目录身份，拒绝越界链接及路径替换。
     fn read(&self, req: &ReadRequest) -> PortResult<ReadReply>;
 }
 
@@ -171,6 +172,7 @@ pub struct WorktreeFact {
     pub branch: Option<String>,
     /// HEAD 提交对象标识（不可变）。
     pub head: Option<String>,
+    /// 范围内的索引、工作文件和未跟踪内容共同决定的快照标识。
     pub content_id: String,
     pub risks: Vec<String>,
 }
@@ -237,6 +239,32 @@ pub trait GitRunPort {
     fn authorize(&self, _actor: &str, _plan: &GitPlan, _approval_id: &str) -> ApprovalVerdict {
         ApprovalVerdict::NeedsApproval
     }
+    /// 返回独立批准时冻结的空槽位，含当时核实的根和目标规范路径。
+    /// 只读本地许可记录。不能从本次观察或 target_id 重新拼出批准依据。
+    fn approved_create_slot(
+        &self,
+        _actor: &str,
+        _plan: &GitPlan,
+        _approval_id: &str,
+    ) -> PortResult<DirFact> {
+        Err(crate::materials::Failure::Unsupported(
+            "缺少批准时的工作树目标".into(),
+        ))
+    }
+    /// 只返回已核实并绑定本次批准、范围和请求的当前原检出快照与空槽位。
+    /// 与 authorize 一样在本地事务内使用，不进行外读或执行。无法确认空闲即拒绝。
+    /// submit 必须在创建点再核对同一绑定、路径身份及许可，不能用路径串重新选址。
+    fn prepare_create(
+        &self,
+        _actor: &str,
+        _plan: &GitPlan,
+        _approval_id: &str,
+        _request_id: &str,
+    ) -> PortResult<(GitObservation, DirFact)> {
+        Err(crate::materials::Failure::Unsupported(
+            "缺少工作树创建前核实能力".into(),
+        ))
+    }
     fn submit(
         &self,
         actor: &str,
@@ -244,6 +272,7 @@ pub trait GitRunPort {
         approval_id: &str,
         request_id: &str,
     ) -> PortResult<RunReply>;
+    /// 创建回执需要按原 Run 复核当初批准的目标身份与规范路径。换址不能签回。
     fn reconcile(&self, actor: &str, run_id: &str) -> PortResult<RunReply>;
 }
 

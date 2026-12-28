@@ -6,13 +6,45 @@ use super::access::{
 use super::catalog::{fetch_location, fetch_source, require_verified_location};
 use super::lookup::{request_key_check, Lookup};
 use super::requests::{decode_result, frozen_value};
-use super::{check_id, check_revision};
+use super::{check_id, check_revision, db_err};
 use crate::materials::{
     invalid, stale, Failure, GitObserveRequest, GitReadPort, GitRunPort, InspectOutcome,
     MaterialsDomain, PortResult, RunReply, RunState, ScopeAccessPort, STATE_REVOKED,
     STATE_UNAVAILABLE,
 };
-use handoff::api::files::InspectGit;
+use handoff::api::files::{InspectGit, WorkLocation};
+use rusqlite::{params, Connection};
+
+// 本地已有 Run 不能借另一仓库、范围或账户去核对。域外原尝试仍由执行端口鉴权。
+fn check_run_binding(
+    db: &Connection,
+    run_id: &str,
+    actor: &str,
+    account: &str,
+    location: &WorkLocation,
+) -> PortResult<()> {
+    let mismatch: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM files_runs r LEFT JOIN files_plans p ON p.id=r.plan_id
+         WHERE r.run_id=?1 AND (r.actor<>?2 OR r.account_id<>?3
+           OR p.repository_id IS NOT ?4 OR p.scope_id IS NOT ?5
+           OR (p.worktree_id IS NOT NULL AND p.worktree_id IS NOT ?6)))",
+            params![
+                run_id,
+                actor,
+                account,
+                location.repository_id,
+                location.scope_id,
+                location.worktree_id
+            ],
+            |r| r.get(0),
+        )
+        .map_err(db_err)?;
+    if mismatch {
+        return Err(Failure::Denied);
+    }
+    Ok(())
+}
 
 impl MaterialsDomain<'_> {
     pub fn inspect_git(
@@ -29,7 +61,9 @@ impl MaterialsDomain<'_> {
         let scope_id = check_id(&req.scope_id, "scopeId")?;
         check_revision(req.location_revision, "locationRevision")?;
         if let Some(run_id) = &req.run_id {
-            check_id(run_id, "runId")?;
+            if check_id(run_id, "runId")? != *run_id {
+                return invalid("原 Run 核对需要精确标识");
+            }
         }
         let compare_ids: Vec<String> = match &req.compare_ids {
             Some(ids) => {
@@ -79,19 +113,32 @@ impl MaterialsDomain<'_> {
         if let Some(repo_id) = &location.repository_id {
             require_repository_owner(self.db, repo_id, &self.actor, &account_id)?;
         }
+        if let Some(run_id) = &req.run_id {
+            check_run_binding(self.db, run_id, &self.actor, &account_id, &location)?;
+        }
         // B1：主体/权限/来源/位置/范围复核先于 F3 台账查重。
         if let Some(json) = lookup.cached()? {
-            return decode_result::<InspectOutcome>(&json);
+            let cached = decode_result::<InspectOutcome>(&json)?;
+            if let InspectOutcome::Run(state) = &cached {
+                if req.run_id.as_ref() != Some(&state.run_id) {
+                    return stale("历史回执与原 Run 不符");
+                }
+            }
+            return Ok(cached);
         }
         if let Some(run_id) = &req.run_id {
             let port = run.ok_or_else(|| Failure::Unsupported("执行核对端口未提供".into()))?;
             lookup.claim(&location.source_id)?;
             let outcome: PortResult<InspectOutcome> = match port.reconcile(&self.actor, run_id) {
+                Ok(
+                    RunReply::Dispatched { run_id: id, .. }
+                    | RunReply::Unknown { run_id: Some(id) },
+                ) if &id != run_id => stale("回执与原 Run 不符"),
                 Ok(RunReply::Dispatched {
                     run_id: id,
                     receipt,
                 }) => {
-                    let state = if receipt.is_some() {
+                    let state = if receipt.as_ref().is_some_and(|s| !s.trim().is_empty()) {
                         "verified"
                     } else {
                         "dispatched"

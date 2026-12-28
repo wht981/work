@@ -7,12 +7,12 @@ use crate::chat::{
 };
 use handoff::api::chat::SelectChatTarget;
 use handoff::api::code;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
     /// 目录响应接纳（F1）：错选择序号、过期、不完整、修订不更高一律丢弃，
     /// 零副作用，从不清空或覆盖当前有效目录。expiry 只是单次响应 TTL，
-    /// 不参与新旧排序；判新只用同一选择序号内的 revision。
+    /// 不参与新旧排序；只比较同一选择、路由和连接代次内的 revision。
     pub fn observe_catalog(
         &mut self,
         auth: &ChatAuth,
@@ -20,33 +20,41 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
     ) -> ChatResult<bool> {
         need_write(auth)?;
         need_external_read(auth)?;
-        self.chat_or_missing("ObserveCatalog", &obs.chat_id)?;
-        let current = store::selection(self.db, &obs.chat_id)?;
+        let tx = begin_immediate(self.db)?;
+        let chat = self.chat_or_missing("ObserveCatalog", &obs.chat_id)?;
+        let current = store::selection(&tx, &obs.chat_id)?;
         if current == 0 || obs.selection != current {
             return Ok(false);
         }
         if self.now() >= obs.expires_at || !obs.complete {
             return Ok(false);
         }
-        let existing: Option<i64> = self
-            .db
-            .query_row(
-                "SELECT revision FROM chat_catalog WHERE chat_id=? AND selection=?",
-                params![obs.chat_id, obs.selection],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(persist_err)?;
-        if existing.map(|rev| obs.revision <= rev).unwrap_or(false) {
+        // 选择序号不证明来源。先核对所选目标与当前绑定，再在同一代次内比较修订。
+        let Some(target_id) = chat.target_id else {
+            return Ok(false);
+        };
+        let Some(target) = store::get_target(&tx, &target_id)? else {
+            return Ok(false);
+        };
+        if target.chat_id != chat.id || target.route_id != obs.route_id {
             return Ok(false);
         }
-        self.db
+        let Some(route) = self.harness.route(&target.route_id) else {
+            return Ok(false);
+        };
+        if !route.belongs_to(&chat.id, &target.route_id) || route.generation != obs.generation {
+            return Ok(false);
+        }
+        let changed = tx
             .execute(
                 "INSERT INTO chat_catalog VALUES(?,?,?,?,?,?,?,?)
                  ON CONFLICT(chat_id,selection) DO UPDATE SET
                  route_id=excluded.route_id, generation=excluded.generation,
                  revision=excluded.revision, expires_at=excluded.expires_at,
-                 complete=excluded.complete, model_ids=excluded.model_ids",
+                 complete=excluded.complete, model_ids=excluded.model_ids
+                 WHERE chat_catalog.route_id<>excluded.route_id
+                    OR chat_catalog.generation<>excluded.generation
+                    OR chat_catalog.revision<excluded.revision",
                 params![
                     obs.chat_id,
                     obs.selection,
@@ -59,7 +67,8 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                 ],
             )
             .map_err(persist_err)?;
-        Ok(true)
+        tx.commit().map_err(persist_err)?;
+        Ok(changed == 1)
     }
 
     pub fn select_chat_target(
@@ -107,7 +116,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
                     &["重读当前目标", "澄清后重选"],
                 )
             })?;
-            if route.chat_id != chat.id {
+            if !route.belongs_to(&chat.id, &target.route_id) {
                 return Err(err(
                     code::TARGET_MISMATCH,
                     "路由归属与该对话不符。",

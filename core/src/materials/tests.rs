@@ -3,6 +3,7 @@ mod browse;
 mod default_access;
 mod disclose;
 mod fixtures;
+mod git_create;
 mod git_facade;
 mod git_fixture;
 mod git_inflight;

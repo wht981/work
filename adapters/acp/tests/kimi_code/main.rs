@@ -336,3 +336,4 @@ fn same_chat_thread_and_request_with_opencode_stay_independent() {
 }
 
 mod conflicts;
+mod replay;

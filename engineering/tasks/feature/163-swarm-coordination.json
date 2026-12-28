@@ -1,0 +1,29 @@
+{
+  "branch": "feature/163-swarm-coordination",
+  "issue": 163,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-primary-163-handoff",
+  "goal": "C3 仅合成 Worker 逐步核权，按选定提案和图修订排他占用、限制并发并核对父子 Run 与原工具交还",
+  "acceptance": "三项并发峰值二，同步竞争唯一成功，定向停一留一，慢回执和失联冻结不重派，伪造父任务、旧版本、已结束工具与重复交还零额外副作用",
+  "scope": [
+    "core/src/coordination/domain/selection.rs",
+    "core/src/coordination/domain/link.rs",
+    "core/src/coordination/domain/returns.rs",
+    "core/src/coordination/domain/swarm.rs",
+    "core/src/coordination/domain/swarm/",
+    "core/src/coordination/store/links.rs"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人本轮确认 #150 的 C3 #163 在线领取、离线实现与静默验证、本地提交。仅合成执行者，无实际派发、外部客户端、公共接口或迁移改动。 本人授权主规划会话接手原分支，在 codex-C3-01a2b329-3623-7c12-aaa6-bc62a4e6b033 完成 a290478 后的五文件草稿处继续，复跑检查、本地提交并交原提出方复验。保留原聊天的反馈绑定。",
+  "evidence": "承接 a290478d601912aa064a04f24901c463a3a2e8aa。先前版本的占用与错误码证据见该提交。新增三个反例在该版均失败。接手差异五文件 SHA256 为 704bfefa357d76ef7867dcfe8a3c70be13fed1fe1b9268af40480efa2979a4ba，逐字复核保留。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 通过 91 项，去掉过滤后核心库 480 项通过。拒绝跨步请求、过期目标、丢失或多义选择，以及前置交付被替换。合法关联可重读，原预留可恢复。隔离叠加 #158 dd9e6c7 后另有 13 项定向验证通过。npm run lint、git work backend、backend evolution、git work quality 与差异检查通过。",
+  "risks": "只验证本地事务和合成执行者。最终校验不撤销已经写入外部的桥接父关系。真实执行、跨端、#161 生成到首次选择和 #165 原生身份装配、CI 及本人验收仍未覆盖。",
+  "next": "从 coordination/domain/swarm/link_tests.rs 的跨步保留号、当前目标、前置交付及确认缺失四项复跑。#158、#161、#164 核对当前完整提交，包含原抢占与停用优先级。全部阻塞签回前保持返工。",
+  "boundary": [
+    "coordination=保留 选择与预留快照只由协作域校验。swarm_request_cannot_enter_an_unreserved_step_or_take_a_sibling 验证跨步拒绝，dependency_identity_and_version_survive_the_bridge_only_when_still_verified 验证换版拒绝，派发仍归原域。"
+  ],
+  "rollback": "无模式变化。若恢复旧实现须先停用未核实的新增关联，保留原请求与未知结果，只读核对，不重发。",
+  "compatibility": "不变更公开接口或历史表。新绑定缺少确切选择证据时要求再确认，已有合法绑定可精确重读。"
+}

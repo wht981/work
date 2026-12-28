@@ -5,13 +5,14 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from issues import association, claim, number
 import api_domains as api
 from guard import SCOPES, fixed_branch, ancestor, check_branch, exists, git, require, value
 
 ROOT = "engineering/tasks/"
-POLICY = ("engineering/MODULES.md", "engineering/modules/", "engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
+POLICY = ("engineering/LIFECYCLE.md", "engineering/MODULES.md", "engineering/modules/", "engineering/KIMI.md", "engineering/API-IMPLEMENTATION.md", "engineering/ISSUES.md",
           "engineering/API-DESIGN.md", "engineering/BACKEND-PLAN.md", "engineering/COLLABORATION.md", "engineering/STAGES.md", "AGENTS.md", ".codex/", "engineering/SYNC.md", ".github/", "tools/git_guard/", "engineering/GIT.md",
           "engineering/OWNERSHIP.md", "engineering/QUALITY.md", "engineering/REVIEW.md",
           "engineering/RELEASE.md", "engineering/QUIET.md", "tools/quiet/")
@@ -150,6 +151,13 @@ def staged(branch, paths):
     dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
     no_overlap(data, active())
     enforce(data, paths, False)
+    if feature_task(data):
+        from flow.features.delivery import check
+        check(data, data["base"])
+
+
+def feature_task(data):
+    return data["branch"].startswith("feature/") or any(k.startswith("feature_") for k in data)
 
 
 def validate(branch, base, head, changes):
@@ -157,6 +165,9 @@ def validate(branch, base, head, changes):
     dependencies(data, base, head)
     require(not exists(f"{base}:{record(branch)}"), "此任务已合入，请用新分支领取后续工作")
     enforce(data, changes, True)
+    if feature_task(data):
+        from flow.features.delivery import verify
+        verify(data, value("merge-base", base, head), head)
     from evolution import enforce as check_boundaries
     check_boundaries(data, value("merge-base", base, head), head)
     # A test or ADR added and then removed cannot satisfy a delivery requirement.
@@ -178,32 +189,73 @@ def save(path, data):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    extensions = ("inventory", "backup", "queue", "archive", "features")
+    if sys.argv[1:2] and sys.argv[1] in extensions:
+        import importlib
+        require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
+        module = "flow." + sys.argv[1]
+        try:
+            tool = importlib.import_module(module)
+        except ModuleNotFoundError as exc:
+            if exc.name != module:
+                raise
+            raise SystemExit("此版本尚未接入 " + sys.argv[1] + "，请核对主线，不执行操作") from exc
+        raise SystemExit(tool.command(sys.argv[2:]))
+    if sys.argv[1:2] == ["permit"]:
+        from flow.permit import command
+        return command(sys.argv[2:])
+    parser = argparse.ArgumentParser(epilog="扩展命令按合入版本提供，分别用 --help 查询 " + " ".join(extensions))
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("list")
+    listing = sub.add_parser("list")
+    listing.add_argument("--brief", action="store_true")
+    listing.add_argument("--scope", action="append", default=[])
+    listing.add_argument("--issue", type=int)
+    listing.add_argument("--guide", nargs="?", const="auto",
+                         choices=("auto", "backend", "policy", "review", "design", "release"))
+    sub.add_parser("benchmark")
+    ev = sub.add_parser("evidence")
+    ev.add_argument("--online", action="store_true")
+    ev.add_argument("--previous", help="同步前完整 SHA")
+    ev.add_argument("--json", action="store_true")
+    sub.add_parser("check").add_argument("name", choices=("policy", "backend", "quality", "lint", "records"))
     start = sub.add_parser("start")
     for name in ("owner", "goal", "acceptance"):
         start.add_argument("--" + name, required=True)
     start.add_argument("--scope", action="append")
     start.add_argument("--depends", action="append", default=[])
     start.add_argument("--authorization")
+    start.add_argument("--feature-plan", help="产品功能的 plan --dispatch 分工回执")
     start.add_argument("--offline", action="store_true", help="仅本地准备，联网领取后才能送审")
     finish = sub.add_parser("finish")
     for name in ("evidence", "risks", "next"):
         finish.add_argument("--" + name, required=True)
     finish.add_argument("--boundary", action="append", help="每个变更域一次，例如 'chat=保留 草稿版本仍由同一入口处理，重放测试通过'")
+    finish.add_argument("--feature-check", help="产品功能编号=复验文件 | 复跑步骤和实际结果")
     for name in ("rollback", "migration-test", "compatibility"):
         finish.add_argument("--" + name)
     args = vars(parser.parse_args())
     cmd = args.pop("cmd")
     offline = args.pop("offline", False)
     require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
+    if cmd == "benchmark":
+        from flow.benchmark import measure
+        print(json.dumps(measure(), ensure_ascii=False))
+        return
+    if cmd in ("evidence", "check") or (cmd == "finish" and args["evidence"] == "auto"):
+        from flow.evidence import collect, display, measure, summary
+        if cmd == "check":
+            raise SystemExit(measure(args["name"]))
+        if cmd == "evidence":
+            result = collect(args["online"], args["previous"])
+            print(json.dumps(result, ensure_ascii=False)) if args["json"] else display(result)
+            return
+        args["evidence"] = "交接前观测，提交后重跑 lifecycle evidence。\n" + summary(collect())
     common = Path(value("rev-parse", "--git-common-dir"))
     with (common / "work-task.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if cmd == "list":
-            for task in active():
-                print(json.dumps(task, ensure_ascii=False))
+            from flow.brief import listing
+            listing(args, list(active()))
             return
         branch = value("branch", "--show-current")
         check_branch(branch)
@@ -217,6 +269,8 @@ def main():
             data = decode(path.read_bytes())
             data["status"] = "ready"
             data.pop("boundary", None)
+            data.pop("feature_check", None)
+            data.pop("feature_impact", None)
             if fixed_branch(branch) in api.BRANCHES:
                 api.check(required=api.BRANCHES[fixed_branch(branch)], peers=True)
         data.update({k: v for k, v in args.items() if v is not None})
@@ -226,14 +280,20 @@ def main():
         if cmd == "start":
             from relay import check_registration
             check_registration(data)
+            if feature_task(data):
+                from flow.features.delivery import check
+                check(data, "refs/heads/main", starting=True)
         else:
             from relay import check_writer
             check_writer(data)
             from evolution import enforce as check_boundaries
             upstream = "origin/main" if exists("refs/remotes/origin/main") else "refs/heads/main"
             check_boundaries(data, value("merge-base", upstream, "HEAD"), None)
+            if feature_task(data):
+                from flow.features.delivery import verify
+                verify(data, value("merge-base", upstream, "HEAD"))
         if cmd == "start" and not offline:
-            claim(data["issue"])
+            claim(data["issue"], data)
         save(path, data)
         print(path)
         from relay import register, prompt

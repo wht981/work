@@ -1,6 +1,6 @@
 use super::access::{
     expired, hidden, invalid, offline, outcome_uncertain, parse_now, passed, require_grant,
-    session_unavailable, stale, unsupported,
+    session_unavailable, unsupported,
 };
 use super::journal::{
     dedup_err, dedup_finish, dedup_lookup, dedup_ok, dedup_register, fingerprint, replay_as, Dedup,
@@ -9,7 +9,7 @@ use super::read::session_to_public;
 use super::store::{grants, reads, registry, sessions};
 use super::time::parse_rfc3339_millis;
 use super::{
-    store, HarnessPort, InspectRequest, InspectionView, NativeKey, ScopeFacts, SubscribeRequest,
+    catalog, store, HarnessPort, InspectRequest, InspectionView, NativeKey, SubscribeRequest,
     SubscriptionView, SESSION_CONFLICT,
 };
 use handoff::api::harness::{InspectNativeSession, SubscribeNativeSession};
@@ -69,45 +69,39 @@ impl<P, W> crate::Core<P, W> {
             }
             None => {}
         }
-        let Some(scope) = registry::scope(&tx, scope_id).map_err(|e| invalid(e.to_string()))?
-        else {
-            return Err(stale("范围快照不存在或已失效。"));
-        };
-        if scope.generation != env.generation || scope.harness_id != env.id {
-            // 身份不符或旧代次一律隔离，不以恢复线程探测。
-            return Err(hidden());
-        }
+        let scope = catalog::current_scope(&tx, &env, &session.chat_id, scope_id)?;
+        let facts = catalog::online(&scope)?;
         if session.state == SESSION_CONFLICT {
             return Err(session_unavailable("归属证据冲突，隔离待核实。"));
         }
         let Some(key_str) = session.native_key.clone() else {
             return Err(hidden());
         };
-        let key = NativeKey {
-            source_id: env.source_id.clone(),
-            account_id: env.account_id.clone(),
-            profile_id: env.profile_id.clone(),
-            native_thread: serde_json::from_str::<Vec<String>>(&key_str)
-                .map(|v| v.get(3).cloned().unwrap_or_default())
-                .unwrap_or_default(),
-        };
-        let caps = registry::caps_current(&tx, &env.id, scope_id)
-            .map_err(|e| invalid(e.to_string()))?
-            .filter(|c| c.generation == env.generation)
-            .ok_or_else(|| unsupported("能力目录未知，不能读取原生上下文。"))?;
-        if passed(now_ms, caps.expires_at_ms) {
-            return Err(expired("能力目录已过期，不能读取原生上下文。"));
+        let [source_id, account_id, profile_id, native_thread] =
+            serde_json::from_str::<[String; 4]>(&key_str).map_err(|_| hidden())?;
+        if source_id != env.source_id
+            || account_id != env.account_id
+            || profile_id != env.profile_id
+            || native_thread.trim().is_empty()
+        {
+            return Err(hidden());
         }
+        let key = NativeKey {
+            source_id,
+            account_id,
+            profile_id,
+            native_thread,
+        };
+        let caps = catalog::current_catalog(&tx, &scope)?;
+        catalog::fresh(&caps, now_ms)?;
         let needed = if action == "InspectNativeSession" {
             "inspect"
         } else {
             "subscribe"
         };
-        if !caps.complete || !caps.actions.iter().any(|a| a == needed) {
+        if !caps.actions.iter().any(|a| a == needed) {
             return Err(unsupported(format!("当前能力目录不支持 {needed}。")));
         }
-        let facts: ScopeFacts =
-            serde_json::from_str(&scope.facts).map_err(|e| invalid(e.to_string()))?;
         let side_effect_free = if action == "InspectNativeSession" {
             facts.inspect_side_effect_free
         } else {

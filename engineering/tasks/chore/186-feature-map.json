@@ -1,0 +1,25 @@
+{
+  "branch": "chore/186-feature-map",
+  "issue": 186,
+  "status": "ready",
+  "base": "b4d999329665a860e9993c1f3e774d9ebd73d662",
+  "owner": "work-feature-map-pilot",
+  "goal": "在 #185 下延伸 Chat、Session、Bot 功能试点，按用户意图查看实现、变更、复验、PR 和独立产品验收依据。",
+  "acceptance": "从用户行为追溯原始证据，十个普通会话场景按原 ID 复用，静态断链有反例。只读查询不写原记录，不继承验收。无关分工零摘要，普通摘要不超过 500 字符。 共享 Dashboard 查询，按版本区分主线历史、分支、CI、审查、Relay、具名测试和产品决定。无权限时离线，过期、错配、缺证据不标通过。",
+  "scope": [
+    "design/features/",
+    "tools/git_guard/flow/features/",
+    "tools/git_guard/test_features.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/flow/brief.py",
+    "engineering/STAGES.md",
+    "tools/git_guard/dashboard/__main__.py",
+    "engineering/DASHBOARD.md",
+    "tools/git_guard/flow/evidence.py"
+  ],
+  "depends": [],
+  "authorization": "本人允许 #186 接入命令、按需提示和检查，保留现有保护，不推送。复用 lifecycle 扩展、分工索引和现有测试发现。 本人同意继续 #185 证据汇总和功能仪表盘。沿用 #186 增加只读视图和既有 records 检查的具名观测，原命令及退出码不变。",
+  "evidence": "试点 084723b 延伸到 #185 第二、三阶段。主线 52a5d33。先复现两个入口缺席，再实跑 features check 核对 30 项、原 10 场景与 T0 到 T10 标签。18 项专项与原 flow_evidence 9 项通过。records 离线库测试 505 项通过。实查 CHAT-004 对应 #66 关闭、#156 部分交付，历史 PR #84 与 #170 审查和 CI 按原 SHA 读取，#155、#157 仍单列。git work quality 通过。候选提交后重跑版本化观测与隔离快照。",
+  "risks": "工具、记录与展示均为开发证据。候选未推送、未跑远端 CI、独立审查、真实客户端或本人试用。产品证据只读外部已核对来源，不证明签名身份。试点有 5 项待定义或选择。主线原 contracts/src/api/mod.rs 889 > 888 规模提示未改。",
+  "next": "在对应 HEAD 按 engineering/DASHBOARD.md 复验本机候选。送审前按授权核对主线增量和版本，合入并同步后供其他会话使用。不替人验收，不推进产品阶段。"
+}

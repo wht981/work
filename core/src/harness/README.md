@@ -2,9 +2,9 @@
 
 ## 模块边界
 
-- 稳定约束 环境路由必须匹配当前代次和位置，本域不授予执行权限，也不管理服务进程。
-- 当前实现 mod.rs 核验目标代次和位置。route.rs 核验快照，mode.rs 判断宿主能力。claim.rs 裁决绑定，mod.rs 持有写事务。
-- 演化条件 如果新环境导致多个入口各自解释代次，先用旧代次反例验证是否该集中解析。
+- 稳定约束 环境路由必须匹配当前 Chat 选择、账号档案、目录、代次和位置，本域不授予执行权限，也不管理服务进程。
+- 当前实现 catalog.rs 核验当前选择和目录，mod.rs 核验目标和位置。discovery.rs 组合宿主证据，mode.rs 判断宿主能力。claim.rs 裁决绑定，mod.rs 持有写事务。
+- 演化条件 若客户端开始返回不同的逐模型能力，先以同名模型和缺证据反例核实可信来源。跨模块类型和授权装配交集成方。
 - 入口 `mod.rs#harness_resolve_target`
 - 反例 `tests.rs#resolve_rejects_old_generation_and_location_drift`
 
@@ -12,11 +12,23 @@
 
 | 想改的规则 | 负责处 | 应保持的边界 |
 | --- | --- | --- |
+| 客户端与可用模型 | [discovery.rs](discovery.rs) 对照宿主核实的安装、身份与单模型动作，[catalog.rs](catalog.rs) 检查当前选择和快照 | [read.rs](read.rs) 仅展示已获读权的本地记录。执行授权、派发和进程仍由原模块负责 |
 | 新建、恢复、分叉 | [mode.rs](mode.rs) 校验请求形态、来源、许可和独立性 | [route.rs](route.rs) 仍核验范围、代次、完整目录及模型。模型缺失时只给可选动作，不落路由 |
 | 原生线程绑定 | [claim.rs](claim.rs) 区分新绑定、已绑定重放、归属冲突和可纠正错误 | [mod.rs](mod.rs) 的 `harness_bind_session` 独占事务。撞键仅隔离新意图，证据不足不消费意图。重放须通过[持久证据核对](store/sessions.rs)。同一 Run 的来源与截止点仍无法唯一确定原绑定时拒绝重放，保留原行。见[重放反例](tests/bound_replay.rs)与[历史演练](LOCALITY.md) |
 | 会话状态和环境切换 | [session.rs](session.rs) 记录意图、可用性和写入者，[environments.rs](environments.rs) 更新选择、代次与读许可 | 不改写已有尝试。只读视图由 [read.rs](read.rs) 构造，路由解析只接受冻结目标 |
 | 读取外部状态 | [refresh.rs](refresh.rs) 校验与合并目录，[inspection.rs](inspection.rs) 控制查看与订阅，[subscriptions.rs](subscriptions.rs) 停止与回收 | [access.rs](access.rs) 核对读权和截止时刻，[journal.rs](journal.rs) 先登记再外读，未知不重发 |
 | 持久化 | [store.rs](store.rs) 保留表、序号和事件。store/ 下 registry 管环境与目录，sessions 管意图与路由，grants 管许可，reads 管去重与订阅 | SQL 使用调用者的连接或事务。独立适配只经过 [port.rs](port.rs)，不启动执行器 |
+
+## 离线发现与故障恢复（#154）
+
+1. 可信宿主先登记脱敏标签和不透明的来源、账号、档案引用。安装位置必须由宿主核实真实目标，按来源与允许的绝对可执行文件路径精确匹配。客户端或协议版本变化使旧选择失效，单纯改名保留代次。换账号另行登记，显式选择后才刷新。原始凭据、路径、登录输出和客户端原文不进入发现记录。引用格式检查无法鉴别伪装成普通 ID 的秘密，适配器必须只交引用。
+2. 用 `harness_read` 查询同一 Chat 选过的档案。无需先绑定 Session。同名模型按环境与范围分别返回，修订号只在一个范围内排序。失联保留标时快照，撤回读权后该主体不可见。旧 Session 仍绑定原归属。旧选择的订阅在交付前停止，版本更新时保留待释放句柄，下一次带端口的 sweep 释放一次。
+3. `harness_discover` 是核心内的本地读视图。传入当前 `ScopeSnapshot`、按来源限定的安装清单和宿主最新 `ClientObservation`。缺读权拒绝查询。安装、认证、可读、可执行分别判断。时钟、代次、账号档案、版本或可信路径不符时不推断身份。没有经过核实的 `ModelObservation` 时不返回动作。单模型证据须指向完整且未过期的目录 ID 和修订，动作再与目录、宿主能力取交集。目录的两个索引不能推导任意模型与动作的组合。
+4. 执行状态仅供展示。可信装配方按次提供已核实的 `ExecutionScope`、`ExecutionGrant` 对。离线样例使用 `execute-chat`，`route_ref` 指向本次预览的 SessionRoute。检查原授权、当前模型和模式的独立证据，未提供、过期、撤回或已耗用都不可执行。授权核销、预算和实际发出仍归 dispatch。旧 `harness_resolve_target` 没有时钟入参，仅核路由结构和当前归属，不能代替动作前复核。
+5. 刷新回写时再核选择、代次、读权与最新请求。离线、未完成或无效响应均不使旧缓存可执行。格式错误页不覆盖上次有效快照，保留纯本地预览。用新的请求号显式刷新，换选择或版本后重新预览并另取授权。未接线时停用发现入口，回退到有时间标记的本地记录与显式选择。未新增表、迁移或桌面契约。
+6. 同请求号同参数只重放原结果，不改变当前目录判断。新请求遇到同修订时，核对完整性、缺页原因、证据引用、核实与截止时刻、模型和动作。冲突时不写入新快照，不恢复旧路由。若前后都是残页，仍只返回原残页，在 `missing` 标明 `revision_mismatch`。补页合并取最晚核实时间与最早截止时间，没有交集则拒绝合并。尚未生效的快照仅可标时查看，到达截止时刻立即停用。残页链过期后，显式重选环境再开始新的目录读取。
+
+最小复跑命令为 `sh app/cargo.sh test --locked --offline -p records --lib -- harness::tests::catalog harness::tests::discovery`。查看 [账号切换、离线与缓存反例](tests/catalog.rs) 和 [单模型与授权失效表](tests/discovery.rs)。D1 仍需把实时核实接入装配层。基线 compose 按代次读路由、按环境查最高目录修订的路径不能作为新执行依据，见 relay 154-165-route-freshness。D2 负责组合验收。
 
 ## 对外行为
 

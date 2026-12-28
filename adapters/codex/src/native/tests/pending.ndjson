@@ -1,0 +1,2 @@
+{"id":7,"method":"item/commandExecution/requestApproval","params":{"threadId":"A","turnId":"ta","itemId":"entry","approvalId":"same","command":"fixture-a"}}
+{"id":"7","method":"item/commandExecution/requestApproval","params":{"threadId":"B","turnId":"tb","itemId":"entry","approvalId":"same","command":"fixture-b"}}
