@@ -287,7 +287,7 @@ fn pending_approval_fences_writer_release_until_resolved() {
 }
 
 // Exercise the real Chat -> Dispatch bridge on the D2 offline catalog.
-mod chat_recovery {
+pub(super) mod chat_recovery {
     use super::super::super::{
         ReceiptObservation, ReconcilePort, ReconcileRequest, ReturnProof, ReturnReconcileRequest,
     };
@@ -305,7 +305,7 @@ mod chat_recovery {
     use handoff::api::chat::{CreateChat, ReadChat, SaveCheckpoint, SaveMessage, SelectChatTarget};
     use handoff::api::harness::{Harness, PreviewSessionRoute, RefreshHarnessCapabilities};
 
-    const CLOCK: i64 = 1_798_156_800;
+    pub(in crate::dispatch::tests) const CLOCK: i64 = 1_798_156_800;
 
     struct Catalog;
     impl HarnessPort for Catalog {
@@ -555,7 +555,7 @@ mod chat_recovery {
         }
     }
 
-    fn save_new_draft(
+    pub(in crate::dispatch::tests) fn save_new_draft(
         core: &Core,
         s: &SessionPrincipal,
         chat_id: &str,
@@ -610,10 +610,9 @@ mod chat_recovery {
         assert_eq!(original.generation, 1);
     }
 
-    #[test]
-    fn v6_j09_normal() {
-        let path = temp_dispatch_db("chat-recovery");
-        let mut core = Core::open(&path).unwrap();
+    pub(in crate::dispatch::tests) fn approved_turn(
+        core: &mut Core,
+    ) -> (SessionPrincipal, SendRequest, String, i64) {
         let s = SessionPrincipal::for_user(
             "user",
             "srcA",
@@ -630,8 +629,16 @@ mod chat_recovery {
                 "disclose",
             ],
         );
+        let (req, route, selection) = prepare_message(core, &s);
+        (s, req, route, selection)
+    }
+
+    #[test]
+    fn v6_j09_normal() {
+        let path = temp_dispatch_db("chat-recovery");
+        let mut core = Core::open(&path).unwrap();
+        let (s, req, route, selection) = approved_turn(&mut core);
         let auth = s.chat_auth();
-        let (req, route, selection) = prepare_message(&mut core, &s);
         let mut exec = MockExec::ready();
         let sent = core.with_chat(&s, CLOCK, Some(&mut exec), None, |chat| {
             chat.send_message(&auth, &req).unwrap()

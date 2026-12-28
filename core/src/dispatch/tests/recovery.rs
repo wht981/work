@@ -444,3 +444,142 @@ fn v6_j08_reject() {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+fn registered_chat(
+    path: &std::path::Path,
+) -> (
+    crate::compose::SessionPrincipal,
+    crate::chat::SendRequest,
+    String,
+    i64,
+    MockExec,
+) {
+    use super::receipts::chat_recovery::{approved_turn, CLOCK};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut core = Core::open(path).unwrap();
+    let (s, req, route, selection) = approved_turn(&mut core);
+    let mut exec = MockExec::ready();
+    exec.on_acquire = Some(|_| panic!("registered"));
+    let stopped = catch_unwind(AssertUnwindSafe(|| {
+        core.with_chat(&s, CLOCK, Some(&mut exec), None, |chat| {
+            chat.send_message(&s.chat_auth(), &req)
+        })
+    }));
+    assert_eq!(
+        stopped.unwrap_err().downcast_ref::<&str>(),
+        Some(&"registered")
+    );
+    assert_eq!(
+        (exec.acquire_calls, exec.start_calls, exec.send_calls),
+        (1, 0, 0)
+    );
+    (s, req, route, selection, exec)
+}
+
+// Dispatch owns the durable zero-send proof. Drive its query through the
+// original Chat so the test also covers the request-to-Run mapping.
+#[test]
+fn v6_j08_zero_proof_reopen() {
+    use super::receipts::chat_recovery::{save_new_draft, CLOCK};
+
+    let path = temp_dispatch_db("registered-chat");
+    let (s, req, route, selection, mut exec) = registered_chat(&path);
+    let auth = s.chat_auth();
+
+    let core = Core::open(&path).unwrap();
+    let runs = core
+        .execution_read_run(
+            &caller(),
+            &handoff::api::execution::ReadRun {
+                request_id: Some(format!("{}:submit", req.request_id)),
+                run_id: None,
+                message_id: None,
+            },
+        )
+        .unwrap()
+        .runs;
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0];
+    assert_eq!(run.state, RUN_UNKNOWN);
+    assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+    let draft = save_new_draft(&core, &s, &req.chat_id);
+    let proof = super::ReceiptObservation {
+        target_version: run.target_version.clone(),
+        ..super::obs_at(run, &route, "zero-proof", KIND_NOT_SENT)
+    };
+    let mut look = MockRec {
+        capable: true,
+        lookup_result: Some(proof.clone()),
+        ..Default::default()
+    };
+    let projected = core.with_chat(&s, CLOCK, None, Some(&mut look), |chat| {
+        let prior = chat.attempt(&req.request_id).unwrap().unwrap();
+        assert!(prior.writer);
+        assert_eq!(prior.state, RUN_UNKNOWN);
+        let first = chat
+            .reconcile(&auth, &req.request_id, "prove-zero")
+            .unwrap();
+        assert!(first.queried);
+        let attempt = chat.attempt(&req.request_id).unwrap().unwrap();
+        assert_eq!(first.state.as_str(), attempt.state);
+        assert!(matches!(attempt.state.as_str(), RUN_UNKNOWN | RUN_NOT_SENT));
+        assert_eq!(attempt.writer, first.state.live());
+        attempt
+    });
+    assert_eq!(look.lookup_calls, 1);
+    let row = store::run(&core.db, &run.id).unwrap().unwrap();
+    assert_eq!(
+        (row.state.as_str(), row.revision, row.writer_held),
+        (RUN_NOT_SENT, run.revision + 1, false)
+    );
+    let receipts = core.execution_receipts(&run.id).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].kind, KIND_NOT_SENT);
+    assert_eq!(receipts[0].event_id, proof.event_id);
+    assert_eq!(receipts[0].evidence_id, proof.evidence_id);
+    let events = core.execution_events().unwrap();
+    drop(core);
+
+    let core = Core::open(&path).unwrap();
+    core.with_chat(&s, CLOCK, Some(&mut exec), Some(&mut look), |chat| {
+        for q in ["prove-zero", "after-reopen"] {
+            let result = chat.reconcile(&auth, &req.request_id, q).unwrap();
+            let attempt = chat.attempt(&req.request_id).unwrap().unwrap();
+            assert_eq!(attempt.route_id, route);
+            assert_eq!(attempt.selection, selection);
+            assert_eq!(attempt, projected);
+            assert_eq!(result.state.as_str(), attempt.state);
+            assert_eq!(
+                chat.send_message(&auth, &req).unwrap(),
+                crate::chat::SendVerdict::Attempt(result.state)
+            );
+        }
+        assert_eq!(chat.open_draft(&auth, &req.chat_id).unwrap(), draft);
+    });
+    assert!(
+        !core
+            .execution_observe_receipt(NOW, &proof)
+            .unwrap()
+            .recorded
+    );
+    assert_eq!(look.lookup_calls, 1);
+    assert_eq!(exec.external_calls(), 1);
+    assert_eq!(core.execution_receipts(&run.id).unwrap(), receipts);
+    assert_eq!(core.execution_events().unwrap(), events);
+    assert_eq!(store::run(&core.db, &run.id).unwrap().unwrap(), row);
+    // The combined V2/V3/V6 check also compares the Chat projection to
+    // Dispatch. The pre-bridge Chat on the standalone base cannot project it.
+    eprintln!(
+        "zero-proof dispatch={}/{} chat={}/{}",
+        row.state, row.writer_held, projected.state, projected.writer
+    );
+    assert_eq!(
+        store::grant(&core.db, &run.grant_id)
+            .unwrap()
+            .unwrap()
+            .spent_by,
+        Some(run.id.clone())
+    );
+    drop(core);
+    std::fs::remove_file(path).unwrap();
+}
