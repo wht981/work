@@ -113,18 +113,34 @@ fn v7_j04_normal() {
     read_grant(&core, &s, "live");
     let q = query(&s, &chat.id);
     let sub = subscribe(&core, &s, &q, "listen");
-    let expected: Vec<_> = (1..=3)
-        .map(|n| inbound(&core, &s, &chat.id, n).id)
-        .collect();
+    use super::baseline::BaselineEvents as _;
+    let mut stream = core.compose_message_stream(&s, CLOCK, &q.id, 0).unwrap();
+    let messages: Vec<_> = (1..=3).map(|n| inbound(&core, &s, &chat.id, n)).collect();
+    let expected: Vec<_> = messages.iter().map(|m| m.id.clone()).collect();
     let entries = events(&core, &s, &chat.id);
     assert_eq!(entries.len(), 3);
     for i in [0, 2, 1, 1] {
-        core.compose_ingest_events(&s, CLOCK, vec![entries[i].clone()])
-            .unwrap();
+        core.compose_ingest_message(
+            &s,
+            CLOCK,
+            &mut stream,
+            messages[i].sequence.try_into().unwrap(),
+            entries[i].clone(),
+        )
+        .unwrap();
+        if i == 2 {
+            assert_eq!(
+                ids(&snapshot(&core, &s, &q).unwrap().rows),
+                expected[..1],
+                "sequence 3 visible before 2"
+            );
+            assert_eq!(stream.gap(), Some(2));
+        }
     }
+    assert_eq!(stream.gap(), None);
     let mut sub = sub;
     let mut changes = vec![];
-    loop {
+    for _ in 0..=entries.len() {
         let batch = core.compose_read_view_changes(&s, CLOCK, &sub).unwrap();
         changes.extend(
             batch
@@ -136,6 +152,7 @@ fn v7_j04_normal() {
         if !batch.batch.more {
             break;
         }
+        assert!(!batch.changes.is_empty());
         assert_ne!(sub.change_cursor_id, batch.batch.next_cursor_id);
         assert!(changes.len() <= 3);
         sub.change_cursor_id = batch.batch.next_cursor_id;
@@ -176,7 +193,10 @@ fn v7_j04_reject() {
     let visible = snapshot(&core, &s, &qa).unwrap();
     assert!(ids(&visible.rows).contains(&first.id));
     assert!(
-        visible.rows.iter().any(|r| !r.gaps.is_empty()),
+        visible
+            .rows
+            .iter()
+            .any(|r| r.source_id == late.id && r.gaps.iter().any(|gap| gap.contains('2'))),
         "sequence 2 missing without notice: {:?}",
         ids(&visible.rows)
     );
@@ -313,6 +333,7 @@ fn v7_j10_normal() {
     read_grant(&core, &s, "old");
     let q = query(&s, &a.id);
     let old = subscribe(&core, &s, &q, "old-sub");
+    let dormant = subscribe(&core, &s, &q, "dormant");
     let allowed = inbound(&core, &s, &a.id, 1);
     inbound(&core, &s, &b.id, 1);
     for chat in [&a, &b] {
@@ -325,6 +346,8 @@ fn v7_j10_normal() {
     read_grant(&core, &s, "new");
     let fresh = subscribe(&core, &s, &q, "new-sub");
     assert_ne!(fresh.subscription_id, old.subscription_id);
+    // There was no read on this subscription between withdrawal and re-grant.
+    assert!(core.compose_read_view_changes(&s, CLOCK, &dormant).is_err());
     let next = inbound(&core, &s, &a.id, 2);
     core.compose_ingest_events(&s, CLOCK, events(&core, &s, &a.id))
         .unwrap();
@@ -397,7 +420,11 @@ fn v7_j10_reject() {
             .is_err());
     }
     let restricted = s.clone().without_permission("execute");
-    assert!(send(&core, &restricted, &mut wire, &t.req).is_err());
+    let mut fresh = t.req.clone();
+    fresh.request_id = "new-after-revoke".into();
+    for req in [&t.req, &fresh] {
+        assert!(send(&core, &restricted, &mut wire, req).is_err());
+    }
     assert_eq!(wire.counts(), [1; 4]);
     assert!(offline.calls.is_empty());
     super::controls::revoked_controls();

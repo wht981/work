@@ -47,11 +47,18 @@ impl Drop for Scratch {
 }
 
 pub fn user(id: &str) -> SessionPrincipal {
-    SessionPrincipal::for_user(
-        "owner",
+    principal(
         &format!("source-{id}"),
         &format!("account-{id}"),
         &format!("profile-{id}"),
+    )
+}
+pub fn principal(source: &str, account: &str, profile: &str) -> SessionPrincipal {
+    SessionPrincipal::for_user(
+        "owner",
+        source,
+        account,
+        profile,
         "archive",
         "local",
         &[
@@ -246,6 +253,12 @@ pub fn directory(
         )
         .unwrap()
         .capabilities;
+    assert_eq!(catalog.reads.len(), 1);
+    let read = &catalog.reads[0];
+    assert_eq!(read.source_id, s.source_id());
+    assert_eq!(read.account_id, s.account_id());
+    assert_eq!(read.profile_id, s.profile_id());
+    assert_eq!(read.generation, scope.generation);
     assert!(caps.complete);
     assert_eq!(caps.expires_at, EXP);
     Directory {
@@ -301,17 +314,19 @@ pub fn turn(
         else {
             panic!("expected target")
         };
-        c.select_chat_target(
-            &s.chat_auth(),
-            &SelectChatTarget {
-                request_id: format!("select-{}", route.id),
-                chat_id: chat.id.clone(),
-                expected_revision: chat.revision,
-                target_id: Some(p.target.unwrap().id),
-                location_id: None,
-            },
-        )
-        .unwrap()
+        use super::baseline::BaselineSelection as _;
+        let req = SelectChatTarget {
+            request_id: format!("select-{}", route.id),
+            chat_id: chat.id.clone(),
+            expected_revision: chat.revision,
+            target_id: Some(p.target.unwrap().id),
+            location_id: None,
+        };
+        if chat.target_id.is_some() {
+            c.switch_model(&s.chat_auth(), &req).unwrap()
+        } else {
+            c.select_chat_target(&s.chat_auth(), &req).unwrap()
+        }
     });
     *chat = selected.chat;
     let obs = CatalogObservation {

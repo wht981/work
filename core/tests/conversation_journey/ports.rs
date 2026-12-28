@@ -17,7 +17,7 @@ impl HarnessPort for Catalog {
             complete: true,
             missing: None,
             model_ids: vec!["A".into(), "B".into()],
-            actions: vec!["new".into()],
+            actions: vec!["new".into(), "send".into()],
             evidence_id: format!("catalog-{}", req.profile_id),
         })
     }

@@ -74,6 +74,7 @@ pub fn assert_sent(
     index: usize,
     model: &str,
 ) {
+    assert_eq!(wire.counts(), [index + 1; 4]);
     let a = &wire.acquisitions[index];
     let w = &wire.sends[index];
     let r = run(core, s, t);
@@ -117,7 +118,8 @@ fn v7_j02_normal() {
 fn v7_j02_reject() {
     let mut leaks = vec![];
     for defect in [
-        "partial", "expired", "account", "route", "content", "revision", "target",
+        "partial", "expired", "account", "source", "profile", "route", "content", "revision",
+        "target", "version",
     ] {
         let db = Scratch::new();
         let mut core = db.open();
@@ -130,7 +132,10 @@ fn v7_j02_reject() {
         match defect {
             "partial" => obs.complete = false,
             "expired" => obs.expires_at = CLOCK,
-            "account" => sender = user("other"),
+            "source" => sender = principal("other", s.account_id(), s.profile_id()),
+            "account" => sender = principal(s.source_id(), "other", s.profile_id()),
+            "profile" => sender = principal(s.source_id(), s.account_id(), "other"),
+            "version" => frozen.target_version = "2".into(),
             "route" => frozen.route_ref = "other-route".into(),
             "content" => frozen.content_ref.push_str("-stale"),
             "revision" => frozen.capability_revision += 1,
@@ -141,13 +146,34 @@ fn v7_j02_reject() {
             observe(&core, &s, &obs),
             !matches!(defect, "partial" | "expired")
         );
-        if approve(&core, &s, &t, frozen).is_ok() {
-            let verdict = send(&core, &sender, &mut wire, &t.req);
-            if wire.counts() != [0; 4]
-                || matches!(verdict, Ok(SendVerdict::Attempt(AttemptState::Unknown)))
-            {
-                leaks.push((defect, wire.counts()));
-            }
+        // Inconsistent scopes may be rejected at binding or submission.
+        // A setup failure cannot count as a safe send.
+        if let Err(err) = approve(&core, &s, &t, frozen) {
+            assert!(
+                matches!(
+                    defect,
+                    "route" | "content" | "revision" | "target" | "version"
+                ),
+                "{defect}: {err:?}"
+            );
+            assert!(
+                matches!(
+                    err.code.as_str(),
+                    code::INVALID
+                        | code::NOT_PERMITTED
+                        | code::TARGET_MISMATCH
+                        | code::REVISION_MISMATCH
+                ),
+                "{defect}: {err:?}"
+            );
+        }
+        let verdict = send(&core, &sender, &mut wire, &t.req);
+        if wire.counts() != [0; 4]
+            || matches!(verdict, Ok(SendVerdict::Attempt(_)))
+            || db.count("SELECT count(*) FROM dispatch_run") != 0
+            || db.count("SELECT count(*) FROM dispatch_grant WHERE spent_by IS NOT NULL") != 0
+        {
+            leaks.push((defect, wire.counts(), verdict));
         }
         assert_eq!(
             draft(&core, &s, &t.req.chat_id).text,
@@ -184,18 +210,21 @@ fn v7_j03_reject() {
     let s = user("a");
     let t = ready(&mut db.open(), &s, &mut Wire::default());
     let barrier = Barrier::new(2);
-    let click = || {
-        let core = db.open();
+    let (one, two) = (db.open(), db.open());
+    let click = |core: Core| {
         let mut wire = Wire::default();
         barrier.wait();
         let result = send(&core, &s, &mut wire, &t.req);
         (result, wire.counts())
     };
     let (a, b) = thread::scope(|scope| {
-        let other = scope.spawn(click);
-        (click(), other.join().unwrap())
+        let other = scope.spawn(|| click(one));
+        (click(two), other.join().unwrap())
     });
-    assert!(a.0.is_ok() || b.0.is_ok());
+    assert!(
+        matches!(a.0, Ok(SendVerdict::Attempt(AttemptState::Unknown)))
+            || matches!(b.0, Ok(SendVerdict::Attempt(AttemptState::Unknown)))
+    );
     assert!(
         [([1; 4], [0; 4]), ([0; 4], [1; 4])].contains(&(a.1, b.1)),
         "{a:?} {b:?}"
@@ -234,4 +263,11 @@ fn v7_j03_reject() {
         "{result:?}"
     );
     assert_eq!(db.count("SELECT count(*) FROM compose_key_reservation"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM compose_attempt_link"), 0);
+    rusqlite::Connection::open(&db.0)
+        .unwrap()
+        .execute_batch("DROP TRIGGER registration_fault")
+        .unwrap();
+    send(&db.open(), &s, &mut wire, &t.req).unwrap();
+    assert_eq!(wire.counts(), [1; 4]);
 }

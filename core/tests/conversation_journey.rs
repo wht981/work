@@ -1,5 +1,7 @@
 //! V7 uses the public Core facade. Only the test ports observe external effects.
 //! No shared runtime fixture, client, clock, or production database.
+#[path = "conversation_journey/baseline.rs"]
+mod baseline;
 #[path = "conversation_journey/controls.rs"]
 mod controls;
 #[path = "conversation_journey/fixture.rs"]
