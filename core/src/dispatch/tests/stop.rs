@@ -258,3 +258,55 @@ fn stop_preserves_a_second_active_run_and_its_writer() {
     assert_eq!(store::run(&core.db, &b.id).unwrap().unwrap(), before);
     assert!(store::stop_for_run(&core.db, &b.id).unwrap().is_none());
 }
+
+#[test]
+fn v5_j07_missing_native_turn_cannot_target_controls() {
+    use super::super::RunApprovalObservation;
+    use handoff::api::execution::AnswerRunApproval;
+
+    let mut core = Core::memory().unwrap();
+    let c = caller();
+    granted_scope(&mut core, &c, "s1", "edit", "route-1");
+    let run = submit_lost(&mut core, &c, "s1", "send");
+    let mut accepted = super::obs_for(&run, "old-adapter", "accepted");
+    accepted.native_run_id = None;
+    let run = core
+        .execution_observe_receipt(NOW, &accepted)
+        .unwrap()
+        .run
+        .unwrap();
+    let approval = core
+        .execution_record_run_approval(
+            NOW,
+            &RunApprovalObservation {
+                run_id: run.id.clone(),
+                scope_id: run.scope_id,
+                route_id: "route-1".into(),
+                generation: 1,
+                item_id: "tool".into(),
+                native_approval_id: "7".into(),
+                expires_at: super::EXP.into(),
+            },
+        )
+        .unwrap();
+    let mut port = MockExec::ready();
+    let answer = AnswerRunApproval {
+        request_id: "answer".into(),
+        approval_id: approval.id,
+        expected_revision: approval.revision,
+        decision: "allow".into(),
+    };
+    let stop = StopRun {
+        request_id: "stop".into(),
+        run_id: run.id.clone(),
+        expected_revision: run.revision,
+    };
+    let before = core.execution_events().unwrap();
+    let answered = core.execution_answer_approval(&c, NOW, &answer, &mut port);
+    let stopped = core.execution_stop_run(&c, NOW, &stop, &mut port);
+    assert_eq!(port.external_calls(), 0);
+    assert_eq!(answered.unwrap_err().code, code::TARGET_MISMATCH);
+    assert_eq!(stopped.unwrap_err().code, code::TARGET_MISMATCH);
+    assert_eq!(before, core.execution_events().unwrap());
+    assert!(store::run(&core.db, &run.id).unwrap().unwrap().writer_held);
+}

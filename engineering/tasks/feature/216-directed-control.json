@@ -1,0 +1,22 @@
+{
+  "branch": "feature/216-directed-control",
+  "issue": 216,
+  "status": "active",
+  "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
+  "owner": "conversation-v5-216",
+  "goal": "审批归属与定向停止",
+  "acceptance": "J06、J07、J10 各交正常与拒绝对照、计数和故障复现，按 #216 逐条验证",
+  "scope": [
+    "core/src/dispatch/approval.rs",
+    "core/src/dispatch/stop.rs",
+    "core/src/dispatch/store/controls.rs",
+    "core/src/dispatch/tests/approval.rs",
+    "core/src/dispatch/tests/stop.rs",
+    "core/src/dispatch/tests/directed.rs",
+    "core/tests/runtime_controls.rs"
+  ],
+  "depends": [
+    "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
+  ],
+  "feature_plan": "EXECUTION-002:c80c548c56fd59b75a98ae81275fb395c19cdd0faf4c03b816bd238555f7b983"
+}

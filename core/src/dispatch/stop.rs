@@ -2,9 +2,13 @@ use super::access::{
     begin, db_err, hidden, invalid, parse_now, require_perm, stale, target_mismatch, uncertain,
     visible_run,
 };
+use super::approval::control_grant;
 use super::events::emit_stop_changed;
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
-use super::{store, DispatchCaller, ExecutionPort, StopAck, StopRequest, StopView, RUN_ACCEPTED};
+use super::{
+    store, DispatchCaller, ExecutionPort, StopAck, StopRequest, StopView, RUN_ACCEPTED, RUN_FAILED,
+    RUN_SUCCEEDED,
+};
 use handoff::api::execution::{RunStop, StopRun};
 use handoff::api::ApiError;
 
@@ -41,9 +45,11 @@ impl<P, W> crate::Core<P, W> {
             .ok_or_else(hidden)?;
         // execute action: only the original actor may stop; a manager may
         // read/write/revoke within the profile but never execute for others.
-        if !visible_run(caller, &run) || caller.actor_id != run.actor_id {
+        if caller.manager || !visible_run(caller, &run) {
             return Err(hidden());
         }
+        // Revocation fences both a new stop and disclosure of cached effects.
+        control_grant(&tx, &run.grant_id)?;
         let params = fingerprint(&serde_json::json!({
             "runId": req.run_id,
             "expectedRevision": req.expected_revision,
@@ -64,8 +70,10 @@ impl<P, W> crate::Core<P, W> {
         if req.expected_revision != run.revision {
             return Err(stale("预期修订与当前尝试修订不符。"));
         }
-        if run.state != RUN_ACCEPTED {
-            return Err(target_mismatch("只能定向停止已受理的在途尝试。"));
+        if run.state != RUN_ACCEPTED || !run.writer_held || run.native_run_id.is_none() {
+            return Err(target_mismatch(
+                "只能停止已受理、持有写权且原生轮次明确的尝试。",
+            ));
         }
         if store::generation(&tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
             return Err(target_mismatch("连接或实例代次已变化，不能定向停止。"));
@@ -101,27 +109,43 @@ impl<P, W> crate::Core<P, W> {
             route_id: stop.route_id.clone(),
             generation: stop.generation,
         });
+        self.record_stop_ack(now, &stop, ack)
+    }
+
+    fn record_stop_ack(
+        &self,
+        now: &str,
+        stop: &store::StopRow,
+        ack: StopAck,
+    ) -> Result<StopView, ApiError> {
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
-        match ack {
-            StopAck::Confirmed { effects_ref } => {
-                store::stop_update(&tx, &stop.id, "confirmed", 2, effects_ref.as_deref())
-                    .map_err(db_err)?;
-                emit_stop_changed(&tx, now, &stop.id, &stop.run_id, "confirmed", 2)?;
-            }
-            StopAck::Rejected => {
-                store::stop_update(&tx, &stop.id, "rejected", 2, None).map_err(db_err)?;
-                emit_stop_changed(&tx, now, &stop.id, &stop.run_id, "rejected", 2)?;
-            }
-            StopAck::Unknown => {
-                store::stop_update(&tx, &stop.id, "unknown", 2, None).map_err(db_err)?;
-                emit_stop_changed(&tx, now, &stop.id, &stop.run_id, "unknown", 2)?;
-            }
-        }
-        tx.commit().map_err(db_err)?;
-        let updated = store::stop(&self.db, &stop.id)
+        let current = store::run(&tx, &stop.run_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
+        // The port runs outside the transaction. A natural terminal receipt
+        // can win before the confirmation arrives. Reject that confirmation
+        // without discarding the effects reference or changing the Run.
+        let (state, effects) = match ack {
+            StopAck::Confirmed { effects_ref } => {
+                let state = match current.state.as_str() {
+                    RUN_SUCCEEDED | RUN_FAILED => "rejected",
+                    _ => "confirmed",
+                };
+                (state, effects_ref)
+            }
+            StopAck::Rejected => ("rejected", None),
+            StopAck::Unknown => ("unknown", None),
+        };
+        store::stop_update(&tx, &stop.id, state, 2, effects.as_deref()).map_err(db_err)?;
+        emit_stop_changed(&tx, now, &stop.id, &stop.run_id, state, 2)?;
+        let updated = store::stop(&tx, &stop.id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+        // Persist the acknowledgement even if its effects are now private.
+        let authority = control_grant(&tx, &current.grant_id);
+        tx.commit().map_err(db_err)?;
+        authority?;
         Ok(StopView {
             stop: stop_to_public(&updated),
             replayed: false,

@@ -155,14 +155,14 @@ impl<P, W> crate::Core<P, W> {
         req: &AnswerRunApproval,
         port: &mut dyn ExecutionPort,
     ) -> Result<AnswerView, ApiError> {
-        let answer = match reserve_answer(&self.db, caller, now, req)? {
+        let (answer, grant_id) = match reserve_answer(&self.db, caller, now, req)? {
             Reservation::Replay(approval) => {
                 return Ok(AnswerView {
                     approval,
                     replayed: true,
                 })
             }
-            Reservation::Send(answer) => answer,
+            Reservation::Send(answer, grant_id) => (answer, grant_id),
         };
         let ack = port.answer_approval(&answer);
         let tx = begin(&self.db)?;
@@ -193,7 +193,11 @@ impl<P, W> crate::Core<P, W> {
         let updated = store::approval(&tx, &answer.approval_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
+        // A withdrawal while the port was running fences disclosure, but
+        // must never roll back the observed decision or restore a retry.
+        let authority = control_grant(&tx, &grant_id);
         tx.commit().map_err(db_err)?;
+        authority?;
         Ok(AnswerView {
             approval: approval_to_public(&updated),
             replayed: false,
@@ -203,7 +207,7 @@ impl<P, W> crate::Core<P, W> {
 
 enum Reservation {
     Replay(RunApproval),
-    Send(ApprovalAnswerRequest),
+    Send(ApprovalAnswerRequest, String),
 }
 
 fn reserve_answer(
@@ -225,7 +229,7 @@ fn reserve_answer(
     let run = store::run(&tx, &approval.run_id)
         .map_err(db_err)?
         .ok_or_else(hidden)?;
-    if !visible_run(caller, &run) || caller.actor_id != run.actor_id {
+    if caller.manager || !visible_run(caller, &run) {
         return Err(hidden());
     }
 
@@ -252,6 +256,9 @@ fn reserve_answer(
     check_pending(&approval, req.expected_revision, now_ms)?;
     if run.state != RUN_ACCEPTED || !run.writer_held || approval.scope_id != scope.id {
         return Err(target_mismatch("原尝试已结束或不再持有该范围的写权。"));
+    }
+    if run.native_run_id.is_none() {
+        return Err(target_mismatch("无法核实原生轮次，不答复审批。"));
     }
     if store::target_version(&tx, &scope.target_id)
         .map_err(db_err)?
@@ -290,15 +297,32 @@ fn reserve_answer(
     )?;
     tx.commit().map_err(db_err)?;
 
-    Ok(Reservation::Send(ApprovalAnswerRequest {
-        approval_id: approval.id.clone(),
-        run_id: approval.run_id.clone(),
-        route_id: approval.route_id.clone(),
-        generation: approval.generation,
-        item_id: approval.item_id.clone(),
-        native_approval_id: approval.native_approval_id.clone(),
-        decision: req.decision.clone(),
-    }))
+    Ok(Reservation::Send(
+        ApprovalAnswerRequest {
+            approval_id: approval.id.clone(),
+            run_id: approval.run_id.clone(),
+            route_id: approval.route_id.clone(),
+            generation: approval.generation,
+            item_id: approval.item_id.clone(),
+            native_approval_id: approval.native_approval_id.clone(),
+            decision: req.decision.clone(),
+        },
+        run.grant_id,
+    ))
+}
+
+/// Both native controls can outlive their initial authorization check.
+pub(super) fn control_grant(
+    tx: &Transaction<'_>,
+    grant_id: &str,
+) -> Result<store::GrantRow, ApiError> {
+    let grant = store::grant(tx, grant_id)
+        .map_err(db_err)?
+        .ok_or_else(hidden)?;
+    if grant.revoked {
+        return Err(withdrawn("许可已撤回，禁止新控制和读取旧结果。"));
+    }
+    Ok(grant)
 }
 
 /// Check the underlying execution grant and scope even for local replays.
@@ -307,12 +331,7 @@ fn check_authority(
     run: &store::RunRow,
     now_ms: i64,
 ) -> Result<store::ScopeRow, ApiError> {
-    let grant = store::grant(tx, &run.grant_id)
-        .map_err(db_err)?
-        .ok_or_else(hidden)?;
-    if grant.revoked {
-        return Err(withdrawn("许可已撤回，不答复审批。"));
-    }
+    let grant = control_grant(tx, &run.grant_id)?;
     if passed(now_ms, grant.expires_at_ms) {
         return Err(expired("执行许可已过有效期，不答复审批。"));
     }
