@@ -425,16 +425,17 @@ fn v1_j01_normal() {
     assert_idle(&core, &port);
 }
 
-#[test]
-fn v1_j01_reject() {
-    let mut core = open_core();
-    let mut port = MockExecPort::default();
-    let (chat, selected) = ordinary_chat(&mut core, &mut port);
-    let draft = edit(&core, &mut port, &chat.id, "", "未完");
+fn select_message(
+    core: &crate::Core,
+    port: &mut MockExecPort<'_>,
+    chat: &Chat,
+    selected: &ModelSelection,
+    draft: &Draft,
+) -> handoff::api::chat::Message {
     let session = full_session();
     let auth = session.chat_auth();
     let route = selected.route();
-    let (chosen, target, message) = core.with_chat(&session, now_s(), Some(&mut port), None, |c| {
+    let (chosen, target, message) = core.with_chat(&session, now_s(), Some(port), None, |c| {
         let view = c
             .read_chat(
                 &auth,
@@ -497,6 +498,19 @@ fn v1_j01_reject() {
         *route
     );
     assert_eq!(message.route_id.as_ref(), Some(&route.id));
+    message
+}
+
+#[test]
+fn v1_j01_reject() {
+    let mut core = open_core();
+    let mut port = MockExecPort::default();
+    let (chat, selected) = ordinary_chat(&mut core, &mut port);
+    let draft = edit(&core, &mut port, &chat.id, "", "未完");
+    let session = full_session();
+    let auth = session.chat_auth();
+    let route = selected.route();
+    let message = select_message(&core, &mut port, &chat, &selected, &draft);
     let err = core.with_chat(&session, now_s(), Some(&mut port), None, |c| {
         c.send_message(
             &auth,
@@ -528,4 +542,144 @@ fn v1_j01_reject() {
     assert_eq!(continued.revision, draft.revision + 1);
     assert_eq!(continued.text, "未完，继续");
     assert_idle(&core, &port);
+}
+
+fn approve_message(
+    core: &crate::Core,
+    selected: &ModelSelection,
+    message: &handoff::api::chat::Message,
+) -> (
+    handoff::api::execution::ExecutionScope,
+    handoff::api::execution::ExecutionGrant,
+) {
+    use handoff::api::execution::{DecideExecutionGrant, ExecutionScope, RequestExecutionApproval};
+    let session = full_session();
+    let basis = selected.basis();
+    let caller = session.dispatch_caller(&basis.harness.source_id);
+    let scope = ExecutionScope {
+        id: "chat-send".into(),
+        revision: 1,
+        actor_id: caller.actor_id.clone(),
+        origin_id: message.chat_id.clone(),
+        action: "chat.send".into(),
+        account_id: caller.account_id.clone(),
+        profile_id: caller.profile_id.clone(),
+        target_id: message.id.clone(),
+        target_version: message.revision.to_string(),
+        content_ref: format!("{}@{}", message.id, message.revision),
+        route_ref: selected.route().id.clone(),
+        capability_revision: basis.capability_revision.unwrap(),
+        limits_ref: "one".into(),
+        expires_at: basis.expires_at.clone(),
+    };
+    core.execution_set_target_version(&scope.target_id, &scope.target_version)
+        .unwrap();
+    core.execution_freeze_scope(&caller, &scope, basis.scope.generation)
+        .unwrap();
+    core.execution_request_approval(
+        &caller,
+        &now_iso(),
+        &RequestExecutionApproval {
+            request_id: "approve".into(),
+            expected_revision: scope.revision,
+            scope_id: scope.id.clone(),
+        },
+    )
+    .unwrap();
+    let grant = core
+        .execution_decide_grant(
+            &caller,
+            &now_iso(),
+            &DecideExecutionGrant {
+                request_id: "allow".into(),
+                expected_revision: scope.revision,
+                scope_id: scope.id.clone(),
+                decision: "allow".into(),
+            },
+        )
+        .unwrap()
+        .grant
+        .unwrap();
+    core.compose_bind_chat_grant(
+        &session,
+        &grant.id,
+        &basis.harness.id,
+        basis.model_id.as_deref(),
+        basis.scope.generation,
+    )
+    .unwrap();
+    (scope, grant)
+}
+
+#[test]
+fn v1_j02_normal() {
+    let mut core = open_core();
+    let mut port = MockExecPort::default();
+    let (chat, selected) = ordinary_chat(&mut core, &mut port);
+    let draft = edit(&core, &mut port, &chat.id, "", "第一版");
+    let message = select_message(&core, &mut port, &chat, &selected, &draft);
+    let (scope, grant) = approve_message(&core, &selected, &message);
+    let route = selected.route();
+    let allowed = [("srcA", Path::new("/fixture/bin/client"))];
+    let session = full_session();
+    // Even a real unspent grant cannot replace current evidence for m7.
+    let submit = |client: &ClientObservation<'_>, port: &mut MockExecPort<'_>| {
+        let checked = core.harness_check_model(
+            &now_iso(),
+            &selected,
+            &allowed,
+            client,
+            Some((&message, &scope, &grant)),
+        )?;
+        assert!(checked.executable);
+        core.with_chat(&session, now_s(), Some(port), None, |c| {
+            c.send_message(
+                &session.chat_auth(),
+                &crate::chat::SendRequest {
+                    request_id: "verified-send".into(),
+                    chat_id: chat.id.clone(),
+                    message_id: message.id.clone(),
+                    thread: route.id.clone(),
+                },
+            )
+        })
+    };
+    let mut client = local_client(&route.capabilities_id);
+    client.model.as_mut().unwrap().actions = &["new"];
+    assert_eq!(
+        submit(&client, &mut port).unwrap_err().code,
+        code::CAPABILITY_MISSING
+    );
+    assert_idle(&core, &port);
+    assert_eq!(
+        sql_count(
+            &core.db,
+            "SELECT count(*) FROM dispatch_grant WHERE spent_by IS NOT NULL"
+        ),
+        0
+    );
+
+    client.model.as_mut().unwrap().actions = &["new", "send"];
+    assert_eq!(
+        submit(&client, &mut port).unwrap(),
+        crate::chat::SendVerdict::Attempt(crate::chat::AttemptState::Unknown)
+    );
+    assert_eq!(
+        (
+            port.acquire_calls,
+            port.start_calls,
+            port.send_calls,
+            port.release_calls
+        ),
+        (1, 1, 1, 1)
+    );
+    let matched: i64 = core.db.query_row(
+        "SELECT count(*) FROM dispatch_run d JOIN dispatch_scope s ON s.id=d.scope_id
+         JOIN dispatch_grant g ON g.id=d.grant_id AND g.spent_by=d.id
+         JOIN harness_route r ON r.id=d.route_ref AND r.harness_id=d.harness_id
+         WHERE d.source_id='srcA' AND d.account_id='acctA' AND d.profile_id='profA'
+           AND d.route_ref=? AND r.capabilities_id=? AND r.model_id='m7'
+           AND d.message_id=? AND d.target_version='1' AND s.content_ref=? AND s.capability_revision=1",
+        params![route.id,route.capabilities_id,message.id,scope.content_ref], |r| r.get(0)).unwrap();
+    assert_eq!(matched, 1);
 }

@@ -37,7 +37,7 @@
 3. V2 通过原有 targets 和 select_chat_target 选择该路由，按 **Chat 自己的选择序号** 提交 CatalogObservation，期限用 `expires_at_seconds()` 向下取整。使用前用新时钟和最新核实事实调用 `harness_check_model`。传 None 仅核实选择。V3 可传入可信装配方刚核实的用户 Message、chat.send 范围和许可，核对作者、对话、路由、消息 ID、十进制修订、内容引用（消息 ID@修订）及单次许可状态。旧发现入口继续只接受 execute-chat。Harness 不签发或核销许可，当前 Chat 目标、发送时的授权账本及实际出站仍须由组合层复核。
 4. 缺页、切号、撤权、过期、重新刷新（含相同目录修订）或读权替换后停止使用原依据。保留草稿，显式重选并重新申请发送许可。重开进程后重新预览。接线失败时保留旧的只读展示，不按同名模型回退。
 
-复跑 `python3 -EsB tools/git_guard/conversation.py --line V1`。J01 的[接线与可续写草稿](../compose/tests/harness.rs)覆盖无许可拒发。J02 的[同名模型与旧目录](tests/discovery/selection.rs)覆盖同账号两个档案的 m7、同环境 m7 → m8 → m7、同修订恢复和新修订拒旧。两组都是合成端口，真实出站另验。
+复跑 `python3 -EsB tools/git_guard/conversation.py --line V1`。J01 的[接线与可续写草稿](../compose/tests/harness.rs)覆盖无许可拒发。J02 的[同名模型与旧目录](tests/discovery/selection.rs)覆盖同账号两个档案的 m7、同环境 m7 → m8 → m7、同修订恢复和新修订拒旧。[组合测试 v1_j02_normal](../compose/tests/harness.rs) 先取得真实核心的离线许可，收窄逐模型动作后复核失败，核销与出站均为零。显式提供完整证据再复核，调用 send_message，在合成端口记录一次发送、一次释放，核对原消息版本与 Run。真实出站另验。
 
 ## 对外行为
 

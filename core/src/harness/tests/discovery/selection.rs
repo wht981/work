@@ -35,9 +35,7 @@ fn send_basis(selection: &ModelSelection) -> (Message, ExecutionScope, Execution
     (message, scope, grant)
 }
 
-#[test]
-fn v1_j02_normal() {
-    same_environment_two_models_never_share_route_or_permission();
+fn same_name_profiles_reject_previous_selection() {
     let mut w = fresh();
     let a = observation();
     let first = w
@@ -100,6 +98,8 @@ fn v1_j02_normal() {
 
 #[test]
 fn v1_j02_reject() {
+    same_environment_two_models_never_share_route_or_permission();
+    same_name_profiles_reject_previous_selection();
     require_new_preview_after_refresh();
     check_unavailable_profiles();
     let mut w = world_with_catalog_expiry(CUTOFF);
