@@ -1,6 +1,6 @@
 use super::access::{ambiguous, hidden, invalid, parse_now, passed};
 use super::store::{grants, reads, registry, sessions};
-use super::{store, HarnessPort, SESSION_BOUND};
+use super::{catalog, store, HarnessPort, SESSION_BOUND};
 use handoff::api::harness::HarnessCapabilitiesChanged;
 use handoff::api::ApiError;
 use rusqlite::TransactionBehavior;
@@ -74,6 +74,12 @@ impl<P, W> crate::Core<P, W> {
             let live = session.state == SESSION_BOUND
                 && row.generation == env.generation
                 && !passed(now_ms, row.until_ms)
+                && catalog::current_scope(&tx, &env, &session.chat_id, &row.scope_id)
+                    .and_then(|scope| catalog::current_catalog(&tx, &scope))
+                    .is_ok_and(|caps| {
+                        catalog::fresh(&caps, now_ms).is_ok()
+                            && caps.actions.iter().any(|action| action == "subscribe")
+                    })
                 && grants::grant_for(
                     &tx,
                     &env.source_id,
@@ -123,28 +129,14 @@ impl<P, W> crate::Core<P, W> {
                 .map_err(|e| invalid(e.to_string()))?;
             store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
             let mut count = 0;
-            let mut stmt = tx
-                .prepare("SELECT id FROM harness_env")
-                .map_err(|e| invalid(e.to_string()))?;
-            let env_ids: Vec<String> = stmt
-                .query_map([], |row| row.get(0))
-                .map_err(|e| invalid(e.to_string()))?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(|e| invalid(e.to_string()))?;
-            drop(stmt);
-            for env_id in env_ids {
-                let Some(caps) =
-                    registry::caps_latest(&tx, &env_id).map_err(|e| invalid(e.to_string()))?
-                else {
-                    continue;
-                };
+            for caps in registry::latest_per_scope(&tx, None).map_err(|e| invalid(e.to_string()))? {
                 if !passed(now_ms, caps.expires_at_ms) {
                     continue;
                 }
                 let payload = HarnessCapabilitiesChanged {
                     event_id: store::next_id(&tx, "event", "hevent")
                         .map_err(|e| invalid(e.to_string()))?,
-                    harness_id: env_id.clone(),
+                    harness_id: caps.harness_id.clone(),
                     scope_id: caps.scope_id.clone(),
                     revision: caps.revision,
                     reason: "expired".to_string(),

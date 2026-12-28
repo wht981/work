@@ -29,6 +29,15 @@ pub(super) fn resolve(
             &["恢复对话", "保留草稿"],
         ));
     }
+    // 原生回复保留历史路由供定位。仅凭它的消息号不能把回复正文发给下一环境。
+    if message.source == "native" {
+        return Err(err(
+            code::NOT_PERMITTED,
+            "原生回复不能作为用户原话直接发送。",
+            Some(ACTION.to_string()),
+            &["另存获准的引用"],
+        ));
+    }
     // 目标：消息当前 targetId 优先；纠正后新尝试按纠正后的 target 路由，
     // 历史 message.route_id 保留原归属不参与新路由解析。
     let target_id = message.target_id.clone().or(chat.target_id.clone());
@@ -61,7 +70,7 @@ pub(super) fn resolve(
             &["重读当前目标", "澄清后重选"],
         ));
     };
-    if route.chat_id != chat.id {
+    if !route.belongs_to(&chat.id, &route_id) {
         return Err(err(
             code::TARGET_MISMATCH,
             "路由归属与该对话不符。",

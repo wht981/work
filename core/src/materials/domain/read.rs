@@ -4,6 +4,7 @@ use super::catalog::{
     fetch_location, fetch_material, fetch_reference, fetch_source, fetch_version_row,
     require_verified_location,
 };
+use super::location::valid_relative_candidate;
 use super::lookup::{request_key_check, Lookup};
 use super::requests::{decode_result, frozen_value};
 use super::selection::{slice_utf16, utf16_len};
@@ -90,6 +91,16 @@ impl MaterialsDomain<'_> {
             .unwrap_or_else(|| material.object_id.clone());
         if !store::non_empty(&relative_id) {
             return Err(Failure::Missing("版本缺少来源相对定位".into()));
+        }
+        let version = &version_row.version;
+        if !valid_relative_candidate(&relative_id)
+            || version
+                .location_id
+                .as_ref()
+                .is_some_and(|id| id != &location.id)
+            || (version.repository_id.is_some() && version.repository_id != location.repository_id)
+        {
+            return Err(Failure::Denied);
         }
         // B1：以上主体/权限/来源状态/范围/引用/版本复核先于 F3 台账查重。
         if let Some(json) = lookup.cached()? {

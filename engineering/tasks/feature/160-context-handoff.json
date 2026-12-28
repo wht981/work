@@ -1,0 +1,22 @@
+{
+  "branch": "feature/160-context-handoff",
+  "issue": 160,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B6-01a2b329-2b54-7020-8c5d-74af9f60b176",
+  "goal": "同一对话跨环境选取最小历史与材料引用，准备待确认清单并在交接前复验来源、版本、目标和披露范围",
+  "acceptance": "离线选二仅一可披露，保留来源与缺项，发送与恢复 0。撤权、换版、换目标或同号跨源拒绝且外带正文 0，保留原会话历史。",
+  "scope": [
+    "core/src/compose/context/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 #160 由 B6 独立工作树在线领取、离线验证与本地提交，公共接线交 D1，不外发。",
+  "evidence": "基线及规范 600d0daead676b0f400b67efc5abeeef046d233b。实现 5f004690d6252acea843f116f4215c9e4f40639f，离线样例修订 e68d3d3198f910bc8f87f683c6e1c2fc4e0b020b。原 sh app/cargo.sh test --locked --offline -p records --lib compose:: 30/30。任务根 sh core/src/compose/context/check.sh 仅在临时副本注册，42/42 含新增 12。相同源码的副本 records --lib 474/474，内存库选二仅一获准，保留来源、版本和范围，正常路径库写入 0，尝试、Run、披露、订阅与原生读取记录均 0。撤权、换版、换目标、跨源同号及许可过期均不输出部分正文，原历史不改。首版同号用户切 Bot 反例失败，加入主体类型后通过。独立导出 B1 14d2c5f8b8fcea6aca8dd2f3d9897cf029bde615 的 chat::lifecycle_tests:: 10/10，随后仅在其副本加本目录及 mod context，12/12。D2 d88bbe831641435f5432e0671b2f44ce0fd2db67 的 T5 模拟独立复跑，披露污染对照能检出。离线 npm ci、npm run lint、临时注册后 records Clippy、git work backend evolution、quality、doctor 通过。git work test 首轮两项测试仓库钩子失败，独立复跑 2/2，完整复跑 144+2 通过。临时副本与测试缓存已清理。",
+  "risks": "尚无正式注册或生产调用，普通 compose:: 不包含新用例。目标选择与归属、面向具体接收方和片段的披露许可由受信只读替身给出，要求换路由时推进选择序号，重新授权时更新许可修订。临时注册无调用时 Clippy 有未使用提示。未验证真实客户端、账户、模型、原生审批、恢复、发送、三方组合及并发外部接线。未独立审查或本人验收。规则测试首轮含临时库离线回退，未修改保护。",
+  "next": "按最终 SHA 在独立副本运行 sh core/src/compose/context/check.sh，核对选段、缺项和整批失效。D1 #165 在同一候选注册 context，接入 A6 #154 及 B1 #155 的可信 Session、选择修订、消息版本归属和披露核验，D2 #166 再跑 T5。缺证据或任何复核失败丢弃临时清单，保留原始历史与引用，人工重选。禁止用复核结果接管未知尝试或自动发送。",
+  "boundary": [
+    "compose=保留 只组合 Chat 单条详情、Harness 已绑定 Session 和材料选段。历史、许可、执行账本仍由原域单写。revoking_one_of_two_approvals_invalidates_the_whole_handoff 拒绝部分外带，原历史、派发和订阅不变。"
+  ]
+}

@@ -3,7 +3,7 @@
 ## 模块边界
 
 - 稳定约束 项目和任务的关系由本域登记，执行授权和参与资格分别归派发与协作。
-- 当前实现 domain.rs 核对关系修订，links.rs 保存当前值与历史，dependency.rs 独占前置图。
+- 当前实现 domain.rs 核对关系修订，links.rs 保存关联，dependency.rs 独占前置图，plan.rs 和 readiness.rs 复用该图。
 - 演化条件 若加一种关系需要改前置图，或调整等待条件需要理解交付验收，先复核是否混用了两种修订。
 - 入口 `domain.rs#set_task_link`
 - 反例 `tests/guards.rs#removed_pair_cannot_be_revived_by_a_stale_writer`
@@ -18,6 +18,8 @@
 | 一对端点解除后重新关联、转移责任 | [domain.rs](domain.rs) 的 set_task_link、transfer_task_link | [失效修订与回滚](tests/guards.rs)、[双向查询](tests/links.rs) |
 | 关联存取、变更历史与任务删除后的失效 | [links.rs](domain/links.rs) 的 Pair 与 Change | [双端转移](tests/transfer.rs)、[移除](tests/removal.rs) |
 | 前置图、等待条件与任务移除阻塞 | [dependency.rs](domain/dependency.rs) | [前置成环](tests/dependency.rs)、[旧前置修订](tests/guards.rs) |
+| 确认后整批拆分、加前置与防旧写 | [plan.rs](domain/plan.rs)、[dependency.rs](domain/dependency.rs) | [回边、双写和末笔回滚](tests/plan.rs) |
+| 按范围读取可接手任务与阻塞原因 | [readiness.rs](domain/readiness.rs)、[transition.rs](domain/transition.rs) | [菱形、撤回验收与失败分支](tests/readiness.rs) |
 | 项目、任务树与阶段 | [projects.rs](domain/projects.rs)、[tasks.rs](domain/tasks.rs)、[transition.rs](domain/transition.rs) | 项目参与身份和验收事实只读[端口](domain/ports.rs) |
 | 预览和最终移除 | [removal.rs](domain/removal.rs) | 复核快照和阻塞条件，检查同号重放 |
 
@@ -41,6 +43,22 @@ sh core/src/project/run_tests.sh --lib project::
 ```
 
 当前主线已注册本域，脚本直接离线运行 records，未注册的历史版本仅在临时副本补注册。
+
+## 手动拆分和就绪快照（#162）
+
+从仓库根运行以下两组内存 SQLite 测试。第一组经原有单边接口建图，第二组用已确认的手工草案验证批量写入。
+
+```sh
+sh app/cargo.sh test --locked --offline -p records --lib project::tests::readiness
+sh app/cargo.sh test --locked --offline -p records --lib project::tests::plan
+```
+
+1. 可信调用方先限定可读任务 ID 和步骤范围。`ready_tasks(ids, scope)` 返回图修订、去重并按 ID 排序的就绪集合和每个受阻任务的原因。空集合可只取修订。图修订取同一档案中最后一条 TaskChanged 的 seq，初始为 0。单边编辑、阶段、拆分和移除都会使旧图失效，其他独立任务的变动也可能要求重新预检。
+2. 用 `ProjectDomain::task_plan(request_id, graph_revision)` 准备增量。已有任务用真实 ID 列入 existing。drafts 复用 CreateTask，其中 request_id 只作批内稳定键，同名任务各自保留。兄弟草案引用同一个现有父项和同一初始修订。父子树只表示拆分，等待父项完成须显式加边。`require(前置键, 后继键, scope, condition)` 只添加前置，解除沿用 set_task_dependency。
+3. `validate_plan` 只读。可信宿主核对主体、写权限及本人对整份草案的确认后，调用 `apply_plan(actor, confirmed_ref, plan)`。确认引用用于回查，不能由客户端自报。提交在 journal 的同一笔事务中重查图修订、任务、目标、父项和所有范围的路径。缺节点、过期或成环在分配 ID 前拒绝，环路不暴露路径。任务、边、修订、事件和回执一起提交。回放返回首次键到 ID 的映射及当时修订，换参拒绝。出错先核对原请求，过期则重读、重新确认。
+4. 成功后按真实 ID 重读就绪。自动候选限未暂停、未归档且可接手的任务（pending 或已退回的 review）。仅同一 scope 的直接前置阻塞该步骤。condition 保留解除条件描述，沿用已验证完成的判断，不执行文本。前置完成后每次读取仍经 DeliveryEvidencePort 复核交付或有效验收，撤回、换版或无法核实均继续等待，保留原阶段。证据可能单独变化，图修订相同也须重新查询。
+
+以上是项目域本地方法，未增加 v0.1 动作、表或生产接线。D1 负责可信确认、可见范围和公共入口，D2 负责跨域场景。就绪不产生授权、占用、分派或 Chat 关联。停用自动消费后可继续使用手工建任务、编辑依赖和查询等待，已保存的图不需迁移。
 
 ## 边界与接线（#74 核对）
 

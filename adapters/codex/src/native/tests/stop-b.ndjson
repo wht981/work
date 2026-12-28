@@ -1,0 +1,3 @@
+{"id":"1-2","result":{}}
+{"method":"serverRequest/resolved","params":{"threadId":"B","requestId":"7"}}
+{"method":"turn/completed","params":{"threadId":"B","turn":{"id":"tb","status":"interrupted"}}}

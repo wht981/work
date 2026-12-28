@@ -3,15 +3,22 @@ use super::{
     now_millis, trimmed, Dedup,
 };
 use crate::coordination::store::bots;
+use crate::coordination::time::parse_rfc3339_millis;
 use crate::coordination::{
-    clarify, db_err, hidden, invalid, stale, store, ActorContext, BotConfigDraft, BotSaveResult,
+    clarify, db_err, hidden, invalid, not_permitted, stale, store, ActorContext, BotSaveResult,
     CoordResult, CoordinationDomain, BOT_DELETED, BOT_ENABLED,
 };
 use handoff::api::coordination::{Bot, BotConfig, SaveBot};
+use handoff::api::harness::{HarnessCapabilities, SessionRoute};
+use handoff::api::{code, ApiError};
 use rusqlite::Connection;
 
 impl CoordinationDomain<'_> {
-    fn validate_config_draft(&self, draft: &BotConfigDraft) -> CoordResult<BotConfig> {
+    fn config_template(&self, config_ref: &str) -> CoordResult<BotConfig> {
+        let draft = self
+            .facts
+            .bot_config_draft(config_ref)
+            .ok_or_else(|| clarify("configRef 指向无效或未核实的配置草案。"))?;
         let duty = trimmed(&draft.duty, "duty")?;
         let skill_refs = dedup_ids(&draft.skill_refs, "skillRefs")?;
         let tools = dedup_ids(&draft.tools, "tools")?;
@@ -34,8 +41,8 @@ impl CoordinationDomain<'_> {
             duty,
             skill_refs,
             tools,
-            harness_id: draft.harness_id.clone(),
-            model_ref: draft.model_ref.clone(),
+            harness_id: draft.harness_id,
+            model_ref: draft.model_ref,
         })
     }
 
@@ -73,12 +80,6 @@ impl CoordinationDomain<'_> {
             Dedup::None => {}
         }
 
-        let config_draft = self
-            .facts
-            .bot_config_draft(&req.config_ref)
-            .ok_or_else(|| clarify("configRef 指向无效或未核实的配置草案。"))?;
-        let mut cfg_template = self.validate_config_draft(&config_draft)?;
-
         if let Some(bot_id) = req.bot_id.as_deref() {
             let current = bots::bot(&tx, bot_id).map_err(db_err)?.ok_or_else(hidden)?;
             if !self.facts.can_manage_bot(actor, &current.bot.owner_id) {
@@ -90,6 +91,7 @@ impl CoordinationDomain<'_> {
             if current.bot.revision != req.expected_revision {
                 return Err(stale("Bot expectedRevision 已过期。"));
             }
+            let mut cfg_template = self.config_template(&req.config_ref)?;
             let old_cfg = bots::config(&tx, bot_id, current.bot.config_version)
                 .map_err(db_err)?
                 .ok_or_else(|| invalid("当前配置版本缺失。"))?;
@@ -129,7 +131,7 @@ impl CoordinationDomain<'_> {
             }
             let result = BotSaveResult {
                 bot,
-                config: cfg_template.clone(),
+                config: cfg_template,
                 replayed: false,
             };
             dedup_put(
@@ -148,6 +150,7 @@ impl CoordinationDomain<'_> {
         if req.expected_revision != 0 {
             return Err(stale("创建 Bot 的 expectedRevision 必须为 0。"));
         }
+        let mut cfg_template = self.config_template(&req.config_ref)?;
         let bot_id = store::next_id(&tx, "bot").map_err(db_err)?;
         cfg_template.bot_id = bot_id.clone();
         cfg_template.version = 1;
@@ -190,3 +193,120 @@ impl CoordinationDomain<'_> {
         Ok(result)
     }
 }
+
+/// Local view for a single choice. No part of it is a grant or a Run.
+#[derive(Debug)]
+pub(crate) struct BotCapabilities {
+    pub(crate) config: BotConfig,
+    pub(crate) capability_revision: i64,
+    pub(crate) allowed: Vec<String>,
+    pub(crate) outside_role: Vec<String>,
+    pub(crate) unsupported: Vec<String>,
+}
+
+fn unavailable(reason: &str) -> ApiError {
+    ApiError::new(
+        code::CAPABILITY_MISSING,
+        reason,
+        None,
+        &["重新核实目标模型与工具"],
+    )
+}
+
+/// The host must supply A6's current, single-model projection. A catalogue
+/// containing two independent lists cannot prove any model/action pair.
+fn check_model(now_ms: i64, target: &SessionRoute, caps: &HarnessCapabilities) -> CoordResult<()> {
+    if caps.harness_id != target.harness_id || caps.scope_id != target.scope_id {
+        return Err(clarify("能力依据与所选环境或范围不符。"));
+    }
+    if caps.id != target.capabilities_id {
+        return Err(stale("能力目录已变化，请重新选择。"));
+    }
+    let [model] = caps.model_ids.as_slice() else {
+        return Err(unavailable("缺少单个模型的工具依据。"));
+    };
+    if Some(model) != target.model_id.as_ref() {
+        return Err(clarify("能力依据不属于所选模型。"));
+    }
+    if !caps.complete || caps.evidence_id.trim().is_empty() {
+        return Err(unavailable("模型能力依据缺失或不完整。"));
+    }
+    check_nonnegative(caps.revision, "capabilityRevision")?;
+    let observed = parse_rfc3339_millis(&caps.observed_at);
+    let expires = parse_rfc3339_millis(&caps.expires_at);
+    if !matches!((observed, expires), (Some(start), Some(end)) if start <= now_ms && now_ms < end) {
+        return Err(stale("模型能力不在有效期内。"));
+    }
+    Ok(())
+}
+
+impl CoordinationDomain<'_> {
+    /// Preview only. The selected route is explicit even when a template
+    /// specifies a default. Recheck the live proposal and permissions at use.
+    /// D1 binds the local lookup to the current actor, generation and selection.
+    pub(crate) fn bot_capabilities(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        expected: &Bot,
+        target: &SessionRoute,
+        requested: &[String],
+        current_model: impl FnOnce(&SessionRoute) -> Option<HarnessCapabilities>,
+    ) -> CoordResult<BotCapabilities> {
+        self.require_actor(actor, "read")?;
+        check_id(&expected.id, "botId")?;
+        check_id(&target.scope_id, "scopeId")?;
+        if !self.facts.can_read_scope(actor, &target.scope_id)
+            || !self.facts.can_read_bot_config(actor, &expected.id)
+        {
+            return Err(hidden());
+        }
+        let bot = self.live_bot(db, &expected.id)?.bot;
+        if bot.state == BOT_DELETED {
+            return Err(hidden());
+        }
+        if bot.state != BOT_ENABLED {
+            return Err(not_permitted("Bot 未启用，不能选择工具。"));
+        }
+        if bot.revision != expected.revision || bot.config_version != expected.config_version {
+            return Err(stale("Bot 状态或配置已变化，请重新选择。"));
+        }
+        let config = bots::config(db, &bot.id, bot.config_version)
+            .map_err(db_err)?
+            .ok_or_else(|| invalid("当前配置版本缺失。"))?;
+        let now_ms = now_millis(now)?;
+        check_id(&target.harness_id, "harnessId")?;
+        check_id(&target.capabilities_id, "capabilitiesId")?;
+        let model = target
+            .model_id
+            .as_deref()
+            .ok_or_else(|| clarify("须明确选择模型。"))?;
+        check_id(model, "modelId")?;
+        let requested = dedup_ids(requested, "requested")?;
+        let caps =
+            current_model(target).ok_or_else(|| unavailable("当前环境的模型能力未经核实。"))?;
+        check_model(now_ms, target, &caps)?;
+
+        let mut view = BotCapabilities {
+            config,
+            capability_revision: caps.revision,
+            allowed: Vec::new(),
+            outside_role: Vec::new(),
+            unsupported: Vec::new(),
+        };
+        for tool in requested {
+            if !view.config.tools.contains(&tool) {
+                view.outside_role.push(tool);
+            } else if !caps.actions.contains(&tool) {
+                view.unsupported.push(tool);
+            } else {
+                view.allowed.push(tool);
+            }
+        }
+        Ok(view)
+    }
+}
+
+#[cfg(test)]
+mod tests;

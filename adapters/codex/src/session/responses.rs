@@ -18,8 +18,7 @@ fn contradicts(result: &Value, key: &str, expected: &str) -> bool {
 
 impl<T: Transport> Session<T> {
     fn wrong_target(&self, result: &Value, thread: &str) -> bool {
-        contradicts(result, "accountId", &self.account)
-            || contradicts(result, "profileId", &self.profile)
+        self.routing.wrong_origin(result)
             || contradicts(result, "threadId", thread)
             || result
                 .get("thread")

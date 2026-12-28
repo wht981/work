@@ -84,9 +84,7 @@ impl<P, W> crate::Core<P, W> {
         if pending_reconcile(&tx, "ReconcileToolReturn", "returnId", &ret.id)? {
             return Err(uncertain("该交还已有核对在途，合并或拒绝重复查询。"));
         }
-        let generation = store::generation(&tx, &ret.route_id)
-            .map_err(db_err)?
-            .unwrap_or(ret.generation);
+        let generation = store::generation(&tx, &ret.route_id).map_err(db_err)?;
         let lookup = ReturnReconcileRequest {
             return_id: ret.id.clone(),
             run_id: ret.run_id.clone(),
@@ -100,7 +98,7 @@ impl<P, W> crate::Core<P, W> {
             account_id: ret.account_id.clone(),
             profile_id: ret.profile_id.clone(),
         };
-        if generation != ret.generation || !port.supports_return(&lookup) {
+        if generation != Some(ret.generation) || !port.supports_return(&lookup) {
             tx.commit().map_err(db_err)?;
             return Ok(ToolReturnReconcileView {
                 tool_return: return_to_public(&ret),

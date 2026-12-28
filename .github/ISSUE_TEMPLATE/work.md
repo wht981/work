@@ -4,6 +4,7 @@ about: 分配可独立验收的工作
 title: ""
 labels: "status:backlog, type:delivery"
 ---
+<!-- 新产品功能请把本行替换成 Work-Feature: CHAT-001，改用实际编号，保持为正文首行。其他任务删掉本行。 -->
 ## 目标与验收动作
 
 ## 负责人、分支和写入范围
