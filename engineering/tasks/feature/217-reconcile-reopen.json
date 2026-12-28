@@ -1,7 +1,7 @@
 {
   "branch": "feature/217-reconcile-reopen",
   "issue": 217,
-  "status": "active",
+  "status": "ready",
   "base": "2f5eefd2aa96453bf23714e086223cd768d1d3d7",
   "owner": "conversation-v6-217",
   "goal": "断线恢复与回执核对",
@@ -18,5 +18,39 @@
   "depends": [
     "2f5eefd2aa96453bf23714e086223cd768d1d3d7"
   ],
-  "feature_plan": "CHAT-014:9c8a6b5142ca1d06ac8866b0f311e1f8533dc14aed558a0d93ce15c3798985cc"
+  "feature_plan": "CHAT-014:9c8a6b5142ca1d06ac8866b0f311e1f8533dc14aed558a0d93ce15c3798985cc",
+  "evidence": "实现 549bb1d02125cd3b1194a75960f79ec599449074。临时 SQLite、合成端口及静默临时目录，测试后清理。python3 -EsB tools/git_guard/conversation.py --line V6 6/6。core/src/dispatch/tests/recovery.rs v6_j08_reject 登记前和回执入库前 SQLite 触发器中止，登记后和写出后端口栈展开，四点按时序发送 0/0/1/1，重开重发 0，首点无 Run，后三者 unknown 持锁；v6_j08_normal 申请失败有证据才记 not_sent。reconnect.rs v6_j09_reject 停止 1、错账号同号和迟到中断均不入账，未决审批竞争发送 0，解决后新尝试发送 1。reconcile.rs v6_j10_reject 首次失败位于改前测试第 347 行，查询中撤权后错误返回 succeeded 修订 2，修复后仍 unknown 修订 1，撤权后新查及重放外查 0。v6_j10_normal 跨账号同查询号与缓存错指拒绝。sh app/cargo.sh test --locked --offline -p records --lib 分别过滤 dispatch:: 67、chat:: 54 通过。git work lifecycle check records 636/636，backend、quality、lint（npm run lint）通过，改动位置无新增复杂度提示。python3 -EsB tools/runtime-acceptance/run.py T0–T10 离线 11/11。",
+  "risks": "仅原基线独立实测。领取后 main 到 18d802b3339aae790774cadf98506b8ef74b64d7，核对为 #221 分支归档和治理工具变动，未合入本分支。V3、V5 实际候选组合待测，217-214-reconcile-revoked 为 note，待 V3 提交后独立核对。未测真实客户端、账号、模型、网络、掉电、UI、IPC、CI 和本人验收。",
+  "next": "独立工作副本按 V3、V5、V6 实际 ready SHA 顺序复验 J08–J10、同线程竞争、迟到回执及停止交错，按 relay 对 V3 回应复核签回。异常停止接线，保留未知、原尝试和写权，回到原实现不重发。本人决定产品验收。",
+  "boundary": [
+    "dispatch=保留 核对授权和请求去重仍由 Dispatch 在同一回执事务裁决，查询期间撤权或换发读权时旧回执不得推进状态或释放写权，v6_j10_reject 复验。Chat 只经现有接口读草稿与选择，厂商协议、进程及契约不变。"
+  ],
+  "feature_check": "CHAT-014=core/src/dispatch/tests/receipts.rs | python3 -EsB tools/git_guard/conversation.py --line V6 通过 6/6。v6_j09_normal 在第一次未知后改稿重开，第二次按原尝试查到受理。总发送 1、核对 2、回执 1，重复核对零外查，新稿与目标保持，受理仍占写权。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "d387b31d480f0714fbf408ca12f8472be021c4ed9ed92ed5dd108fc2ffff53c7"
+  }
 }
