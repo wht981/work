@@ -1,0 +1,24 @@
+{
+  "branch": "feature/158-bot-config",
+  "issue": 158,
+  "status": "ready",
+  "base": "600d0daead676b0f400b67efc5abeeef046d233b",
+  "owner": "codex-B4-01a2b329-1b42-7052-a2f1-bb0751592324",
+  "goal": "B4 按不可变 Bot 配置版本、角色工具上限和 A6 核实的目标模型能力给出可选交集与拒绝原因，保留历史和停用边界。",
+  "acceptance": "同一 Bot 两环境能力不同，模型收窄即收窄。旧版本冲突、无管理权零写；停用和复启均不能用旧提议新增运行，原运行仍引用旧版本，普通 Chat 回归通过。",
+  "scope": [
+    "core/src/coordination/domain/bots.rs",
+    "core/src/coordination/domain/bots/"
+  ],
+  "depends": [
+    "600d0daead676b0f400b67efc5abeeef046d233b"
+  ],
+  "authorization": "本人确认 #150 下 B4 #158 独立领取、隔离离线测试与本地提交。无真实客户端、账号、模型或推送，公共接线和跨域样例留 D1、D2。",
+  "evidence": "B4 #158 / #150，基线 600d0daead676b0f400b67efc5abeeef046d233b，产品提交 3096778a090ec9b7bbb0c33932184a7dfadeaba5。静默独占临时目录，SQLite 内存和落盘重开，合成事实及执行端口。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 基线 73，交付 79 全过。叶模块 coordination::domain::bots:: 6 项。修复前旧窗口引用撤下草案返回 target_mismatch，修复后 revision_mismatch。相同 Bot 在 A 可选 search/read、B 仅 search，A 目录收窄后仅 read。无管理权改配置写入 0，停用和复启后重放旧选择新增关联和额外 Run 查询均 0。配置 1→2，重开后恢复为 3，原 Run 经提议仍指 1。相同命令改筛选为 chat:: 44 项、compose::tests::chat_flow:: 1 项通过。npm ci --offline、npm run lint、git work backend、git work quality 通过。git work test 首轮临时仓库同步相关 3 项失败，原参数单测 3/3，再全量 144+2 通过。 独立归档复验与本分支分开，#161 c75e6f0 9/9，#163 1ceaf3b 10/10（006aef4 仅任务记录变化），均已登记 relay。#154 已接受 158-154-model-actions，未提交可复验版本。",
+  "risks": "IF-09 为核心内部只读预览。工具取当前不可变配置 tools、A6 核实的显式单模型动作与本次请求交集，模型归属或多模型总表不足以放行。D1 695938c 已记录推迟实际装配。暂未接入生产调用，Clippy 有 4 条未使用和 1 条参数数量提示。原 Run 版本按协调域 Run→提议→配置引用验证。未测跨域 T7/T10、真实账号、客户端、模型、外发、UI、CI、独立审查及本人验收。",
+  "next": "复核 domain/bots.rs 的 save_bot 和 bot_capabilities，按上述命令复跑。D1 与 A6 需按主体、档案、范围、选择代次及具体模型提供当前证据，缺证保持关闭。C1/C3 对必要能力、提议与执行许可另行重验。D2 对实际候选做组合验证，交非作者复核。",
+  "boundary": [
+    "coordination=保留 配置、修订与角色工具仍由 domain/bots.rs 校验。失效草案不能遮蔽版本冲突，模型证据不完整时不可选，停用复启后历史选择不产生新关联。执行许可与 Chat 保持独立。"
+  ],
+  "rollback": "保持真实入口关闭，缺少当前证据不选择工具。需撤下配置时先停用，显式保存原模板生成新版本，重核后复启。历史 Run 与旧提议保持原引用，不补发。"
+}
