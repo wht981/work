@@ -43,7 +43,7 @@ python3 -EsB tools/git_guard/conversation.py --complete
 python3 -EsB tools/runtime-acceptance/run.py
 ```
 
-规划方在首次领取前按正式预检结果核对八条线、七张分工回执和相关旧单。若已有领取且基线未变，只把剩余范围用原计划逐项追加 --line 功能编号@工单号=路径 后重新预检。开工期间主线变动先停派，核对已领项，避免拼接不同批次。执行者 start 时 --depends 使用本批开工的完整基线 SHA。W1–W7 仅用 type:delivery 和唯一首行 Work-Feature，start 加 --feature-plan，finish 以 --feature-check 附真实文件与实测。W8 仅用 type:test 和唯一首行 Work-Scenario: CHAT-003，不领取产品写权。预检、领取和 PR 均须检查角色与编号。
+规划方在首次领取前按正式预检结果核对八条线、七张分工回执和相关旧单。若已有领取且基线未变，只把剩余范围用原计划逐项追加 --line 功能编号@工单号=路径 后重新预检。开工期间主线变动先停派，核对已领项，避免拼接不同批次。执行者 start 时 --depends 使用本批开工的完整基线 SHA。W1–W7 仅用 type:delivery 和唯一首行 Work-Feature，start 加 --feature-plan，finish 以 --feature-check 附真实文件与实测。W8 仅用 type:test 和唯一首行 Work-Scenario: CHAT-003，不领取产品写权。预检、领取和 PR 均须检查角色与编号。初次联网领取和离线转在线均检查范围、同号开放 PR 以及本地 main、远端跟踪引用与 GitHub 主线的一致性。
 
 每个场景按小写命名，例如 w3_s04_normal 和 w3_s04_reject。W3 的 S03 在 mock-codex，W3 和 W8 的 S04、S05 在 mock-acp，其余在 records。W8 的 S03 由 records 测试调用已有 mock-codex，ACP 在独立测试入口复验，不能将分包验证描述为实际三端互通。W6 通过 records 的 mock-pool 开发依赖复跑。禁止更改依赖、迁移、公共契约或 IPC。
 

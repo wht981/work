@@ -174,3 +174,46 @@ class ContinuityPlan(unittest.TestCase):
                     patch.object(batch.subprocess, "run", side_effect=extra), redirect_stdout(StringIO()):
                 with self.assertRaisesRegex(SystemExit, "错误的包"):
                     batch.run()
+
+    def test_online_claim_rechecks_remote_main_and_open_pr_before_writing(self):
+        for n in (233, 240):
+            item, data = issue(n), task(n)
+            with patch("issues.live", return_value=item), patch("issues.transition") as change, \
+                    patch("flow.features.dispatch.require_free") as free, \
+                    patch("flow.features.dispatch.baseline", return_value="c"*40) as base:
+                with self.assertRaises(SystemExit):
+                    issues.claim(n)
+                with self.assertRaises(SystemExit):
+                    issues.claim(n, data)
+                free.assert_called_once_with({n})
+                base.return_value = BASE
+                free.side_effect = ValueError("open PR")
+                with self.assertRaises(SystemExit):
+                    issues.claim(n, data)
+                change.assert_not_called()
+                free.side_effect = None
+                issues.claim(n, data)
+                change.assert_called_once_with(item, "in-progress")
+
+    def test_resume_test_uses_original_record_and_same_online_guards(self):
+        item, data = issue(240), task(240)
+        with tempfile.TemporaryDirectory() as d, patch("issues.live", return_value=item), \
+                patch("issues.transition") as change, patch("lifecycle.active", return_value=[]), \
+                patch("guard.value", return_value=data["branch"]) as branch, \
+                patch("lifecycle.record", return_value=str(Path(d) / "record.json")), \
+                patch("flow.features.dispatch.require_free"), \
+                patch("flow.features.dispatch.baseline", return_value="b"*40) as base:
+            file = Path(d) / "record.json"
+            with self.assertRaises(SystemExit):
+                issues.resume_claim(240)
+            file.write_text(json.dumps(data))
+            with self.assertRaisesRegex(SystemExit, "主线已变化"):
+                issues.resume_claim(240)
+            base.return_value = BASE
+            branch.return_value = "main"
+            with self.assertRaises(SystemExit):
+                issues.resume_claim(240)
+            change.assert_not_called()
+            branch.return_value = data["branch"]
+            issues.resume_claim(240)
+            change.assert_called_once_with(item, "in-progress")
