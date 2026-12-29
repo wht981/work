@@ -175,6 +175,7 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-CV | 项目上下文预览与跨环境确认 | [#259](https://github.com/wht981/work/issues/259) | — | = |
 | P2-CW | 项目与材料跨域验收 | [#260](https://github.com/wht981/work/issues/260) | — | = |
 | P2-CX | 单 Bot 与项目材料分工、派工保护和验收检查 | [#261](https://github.com/wht981/work/issues/261) | — | = |
+| P2-CY | 会话连续性两处返工的写入范围与回执检查 | [#263](https://github.com/wht981/work/issues/263) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。
