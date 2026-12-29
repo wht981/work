@@ -3,7 +3,7 @@ use super::catalog;
 use super::read::route_to_public;
 use super::store::{registry, sessions};
 use super::{store, RoutePreview};
-use handoff::api::harness::PreviewSessionRoute;
+use handoff::api::harness::{PreviewSessionRoute, SessionRoute};
 use handoff::api::ApiError;
 use rusqlite::{Transaction, TransactionBehavior};
 
@@ -21,20 +21,41 @@ impl<P, W> crate::Core<P, W> {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| invalid(e.to_string()))?;
-        let preview = preview(&tx, now_ms, req)?;
+        store::ensure(&tx).map_err(|e| invalid(e.to_string()))?;
+        let candidate = evaluate(&tx, now_ms, req)?;
+        let route = req
+            .model_id
+            .as_ref()
+            .map(|_| candidate.publish(&tx, req))
+            .transpose()?;
+        let preview = RoutePreview {
+            verdict: if route.is_some() { "ready" } else { "degraded" }.into(),
+            missing: if route.is_some() {
+                vec![]
+            } else {
+                vec!["modelId".into()]
+            },
+            route,
+            allowed: candidate.assessment.allowed,
+        };
         tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(preview)
     }
 }
 
-/// Both legacy previews and verified selections publish the same route.
-/// The owner commits only after all additional evidence checks succeed.
-pub(super) fn preview(
+#[derive(Debug, PartialEq)]
+pub(super) struct Candidate {
+    pub capabilities_id: String,
+    pub generation: i64,
+    pub assessment: super::mode::Assessment,
+}
+
+/// A pending choice must not allocate a route ID or become visible to Chat.
+pub(super) fn evaluate(
     tx: &Transaction<'_>,
     now_ms: i64,
     req: &PreviewSessionRoute,
-) -> Result<RoutePreview, ApiError> {
-    store::ensure(tx).map_err(|e| invalid(e.to_string()))?;
+) -> Result<Candidate, ApiError> {
     let Some(env) = registry::env(tx, &req.harness_id).map_err(|e| invalid(e.to_string()))? else {
         return Err(hidden());
     };
@@ -49,51 +70,61 @@ pub(super) fn preview(
     let caps = catalog::preview_catalog(tx, &scope)?;
     catalog::fresh(&caps, now_ms)?;
 
-    let mut missing: Vec<String> = Vec::new();
+    let assessment = mode.assess(tx, req, &env, &caps, &facts, now_ms)?;
+    if req
+        .model_id
+        .as_ref()
+        .is_some_and(|model| !caps.model_ids.contains(model))
+    {
+        return Err(unsupported("模型不在当前有效集合内，同名环境不继承批准。"));
+    }
+    Ok(Candidate {
+        capabilities_id: caps.id,
+        generation: env.generation,
+        assessment,
+    })
+}
 
-    let super::mode::Assessment {
-        differences,
-        allowed,
-    } = mode.assess(tx, req, &env, &caps, &facts, now_ms)?;
-    // Model: never inferred; an absent model degrades observably.
-    match &req.model_id {
-        Some(model) => {
-            if !caps.model_ids.contains(model) {
-                return Err(unsupported("模型不在当前有效集合内，同名环境不继承批准。"));
-            }
-        }
-        None => {
-            missing.push("modelId".to_string());
-            return Ok(RoutePreview {
-                route: None,
-                verdict: "degraded".to_string(),
-                missing,
-                allowed,
-            });
+impl Candidate {
+    pub(super) fn publish(
+        &self,
+        tx: &Transaction<'_>,
+        req: &PreviewSessionRoute,
+    ) -> Result<SessionRoute, ApiError> {
+        let route = sessions::RouteRow {
+            id: store::next_id(tx, "route", "hroute").map_err(|e| invalid(e.to_string()))?,
+            chat_id: req.chat_id.clone(),
+            harness_id: req.harness_id.clone(),
+            mode: req.mode.clone(),
+            selection: req.selection,
+            scope_id: req.scope_id.clone(),
+            capabilities_id: self.capabilities_id.clone(),
+            generation: self.generation,
+            model_id: req.model_id.clone(),
+            session_id: req.session_id.clone(),
+            source_session_id: req.source_session_id.clone(),
+            cutoff_id: req.cutoff_id.clone(),
+            material_ids: req.material_ids.clone(),
+            differences: self.assessment.differences.clone(),
+        };
+        sessions::route_insert(tx, &route).map_err(|e| invalid(e.to_string()))?;
+        Ok(route_to_public(&route))
+    }
+}
+
+impl sessions::RouteRow {
+    pub(super) fn into_request(self) -> PreviewSessionRoute {
+        PreviewSessionRoute {
+            chat_id: self.chat_id,
+            harness_id: self.harness_id,
+            selection: self.selection,
+            scope_id: self.scope_id,
+            model_id: self.model_id,
+            mode: self.mode,
+            session_id: self.session_id,
+            source_session_id: self.source_session_id,
+            cutoff_id: self.cutoff_id,
+            material_ids: self.material_ids,
         }
     }
-
-    let route = sessions::RouteRow {
-        id: store::next_id(tx, "route", "hroute").map_err(|e| invalid(e.to_string()))?,
-        chat_id: req.chat_id.clone(),
-        harness_id: req.harness_id.clone(),
-        mode: req.mode.clone(),
-        selection: req.selection,
-        scope_id: req.scope_id.clone(),
-        capabilities_id: caps.id.clone(),
-        generation: env.generation,
-        model_id: req.model_id.clone(),
-        session_id: req.session_id.clone(),
-        source_session_id: req.source_session_id.clone(),
-        cutoff_id: req.cutoff_id.clone(),
-        material_ids: req.material_ids.clone(),
-        differences,
-    };
-    sessions::route_insert(tx, &route).map_err(|e| invalid(e.to_string()))?;
-    Ok(RoutePreview {
-        route: Some(route_to_public(&route)),
-        verdict: "ready".to_string(),
-        missing,
-        allowed,
-    })
 }
