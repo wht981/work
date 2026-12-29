@@ -1,7 +1,7 @@
 {
   "branch": "test/240-continuity-journey",
   "issue": 240,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-240",
   "goal": "P2-CE · 会话连续性跨域验收 #240",
@@ -13,5 +13,8 @@
   ],
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
-  ]
+  ],
+  "evidence": "仅测试。先交 439e96895f0da2270ca5a5f3a20d0cf38c3e531c。用 sh app/cargo.sh test --locked --offline -p records --test continuity_journey w8_s09_normal 复现 retry.rs:68，可信未发后普通换号出现第二条 Run 且 retry_of=None，预期关联原尝试。414e5d2d5ce09f85ab1956b65989cf30a563ffdb 补齐跨域正反例，0ef59ae3f579d65a3d93ad5145feb2f14b7d08d5 补候选入口。复用 V7 临时库和计数端口，独立从公开接口观察，SQLite 仅查已提交副作用。\n在共同产品基线 74251ba9d6915b4e3a3415b0441acba46acc30bf 执行 python3 -EsB tools/git_guard/continuity.py --line W8，records 9 过 7 失败，驱动中止。对 records、mock-codex、mock-acp 分别执行 sh app/cargo.sh test --locked --offline -p 包名 --color never -- --format pretty w8_s，逐名对照 16/0/4，跨包、重复、漏项、跳过均 0，合计 13 过 7 失败。失败在 drafts.rs:217 旧材料位置仍可确认、preview.rs:104 被占用后旧预览仍通过、writer.rs:105 两写者及 :182 终态待批发生第二次提交、service.rs:205 旧租约仍 Ready、retry.rs:62 普通换号仍能发及 :18 无人工重试入口。S10 同文异会话、双窗切换、断线重开、迟到回执与错游标两项通过。\n在本树执行 python3 -EsB core/tests/continuity_journey/candidate.py 线号 完整SHA。每次只导出一个已核对的本地提交并叠本线测试，分包构建。各项为分版实测，不能相加当作同版结果。\nW1 0b525eb02236e7be861b8aace94598ba4e883c48 S01 2/2，多字节反向选区与旧位置拒绝。\nW2 f8538504af5b4721c8b655a9e4883b9afe2df4c6 S02 及取消、改选、过期与单次确认 3/3。\nW3 尚无可导出的新提交，S03 只观测 Codex 合成摘要与错权、错线程，S04 OpenCode 和 S05 Kimi Code 分别核不支持加载、错账号及非请求更新拒绝，6/6。对基线另跑 candidate.py W3 确认在 mock_acp::HistoryGrant、check_history 缺失处失败。\nW4 1c09865e3b08051e8ece05a02f4d2c478ef4dcb8 S06 及原生交付 3/3，跨窗、撤权、代次、重订去重与迟到游标。\nW5 e80e8111621a912dbcda6c860abd322937a3c53d S07 2/2，别名竞争、独立线程、待批占用及终态重复。隔离复跑两项 10 轮，20/20。\nW6 bd0fb89e0bccb819f6f8392e3885a81e60de705d S08/S10 4/4，同号旧租约无效、原尝试保留、旧审批停止和外查均零。\nW7 39452eb5c2759e32a8d6bc091984bb67bbae11d3 S09 2/2，新许可与确认后仅一次出站，旧尝试关联、保留新稿和拒绝重试均通过。6 条阻塞已分版复验并签回。\npython3 -EsB tools/git_guard/conversation.py --complete 58/58，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。npm run lint、git work backend、git work quality 通过，既有 contracts/src/api/mod.rs 规模提示及既有警告保留。",
+  "risks": "W3 仍在 74251ba。依 #235 提供的接口预写 pages.rs 和 read_only.rs，尚未在功能提交编译或验证，待取得 SHA 后运行 candidate.py W3 核 Codex 分页与 ACP 只读不可用路径。本线基线仍有 7 项失败。尚无八线同一组合版本，未通过整批 --complete。单线临时库、合成句柄、内存协议帧与可信 Core 的结果不证明跨进程互斥、真实接入或三端互通。未用真实账号、客户端、外部模型和个人数据。未改产品、契约、依赖、UI 或 CI。未送审、未合入，未代替原方签回或本人验收。",
+  "next": "按 CONTINUITY-PLAN.md 在获授权的集成预演中固定 W2→W3→W4、W5→W6，再以 W1、W5、W6 核 W7，最后叠加 W8。用 python3 -EsB tools/git_guard/continuity.py --complete 核 18+20，用 python3 -EsB core/tests/continuity_journey/candidate.py W8 组合完整SHA 补查基线不存在的公开接口，重跑普通对话及 T0–T10，重点核 T2、T5、T9。候选变化重验，失败交原线，过 gate 后仍需独立复核和本人决定。"
 }
