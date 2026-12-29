@@ -217,3 +217,34 @@ launch.reserve(sys.argv[3:],sys.argv[2])
         launch.change("bind", 501, token, thread=worker)
         with patch.dict(os.environ, CODEX_THREAD_ID="", WORK_KIMI_ID=worker):
             launch.check(501, dict(branch=A, base=self.base))
+
+    def test_consumed_worker_cannot_take_another_slot(self):
+        token = self.slot()
+        second = launch.load()["502"]["token"]
+        launch.change("begin", 501, token)
+        launch.change("bind", 501, token, thread=W)
+        with patch.dict(os.environ, CODEX_THREAD_ID=W):
+            with self.assertRaises(SystemExit):
+                launch.check(505, None)
+            self.git("checkout", "-qb", A)
+            self.start()
+        launch.change("begin", 502, second)
+        with self.assertRaisesRegex(SystemExit, "主规划或其他任务"):
+            launch.change("bind", 502, second, thread=W)
+        self.assertEqual(launch.load()["502"]["state"], "starting")
+        launch.change("bind", 502, second, thread=Q)
+        self.transition.assert_called_once()
+
+    def test_relay_main_and_kimi_owners_block_before_binding(self):
+        import relay
+        token = self.slot()
+        launch.change("begin", 501, token)
+        kimi = "kimi:" + "a"*64
+        with relay.ledger(True) as data:
+            relay.bind(data, 0, None, Q)
+            relay.bind(data, 503, C, kimi)
+        for prior in (Q, kimi):
+            with self.assertRaisesRegex(SystemExit, "主规划或其他任务"):
+                launch.change("bind", 501, token, thread=prior)
+        self.assertEqual(launch.load()["501"]["state"], "starting")
+        launch.change("bind", 501, token, thread=W)

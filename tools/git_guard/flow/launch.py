@@ -125,6 +125,24 @@ def reserve(branches, base):
         return batch
 
 
+def available_worker(thread, key, branch, *, resume=False):
+    """After start the launch slot disappears, but the relay route still owns the task."""
+    from relay import archived, ledger, KIMI
+    from lifecycle import active
+    with ledger() as data:
+        routes = data["routes"]
+        existing = routes.get(key)
+        require(not existing or (resume and existing == dict(branch=branch, thread=thread)),
+                "该工单已有不同绑定，核对原会话")
+        for other, route in routes.items():
+            if other == key or route["thread"] != thread:
+                continue
+            require(other != "0" and not KIMI.fullmatch(thread) and archived(route["branch"]),
+                    "该聊天已负责主规划或其他任务，核对执行者")
+            require(not any(t["issue"] == int(other) for t in active()),
+                    "该聊天还有在办任务，核对执行者")
+
+
 def change(action, issue, token, *, thread=None, confirmed=False):
     from relay import THREAD, KIMI
     who = actor()
@@ -144,6 +162,7 @@ def change(action, issue, token, *, thread=None, confirmed=False):
                     (THREAD.fullmatch(thread) or KIMI.fullmatch(thread)), "未开始创建或聊天身份无效")
             require(who != thread and not any(j.get("worker") == thread for j in jobs.values()),
                     "不能将派工方或其他任务的执行者绑定为新聊天")
+            available_worker(thread, key, row["branch"])
             row.update(state="bound", worker=thread)
         elif action == "cancel":
             require(confirmed and row["state"] != "bound", "仅可撤销已核实未创建的未绑定预留")
@@ -157,12 +176,19 @@ def change(action, issue, token, *, thread=None, confirmed=False):
 
 def check(issue, task):
     """Caller holds work-task.lock. No launch row means an existing/manual task."""
-    row = load().get(str(issue))
+    jobs = load()
+    row = jobs.get(str(issue))
+    if jobs:
+        from relay import identity
+        worker = identity()
+        require(not any(k != str(issue) and job.get("worker") == worker for k, job in jobs.items()),
+                "该聊天已预留给其他任务")
     if row:
         require(row["state"] == "bound" and actor() == row["worker"],
                 "派工尚未绑定本聊天，先等原规划方回读绑定，勿重复领取")
         require(task and task["branch"] == row["branch"] and task["base"] == row["base"],
                 "派工分支或基线已变化，停止领取")
+        available_worker(row["worker"], str(issue), row["branch"], resume=True)
 
 
 def consumed(task):
