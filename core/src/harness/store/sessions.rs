@@ -13,6 +13,32 @@ pub struct SessionRow {
     pub native_key: Option<String>,
 }
 
+impl SessionRow {
+    pub(in crate::harness) fn verified_key(
+        &self,
+        env: &super::registry::EnvRow,
+    ) -> Option<crate::harness::NativeKey> {
+        let raw = self.native_key.as_deref()?;
+        let [source_id, account_id, profile_id, native_thread] =
+            serde_json::from_str::<[String; 4]>(raw).ok()?;
+        if self.harness_id != env.id
+            || source_id != env.source_id
+            || account_id != env.account_id
+            || profile_id != env.profile_id
+            || native_thread.trim().is_empty()
+        {
+            return None;
+        }
+        let key = crate::harness::NativeKey {
+            source_id,
+            account_id,
+            profile_id,
+            native_thread,
+        };
+        (key.encode() == raw).then_some(key)
+    }
+}
+
 fn session_row(row: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
     Ok(SessionRow {
         id: row.get(0)?,

@@ -84,7 +84,7 @@ def load_record(branch, rev):
     return data
 
 
-def active():
+def active(*, inventory=False):
     for entry in git("worktree", "list", "--porcelain", "-z").split(b"\0\0"):
         info = dict(os.fsdecode(item).partition(" ")[::2] for item in entry.split(b"\0") if item)
         branch = info.get("branch", "").removeprefix("refs/heads/")
@@ -98,12 +98,19 @@ def active():
         merged = "refs/heads/main:" + record(branch)
         if exists(merged) and git("show", merged) == raw:
             continue
-        schema(data, branch)
-        yield data
+        # Preflight and claim must see the same reserved paths during rework.
+        # Only the listing shows the unchanged on-disk task. Delivery reads
+        # the actual file separately and still requires its new scope and ticket.
+        from continuity import rework_scope
+        reserved = rework_scope(data)
+        schema(reserved, branch)
+        yield data if inventory else reserved
 
 
 def no_overlap(data, items):
+    from continuity import rework_scope
     for other in items:
+        other = rework_scope(other)
         if other["branch"] == data["branch"]:
             continue
         if data.get("issue"):
@@ -116,10 +123,12 @@ def no_overlap(data, items):
 
 
 def dependencies(data, base, head, *, starting=False):
-    if starting:
-        from continuity import LINES
-        if data.get("issue") in LINES:
-            require(data["base"] == value("rev-parse", base), "会话连续性须从最新 main 领取")
+    from bot_project import LINES, baseline as require_previous
+    from conversation import strict_lines
+    if starting and data.get("issue") in strict_lines():
+        require(data["base"] == value("rev-parse", base), "批次任务须从最新 main 领取")
+    if data.get("issue") in LINES:
+        require_previous(data["base"])
     require(ancestor(data["base"], base) and ancestor(data["base"], head),
             "任务基线须同时属于主线和任务历史")
     for dep in data["depends"]:
@@ -195,7 +204,7 @@ def save(path, data):
 
 
 def main():
-    extensions = ("inventory", "backup", "queue", "archive", "features")
+    extensions = ("inventory", "backup", "queue", "archive", "features", "launch")
     if sys.argv[1:2] and sys.argv[1] in extensions:
         import importlib
         require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
@@ -261,7 +270,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if cmd == "list":
             from flow.brief import listing
-            listing(args, list(active()))
+            listing(args, list(active(inventory=True)))
             return
         branch = value("branch", "--show-current")
         check_branch(branch)
@@ -286,6 +295,10 @@ def main():
         no_overlap(data, active())
         if cmd == "start":
             from relay import check_registration
+            from flow import launch
+            launch.check(data["issue"], data)
+            from bot_project import require_bound
+            require_bound(data["issue"], data)
             check_registration(data)
             if feature_task(data):
                 from flow.features.delivery import check
@@ -306,6 +319,8 @@ def main():
         from relay import register, prompt
         if cmd == "start":
             register(data)
+            if not offline:
+                launch.consumed(data)
         notice = prompt()
         if notice:
             print(notice)

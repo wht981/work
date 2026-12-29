@@ -9,7 +9,7 @@ use super::store::{grants::GrantRow, registry, sessions};
 use super::time::parse_rfc3339_millis;
 use super::{ScopeFacts, ScopeSnapshot};
 use handoff::api::execution::{ExecutionGrant, ExecutionScope};
-use handoff::api::harness::{Harness, PreviewSessionRoute};
+use handoff::api::harness::Harness;
 use handoff::api::ApiError;
 use rusqlite::Transaction;
 use std::path::{Component, Path};
@@ -289,18 +289,7 @@ impl EnvironmentSnapshot {
         }
         // Reuse preview's native ownership, host constraints and busy checks
         // without creating a new route or consuming a grant.
-        let req = PreviewSessionRoute {
-            chat_id: route.chat_id,
-            harness_id: route.harness_id,
-            selection: route.selection,
-            scope_id: route.scope_id,
-            model_id: route.model_id,
-            mode: route.mode,
-            session_id: route.session_id,
-            source_session_id: route.source_session_id,
-            cutoff_id: route.cutoff_id,
-            material_ids: route.material_ids,
-        };
+        let req = route.into_request();
         Ok(Mode::parse(&req)?
             .assess(tx, &req, env, caps, facts, now_ms)
             .is_ok())

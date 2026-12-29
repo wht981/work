@@ -1,6 +1,5 @@
 use super::access::{
-    begin, busy, db_err, expired, hidden, invalid, not_permitted, passed, spent_err, stale,
-    withdrawn,
+    begin, db_err, expired, hidden, invalid, not_permitted, passed, spent_err, stale, withdrawn,
 };
 use super::store;
 use handoff::api::ApiError;
@@ -9,6 +8,7 @@ use rusqlite::{OptionalExtension, Transaction};
 pub(super) struct GrantSpend {
     pub run_id: String,
     pub grant_id: String,
+    pub session_id: Option<String>,
 }
 
 impl<P, W> crate::Core<P, W> {
@@ -137,7 +137,7 @@ impl<P, W> crate::Core<P, W> {
         }
 
         let pool_id = check_budget(tx, scope)?;
-        require_idle(tx, scope, exclude_chat_request)?;
+        let session_id = super::writer::require_idle(tx, scope, exclude_chat_request)?;
         let run_id = store::next_id(tx, "run", "run").map_err(db_err)?;
         self.execution_spend_grant_in_tx(tx, &grant.id, grant.revision, &run_id)?;
         if let Some(pid) = pool_id.as_deref() {
@@ -160,6 +160,7 @@ impl<P, W> crate::Core<P, W> {
         Ok(GrantSpend {
             run_id,
             grant_id: grant.id,
+            session_id,
         })
     }
 }
@@ -191,39 +192,4 @@ fn check_budget(tx: &Transaction<'_>, scope: &store::ScopeRow) -> Result<Option<
         }
     }
     Ok(pool_id)
-}
-
-fn require_idle(
-    tx: &Transaction<'_>,
-    scope: &store::ScopeRow,
-    exclude_chat_request: Option<&str>,
-) -> Result<(), ApiError> {
-    if store::writer_by_route(
-        tx,
-        &scope.source_id,
-        &scope.account_id,
-        &scope.profile_id,
-        &scope.route_ref,
-    )
-    .map_err(db_err)?
-    {
-        return Err(busy());
-    }
-    if store::writer_by_action(tx, scope).map_err(db_err)? {
-        return Err(busy());
-    }
-    if crate::ledger::cross_writer_busy_excluding(
-        tx,
-        &scope.source_id,
-        &scope.account_id,
-        &scope.profile_id,
-        &scope.route_ref,
-        None,
-        exclude_chat_request,
-    )
-    .map_err(db_err)?
-    {
-        return Err(busy());
-    }
-    Ok(())
 }
