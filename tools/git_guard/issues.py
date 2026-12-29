@@ -157,7 +157,9 @@ def resume_claim(n):
     from continuity import LINES
     if n in LINES:
         require(branch == LINES[n].branch, "请在对应会话连续性分支领取")
-    if n in LINES or (branch.startswith("feature/") and number(branch) == n):
+    from flow import launch
+    if str(n) in launch.load() or n in LINES or (branch.startswith("feature/") and number(branch) == n):
+        require(number(branch) == n, "请在对应工单分支领取")
         from flow.features.delivery import check
         file = Path(record(branch))
         require(file.is_file(), "请先用 lifecycle start 准备功能任务")
@@ -165,7 +167,11 @@ def resume_claim(n):
         schema(task, branch)
         check(task, "refs/heads/main", starting=n in LINES)
         no_overlap(task, active())
-    claim(n, task)
+    with launch.locked():
+        launch.check(n, task)
+        claim(n, task)
+        if task:
+            launch.consumed(task)
 
 
 def verify_pr(pr, task):
@@ -205,6 +211,12 @@ if __name__ == "__main__":
     elif args.state:
         if args.state in {"ready", "in-progress", "in-review", "acceptance"}:
             require(not current["issue_dependencies_summary"]["blocked_by"], "前置任务尚未完成")
-        transition(current, args.state)
+        if args.state == "in-progress":
+            from flow import launch
+            with launch.locked():
+                launch.unreserved({args.issue})
+                transition(current, args.state)
+        else:
+            transition(current, args.state)
         current = live(args.issue)
     print(current["html_url"], current["title"], status(current), current["issue_dependencies_summary"])
