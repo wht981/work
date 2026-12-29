@@ -31,6 +31,8 @@ mod maintenance;
 mod ports;
 mod query;
 mod subscription;
+pub(crate) use subscription::NativeBinding;
+pub use subscription::NativeNotification;
 mod visibility;
 
 #[cfg(test)]
@@ -59,6 +61,7 @@ pub struct EventsDomain<'c> {
     subscription_ttl: i64,
     local_archive: Option<String>,
     handle_binding: Option<String>,
+    native_purpose: Option<String>,
 }
 
 impl<'c> EventsDomain<'c> {
@@ -76,10 +79,12 @@ impl<'c> EventsDomain<'c> {
             subscription_ttl: 120,
             local_archive: None,
             handle_binding: None,
+            native_purpose: None,
         }
     }
 
-    pub(crate) fn bind_handles(&mut self, binding: String) {
+    pub(crate) fn bind_handles(&mut self, binding: String, native_purpose: String) {
+        self.native_purpose = Some(native_purpose);
         self.handle_binding = Some(binding);
     }
 

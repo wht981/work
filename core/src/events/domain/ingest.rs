@@ -1,5 +1,6 @@
 //! 先在内存按到达顺序完成整批判断。只有 commit 可以提交，子模块只借用事务。
 mod ledger;
+pub(super) use ledger::content_fingerprint;
 mod projection;
 mod snapshot;
 mod stream;
