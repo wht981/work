@@ -145,18 +145,7 @@ impl<P, W> crate::Core<P, W> {
             origin_id: scope.origin_id.clone(),
             message_id: chat_meta.map(|m| m.message_id.to_string()),
             chat_id: chat_meta.map(|m| m.chat_id.to_string()),
-            session_id: if scope.action == "chat.send" {
-                tx.query_row(
-                    "SELECT session_id FROM harness_route WHERE id=?1",
-                    [&scope.route_ref],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(db_err)?
-                .flatten()
-            } else {
-                None
-            },
+            session_id: spend.session_id,
             harness_id: chat_meta.map(|m| m.harness_id.to_string()),
             bot_id: None,
             parent_run_id: None,
