@@ -12,6 +12,8 @@ use handoff::api::harness::{Harness, PreviewSessionRoute, RefreshHarnessCapabili
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Barrier;
 
+mod legacy;
+
 struct Database(std::path::PathBuf);
 impl Database {
     fn new() -> Self {
@@ -62,7 +64,10 @@ impl HarnessPort for Catalog {
 }
 
 fn environment(core: &mut Core) -> ScopeSnapshot {
-    let c = caller();
+    environment_for(core, &caller())
+}
+
+fn environment_for(core: &mut Core, c: &super::DispatchCaller) -> ScopeSnapshot {
     core.harness_register(
         &Harness {
             id: "env".into(),
@@ -243,6 +248,8 @@ fn reject(core: &Core, scope: &str, id: &str, expected: &str) {
 
 #[test]
 fn w5_s07_reject() {
+    legacy::assert_blocked_during_send();
+
     let db = Database::new();
     let mut core = db.open();
     let scope = environment(&mut core);

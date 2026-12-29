@@ -1,53 +1,23 @@
 {
   "branch": "feature/237-session-writer",
   "issue": 237,
-  "status": "ready",
+  "status": "active",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-237",
   "goal": "P2-CB · 多窗口竞争同一执行上下文 #237",
   "acceptance": "按 CONTINUITY-PLAN.md 复跑 W5 的 S07 正反例并记录未测与组合依赖",
   "scope": [
     "core/src/dispatch/",
+    "core/src/ledger.rs",
     "core/src/compose/tests/writer.rs",
     "core/tests/session_writer.rs"
   ],
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "SESSION-004:2622022175f031841f2f723c5e2bda9d058a24fc642b31942d6708d392db62f3",
-  "evidence": "基线及离线规范 74251ba9d6915b4e3a3415b0441acba46acc30bf。隔离 CARGO_TARGET_DIR=$PWD/target/w5-237，临时 SQLite 和合成端口，无客户端、账号和外部模型。基线 sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::concurrent 3 项通过。加用例后同命令改用 w5_s07_ 过滤，normal 实测写权、核销、请求、出站 (2,2,2,2)，期望 (1,1,1,1)。初次并行临时目录重名，补进程内序号后 reject 在 after-reopen 误建 run-2。修复后 records --lib 673 项通过，含 dispatch::tests::session_writer 7 项。S07 两例按测试二进制独立临时目录重复 20 轮，40/40。首次 continuity 在同一构建目录并发重编期间，两个具名用例通过但 rustdoc 在 coordination/domain/proposal/ledger.rs:77 无法解析 rusqlite::params。串行复跑 python3 -EsB tools/git_guard/continuity.py --line W5 分包检查 2/2，python3 -EsB tools/git_guard/conversation.py --complete 普通对话 58/58，python3 -EsB tools/runtime-acceptance/run.py 离线 T0–T10 11/11（提交前工作树）。npm ci --offline、npm run lint、git work backend、git work backend evolution、git work quality、git diff --cached --check 通过。npm run lint:rust -- --report 未在本次改动的文件中报告警告。",
-  "risks": "只保证同一可信核心库中经 SubmitRun 登记、可由受信会话归属核对的线程。未验证独立库、外部直连、未绑定的任意别名、真实客户端或进程强杀。未组合 W6、W7、W8。240-237-race-alias、240-237-pending-alias 待 W8 按最终 SHA 独立复验，未送审、未本人验收。",
-  "next": "先复跑 core/src/dispatch/tests/session_writer.rs 的 S07，再由 W8 核对双连接及未决审批反例。集成先组合 W5 与 W6，再加入 W1 和 W7，最后加入 W8，复验 T2、T5、T9。独立复验完成前不放行。",
-  "rollback": "停受影响派发，保留原库的尝试、核销和未决审批。按获准版本回退，核清别名和原尝试前保持只读，禁止自动重发。",
-  "boundary": [
-    "dispatch=保留 派发在原登记事务内核对会话与原生线程占用，沿用 writer_held 和原审批释放条件，不增加写权账本。w5_s07_reject 验证跨别名重开及迟到回执，独立线程交错发送仍成功，厂商协议和池生命周期不变。"
-  ],
-  "feature_check": "SESSION-004=core/src/dispatch/tests/session_writer.rs | python3 -EsB tools/git_guard/continuity.py --line W5 通过 records 的 w5_s07_normal、w5_s07_reject。双连接竞争同一 Session 的两条接续路由，写权、核销、提交记录、出站各 1，败方零调用。重开未知、终态审批未决、已核销许可均拒绝。解决后仅新请求发送 1 次，重复回执未释放新写者。",
-  "feature_impact": {
-    "features": [
-      "BOT-002",
-      "BOT-003",
-      "BOT-007",
-      "CHAT-004",
-      "CHAT-008",
-      "CHAT-010",
-      "CHAT-012",
-      "CHAT-013",
-      "CHAT-014",
-      "CHAT-015",
-      "CHAT-016",
-      "CHAT-021",
-      "EXECUTION-001",
-      "EXECUTION-002",
-      "EXECUTION-003",
-      "EXECUTION-004",
-      "FILES-004",
-      "FILES-006",
-      "PROJECT-006",
-      "SESSION-004",
-      "SESSION-006",
-      "SESSION-007"
-    ],
-    "digest": "f8ba65aed60e7ab9ccf1c2d4e23e76f56187b5a2b39e7b3047eb050b78580df5"
-  }
+  "feature_plan": "SESSION-004:985d347b6c107b967cf7801cfc634ca3c0e3231903a49944b6f4fb4090def50a",
+  "evidence": "基线及离线规范 74251ba9d6915b4e3a3415b0441acba46acc30bf。隔离 CARGO_TARGET_DIR=$PWD/target/w5-237，临时 SQLite 和合成端口，无客户端、账号和外部模型。基线 sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::concurrent 3 项通过。加用例后同命令改用 w5_s07_ 过滤，normal 实测写权、核销、请求、出站 (2,2,2,2)，期望 (1,1,1,1)。初次并行临时目录重名，补进程内序号后 reject 在 after-reopen 误建 run-2。修复后 records --lib 673 项通过，含 dispatch::tests::session_writer 7 项。S07 两例按测试二进制独立临时目录重复 20 轮，40/40。首次 continuity 在同一构建目录并发重编期间，两个具名用例通过但 rustdoc 在 coordination/domain/proposal/ledger.rs:77 无法解析 rusqlite::params。串行复跑 python3 -EsB tools/git_guard/continuity.py --line W5 分包检查 2/2，python3 -EsB tools/git_guard/conversation.py --complete 普通对话 58/58，python3 -EsB tools/runtime-acceptance/run.py 离线 T0–T10 11/11（提交前工作树）。npm ci --offline、npm run lint、git work backend、git work backend evolution、git work quality、git diff --cached --check 通过。npm run lint:rust -- --report 未在本次改动的文件中报告警告。 返工起点 e80e8111621a912dbcda6c860abd322937a3c53d，离线规范 a6adaeba62d559d1ffb655d0da3ec82ee661ab67。工作树增加 core/src/dispatch/tests/session_writer/legacy.rs，复用环境并在 session_writer.rs 注册。两连接临时 SQLite 与合成池、发送端，sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::session_writer 实测 9 过 2 失败。直接占用拦截且不同线程可写。resume 先占用后的 unknown 以及终态审批未决重开，旧 dispatch 各返回 Accepted，池申请、启动、发送各 1，旧许可已核销且新增尝试 1。期望 Busy 且均为零。全 records --lib 675 过，仅上述 2 例失败。原 continuity.py --line W5 2/2、conversation.py --complete 58/58、tools/runtime-acceptance/run.py 11/11、git work backend、git work quality 和 npm run lint 通过，均不能证明旧入口互斥。 #263 规范 cde05bef2b70a338f4e0a28f6c159fff9c618130 通过 rework_scope 仅增加 ledger.rs 并刷新回执。对 e80e811 独立重跑 4 项旧入口测试仍有 2 项重复发送。旧版 continuity.py 拒绝新范围，按主线规范运行。修复后本地工作树 session_writer 14/14，隔离重复 20 轮 280/280。主线 continuity.py --line W5 2/2、conversation.py --complete 58/58，sh app/cargo.sh test --locked --offline -p records 735/735，tools/runtime-acceptance/run.py 11/11。npm run lint、git work backend evolution、git work quality 通过。",
+  "risks": "尚未同步主线工具，返工版需按交付提交复验三项 #240 反馈。未组合其他线，未验证独立库、未绑定的任意别名、外部直连、真实客户端或进程强杀。",
+  "next": "按授权合入 main cde05be 到本分支，用更新后的检查重新验证并执行 finish。交接提交后向三个反馈回报新版本，等待独立复验。",
+  "rollback": "停受影响派发，保留原库的尝试、核销和未决审批。按获准版本回退，核清别名和原尝试前保持只读，禁止自动重发。"
 }

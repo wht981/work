@@ -78,31 +78,6 @@ fn target(tx: &Transaction<'_>, scope: &ScopeRow) -> Result<Option<NativeTarget>
     Ok(Some(NativeTarget { session, thread }))
 }
 
-// Older runs may predate session_id capture. Resolve their immutable preview
-// too. A new thread may already be bound before RunContext is backfilled.
-fn occupied(tx: &Transaction<'_>, scope: &ScopeRow, session: &str) -> Result<bool, ApiError> {
-    let mut writers = tx.prepare(
-        "SELECT 1 FROM dispatch_run d
-         LEFT JOIN harness_route r ON r.id=d.route_ref
-         WHERE d.writer_held=1 AND d.source_id=?1 AND d.account_id=?2 AND d.profile_id=?3
-           AND (d.session_id=?4 OR d.route_ref=?4 OR r.session_id=?4 OR (d.session_id IS NULL AND EXISTS(
-               SELECT 1 FROM harness_event e WHERE e.kind='SessionBound'
-                 AND json_extract(e.payload, '$.sessionId')=?4
-                 AND json_extract(e.payload, '$.runId')=d.id
-                 AND (d.chat_id IS NULL OR json_extract(e.payload, '$.chatId')=d.chat_id)
-                 AND (d.harness_id IS NULL OR json_extract(e.payload, '$.harnessId')=d.harness_id)
-           )))",
-    ).map_err(db_err)?;
-    writers
-        .exists(params![
-            scope.source_id,
-            scope.account_id,
-            scope.profile_id,
-            session
-        ])
-        .map_err(db_err)
-}
-
 pub(super) fn require_idle(
     tx: &Transaction<'_>,
     scope: &ScopeRow,
@@ -121,18 +96,17 @@ pub(super) fn require_idle(
         return Err(busy());
     }
     let native = target(tx, scope)?;
-    if let Some(owner) = &native {
-        if occupied(tx, scope, &owner.session)? {
-            return Err(busy());
-        }
-    }
+    // Keep the native handle distinct from the original route used for receipts.
+    let thread = native
+        .as_ref()
+        .map_or(scope.route_ref.as_str(), |n| &n.thread);
     if crate::ledger::cross_writer_busy_excluding(
         tx,
         &scope.source_id,
         &scope.account_id,
         &scope.profile_id,
-        &scope.route_ref,
-        native.as_ref().map(|n| n.thread.as_str()),
+        thread,
+        Some(&scope.route_ref),
         exclude_chat_request,
     )
     .map_err(db_err)?

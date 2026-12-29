@@ -71,7 +71,7 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconn
 没有可靠原生轮次关联时，适配器应返回无结果，不能按最近一轮拼接证据。
 已有核对仍为 pending 时保持阻塞，不能重放查询或改派。进程强杀、掉电和真实接线另验。
 旧执行入口对终态仍有审批的写权过滤见 relay `156-165-terminal-approval-writer`。
-该跨账本组合要在共享查询修复后单独复验。
+旧入口经原线程与接续路由的双向互斥见下文 #237。
 
 ## 类型复用与契约缺口
 
@@ -130,6 +130,9 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconn
 同名显示标签、窗口和租约都不参与身份判断。归属冲突或已有占用时不扣额度、不申请实例。
 
 已绑定的尝试会保存目标会话编号，出站、核对和回执仍使用原始路由。
+[跨账本检查](../ledger.rs)在同一事务内用原生键查找会话。旧入口用原线程提交时，
+即使先前的写者使用另一条接续路由，只要仍持有写权就返回 Busy，保留许可，不登记尝试、不申请实例。
+反向提交时，SubmitRun 同时传入原生线程和冻结路由，旧入口已持有的线程同样阻止核销。
 旧记录可从不可变的接续路由核对。新建后已收到 SessionBound、尚未补记 Run 上下文时，
 也按原尝试检查占用。释放沿用 writer_held 和原审批事务，处理重复回执不会释放后来者。
 启动后若失去原生写入条件，保留未知并停止发送。
@@ -137,7 +140,8 @@ sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::reconn
 运行 `python3 -EsB tools/git_guard/continuity.py --line W5`。在[双连接测试](tests/session_writer.rs)中，
 同一原生线程的两个独立请求只有一个核销和出站。重开后仍有未知尝试或未解决审批时，
 另一别名不能接管。用 `sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::session_writer`
-复跑独立线程交错出站、旧记录和换代反例。互斥范围限于同一可信核心数据库的派发入口，
+复跑[新旧入口](tests/session_writer/legacy.rs)、独立线程交错出站、旧记录和换代反例。
+互斥范围限于同一可信核心数据库中经过跨账本检查的入口，
 外部直连和没有可信绑定的任意别名不在保证范围内。
 
 ### 登记与发送
