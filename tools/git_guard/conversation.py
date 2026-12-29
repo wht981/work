@@ -82,10 +82,14 @@ def proposals():
     return [f"{line.feature}@{n}={path}" for n, line in LINES.items() for path in line.scope]
 
 
-def planned(number):
-    # The CLI and acceptance counts remain separate for each wave.
+def strict_lines():
     from continuity import LINES as continuity
-    return LINES.get(number) or continuity.get(number)
+    from bot_project import LINES as bot_project
+    return {**continuity, **bot_project}
+
+
+def planned(number):
+    return LINES.get(number) or strict_lines().get(number)
 
 
 def assignment(task):
@@ -98,8 +102,10 @@ def assignment(task):
     binding = task.get("feature_plan", "")
     if not isinstance(binding, str) or binding.partition(":")[0] != key:
         raise SystemExit(f"{line.name} 主功能与普通对话计划不符")
-    if line.name.startswith("W") and task.get("depends") != [task.get("base")]:
+    if task["issue"] in strict_lines() and task.get("depends") != [task.get("base")]:
         raise SystemExit(f"{line.name} 须使用同一开工基线作为分工依赖")
+    if line.branch.startswith("test/") and any(k.startswith("feature_") for k in task):
+        raise SystemExit(f"{line.name} 独立测试不得取得功能回执")
     if not task["depends"]:
         raise SystemExit(f"{line.name} 须登记已合入的分工基线")
 
