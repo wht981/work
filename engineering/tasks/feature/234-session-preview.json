@@ -1,7 +1,7 @@
 {
   "branch": "feature/234-session-preview",
   "issue": 234,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-234",
   "goal": "P2-BY · 新建与接续上下文预览 #234",
@@ -14,5 +14,29 @@
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "SESSION-001:5e17679355c4b8fb25b513b22f13e4cc5e77fb06a49016439cb678ed4b5bc264"
+  "feature_plan": "SESSION-001:5e17679355c4b8fb25b513b22f13e4cc5e77fb06a49016439cb678ed4b5bc264",
+  "evidence": "实现 0ab2ee0beb49af58c0b3744b576af466f287d670。规范同步取离线快照 74251ba9d6915b4e3a3415b0441acba46acc30bf，GitHub API 核对 main 同版，在线领取 #234。基线先跑原预览与装配 11 项通过。sh app/cargo.sh test --offline --locked -p records --lib -- fork_refuses_other_profile fork_requires_disclosure model_rechecks_bound_thread 首次两项夹具误用固定 W/A 导致 revision_mismatch，修正夹具后实测跨档案分叉、缺披露分叉和写占用后复核均误成功，预期 target_mismatch、capability_missing、write_lock_held。原始输出在本树忽略的 target/continuity-234/{first-failures,baseline-s02}.log。修复后 sh app/cargo.sh test --locked --offline -p records 通过库 670、集成 57，含线程键替换与不可用恢复反例。构建隔离 CARGO_TARGET_DIR=$PWD/target/continuity-234，无界面，临时库退出清理。S02 两组分别预置合成目录读取 2 次，此后历史、订阅、实例申请、出站、写权与 Run 均 0。python3 -EsB tools/git_guard/continuity.py --line W2 通过 2 项，python3 -EsB tools/git_guard/conversation.py --complete 通过 58 项，python3 -EsB tools/runtime-acceptance/run.py 在干净实现提交离线通过 T0–T10 共 11 项。git work backend evolution 核对 20 份边界。git work lifecycle check backend、quality、lint 均通过，npm run lint:rust -- --report 复核变更行无新增提示。240-234-occupied-preview 由 W8 在实现提交隔离复测 3 项签回，交接提交须按最终 HEAD 再验。",
+  "risks": "W2 仅核实宿主提供的合成安装、身份、逐模型动作与范围事实。分叉截止点、材料与披露范围需可信宿主按次核实。未验证真实客户端、账号、模型、原生隔离或跨环境历史。预览不代表授权、订阅或写权。236-234-subscription-regrant 已约定由 W4 组合层冻结原授权，不能单凭底层 poll 判断可交付。未组合其他候选、未试 UI、远端 CI、独立审查和本人验收均待进行。",
+  "next": "以交接 HEAD 复跑 W2、records 及 J/T，对照 core/src/harness/README.md 和 240-234-occupied-preview 签回，检查 relay gate。无本线前置。由集成方固定 W2→W3→W4 后叠加 W8，复核 S02、T2、T5、T9。变更版本重新签回，不据本地结果放行。",
+  "rollback": "失效时停止相关接线，保留原尝试与证据，不恢复旧许可、不重发。经批准后按版本以新提交回退，无迁移。",
+  "compatibility": "沿用现有 PreviewSessionRoute、SessionRoute 与数据库。新预览只存进程内，旧预览入口仍直接保存候选路由。重开窗口须重新选择并预览。",
+  "boundary": [
+    "harness=保留 由 Mode 和路由评估统一核实目标，SessionChoice 保存窗口内候选，确认事务重新核对原线程、读权和能力后才登记路由。model_rechecks_bound_thread_before_reusing_resume 拒绝占用或失效的旧选择。Chat 选目标、派发核销、进程和订阅职责不变。"
+  ],
+  "feature_check": "SESSION-001=core/tests/session_preview.rs | python3 -EsB tools/git_guard/continuity.py --line W2 在 records 命中 w2_s02_normal 和 w2_s02_reject 各 1 次。临时 SQLite 双连接观察三种预览和取消零写入，显式确认接续、分叉各存 1 路由。错来源、账号、档案、模型、方式、换代、过期、改选、占用、重授与迟到确认均拒绝，拒绝组 0 路由。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "01d5cce2bd7ae529e7c1e2e433dc10df1b9f520f133e1c6a329efbeddd7397f8"
+  }
 }
