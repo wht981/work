@@ -1,0 +1,18 @@
+{
+  "branch": "feature/234-session-preview",
+  "issue": 234,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-234",
+  "goal": "P2-BY · 新建与接续上下文预览 #234",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W2 的 S02 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/harness/",
+    "core/src/compose/tests/harness.rs",
+    "core/tests/session_preview.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "SESSION-001:5e17679355c4b8fb25b513b22f13e4cc5e77fb06a49016439cb678ed4b5bc264"
+}
