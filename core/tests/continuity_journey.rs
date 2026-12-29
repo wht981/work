@@ -1,5 +1,9 @@
 //! W8 exercises the public APIs on a fresh database per scenario. Share only
 //! the previous journey's test setup and recording ports, never its test cases.
+//! The planning SHA has no W2 chooser, W3 page/permission types or W4 notification.
+//! Run their additional public-API probes in an isolated export of a reviewed SHA:
+//! python3 -EsB core/tests/continuity_journey/candidate.py W2 FULL_SHA
+//! Use W3 or W4 for their respective inputs and W8 for an existing combined commit.
 #[path = "conversation_journey/baseline.rs"]
 pub mod baseline;
 #[path = "conversation_journey/fixture.rs"]
