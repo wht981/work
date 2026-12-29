@@ -41,6 +41,15 @@ impl Scope {
     }
 }
 
+/// Borrowed projection of a *current* read authorization from the trusted
+/// core. A caller must pass None on withdrawal, expiry or absence. An open
+/// admission or an agent capability cannot stand in for a read grant.
+#[derive(Clone, Copy)]
+pub struct HistoryGrant<'a> {
+    pub scope: &'a Scope,
+    pub session: &'a str,
+}
+
 /// Synthetic recording transport only. The caller labels the input out of band.
 pub struct MockPipe {
     origin: Scope,
@@ -188,6 +197,37 @@ impl Protocol {
 
     pub fn models(&self) -> Option<&Models> {
         self.models.as_ref()
+    }
+
+    // Immutable by design. Neither ACP dialect has a verified side-effect-free
+    // page method. loadSession can replay content while opening a session;
+    // resume and unrecognized readHistory hints provide no stronger evidence.
+    fn check_history(
+        &self,
+        origin: &Scope,
+        session: &str,
+        grant: Option<HistoryGrant<'_>>,
+    ) -> Result<(), Error> {
+        self.check_origin(origin)?;
+        let grant = grant.ok_or(Error::Unauthorized)?;
+        if grant.scope != origin || grant.session != session {
+            return Err(Error::Unauthorized);
+        }
+        if !rpc::id(session) {
+            return Err(Error::Malformed);
+        }
+        let target = match self.phase {
+            Phase::Negotiated(_) => match &self.operation {
+                Open::Load { session } => Some(session.as_str()),
+                Open::New => None,
+            },
+            Phase::Opening | Phase::Live => self.session.as_deref(),
+            _ => return Err(self.inactive()),
+        };
+        if target.is_some_and(|expected| expected != session) {
+            return Err(Error::Mismatch);
+        }
+        Err(Error::Unsupported)
     }
 
     /// The caller explicitly continues the exact operation fixed before initialize.

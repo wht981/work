@@ -65,6 +65,11 @@ pub enum Notice {
         id: String,
         result: crate::json::Value,
     },
+    /// Opaque native history. Recheck the active read permit before projection.
+    HistoryPage {
+        id: String,
+        page: Box<crate::HistoryPage>,
+    },
     /// A status query returned a receipt for the original attempt.
     Receipt {
         attempt: String,

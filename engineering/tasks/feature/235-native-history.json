@@ -1,0 +1,19 @@
+{
+  "branch": "feature/235-native-history",
+  "issue": 235,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-235",
+  "goal": "P2-BZ · 原生历史只读能力核对 #235",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W3 的 S03、S04、S05 正反例并记录未测与组合依赖",
+  "scope": [
+    "adapters/codex/src/",
+    "adapters/codex/tests/native_history.rs",
+    "adapters/acp/src/",
+    "adapters/acp/tests/native_history.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "SESSION-002:7c823e6520c0a07d33d770698b7889709e9071c4cc63c9b387f0636f501aaf3a"
+}
