@@ -127,11 +127,16 @@ def claim(n, task=None):
     available(issue)
     require(status(issue) == "ready", f"#{n} 不可重复领取，请核实原会话和当前状态")
     feature_link(issue, (task or {}).get("feature_plan", "").partition(":")[0])
-    from continuity import LINES
+    from conversation import strict_lines
+    LINES = strict_lines()
     if n in LINES:
         from lifecycle import schema
-        require(task and task.get("branch") == LINES[n].branch, "须从已核实的会话连续性任务领取")
+        require(task and task.get("branch") == LINES[n].branch, "须从已核实的批次任务领取")
         schema(task, LINES[n].branch)
+        from bot_project import LINES as bot_lines, baseline as require_previous, require_bound
+        if n in bot_lines:
+            require_previous(task["base"])
+            require_bound(n, task)
         if LINES[n].branch.startswith("test/"):
             require(not any(k.startswith("feature_") for k in task), "独立测试不得取得功能回执")
     if n in LINES or (task and "feature_plan" in task):
@@ -154,10 +159,13 @@ def resume_claim(n):
     from pathlib import Path
     branch = value("branch", "--show-current")
     task = None
-    from continuity import LINES
+    from conversation import strict_lines
+    LINES = strict_lines()
     if n in LINES:
-        require(branch == LINES[n].branch, "请在对应会话连续性分支领取")
-    if n in LINES or (branch.startswith("feature/") and number(branch) == n):
+        require(branch == LINES[n].branch, "请在对应批次分支领取")
+    from flow import launch
+    if str(n) in launch.load() or n in LINES or (branch.startswith("feature/") and number(branch) == n):
+        require(number(branch) == n, "请在对应工单分支领取")
         from flow.features.delivery import check
         file = Path(record(branch))
         require(file.is_file(), "请先用 lifecycle start 准备功能任务")
@@ -165,7 +173,11 @@ def resume_claim(n):
         schema(task, branch)
         check(task, "refs/heads/main", starting=n in LINES)
         no_overlap(task, active())
-    claim(n, task)
+    with launch.locked():
+        launch.check(n, task)
+        claim(n, task)
+        if task:
+            launch.consumed(task)
 
 
 def verify_pr(pr, task):
@@ -205,6 +217,12 @@ if __name__ == "__main__":
     elif args.state:
         if args.state in {"ready", "in-progress", "in-review", "acceptance"}:
             require(not current["issue_dependencies_summary"]["blocked_by"], "前置任务尚未完成")
-        transition(current, args.state)
+        if args.state == "in-progress":
+            from flow import launch
+            with launch.locked():
+                launch.unreserved({args.issue})
+                transition(current, args.state)
+        else:
+            transition(current, args.state)
         current = live(args.issue)
     print(current["html_url"], current["title"], status(current), current["issue_dependencies_summary"])

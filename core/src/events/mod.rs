@@ -13,7 +13,8 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use domain::{link_anchor_row_key, link_key};
+pub use domain::NativeNotification;
+pub(crate) use domain::{link_anchor_row_key, link_key, NativeBinding};
 pub use domain::{
     AccessGrant, AllowAllAccess, ChangeBatchResult, EpochChange, EventsDomain, Failure,
     IncomingEvent, IngestOutcome, LinkFact, LinkReadRequest, MessageStream, PairRead,

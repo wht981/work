@@ -1,6 +1,6 @@
 //! 复用与定期维护走同一退出判定。未知保留实例，确认退出只上报一次。
 use super::{
-    Clock, Exit, FaultReason, Inner, Lease, Live, PoolEvent, PoolStats, ProcessFactory,
+    Clock, Exit, FaultReason, Inner, Lease, Live, PoolError, PoolEvent, PoolStats, ProcessFactory,
     ProcessHandle, ProcessPool, RecycleCause, Slot,
 };
 impl Inner {
@@ -46,6 +46,11 @@ pub(super) fn destroy(mut handle: Box<dyn ProcessHandle>) {
 }
 
 impl Inner {
+    pub(super) fn check_running(&mut self, id: u64) -> Result<bool, PoolError> {
+        self.probe(id)
+            .map_err(|error| PoolError::StartFailed(format!("无法确认现有进程状态: {error}")))
+    }
+
     /// Ok(false) 表示实例已退出。探测错误既不允许签发也不能当作已经退出。
     pub(super) fn probe(&mut self, id: u64) -> std::io::Result<bool> {
         let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
@@ -116,6 +121,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
                 .filter_map(|(&id, slot)| match slot {
                     Slot::Running(inst)
                         if inst.state == Live::Active
+                            && !inst.probe_failed
                             && inst.leases.is_empty()
                             && inst.in_flight == 0
                             && inst.pending_approvals == 0 =>

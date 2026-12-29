@@ -26,6 +26,7 @@ mod reconcile;
 mod reconnect;
 mod recovery;
 mod scope;
+mod session_writer;
 mod stop;
 mod submit;
 mod tool_lookup;
@@ -167,6 +168,7 @@ fn granted_scope_expires(
 #[derive(Default)]
 struct MockExec {
     on_acquire: Option<fn(&mut Lease)>,
+    on_start: Option<Box<dyn FnOnce() + Send>>,
     on_send: Option<Box<dyn FnOnce() + Send>>,
     on_release: Option<Box<dyn FnOnce() + Send>>,
     on_answer: Option<Box<dyn FnOnce() + Send>>,
@@ -229,6 +231,9 @@ impl ExecutionPort for MockExec {
 
     fn start(&mut self, _lease: &Lease, _request: &StartRequest) -> StartAck {
         self.start_calls += 1;
+        if let Some(hook) = self.on_start.take() {
+            hook();
+        }
         match self.start_zero.clone() {
             Some(reason) => StartAck::ZeroSend(reason),
             None => StartAck::Started,

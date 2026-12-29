@@ -37,6 +37,19 @@ impl Inner {
         Ok(inst)
     }
 
+    // 先验证归属再探测。旧租约即使与新实例同号，也不能触发新句柄上的操作。
+    fn live_holder(&mut self, lease: &Lease) -> Result<&mut Instance, PoolError> {
+        self.holder(lease)?;
+        self.confirm_live(lease)
+    }
+
+    fn confirm_live(&mut self, lease: &Lease) -> Result<&mut Instance, PoolError> {
+        if !self.check_running(lease.instance)? {
+            return Err(PoolError::InvalidLease);
+        }
+        self.generation(lease)
+    }
+
     pub(super) fn drain(&mut self, id: u64) {
         if let Some(Slot::Running(inst)) = self.slots.get_mut(&id) {
             if inst.state != Live::Dead {
@@ -88,10 +101,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     /// 停止接收新任务，现有租约和占用继续有效。
     pub fn retire(&self, lease: &Lease) -> Result<(), PoolError> {
         self.change_load(lease.instance, |inner| {
-            let inst = inner.holder(lease)?;
-            if inst.state == Live::Dead {
-                return Err(PoolError::InvalidLease);
-            }
+            inner.live_holder(lease)?;
             inner.drain(lease.instance);
             Ok(())
         })
@@ -106,11 +116,10 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     ) -> Result<(), PoolError> {
         self.change_load(lease.instance, |inner| {
             let inst = inner.generation(lease)?;
-            if inst.state == Live::Dead
-                || !(inst.leases.contains(&lease.id) || inst.draining_reporter == Some(lease.id))
-            {
+            if !inst.leases.contains(&lease.id) && inst.draining_reporter != Some(lease.id) {
                 return Err(PoolError::InvalidLease);
             }
+            let inst = inner.confirm_live(lease)?;
             inst.in_flight = in_flight;
             inst.pending_approvals = pending_approvals;
             if in_flight == 0 && pending_approvals == 0 {
@@ -120,22 +129,17 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
         })
     }
 
-    /// 最近一次探测状态。健康未知时不宣告可用，待下次探测复核。
+    /// 核对当前句柄。无法确认存活时不宣告可用，只有确认退出才通知。
     pub fn health(&self, lease: &Lease) -> Health {
-        match self.lock().holder(lease) {
-            Ok(inst) if !inst.probe_failed => match inst.state {
-                Live::Active => Health::Ready,
-                Live::Draining => Health::Draining,
-                Live::Dead => Health::Invalid,
-            },
+        match self.lock().live_holder(lease).map(|inst| inst.state) {
+            Ok(Live::Active) => Health::Ready,
+            Ok(Live::Draining) => Health::Draining,
             _ => Health::Invalid,
         }
     }
 
-    /// 仅供持有者观测，退出后不再返回旧进程号。
+    /// 只供当前持有者观测。PID 不能用作实例身份或接管依据。
     pub fn instance_pid(&self, lease: &Lease) -> Option<u32> {
-        let mut inner = self.lock();
-        let inst = inner.holder(lease).ok()?;
-        (inst.state != Live::Dead).then(|| inst.handle.id())
+        Some(self.lock().live_holder(lease).ok()?.handle.id())
     }
 }

@@ -6,11 +6,21 @@ use super::{
 };
 use crate::key::Sharing;
 use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
-// 宿主内重建池时实例号和租约编号都会从头分配，代次不可再碰撞。
-// 只用于区分进程内的实例，不能从持久化记录恢复使用权。
-static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+// 同宿主的池共享递增序列。重开宿主后槽号、租约号和 PID 均可能复用，
+// 每次启动独立选取序列起点，避免固定从 1 开始。代次只隔离实例，
+// 不能证明授权或用于从磁盘重建租约。
+fn next_generation() -> u64 {
+    static NEXT: OnceLock<AtomicU64> = OnceLock::new();
+    NEXT.get_or_init(|| {
+        let seed = RandomState::new().hash_one(std::process::id());
+        AtomicU64::new(1 + (seed >> 1))
+    })
+    .fetch_add(1, Ordering::Relaxed)
+}
 
 impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
     /// 兼容键只指向启动中或可接单的实例，独占键不入索引。
@@ -41,9 +51,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
                 }
                 Some(Slot::Running(inst)) if inst.state == Live::Active => {
                     // 两次维护之间也可能退出。一次探测失败不能当作确认退出。
-                    if inner.probe(id).map_err(|error| {
-                        PoolError::StartFailed(format!("无法确认现有进程状态: {error}"))
-                    })? {
+                    if inner.check_running(id)? {
                         return Ok(inner.add_lease(id));
                     }
                 }
@@ -102,7 +110,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
 
 impl Inner {
     fn started(&mut self, instance: u64, handle: Box<dyn ProcessHandle>) -> Lease {
-        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        let generation = next_generation();
         self.starts += 1;
         self.slots.insert(
             instance,

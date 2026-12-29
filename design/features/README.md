@@ -31,6 +31,8 @@ git work lifecycle features impact --scenario T6 --evidence
 
 ## 正式派工
 
+`--dispatch` 只做预检。核实回执后、创建工作树和会话前，规划方须用[派工预留](../../engineering/OWNERSHIP.md#派工预留)一次预留整批分支，含独立测试。发生冲突先查原派工，不重复开聊。
+
 适用于规则生效后新领的 `feature/` 任务。存量分支保留原始领取记录，普通重构、基建和文档不加步骤。以下 901、902 为示例工单号。
 
 1. **先查重。** 规划方用 `git work lifecycle features show CHAT-001` 查预期和反例，用 `git work lifecycle features board --id CHAT-001 --online` 查工单与 PR，再按编号和用户行为搜索 GitHub。已有同目标工作就接续原分工。确需建单时按[工单流程](../../engineering/ISSUES.md)取得授权，执行单正文首行独占一行写 `Work-Feature: CHAT-001`。一张执行单只绑定一个主功能。同一功能可以拆给多张工单，各写清验收动作和互不重叠的范围。

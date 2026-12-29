@@ -1,0 +1,23 @@
+{
+  "branch": "chore/263-continuity-scope",
+  "issue": 263,
+  "status": "ready",
+  "base": "b0ef74ff77d8d56a8f2eab5c22febdeae06d4db8",
+  "owner": "main-continuity-scope",
+  "goal": "仅调整 #237 与 #239 的共享文件归属和原回执核对",
+  "acceptance": "新范围仅各增一文件，原票据可盘点不可送审，伪造错配或相邻越界被拒，保留原开工基线",
+  "scope": [
+    "tools/git_guard/continuity.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/test_continuity.py",
+    "engineering/CONTINUITY-PLAN.md",
+    "engineering/STAGES.md"
+  ],
+  "depends": [
+    "b0ef74ff77d8d56a8f2eab5c22febdeae06d4db8"
+  ],
+  "authorization": "本人批准 #263 仅扩 W5 和 W7 各一文件，更新归属与范围测试，独立复核和 CI 通过后合入",
+  "evidence": "初审发现旧票据盘点向正式派工暴露旧范围，已复现两个冲突未被拦截。修复后四组离线回归共 36 项通过（连续性 11、普通对话 7、Bot 和项目 7、预留 11）。真实在办记录盘点保留原值，试排两条路径均命中原负责人，模拟正式派工在联网前拒绝。错基线、越界、旧票据送审被拒。quality、diff --check 通过。",
+  "risks": "不改产品。只读兼容已有两张旧记录，原作者仍须按新分工重新交接。未线上派工或代验收。",
+  "next": "新版独立复核和 CI 后合入，由 #237、#239 原作者同步、补回归、更新范围和回执，交 #240 复验。"
+}

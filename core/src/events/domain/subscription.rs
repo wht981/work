@@ -1,5 +1,6 @@
 //! 订阅的创建、归属与状态迁移。补读和断线操作都经 checked_subscription 核权。
 mod changes;
+mod native;
 use super::{
     cursor::{Binding, Usage},
     db_err, invalid,
@@ -7,6 +8,8 @@ use super::{
     store, AccessGrant, DResult, EventsDomain, Failure, Reader,
 };
 use handoff::api::events::{CancelView, SubscribeView, ViewQuery, ViewSubscription};
+pub(crate) use native::NativeBinding;
+pub use native::NativeNotification;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::json;
 
@@ -302,7 +305,12 @@ impl EventsDomain<'_> {
             return Ok(());
         };
 
-        if !sub.belongs_to(reader, self.handle_purpose(reader)) {
+        let purpose = if sub.query_id.is_empty() {
+            self.native_purpose.as_deref()
+        } else {
+            Some(self.handle_purpose(reader))
+        };
+        if !purpose.is_some_and(|value| sub.belongs_to(reader, value)) {
             // 他人的句柄对调用者同样无内容，不影响他人。
             tx.commit().map_err(db_err)?;
             return Ok(());
