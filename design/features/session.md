@@ -58,17 +58,17 @@
 
 ## SESSION-005 · 跨环境接续同一对话
 
-- 定义 待决定
+- 定义 有约定
 - 产品 人的连续性
-- 预期 候选为预览可披露的历史引用，确认后创建独立上下文。
+- 预期 历史默认保留在 Work，向新环境披露前预览并确认接收者、内容范围和版本。
 - 换序 预览后材料版本变更或撤权，应重新核对再交接。
 - 禁止 不默认复制历史、原生线程、凭据或授权。
-- 模块 chat harness materials
+- 模块 chat harness materials compose
 - 接口 harness.PreviewSessionRoute chat.SelectChatTarget
-- 工单 #69 #154 #155 #160
+- 工单 #69 #154 #155 #160 #259
 - 场景 T5 T6
 - 检查 core/src/harness/tests/directory.rs#same_name_environments_do_not_inherit_snapshots_or_grants
-- 缺口 保留哪些内容、是否需要逐次同意和失败回退待确认。
+- 缺口 需验证取消、撤权和目标变化后原确认不再放行，仍保留本地可读历史。
 
 ## SESSION-006 · 服务中断后重开核对
 

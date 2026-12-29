@@ -39,6 +39,7 @@ mod tests;
 mod time;
 mod tool_lookup;
 mod tool_return;
+mod writer;
 
 use handoff::api::execution::{
     ExecutionGrant, ExecutionGrantChanged, ExecutionScope, Receipt, ReceiptRecorded, Run,

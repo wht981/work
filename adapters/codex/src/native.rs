@@ -1,6 +1,7 @@
 //! A single, exclusively owned, non-blocking App Server byte channel.
 //! The trusted host supplies the lease, identity, tested capability ceiling
 //! and permits. No process, database, account discovery or automatic retries.
+mod history;
 mod inbound;
 mod stream;
 #[cfg(all(test, unix))]
@@ -11,6 +12,7 @@ use crate::{
     Notice, Permit, Scope, SessionError, Value,
 };
 use handoff::{Config, Lease, Route};
+pub use history::HistoryPage;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use stream::Stream;
@@ -20,6 +22,7 @@ enum Pending {
     // Freeze the expected response when the query leaves. The original
     // turn/start can be acknowledged while thread/read is still in flight.
     Read(Permit, Option<String>),
+    Page(Permit, Option<String>),
     Start(String),
     Stop(String, String),
 }
@@ -62,6 +65,7 @@ pub struct NativeSession<S> {
     tainted: bool,
     next: u64,
     pending: BTreeMap<String, Pending>,
+    history_origin: history::Origin,
     // Explicit local subscriptions. A history read never adds one.
     watching: BTreeMap<String, String>,
     stopping: BTreeSet<String>,
@@ -109,6 +113,7 @@ impl<S: Read + Write> NativeSession<S> {
             tainted: false,
             next: 0,
             pending: BTreeMap::new(),
+            history_origin: history::Origin::default(),
             watching: BTreeMap::new(),
             stopping: BTreeSet::new(),
             closed: BTreeSet::new(),
@@ -164,6 +169,7 @@ impl<S: Read + Write> NativeSession<S> {
         self.channel = None;
         self.ready = false;
         self.pending.clear();
+        self.history_origin = history::Origin::default();
         self.watching.clear();
         self.stopping.clear();
         self.routing.fence();

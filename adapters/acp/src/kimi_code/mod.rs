@@ -142,6 +142,17 @@ impl Kimi {
         })
     }
 
+    /// Check native history on an existing connection without opening,
+    /// loading or subscribing. Unsupported means no verified read-only page.
+    pub fn check_history(
+        &self,
+        origin: &Scope,
+        session: &str,
+        grant: Option<crate::HistoryGrant<'_>>,
+    ) -> Result<(), Error> {
+        self.link.check_history(origin, session, grant)
+    }
+
     pub fn open(&mut self) -> Result<(), Error> {
         self.link.open()
     }

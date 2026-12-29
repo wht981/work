@@ -13,7 +13,7 @@ use std::sync::{mpsc, Arc, Barrier};
 use std::time::Duration;
 
 // Both requests have the same purpose, but independent message origins and targets.
-fn prepare(core: &mut Core, id: &str, route: &str) {
+pub(super) fn prepare(core: &mut Core, id: &str, route: &str) {
     let c = caller();
     let mut scope = scope_def(id, "send", route);
     scope.origin_id = format!("origin-{id}");

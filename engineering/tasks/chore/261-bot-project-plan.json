@@ -1,0 +1,31 @@
+{
+  "branch": "chore/261-bot-project-plan",
+  "issue": 261,
+  "status": "ready",
+  "base": "a6adaeba62d559d1ffb655d0da3ec82ee661ab67",
+  "owner": "side-bot-project-261",
+  "goal": "单 Bot 与项目材料十六线独占分工、前置检查及正反验收",
+  "acceptance": "验证十四功能、两条独立测试、上批开工基线、错配与漏测拒绝，联动既有 CI",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/BOT-PROJECT-PLAN.md",
+    "design/features/bot.md",
+    "design/features/session.md",
+    "tools/git_guard/bot_project.py",
+    "tools/git_guard/test_bot_project.py",
+    "tools/git_guard/flow/features/__init__.py",
+    "tools/git_guard/conversation.py",
+    "tools/git_guard/quality.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/flow/features/dispatch.py"
+  ],
+  "depends": [
+    "a6adaeba62d559d1ffb655d0da3ec82ee661ab67"
+  ],
+  "authorization": "用户同意 #150 下另建维护单，修改相关保护和 CI，主会话审查协调，本侧唯一派工，不改产品或 UI",
+  "evidence": "候选 test_bot_project、test_continuity、test_conversation、test_launch 共 34 项和 Node 静默 2 项通过。features check 关联 72/72，quality、diff --check 通过。模拟批次 14 回执与 2 独立测试，模拟输出 60 项，缺少交付时 --complete 拒绝。隔离空白档案 Codex CLI 0.180.0 initialize、OpenCode 1.19.6 ACP v1 initialize 成功。",
+  "risks": "不是功能交付。#233–#240 尚未全部进入共同基线。Kimi CLI 未在 PATH，未用个人资料、真实模型或证明产品端到端可用。",
+  "next": "按实际 SHA 主会话独立复核和 CI，合入后核对旧批组合与主线，再由本侧唯一预留并派发。"
+}

@@ -365,3 +365,84 @@ fn check_unavailable_profiles() {
     }
     assert_eq!((core.pool.0, core.wire.0), (0, 0));
 }
+
+#[test]
+fn model_rechecks_bound_thread_before_reusing_resume() {
+    let mut w = fresh();
+    let session = w.bind_session("W", "private-thread");
+    let mut client = observation();
+    client.model.as_mut().unwrap().actions = &["resume", "send"];
+    let req = w.resume_req(&session.id);
+    let selected = w
+        .core
+        .harness_preview_model(NOW, &req, &allowed(), &client)
+        .unwrap();
+    let check =
+        |core: &crate::Core| core.harness_check_model(NOW, &selected, &allowed(), &client, None);
+    assert!(check(&w.core).is_ok());
+    w.core.harness_note_writer(&session.id, "other").unwrap();
+    assert_eq!(err_code(check(&w.core)), code::WRITE_LOCK_HELD);
+    w.core.harness_clear_writer(&session.id).unwrap();
+    use crate::harness::AvailabilitySignal::{Lost, Recovered};
+    w.core
+        .harness_note_availability(&session.id, Lost, false)
+        .unwrap();
+    assert_eq!(err_code(check(&w.core)), code::SESSION_UNAVAILABLE);
+    w.core
+        .harness_note_availability(&session.id, Recovered, true)
+        .unwrap();
+    assert_eq!(err_code(check(&w.core)), code::REVISION_MISMATCH);
+}
+
+#[test]
+fn confirmation_pins_native_key_even_when_the_public_session_id_matches() {
+    use crate::harness::SessionChoice;
+    let mut w = fresh();
+    let session = w.bind_session("W", "original");
+    let req = w.resume_req(&session.id);
+    let mut client = observation();
+    client.model.as_mut().unwrap().actions = &["resume", "send"];
+    let mut choice = SessionChoice::default();
+    let pending = w
+        .core
+        .harness_preview_session(NOW, &mut choice, &req, &allowed(), &client)
+        .unwrap();
+    // Simulate a damaged store. The session ID, revision and environment
+    // have not changed, but the binding points to a different native thread.
+    w.core.db.execute(
+        "UPDATE harness_session SET native_key=json_array('vendorA','account1','profile1','other') WHERE id=?",
+        [&session.id],
+    ).unwrap();
+    assert_eq!(
+        err_code(
+            w.core
+                .harness_confirm_session(NOW, &mut choice, &pending, &allowed(), &client)
+        ),
+        code::REVISION_MISMATCH
+    );
+    for key in [
+        None,
+        Some("not-json"),
+        Some(r#"["vendorA","account1","profile1",""]"#),
+        Some(r#"["vendorB","account1","profile1","original"]"#),
+        Some(r#"["vendorA","account2","profile1","original"]"#),
+        Some(r#"["vendorA","account1","profile2","original"]"#),
+    ] {
+        w.core
+            .db
+            .execute(
+                "UPDATE harness_session SET native_key=?1 WHERE id=?2",
+                rusqlite::params![key, session.id],
+            )
+            .unwrap();
+        assert_eq!(err_code(w.preview(&req)), code::SESSION_UNAVAILABLE);
+    }
+    assert_eq!(
+        w.core
+            .db
+            .query_row("SELECT count(*) FROM harness_route", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

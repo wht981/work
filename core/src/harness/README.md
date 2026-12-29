@@ -39,6 +39,15 @@
 
 复跑 `python3 -EsB tools/git_guard/conversation.py --line V1`。J01 的[接线与可续写草稿](../compose/tests/harness.rs)覆盖无许可拒发。J02 的[同名模型与旧目录](tests/discovery/selection.rs)覆盖同账号两个档案的 m7、同环境 m7 → m8 → m7、同修订恢复和新修订拒旧。[组合测试 v1_j02_normal](../compose/tests/harness.rs) 先取得真实核心的离线许可，收窄逐模型动作后复核失败，核销与出站均为零。显式提供完整证据再复核，调用 send_message，在合成端口记录一次发送、一次释放，核对原消息版本与 Run。真实出站另验。
 
+## 新建、接续与分叉预览（#234）
+
+1. 每个选择窗口保留一份 `SessionChoice::default()`。用当前选择、显式模型和可信宿主提供的逐模型能力调用 `harness_preview_session(now, &mut choice, &request, &allowed, &client)`。返回的预览只在进程内有效。`request()` 给出确切的 Chat、方式、会话和选材，`basis()` 展示身份、档案、有效动作与共同截止时间，`differences()` 列出接收方、空白或原会话、获准前缀和选材数量。此时没有路由 ID，也没有写权。
+2. 接续核实原 Chat 的绑定、原生线程和已知写占用。分叉只接受同一环境内另一个 Chat 的已绑定来源、非空截止点、源读权、披露及独立分叉证据。宿主须针对所选来源、截止点和选材提供已核实的范围事实。更换范围须重新选择。这里不读取历史，也不证明真实客户端能按截止点分叉。
+3. `choice.cancel(&preview)` 放弃当前预览。改选调用同一窗口的预览入口，即使新请求被拒，旧预览也不能再确认。其他窗口的预览和已确认的目标保持原状。窗口重开时重新选择范围并预览。
+4. 显式确认才调用 `harness_confirm_session(now, &mut choice, &preview, &allowed, &client)`。传入新时钟与当前宿主证据。确认核对同一预览并消费一次，成功后仅保存一条候选路由，返回原有 `ModelSelection`。失败后重新预览。后续选择目标仍由 Chat 负责，使用前以 `harness_check_model` 重验。旧 `harness_preview_route` 和 `harness_preview_model` 保持直接保存候选路由的行为。
+
+复跑 `python3 -EsB tools/git_guard/continuity.py --line W2`。见[临时库和合成端口](../../tests/session_preview.rs)、[跨档案反例](tests/preview.rs)和[旧选择与线程占用](tests/discovery/selection.rs)。组合时由 W3、W4、W8 分别核对历史、订阅与独立场景。
+
 ## 对外行为
 
 实现 `design/api/domains/harness/contract.json` 的全部五个动作：ReadHarness、
