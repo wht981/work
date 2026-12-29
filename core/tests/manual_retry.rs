@@ -110,6 +110,7 @@ fn w7_s09_normal() {
     let original = run(&db.open(), &s, &t);
     assert_eq!(original.state, "not_sent");
     let saved = checkpoint(&db.open(), &s, &t.req.chat_id, "另一条草稿 🌱");
+    new_grant(&db.open(), &s, &t, "also-live");
     let grant = new_grant(&db.open(), &s, &t, "fresh");
     let req = request(&t, "manual");
 
@@ -399,18 +400,13 @@ fn reconciled_zero_send_requires_approval_after_proof() {
     assert!(retry(&core, &s, &mut next, &req, old, &early, true).is_err());
     assert_eq!(next.counts(), [0; 4]);
     assert_eq!(ledger(&db), [1; 4]);
-    core.execution_revoke_grant(
-        &caller(&s),
-        NOW,
-        &handoff::api::execution::RevokeExecutionGrant {
-            request_id: "withdraw".into(),
-            expected_revision: 1,
-            grant_id: early,
-        },
-    )
-    .unwrap();
+    // The premature approval stays live and cannot block the correct one.
     let fresh = new_grant(&core, &s, &t, "fresh");
+    assert!(retry(&core, &s, &mut next, &req, old, &early, true).is_err());
+    assert_eq!(next.counts(), [0; 4]);
+    assert_eq!(ledger(&db), [1; 4]);
     retry(&core, &s, &mut next, &req, old, &fresh, true).unwrap();
+    assert_eq!(next.acquisitions[0].grant_id, fresh);
     assert_eq!(next.counts(), [1; 4]);
     assert_eq!(read_run(&core, &s, &req).retry_of.as_ref(), Some(&a.run_id));
 }
@@ -471,4 +467,129 @@ fn a_second_zero_send_can_only_be_retried_from_the_latest_attempt() {
         read_run(&core, &s, &second).retry_of,
         Some(read_run(&core, &s, &first).id)
     );
+}
+
+#[test]
+fn retry_selects_second_of_two_live_approvals() {
+    retry_with_two_grants(true);
+}
+
+#[test]
+fn retry_selects_first_of_two_live_approvals() {
+    retry_with_two_grants(false);
+}
+
+fn retry_with_two_grants(pick_second: bool) {
+    let db = Scratch::new();
+    let s = user("a");
+    let t = refused(&db, &s);
+    let core = db.open();
+    let original = run(&core, &s, &t);
+    let first = new_grant(&core, &s, &t, "first-live");
+    let second = new_grant(&core, &s, &t, "second-live");
+    let (chosen, other) = if pick_second {
+        (&second, &first)
+    } else {
+        (&first, &second)
+    };
+    let mut wire = Wire::default();
+    let req = request(&t, "manual");
+    let old = &t.req.request_id;
+    assert_ne!(first, second);
+    for id in ["missing", original.grant_id.as_str()] {
+        assert!(retry(&core, &s, &mut wire, &req, old, id, true).is_err());
+    }
+    assert!(retry(&core, &s, &mut wire, &req, old, chosen, false).is_err());
+    let denied = s.clone().without_permission("execute");
+    assert!(retry(&core, &denied, &mut wire, &req, old, chosen, true).is_err());
+    assert_eq!(wire.counts(), [0; 4]);
+    assert_eq!(ledger(&db), [1; 4]);
+    for _ in 0..2 {
+        let result = retry(&core, &s, &mut wire, &req, old, chosen, true);
+        assert_eq!(
+            wire.counts(),
+            [1; 4],
+            "selected {chosen}, result {result:?}, ledger {:?}",
+            ledger(&db)
+        );
+        assert_eq!(result.unwrap(), SendVerdict::Attempt(AttemptState::Unknown));
+    }
+    let new = read_run(&core, &s, &req);
+    assert_eq!(&new.grant_id, chosen);
+    assert_eq!(read_run(&core, &s, &t.req), original);
+    assert_eq!(new.retry_of, Some(original.id));
+    assert_eq!(
+        retry(&core, &s, &mut wire, &req, old, other, true)
+            .unwrap_err()
+            .code,
+        handoff::api::code::REQUEST_MISMATCH
+    );
+    assert_eq!(wire.counts(), [1; 4]);
+    assert_eq!(ledger(&db), [2; 4]);
+    assert_eq!(&wire.acquisitions[0].grant_id, chosen);
+    let remaining: String =
+        rusqlite::Connection::open_with_flags(&db.0, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+            .query_row(
+                "SELECT g.id FROM dispatch_grant g JOIN compose_grant_binding b
+               ON b.grant_id=g.id AND b.scope_id=g.scope_id
+             WHERE g.revoked=0 AND g.spent_by IS NULL AND g.revision=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(&remaining, other);
+}
+
+#[test]
+fn ordinary_send_rejects_two_live_approvals_before_first_attempt() {
+    let db = Scratch::new();
+    let s = user("a");
+    let mut core = db.open();
+    let mut wire = Wire::default();
+    let t = ready(&mut core, &s, &mut wire);
+    new_grant(&core, &s, &t, "also-live");
+    assert!(send(&core, &s, &mut wire, &t.req).is_err());
+    assert_eq!(wire.counts(), [0; 4]);
+    assert_eq!(ledger(&db), [0; 4]);
+    assert_eq!(
+        db.count("SELECT count(*) FROM dispatch_grant WHERE revoked=0"),
+        2
+    );
+}
+
+#[test]
+fn retry_never_substitutes_another_approval_for_a_denied_grant() {
+    let db = Scratch::new();
+    let s = user("a");
+    let t = refused(&db, &s);
+    let core = db.open();
+    let old = &t.req.request_id;
+    let req = request(&t, "manual");
+    let mut wire = Wire::default();
+    let live = new_grant(&core, &s, &t, "live");
+    let limited = new_grant(&core, &s, &t, "limited");
+    core.execution_set_scope_limit("limited", 0).unwrap();
+    let revoked = new_grant(&core, &s, &t, "withdrawn");
+    core.execution_revoke_grant(
+        &caller(&s),
+        NOW,
+        &handoff::api::execution::RevokeExecutionGrant {
+            request_id: "withdraw".into(),
+            expected_revision: 1,
+            grant_id: revoked.clone(),
+        },
+    )
+    .unwrap();
+    let before = core.execution_events().unwrap();
+    for grant in [&limited, &revoked] {
+        assert!(retry(&core, &s, &mut wire, &req, old, grant, true).is_err());
+        assert_eq!(wire.counts(), [0; 4]);
+        assert_eq!(ledger(&db), [1; 4]);
+        assert_eq!(core.execution_events().unwrap(), before);
+    }
+    retry(&core, &s, &mut wire, &req, old, &live, true).unwrap();
+    assert_eq!(wire.counts(), [1; 4]);
+    assert_eq!(read_run(&core, &s, &req).grant_id, live);
+    assert_eq!(ledger(&db), [2; 4]);
 }
