@@ -138,6 +138,11 @@ impl<P, W> crate::Core<P, W> {
         let holds = chat_authorized
             && current_run.state == RUN_UNKNOWN
             && current_run.writer_held
+            && super::writer::still_current(
+                &tx,
+                &current_scope,
+                current_run.session_id.as_deref(),
+            )?
             && current_run.generation == current_scope.generation
             && current_run.grant_id == current_grant.id
             && current_grant.scope_id == current_scope.id

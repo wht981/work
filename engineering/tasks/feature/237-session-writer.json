@@ -1,0 +1,54 @@
+{
+  "branch": "feature/237-session-writer",
+  "issue": 237,
+  "status": "ready",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-237",
+  "goal": "P2-CB · 多窗口竞争同一执行上下文 #237",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W5 的 S07 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/dispatch/",
+    "core/src/ledger.rs",
+    "core/src/compose/tests/writer.rs",
+    "core/tests/session_writer.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "SESSION-004:985d347b6c107b967cf7801cfc634ca3c0e3231903a49944b6f4fb4090def50a",
+  "evidence": "隔离构建 CARGO_TARGET_DIR=$PWD/target/w5-237，测试独占临时 SQLite 与合成端口。原基线 74251ba9d6915b4e3a3415b0441acba46acc30bf 两条 resume 路由并发的写权、核销、登记、出站各 2，重开未知可再发。e80e8111621a912dbcda6c860abd322937a3c53d 修复双别名后，新增旧入口测试仍复现 unknown 和终态待批重开两次错误受理，各核销、登记、申请、启动、发送 1。records --lib 675 过 2 失败。#263 主线 cde05bef2b70a338f4e0a28f6c159fff9c618130 的 rework_scope 仅增加 ledger.rs 并刷新回执。旧工具拒绝新范围，先用主线检查返工，修复提交 b5ea654eba88a8c9a1a57e8df69a5b24d8d36716，合入该主线无冲突，产品和任务记录未变化。返工工作树 session_writer 14 项独立临时目录重复 20 轮共 280/280。合入后干净版本 5e871727543ceeb6a7f42e2e3148d6228651f76b 再跑 python3 -EsB tools/git_guard/continuity.py --line W5 2/2、sh app/cargo.sh test --locked --offline -p records 735/735（库 680、集成 55）、python3 -EsB tools/git_guard/conversation.py --complete 58/58、python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。git work lifecycle check lint、git work backend、git work backend evolution、git work quality、git diff --check 均通过。返工 lint:rust -- --report 未在改动文件报告警告。",
+  "risks": "限于共享可信核心库和可核对的原生绑定。未试独立库、外部直连、无可信绑定的任意别名、真实客户端、账号、外部模型、进程强杀。未组合其他线，未推送，CI、独立审查和本人验收待核。240-237-legacy-alias-writer、240-237-race-alias、240-237-pending-alias 须由 #240 按交付 SHA 复验。",
+  "next": "按交接提交重跑原检查并逐条登记 fixed，由主规划方通知 #240 独立复验三项。保持阻塞至签回。初次组合按 W5→W6，再加 W1 与 W7，最后联同其余线及 W8 核对 S01–S10、T2、T5、T9。",
+  "rollback": "暂停受影响派发，保留原库尝试、核销、路由和未决审批。按获准版本回退，核清原尝试与别名前保持只读，禁止自动重发。",
+  "boundary": [
+    "dispatch=保留 原生目标授权校验仍在派发域。跨入口占用只由 ledger.rs 读取原事务中的会话归属和 writer_held，不复制尝试、不改回执路由。legacy_dispatch_cannot_bypass_an_unknown_resume_writer 拦截别名绕行，独立线程可交错发送。池、厂商协议和审批释放规则不变。"
+  ],
+  "feature_check": "SESSION-004=core/src/dispatch/tests/session_writer/legacy.rs | python3 -EsB tools/git_guard/continuity.py --line W5 两例通过，w5_s07_reject 覆盖发送期间旧入口交错。sh app/cargo.sh test --locked --offline -p records --lib dispatch::tests::session_writer 14/14。旧入口在别名未知、终态审批未决或先绑定后补上下文时返回 Busy，许可未核销、尝试零新增、申请启动发送均为零。审批解决后同一许可可执行一次，重放零新发送。反向占用也拒绝，独立线程及不同来源、账户、档案可独立发送。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "590ba7ab53b5012cbf8bb55f5d9ea2a98567959cdec8b85f0b630cfd9fa36f1c"
+  }
+}
