@@ -112,16 +112,21 @@ fn submission<'a>(
     }
     // A model key is shared by many Chats. Match the immutable approval
     // to this thread and message, never the last reservation for the key.
+    // Only an explicit retry pins a grant in this attempt's frozen input.
+    // Narrow the eligible set before checking uniqueness, never fall back.
     let row: Option<(String, i64)> = db
         .query_row(
             "SELECT s.id, s.revision FROM compose_grant_binding b
              JOIN dispatch_grant g ON g.id=b.grant_id AND g.scope_id=b.scope_id
              JOIN dispatch_scope s ON s.id=b.scope_id AND s.revision=g.scope_revision
+             JOIN chat_attempts a ON a.request_id=?12
              WHERE b.harness_id=?1 AND b.model_id=?2 AND b.generation=?3
                AND b.source_id=?4 AND b.account_id=?5 AND b.profile_id=?6
                AND s.actor_id=?7 AND s.route_ref=?8
                AND g.revoked=0 AND g.spent_by IS NULL AND g.expires_at_ms>?9
                AND (s.action<>'chat.send' OR (s.target_id=?10 AND s.target_version=?11))
+               AND (json_type(a.frozen,'$.retry') IS NULL OR
+                    (s.action='chat.send' AND b.grant_id=json_extract(a.frozen,'$.retry.grantId')))
              GROUP BY b.harness_id HAVING count(*)=1",
             params![
                 frozen.harness_id,
@@ -134,7 +139,8 @@ fn submission<'a>(
                 frozen.thread,
                 now_ms_of(now),
                 frozen.message_id,
-                frozen.message_revision.to_string()
+                frozen.message_revision.to_string(),
+                frozen.request_id
             ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )

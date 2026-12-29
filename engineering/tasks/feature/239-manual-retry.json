@@ -1,0 +1,59 @@
+{
+  "branch": "feature/239-manual-retry",
+  "issue": 239,
+  "status": "ready",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-239",
+  "goal": "P2-CD · 可信未发后的人工重试 #239",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W7 的 S09 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/chat/send.rs",
+    "core/src/chat/send/",
+    "core/src/chat/scenario_tests.rs",
+    "core/src/compose/chat.rs",
+    "core/src/compose/ports.rs",
+    "core/src/compose/tests/chat_replay.rs",
+    "core/tests/manual_retry.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "CHAT-013:df33db611524bff09a78896eb25160d1e46759b8ef058d922fe62709b82d81fa",
+  "evidence": "返工起点 39452eb5c2759e32a8d6bc091984bb67bbae11d3。#263 合入 cde05bef2b70a338f4e0a28f6c159fff9c618130，主线 rework_scope 仅增加 core/src/compose/ports.rs 并更新 CHAT-013 回执，原工单、负责人、分支、base 和 depends 未变。修复前 sh app/cargo.sh test --locked --offline -p records --test manual_retry live_approvals 的两个显式选择用例在原第 513 行失败，均为 temporarily_unavailable，端口 [0,0,0,0]，账本 [1,1,1,1]，普通首发拒绝正确。修复后同一临时库测试套件 manual_retry 11/11，通过主线 continuity.py --line W7 2/2，git work backend、git work quality、npm run lint 通过。详细 Clippy 报告未命中变更文件。 首次失败见 39452eb5 的交接记录，基线 74251ba9 允许普通换号重发，现 ordinary_send_cannot_bypass_confirmation 零出站。在返工提交 39781caa4f017112b364f07d709a2986058b3ca1 上将 origin/main 合入 #239 分支，得到 4001283390b728fb2d9efe055fc8ca86293f87e5，无冲突，产品内容及新回执未变。该版隔离构建及临时 SQLite 上 sh app/cargo.sh test --locked --offline -p records 732/732（含 manual_retry 11 项），python3 -EsB tools/git_guard/continuity.py --line W7 2/2，python3 -EsB tools/git_guard/conversation.py --complete 58/58，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11。npm run lint、git work backend、git work quality、git diff --check 通过。最终提交及规则观测见 lifecycle evidence。",
+  "risks": "仅验证受信用户会话的 chat.send 和可计数合成端口。W1、W5、W6 及 W8 全量组合未测。240-239-retry-link、240-239-explicit-retry-grant 须由 #240 按最终 SHA 签回。未接 UI、真实客户端、账户、外部模型。未推送，CI、独立审查及本人验收待核。",
+  "next": "按 core/src/chat/send/README.md 在 Core::with_chat 里调用 retry_message，复跑 manual_retry 及 W7 正反例。主会话协调 #240 复验两条反馈。按 W5→W6、W1 与 W7、最后 W8 组合并核对 S09、T2、T5、T9。转送审前重查 relay gate，失败停新发送并保存原尝试与草稿。",
+  "boundary": [
+    "chat=保留 原事务继续冻结消息、请求和重试许可，同请求更换许可返回 REQUEST_MISMATCH，双连接重放只新发一次，未发后保留新稿。",
+    "compose=保留 按当前尝试冻结的指定许可筛选后仍要求唯一。普通首发有两张匹配许可时零核销，过早、已撤回或超出额度的指定许可不替换。写权、预算与单次核销仍由派发域判定。"
+  ],
+  "feature_check": "CHAT-013=core/tests/manual_retry.rs | sh app/cargo.sh test --locked --offline -p records --test manual_retry 11/11。选第一或第二张仅核销所选许可，另一张仍绑定且修订为 1，Run.retry_of 关联原尝试。未确认、无执行权限、已撤回、额度不足、证明前批准、未知及已受理零新增出站。普通发送仍拒绝歧义。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-005",
+      "CHAT-001",
+      "CHAT-002",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-005",
+      "CHAT-006",
+      "CHAT-007",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EVENTS-002",
+      "FILES-002",
+      "SESSION-001",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "a14a70be3f7c3e8722e5fb2182d694d7b18157a68e322eb226331633dcf3723a"
+  }
+}

@@ -1,4 +1,4 @@
-use super::ACTION;
+use super::{AttemptInput, ACTION};
 use crate::chat::{
     catalog, err, iso8601, persist_err, store, AttemptState, ChatAuth, ChatHarnessPort, ChatResult,
     FrozenSend, GrantKey, GrantState, SendVerdict,
@@ -89,9 +89,11 @@ pub(super) fn register<'a>(
     harness: &impl ChatHarnessPort,
     auth: &ChatAuth,
     principal: &str,
-    frozen: &'a FrozenSend,
+    input: &'a AttemptInput,
+    link: impl FnOnce(&Transaction<'_>) -> ChatResult<()>,
 ) -> ChatResult<Registration<'a>> {
-    let frozen_json = serde_json::to_string(frozen).map_err(persist_err)?;
+    let frozen = &input.frozen;
+    let frozen_json = serde_json::to_string(input).map_err(persist_err)?;
     // 线程单写：同一逻辑线程存在未解决尝试则 busy，不申请、不发送、
     // 不入账、不核销。
     let writer_key = serde_json::to_string(&(
@@ -134,6 +136,7 @@ pub(super) fn register<'a>(
     if !harness.spend_grant(&tx, &key) {
         return Err(persist_err("许可核销与尝试登记未同事务完成"));
     }
+    link(&tx)?;
     store::dedup_record(
         &tx,
         &frozen.request_id,
