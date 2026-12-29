@@ -115,7 +115,11 @@ def no_overlap(data, items):
                         f"范围冲突 {a} 与 {other['branch']} 的 {b}，请缩小范围或协调交接")
 
 
-def dependencies(data, base, head):
+def dependencies(data, base, head, *, starting=False):
+    if starting:
+        from continuity import LINES
+        if data.get("issue") in LINES:
+            require(data["base"] == value("rev-parse", base), "会话连续性须从最新 main 领取")
     require(ancestor(data["base"], base) and ancestor(data["base"], head),
             "任务基线须同时属于主线和任务历史")
     for dep in data["depends"]:
@@ -277,7 +281,8 @@ def main():
                 api.check(required=api.BRANCHES[fixed_branch(branch)], peers=True)
         data.update({k: v for k, v in args.items() if v is not None})
         schema(data, branch)
-        dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main", "HEAD")
+        dependencies(data, "refs/heads/main" if exists("refs/heads/main") else "origin/main",
+                     "HEAD", starting=cmd == "start")
         no_overlap(data, active())
         if cmd == "start":
             from relay import check_registration

@@ -76,6 +76,7 @@ def proposals():
 
 def selected(root, *, line=None, complete=False):
     from lifecycle import schema
+    bases = set()
     ready = []
     missing = []
     for n, entry in LINES.items():
@@ -89,7 +90,10 @@ def selected(root, *, line=None, complete=False):
         schema(task, entry.branch, ready=complete)
         if task.get("issue") != n:
             raise SystemExit(f"#{n} 任务编号错配")
+        bases.add(task["base"])
         ready.append(entry)
+    if len(bases) > 1:
+        raise SystemExit("会话连续性各线开工基线不一致，须核对后再组合")
     if missing:
         message = "会话连续性待交付 " + ", ".join(missing)
         if complete or line:
@@ -117,16 +121,18 @@ def matrix(lines):
     return result
 
 
-def verify(expected, output):
+def verify(expected, output, *, reserved=None):
     found = Counter()
     for row in output.splitlines():
         match = re.fullmatch(r"test (?:\w+::)*(w\d+_s\d+_\w+) \.\.\. (.+)", row)
+        if match and reserved and match[1] in reserved and match[1] not in expected:
+            raise SystemExit("会话连续性用例出现在错误的包 " + match[1])
         if match and match[1] in expected:
             if match[2] != "ok":
                 raise SystemExit("会话连续性用例未通过 " + match[1])
             found[match[1]] += 1
     wrong = sorted(name for name in expected if found[name] != 1)
-    if wrong or not expected:
+    if wrong or not (expected or reserved):
         raise SystemExit("会话连续性用例缺失、重复或空跑 " + " ".join(wrong))
     return len(expected)
 
@@ -136,14 +142,18 @@ def run(*, line=None, complete=False, env=None):
     if not lines:
         return
     count = 0
-    for crate, names in matrix(lines).items():
-        filters = sorted({name.split("_")[0] + "_s" for name in names})
+    groups = matrix(lines)
+    reserved = set().union(*groups.values())
+    filters = [v.name.lower() + "_s" for v in lines]
+    # A second copy in a different crate must fail even in single-line mode.
+    for crate in ("records", "mock-codex", "mock-acp"):
+        names = groups.get(crate, set())
         cmd = ["sh", "app/cargo.sh", "test", "--locked", "--offline", "-p", crate,
                "--color", "never", "--", "--format", "pretty", *filters]
         result = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, env=env)
         print(result.stdout, end="")
         result.check_returncode()
-        count += verify(names, result.stdout)
+        count += verify(names, result.stdout, reserved=reserved)
     print("会话连续性离线测试", *(v.name for v in lines), count, "项通过，组合与本人验收另核")
 
 

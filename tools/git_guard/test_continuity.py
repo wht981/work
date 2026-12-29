@@ -14,7 +14,7 @@ from flow.features import parser, query
 from flow.features.catalog import ROOT
 from flow.features.dispatch import ticket
 import issues
-from lifecycle import schema
+from lifecycle import dependencies, schema
 from thread_titles import PLAN, catalog
 
 
@@ -107,6 +107,15 @@ class ContinuityPlan(unittest.TestCase):
             with self.assertRaises(ValueError):
                 conversation.dispatch_key(n, issue(n), line.feature, {"core/"})
 
+    def test_w8_uses_same_fresh_main_rule_as_functional_lines(self):
+        with patch("lifecycle.ancestor", return_value=True), patch("lifecycle.value", return_value=BASE):
+            for number in (233, 240):
+                dependencies(task(number), "main", "HEAD", starting=True)
+                old = dict(task(number), base="b" * 40, depends=["b" * 40])
+                with self.assertRaisesRegex(SystemExit, "最新 main"):
+                    dependencies(old, "main", "HEAD", starting=True)
+                dependencies(old, "main", "HEAD")
+
     def test_partial_and_complete_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
             root = Path(tmp)
@@ -119,6 +128,9 @@ class ContinuityPlan(unittest.TestCase):
                 record.write_text(json.dumps(task(n)))
                 self.assertEqual(batch.selected(root, line=line.name), [line])
             self.assertEqual(len(batch.selected(root, complete=True)), 8)
+            record.write_text(json.dumps(dict(task(n), base="b" * 40, depends=["b" * 40])))
+            with self.assertRaisesRegex(SystemExit, "基线不一致"):
+                batch.selected(root, complete=True)
             record.write_text(json.dumps(dict(task(n), status="active")))
             with self.assertRaises(SystemExit):
                 batch.selected(root, complete=True)
@@ -139,10 +151,26 @@ class ContinuityPlan(unittest.TestCase):
         with patch.object(batch, "selected", return_value=[batch.LINES[235]]), \
                 patch.object(batch.subprocess, "run") as run, redirect_stdout(StringIO()):
             run.side_effect = lambda cmd, **kw: subprocess.CompletedProcess(
-                cmd, 0, output(batch.matrix([batch.LINES[235]])[cmd[cmd.index("-p") + 1]]))
+                cmd, 0, output(batch.matrix([batch.LINES[235]]).get(cmd[cmd.index("-p") + 1], set())))
             batch.run(line="W3")
-            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_count, 3)
             run.side_effect = None
             run.return_value = subprocess.CompletedProcess([], 1, output(groups["mock-codex"]))
             with self.assertRaises(subprocess.CalledProcessError):
                 batch.run(line="W3")
+
+    def test_cross_package_duplicate_rejected_even_when_all_expected_cases_pass(self):
+        for lines in (list(batch.LINES.values()), [batch.LINES[235]]):
+            groups = batch.matrix(lines)
+
+            def extra(cmd, **kw):
+                crate = cmd[cmd.index("-p") + 1]
+                text = output(groups.get(crate, set()))
+                if crate == "mock-acp":
+                    text += "\ntest misplaced::w3_s03_normal ... ok"
+                return subprocess.CompletedProcess(cmd, 0, text)
+
+            with patch.object(batch, "selected", return_value=lines), \
+                    patch.object(batch.subprocess, "run", side_effect=extra), redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(SystemExit, "错误的包"):
+                    batch.run()
