@@ -10,12 +10,14 @@ mod inbound;
 mod receipt;
 mod reconcile;
 mod registration;
+mod retry;
 use crate::chat::{
     err, need_execute, non_empty, persist_err, principal_key, AttemptState, Chat, ChatAuth,
     ChatExecutionPort, ChatHarnessPort, ChatResult, DispatchResult, FrozenSend, SendVerdict,
 };
 use handoff::api::code;
 use registration::Registration;
+use retry::{AttemptInput, Retry};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +90,12 @@ pub struct RegisterInbound {
 
 const ACTION: &str = "SendMessage";
 
-fn replay(db: &Connection, principal: &str, req: &SendRequest) -> ChatResult<Option<AttemptState>> {
+fn replay(
+    db: &Connection,
+    principal: &str,
+    req: &SendRequest,
+    retry: Option<&Retry>,
+) -> ChatResult<Option<AttemptState>> {
     let conflict = || {
         err(
             code::REQUEST_MISMATCH,
@@ -112,8 +119,11 @@ fn replay(db: &Connection, principal: &str, req: &SendRequest) -> ChatResult<Opt
         .optional()
         .map_err(persist_err)?;
     if let Some((old_principal, old_frozen, state)) = existing {
-        let old: FrozenSend = serde_json::from_str(&old_frozen).map_err(persist_err)?;
+        let input: AttemptInput = serde_json::from_str(&old_frozen).map_err(persist_err)?;
+        let old = input.frozen;
         if old_principal != principal
+            || old.request_id != req.request_id
+            || input.retry.as_ref() != retry
             || old.chat_id != req.chat_id
             || old.message_id != req.message_id
             || old.thread != req.thread
@@ -160,6 +170,18 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
 
     /// 同号重放只读原尝试。新请求必须先冻结并提交，才允许派发。
     pub fn send_message(&mut self, auth: &ChatAuth, req: &SendRequest) -> ChatResult<SendVerdict> {
+        self.submit_message(auth, req, None, |_| Ok(()))
+    }
+
+    /// Only the trusted composition layer can supply the retry binding and
+    /// attach its verified Run before the registration transaction commits.
+    pub(crate) fn submit_message(
+        &mut self,
+        auth: &ChatAuth,
+        req: &SendRequest,
+        retry: Option<(&str, &str, &str)>,
+        link: impl FnOnce(&rusqlite::Transaction<'_>) -> ChatResult<()>,
+    ) -> ChatResult<SendVerdict> {
         need_execute(auth)?;
         non_empty(&req.request_id, "requestId", ACTION)?;
         non_empty(&req.chat_id, "chatId", ACTION)?;
@@ -167,15 +189,22 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         let principal = principal_key(auth);
 
         let tx = super::begin_immediate(self.db)?;
-        if let Some(state) = replay(&tx, &principal, req)? {
+        let retry = retry.map(|(original, grant, source)| Retry::new(original, grant, source));
+        if let Some(state) = replay(&tx, &principal, req, retry.as_ref())? {
             return Ok(SendVerdict::Attempt(state));
         }
         let frozen = freeze::resolve(&tx, req, |id| self.harness.route(id))?;
-        let registered = match registration::register(tx, &self.harness, auth, &principal, &frozen)?
-        {
-            Registration::Blocked(reason) => return Ok(SendVerdict::Blocked(reason.to_string())),
-            Registration::Committed(attempt) => attempt,
-        };
+        if let Some(origin) = &retry {
+            origin.check(&tx, &principal, &frozen)?;
+        }
+        let input = AttemptInput { frozen, retry };
+        let registered =
+            match registration::register(tx, &self.harness, auth, &principal, &input, link)? {
+                Registration::Blocked(reason) => {
+                    return Ok(SendVerdict::Blocked(reason.to_string()))
+                }
+                Registration::Committed(attempt) => attempt,
+            };
         match self.exec.submit(registered) {
             DispatchResult::Sent => Ok(SendVerdict::Attempt(AttemptState::Unknown)),
             DispatchResult::NotSent => {

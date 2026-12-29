@@ -3,6 +3,7 @@ use super::ChatExecAdapter;
 use super::ChatHarnessAdapter;
 use super::ComposedChat;
 use super::SessionPrincipal;
+use crate::chat::{ChatResult, SendRequest, SendVerdict};
 use crate::dispatch::ExecutionPort;
 use crate::dispatch::ReconcilePort;
 use handoff::api::code;
@@ -146,6 +147,9 @@ impl<P, W> crate::Core<P, W> {
 // holds the Core's immediate transaction. A historical read/reconcile never
 // goes through this current-selection gate.
 impl<P, W> crate::Core<P, W> {
+    // A second attempt on the same saved revision must carry the grant
+    // explicitly confirmed for retry. A legacy failure without a Run has
+    // no dispatch to retry and stays on the original registration path.
     pub(crate) fn compose_chat_send_current(&self, run_id: &str, now_ms: i64) -> bool {
         let pins = "SELECT c.id,c.revision,c.target_revision,c.target_id,c.location_id,c.source_chat_id,
                     c.cutoff_message_id,c.cutoff_revision,t.route_id,t.options_id,t.location_id
@@ -157,6 +161,12 @@ impl<P, W> crate::Core<P, W> {
              JOIN chat_messages m ON m.id=a.message_id AND m.chat_id=c.id
              WHERE d.id=?1 AND a.writer=1 AND a.state='unknown'
                AND a.chat_id=d.chat_id AND a.message_id=d.message_id
+               AND (json_extract(a.frozen,'$.retry.grantId')=d.grant_id
+                 OR NOT EXISTS(SELECT 1 FROM dispatch_run prior
+                    WHERE prior.chat_id=d.chat_id AND prior.message_id=d.message_id
+                      AND prior.target_version=CAST(json_extract(a.frozen,'$.messageRevision') AS TEXT)
+                      AND prior.action='chat.send'
+                      AND prior.id<>d.id))
                AND l.dispatch_request_id=d.request_id AND l.grant_id=d.grant_id AND l.scope_id=d.scope_id
                AND a.generation=d.generation AND m.source='user' AND m.author_id=d.actor_id
                AND coalesce(m.target_id,c.target_id)=t.id AND t.bot_id IS NULL
@@ -244,6 +254,106 @@ impl<P, W> crate::Core<P, W> {
             params![run_id, route_id, now_ms], |r| r.get(0),
         ).unwrap_or(false)
     }
+}
+
+impl<P, W> ComposedChat<'_, P, W> {
+    /// The host must obtain explicit confirmation for this original Chat
+    /// request and a newly approved, bound chat.send grant. No auto-recovery
+    /// or general SendMessage replay can initiate this operation.
+    pub fn retry_message(
+        &mut self,
+        req: &SendRequest,
+        original_request_id: &str,
+        grant_id: &str,
+        confirmed: bool,
+    ) -> ChatResult<SendVerdict> {
+        let session = self.exec.session;
+        if !confirmed
+            || session.manager
+            || session.actor_kind != "user"
+            || session.actor_id != session.user_id
+            || self.exec.now >= session.grant_expires_at
+        {
+            return Err(retry_denied());
+        }
+        session.require("write")?;
+        session.require("disclose")?;
+        session.require("external_read")?;
+        if original_request_id.trim().is_empty() || grant_id.trim().is_empty() {
+            return Err(err_invalid("重试需要原请求和新许可。"));
+        }
+        self.submit_message(
+            &session.chat_auth(),
+            req,
+            Some((original_request_id, grant_id, session.source_id())),
+            |tx| link_retry(tx, original_request_id, &req.request_id, grant_id),
+        )
+    }
+}
+
+fn retry_denied() -> ApiError {
+    ApiError::new(
+        code::NOT_PERMITTED,
+        "重试须由本人确认原尝试未发后另行批准。",
+        None,
+        &["查原尝试", "保留草稿"],
+    )
+}
+
+// The usual dispatch registration has already spent the grant and bound the
+// new Run inside this transaction. Only attach provenance here. In particular,
+// retryOf is not a parentRunId and must not change the origin of the work.
+fn link_retry(
+    tx: &rusqlite::Transaction<'_>,
+    original: &str,
+    request: &str,
+    grant: &str,
+) -> ChatResult<()> {
+    // The dispatch journal is append-only. Its order disambiguates a grant
+    // issued before the proof even when both events have the same timestamp.
+    let (prior, next): (String, String) = tx.query_row(
+        "SELECT p.id, n.id FROM compose_attempt_link a
+         JOIN dispatch_run p ON p.id=a.run_id AND p.request_id=a.dispatch_request_id
+           AND p.grant_id=a.grant_id AND p.scope_id=a.scope_id
+         JOIN dispatch_grant g ON g.id=p.grant_id AND g.spent_by=p.id AND g.scope_id=p.scope_id
+         JOIN dispatch_receipt r ON r.run_id=p.id AND r.run_revision=p.revision
+           AND r.source_id=p.source_id AND r.account_id=p.account_id
+           AND r.profile_id=p.profile_id AND r.target_version=p.target_version
+         JOIN compose_attempt_link b ON b.chat_request_id=?2 AND b.grant_id=?3
+         JOIN dispatch_run n ON n.id=b.run_id AND n.request_id=b.dispatch_request_id
+           AND n.grant_id=b.grant_id AND n.scope_id=b.scope_id
+         WHERE a.chat_request_id=?1 AND p.request_id=?1||':submit'
+           AND p.state='not_sent' AND p.writer_held=0 AND r.kind='not_sent'
+           AND trim(r.evidence_id)<>'' AND trim(r.event_id)<>''
+           AND p.action='chat.send' AND n.action=p.action AND n.grant_id<>p.grant_id
+           AND p.actor_id=n.actor_id AND p.source_id=n.source_id
+           AND p.account_id=n.account_id AND p.profile_id=n.profile_id
+           AND p.chat_id=n.chat_id AND p.message_id=n.message_id AND p.target_version=n.target_version
+           AND p.harness_id=n.harness_id AND p.route_ref=n.route_ref AND p.generation=n.generation
+           AND p.session_id IS n.session_id AND p.origin_id=n.origin_id
+           AND NOT EXISTS(SELECT 1 FROM dispatch_run other
+             WHERE other.retry_of=p.id OR (other.chat_id=p.chat_id AND other.message_id=p.message_id
+               AND other.target_version=p.target_version AND other.id<>n.id AND other.state<>'not_sent'))
+           AND EXISTS(SELECT 1 FROM dispatch_event proof JOIN dispatch_event approval
+             ON approval.rowid>proof.rowid
+             WHERE proof.kind='ReceiptRecorded' AND json_extract(proof.payload,'$.receiptId')=r.id
+               AND proof.revision=p.revision AND json_extract(proof.payload,'$.runId')=p.id
+               AND approval.kind='ExecutionGrantChanged' AND approval.revision=1
+               AND json_extract(approval.payload,'$.grantId')=n.grant_id)",
+        params![original, request, grant],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional().map_err(crate::chat::persist_err)?.ok_or_else(retry_denied)?;
+    let changed = tx
+        .execute(
+            "UPDATE dispatch_run SET retry_of=?1 WHERE id=?2 AND retry_of IS NULL
+           AND state='unknown' AND revision=1 AND writer_held=1",
+            params![prior, next],
+        )
+        .map_err(crate::chat::persist_err)?;
+    if changed != 1 {
+        return Err(retry_denied());
+    }
+    Ok(())
 }
 
 // Test-only assembly through the public Harness entry points.

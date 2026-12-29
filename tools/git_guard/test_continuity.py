@@ -107,6 +107,66 @@ class ContinuityPlan(unittest.TestCase):
             with self.assertRaises(ValueError):
                 conversation.dispatch_key(n, issue(n), line.feature, {"core/"})
 
+    def test_exact_rework_tickets_and_occupancy(self):
+        from lifecycle import no_overlap
+        actual = "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+        for n, added in ((237, "core/src/ledger.rs"), (239, "core/src/compose/ports.rs")):
+            line = batch.LINES[n]
+            self.assertEqual([n], [k for k, v in batch.LINES.items() if added in v.scope])
+            old = [p for p in line.scope if p != added]
+            original = dict(task(n), base=actual, depends=[actual], scope=old,
+                            feature_plan=ticket(actual, line.feature, n, old))
+            with self.assertRaises(SystemExit):
+                schema(original, line.branch)
+            new = batch.rework_scope(original)
+            self.assertEqual(original["scope"], old)
+            self.assertEqual(set(new["scope"]) - set(old), {added})
+            self.assertEqual(new["feature_plan"], ticket(actual, line.feature, n, line.scope))
+            schema(new, line.branch)
+            self.assertIs(batch.rework_scope(new), new)
+            for drift in (dict(scope=old + ["core/"]), dict(branch="feature/1-other"),
+                          dict(depends=[]), dict(feature_plan=new["feature_plan"]),
+                          dict(base=BASE, depends=[BASE], feature_plan=ticket(BASE, line.feature, n, old))):
+                bad = dict(original, **drift)
+                self.assertIs(batch.rework_scope(bad), bad)
+            with self.assertRaisesRegex(SystemExit, "范围冲突"):
+                no_overlap(dict(task(233), scope=[added]), [original])
+            no_overlap(task(233), [original])
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / f"engineering/tasks/{line.branch}.json"
+                path.parent.mkdir(parents=True)
+                for invalid in (original, dict(new, feature_plan=original["feature_plan"])):
+                    path.write_text(json.dumps(invalid))
+                    with self.assertRaises(SystemExit):
+                        batch.selected(root, line=line.name)
+                path.write_text(json.dumps(new))
+                self.assertEqual(batch.selected(root, line=line.name), [line])
+
+    def test_prior_records_stop_dispatch_before_live_requests(self):
+        from lifecycle import active, record
+        base = "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+        with tempfile.TemporaryDirectory() as directory:
+            listing = b""
+            old_tasks = []
+            for n, added in ((237, "core/src/ledger.rs"), (239, "core/src/compose/ports.rs")):
+                line = batch.LINES[n]
+                scope = [p for p in line.scope if p != added]
+                original = dict(task(n), base=base, depends=[base], scope=scope,
+                                feature_plan=ticket(base, line.feature, n, scope))
+                old_tasks.append(original)
+                root = Path(directory) / str(n)
+                path = root / record(line.branch)
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(original))
+                listing += f"worktree {root}\0branch refs/heads/{line.branch}\0\0".encode()
+            with patch("lifecycle.git", return_value=listing), patch("lifecycle.exists", return_value=False), \
+                    patch("flow.features.dispatch.baseline", side_effect=AssertionError("late conflict")):
+                for spec in ("SESSION-004@963=core/src/ledger.rs", "CHAT-010@963=core/src/compose/ports.rs"):
+                    with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "写入范围冲突"):
+                        query(parser().parse_args(["plan", "--dispatch", "--line", spec]))
+                self.assertEqual(list(active(inventory=True)), old_tasks)
+
     def test_w8_uses_same_fresh_main_rule_as_functional_lines(self):
         with patch("lifecycle.ancestor", return_value=True), patch("lifecycle.value", return_value=BASE):
             for number in (233, 240):

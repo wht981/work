@@ -74,24 +74,7 @@ impl<P, W> crate::Core<P, W> {
         if session.state == SESSION_CONFLICT {
             return Err(session_unavailable("归属证据冲突，隔离待核实。"));
         }
-        let Some(key_str) = session.native_key.clone() else {
-            return Err(hidden());
-        };
-        let [source_id, account_id, profile_id, native_thread] =
-            serde_json::from_str::<[String; 4]>(&key_str).map_err(|_| hidden())?;
-        if source_id != env.source_id
-            || account_id != env.account_id
-            || profile_id != env.profile_id
-            || native_thread.trim().is_empty()
-        {
-            return Err(hidden());
-        }
-        let key = NativeKey {
-            source_id,
-            account_id,
-            profile_id,
-            native_thread,
-        };
+        let key = session.verified_key(&env).ok_or_else(hidden)?;
         let caps = catalog::current_catalog(&tx, &scope)?;
         catalog::fresh(&caps, now_ms)?;
         let needed = if action == "InspectNativeSession" {
