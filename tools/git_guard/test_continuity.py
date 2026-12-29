@@ -143,6 +143,30 @@ class ContinuityPlan(unittest.TestCase):
                 path.write_text(json.dumps(new))
                 self.assertEqual(batch.selected(root, line=line.name), [line])
 
+    def test_prior_records_stop_dispatch_before_live_requests(self):
+        from lifecycle import active, record
+        base = "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+        with tempfile.TemporaryDirectory() as directory:
+            listing = b""
+            old_tasks = []
+            for n, added in ((237, "core/src/ledger.rs"), (239, "core/src/compose/ports.rs")):
+                line = batch.LINES[n]
+                scope = [p for p in line.scope if p != added]
+                original = dict(task(n), base=base, depends=[base], scope=scope,
+                                feature_plan=ticket(base, line.feature, n, scope))
+                old_tasks.append(original)
+                root = Path(directory) / str(n)
+                path = root / record(line.branch)
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(original))
+                listing += f"worktree {root}\0branch refs/heads/{line.branch}\0\0".encode()
+            with patch("lifecycle.git", return_value=listing), patch("lifecycle.exists", return_value=False), \
+                    patch("flow.features.dispatch.baseline", side_effect=AssertionError("late conflict")):
+                for spec in ("SESSION-004@963=core/src/ledger.rs", "CHAT-010@963=core/src/compose/ports.rs"):
+                    with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "写入范围冲突"):
+                        query(parser().parse_args(["plan", "--dispatch", "--line", spec]))
+                self.assertEqual(list(active(inventory=True)), old_tasks)
+
     def test_w8_uses_same_fresh_main_rule_as_functional_lines(self):
         with patch("lifecycle.ancestor", return_value=True), patch("lifecycle.value", return_value=BASE):
             for number in (233, 240):

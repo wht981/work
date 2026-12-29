@@ -84,7 +84,7 @@ def load_record(branch, rev):
     return data
 
 
-def active():
+def active(*, inventory=False):
     for entry in git("worktree", "list", "--porcelain", "-z").split(b"\0\0"):
         info = dict(os.fsdecode(item).partition(" ")[::2] for item in entry.split(b"\0") if item)
         branch = info.get("branch", "").removeprefix("refs/heads/")
@@ -98,11 +98,13 @@ def active():
         merged = "refs/heads/main:" + record(branch)
         if exists(merged) and git("show", merged) == raw:
             continue
-        # Only the inventory view reserves both newly assigned paths while the
-        # original owners refresh their records. Never migrate a claim or a PR.
+        # Preflight and claim must see the same reserved paths during rework.
+        # Only the listing shows the unchanged on-disk task. Delivery reads
+        # the actual file separately and still requires its new scope and ticket.
         from continuity import rework_scope
-        schema(rework_scope(data), branch)
-        yield data
+        reserved = rework_scope(data)
+        schema(reserved, branch)
+        yield data if inventory else reserved
 
 
 def no_overlap(data, items):
@@ -268,7 +270,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if cmd == "list":
             from flow.brief import listing
-            listing(args, list(active()))
+            listing(args, list(active(inventory=True)))
             return
         branch = value("branch", "--show-current")
         check_branch(branch)
