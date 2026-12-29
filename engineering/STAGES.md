@@ -146,6 +146,15 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-BU | 断线恢复与回执核对 | [#217](https://github.com/wht981/work/issues/217) | — | = |
 | P2-BV | 普通对话跨域联调验收 | [#218](https://github.com/wht981/work/issues/218) | — | = |
 | P2-BW | 普通对话分工与离线验收检查 | [#219](https://github.com/wht981/work/issues/219) | — | = |
+| P2-BX | 草稿恢复与多窗口冲突 | [#233](https://github.com/wht981/work/issues/233) | — | = |
+| P2-BY | 新建与接续上下文预览 | [#234](https://github.com/wht981/work/issues/234) | — | = |
+| P2-BZ | 原生历史只读能力核对 | [#235](https://github.com/wht981/work/issues/235) | — | = |
+| P2-CA | 原生订阅与退订隔离 | [#236](https://github.com/wht981/work/issues/236) | — | = |
+| P2-CB | 多窗口竞争同一执行上下文 | [#237](https://github.com/wht981/work/issues/237) | — | = |
+| P2-CC | 服务换代与重开核对 | [#238](https://github.com/wht981/work/issues/238) | — | = |
+| P2-CD | 可信未发后的人工重试 | [#239](https://github.com/wht981/work/issues/239) | — | = |
+| P2-CE | 会话连续性跨域验收 | [#240](https://github.com/wht981/work/issues/240) | — | = |
+| P2-CF | 会话连续性分工与离线验收检查 | [#241](https://github.com/wht981/work/issues/241) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

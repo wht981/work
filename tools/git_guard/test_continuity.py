@@ -1,0 +1,148 @@
+"""Guard the #150 continuity batch without any client or model requests."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import continuity as batch
+import conversation
+from flow.features import parser, query
+from flow.features.catalog import ROOT
+from flow.features.dispatch import ticket
+import issues
+from lifecycle import schema
+from thread_titles import PLAN, catalog
+
+
+BASE = "a" * 40
+
+
+def issue(n):
+    key = batch.LINES[n].feature
+    kind, marker = ("test", "Scenario") if n == 240 else ("delivery", "Feature")
+    return dict(number=n, state="open", body=f"Work-{marker}: {key}\n",
+                issue_dependencies_summary={"blocked_by": 0},
+                labels=[{"name": f"type:{kind}"}, {"name": "status:ready"}])
+
+
+def task(n):
+    v = batch.LINES[n]
+    data = dict(issue=n, branch=v.branch, scope=list(v.scope), depends=[BASE], base=BASE,
+                status="ready", owner=v.name, goal=v.feature, acceptance="offline",
+                next="review", evidence="counts", risks="unverified integration")
+    if n != 240:
+        data["feature_plan"] = ticket(BASE, v.feature, n, v.scope)
+    return data
+
+
+def output(names):
+    return "\n".join(f"test unit::nested::{name} ... ok" for name in sorted(names))
+
+
+class ContinuityPlan(unittest.TestCase):
+    def test_stage_scope_join_and_cases(self):
+        stages = catalog(PLAN.read_text())
+        plan = (ROOT / "engineering/CONTINUITY-PLAN.md").read_text()
+        self.assertEqual(list(batch.LINES), list(range(233, 241)))
+        prior = set()
+        for n, v in batch.LINES.items():
+            self.assertEqual(stages[n][0], "P2-" + "BX BY BZ CA CB CC CD CE".split()[n-233])
+            self.assertEqual(v.name, f"W{n-232}")
+            self.assertTrue(set(v.join) <= prior)
+            self.assertEqual(n == 240, v.branch.startswith("test/"))
+            self.assertTrue(all(p.startswith(("core/", "adapters/", "runtime/")) for p in v.scope))
+            self.assertFalse(any(p.endswith("Cargo.toml") for p in v.scope))
+            row, = [r for r in plan.splitlines() if r.startswith(f"| {v.name} [#{n}]")]
+            self.assertIn(f"| {v.feature} |", row)
+            join = "、".join(v.join) or "无"
+            cases = "、".join(f"S{i:02d}" for i in v.cases)
+            self.assertIn(f"| {join} | {cases} |", row)
+            if n == 240:
+                self.assertTrue(all(p.startswith(("core/tests/", "adapters/acp/tests/")) for p in v.scope))
+                self.assertEqual(prior, set(v.join))
+                self.assertEqual(v.cases, tuple(range(1, 11)))
+            prior.add(v.name)
+
+    def test_seven_tickets_and_test_drift(self):
+        args = parser().parse_args(["plan", "--continuity", "--dispatch"])
+        with patch("lifecycle.active", return_value=[]), \
+                patch("flow.features.dispatch.baseline", return_value=BASE), \
+                patch("flow.features.dispatch.open_prs", return_value={}), \
+                patch("flow.features.dispatch.related", return_value=[]), \
+                patch("issues.live", side_effect=issue) as live:
+            data = query(args)["plan"]
+            self.assertEqual(live.call_count, 8)
+            self.assertFalse(data["conflicts"])
+            self.assertEqual(len(data["lines"]), 8)
+            self.assertEqual(set(data["tickets"].values()),
+                             {task(n)["feature_plan"] for n in range(233, 240)})
+            live.side_effect = lambda n: dict(issue(n), labels=issue(233)["labels"]) if n == 240 else issue(n)
+            with self.assertRaises(ValueError):
+                query(args)
+            live.side_effect = issue
+            for flags in (["--conversation"], ["--line", batch.proposals()[0]]):
+                with self.assertRaises(ValueError):
+                    query(parser().parse_args(["plan", "--continuity", *flags]))
+
+    def test_scope_role_marker_and_base(self):
+        for n, line in batch.LINES.items():
+            data = task(n)
+            schema(data, line.branch)
+            key = "" if n == 240 else line.feature
+            issues.feature_link(issue(n), key)
+            for drift in (dict(issue(n), labels=issue(240 if n != 240 else 233)["labels"]),
+                          dict(issue(n), body=issue(n)["body"] + "Work-Feature: CHAT-007"),
+                          dict(issue(n), body="Work-Scenario: CHAT-021")):
+                with self.assertRaises(SystemExit):
+                    issues.feature_link(drift, key)
+            for changed in (dict(scope=["core/"]), dict(depends=[]), dict(depends=["b" * 40]),
+                            dict(branch=line.branch + "-other"), dict(feature_plan="CHAT-021:bad")):
+                candidate = dict(data, **changed)
+                with self.assertRaises(SystemExit):
+                    schema(candidate, candidate["branch"])
+            with self.assertRaises(ValueError):
+                conversation.dispatch_key(n, issue(n), line.feature, {"core/"})
+
+    def test_partial_and_complete_are_separate(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            root = Path(tmp)
+            self.assertEqual(batch.selected(root), [])
+            with self.assertRaises(SystemExit):
+                batch.selected(root, complete=True)
+            for n, line in batch.LINES.items():
+                record = root / f"engineering/tasks/{line.branch}.json"
+                record.parent.mkdir(parents=True, exist_ok=True)
+                record.write_text(json.dumps(task(n)))
+                self.assertEqual(batch.selected(root, line=line.name), [line])
+            self.assertEqual(len(batch.selected(root, complete=True)), 8)
+            record.write_text(json.dumps(dict(task(n), status="active")))
+            with self.assertRaises(SystemExit):
+                batch.selected(root, complete=True)
+
+    def test_package_counts_and_failure_controls(self):
+        groups = batch.matrix(batch.LINES.values())
+        self.assertEqual({k: len(v) for k, v in groups.items()},
+                         {"records": 28, "mock-acp": 8, "mock-codex": 2})
+        self.assertIn("w3_s03_normal", groups["mock-codex"])
+        self.assertIn("w8_s03_normal", groups["records"])
+        for names in groups.values():
+            ok = output(names)
+            self.assertEqual(batch.verify(names, ok), len(names))
+            for bad in ("", ok + "\n" + ok, ok.replace("ok", "ignored", 1),
+                        ok.replace("ok", "FAILED", 1), ok.split("\n", 1)[1]):
+                with self.assertRaises(SystemExit):
+                    batch.verify(names, bad)
+        with patch.object(batch, "selected", return_value=[batch.LINES[235]]), \
+                patch.object(batch.subprocess, "run") as run, redirect_stdout(StringIO()):
+            run.side_effect = lambda cmd, **kw: subprocess.CompletedProcess(
+                cmd, 0, output(batch.matrix([batch.LINES[235]])[cmd[cmd.index("-p") + 1]]))
+            batch.run(line="W3")
+            self.assertEqual(run.call_count, 2)
+            run.side_effect = None
+            run.return_value = subprocess.CompletedProcess([], 1, output(groups["mock-codex"]))
+            with self.assertRaises(subprocess.CalledProcessError):
+                batch.run(line="W3")
