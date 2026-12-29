@@ -1,7 +1,7 @@
 {
   "branch": "feature/236-subscription-lifecycle",
   "issue": 236,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-236",
   "goal": "P2-CA · 原生订阅与退订隔离 #236",
@@ -16,5 +16,29 @@
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "SESSION-003:0c5a38f0c4b85a67d24b008d26344daa429b69ab74b9424706275985f74d2b67"
+  "feature_plan": "SESSION-003:0c5a38f0c4b85a67d24b008d26344daa429b69ab74b9424706275985f74d2b67",
+  "evidence": "实现 01a0c5d7e521897174f16fb2fd11761f5f39a842，开工与规范 74251ba9d6915b4e3a3415b0441acba46acc30bf，首次同步离线，后续在线核对相同。基线 python3 -EsB tools/git_guard/continuity.py --line W4 退出 1 缺 w4_s06_normal、w4_s06_reject。临时库原始 regrant_between_polls 在撤回唯一读权后立即重授，Harness poll 仍返回 active，改走 compose 入口拒绝并仅释放一次。补测曾发现空引用推进、宿主 30 秒端口仍收 60 秒、同名 bot 取消返回 Ok(true)，现均有拒绝或期限对照。独立 CARGO_TARGET_DIR=target/w4，按例创建与清理合成临时 SQLite，计数 HarnessPort。上述 W4 复跑 records 2/2 且跨包无重名。python3 -EsB tools/git_guard/conversation.py --complete 58/58。sh app/cargo.sh test --locked --offline -p records 729 通过 0 失败 0 忽略，含 lib 666、events 77、compose 59、harness 72、W4 专项 8。python3 -EsB tools/runtime-acceptance/run.py 在实现提交 dirty=false，T0–T10 11/11，T0、T1、T9 为 Rust Core，其余为离线模拟。npm ci --offline、npm run lint、git work backend、git work quality 通过。Rust 报告 193 处提示未命中本次变化。专项文件超过 500 行，核对为同一 S06 夹具、公开入口与故障探针。",
+  "risks": "只验证离线合成端口，交付内容引用，不保存正文。稳定事件号在原观察主体、用途与会话的 Events 保留窗口内去重。不同窗口由可信宿主分配独立 purpose。原始 Harness poll 单独不足以证明原授权仍有效，详见 236-234-subscription-regrant。仅本地 CancelView 停止交付，释放外部资源须带端口调用 compose_cancel_native_session。未组合 W2、W3、W8，未接真实客户端、账号或模型，未做 UI、IPC、远程 CI、非作者复核、原方签回或本人验收。",
+  "next": "从 core/src/events/domain/subscription/README.md 的原生入口复跑 S06 与故障探针。按 CONTINUITY-PLAN.md 固定 W2→W3→W4 后由 W8 独立验证 S06/S10，核对 T2、T5、T9 及 236-240-native-s06-entry。原回调绑定原句柄、代次和完整 NativeKey，拒绝后不沿用游标、不自动重订。组合异常停止接线，保留原授权版本与证据，由授权集成方决定回退。",
+  "boundary": [
+    "compose=保留 由 Core 绑定可信身份、时钟和事务，Harness 独占开订、即时状态及释放。两次检查间撤回后重授仍拒绝旧通知，同名机器人不可取消用户句柄。",
+    "events=保留 沿用订阅、进度及去重表和既有指纹，原生进度仅由订阅子模块写，普通视图与 Chat 事实不动。进度写失败回滚去重，重开换号后旧游标拒绝。"
+  ],
+  "feature_check": "SESSION-003=core/tests/session_subscription.rs | sh app/cargo.sh test --locked --offline -p records --test session_subscription 8/8。w4_s06_normal 历史读 1 开订 0，同号重放不增开，双窗加重订共开 3 次，重复取消 A 仅释放 1 次，B 仍收到引用，重开拒旧游标、去重后交付新引用。w4_s06_reject 9 组各两次迟到交付 0，逐组释放 1 次，写权、审批、运行、消息新增 0。",
+  "feature_impact": {
+    "features": [
+      "BOT-005",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-010",
+      "CHAT-014",
+      "CHAT-016",
+      "EVENTS-001",
+      "EVENTS-002",
+      "EVENTS-003",
+      "SESSION-003",
+      "SESSION-006"
+    ],
+    "digest": "b22b794bda7bb0bd1eb00e7fb60099d9c807292efb4d733c191a62df62e6d89d"
+  }
 }
