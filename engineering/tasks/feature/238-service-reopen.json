@@ -1,7 +1,7 @@
 {
   "branch": "feature/238-service-reopen",
   "issue": 238,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-238",
   "goal": "P2-CC · 服务换代与重开核对 #238",
@@ -15,5 +15,19 @@
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "SESSION-006:80ec41ebaffa1f857b40f68cf7a3958e02fbff2f9798b25522620170c8296295"
+  "feature_plan": "SESSION-006:80ec41ebaffa1f857b40f68cf7a3958e02fbff2f9798b25522620170c8296295",
+  "evidence": "基线及离线规范 74251ba9d6915b4e3a3415b0441acba46acc30bf（GitHub API 已核对 main），实现 7f6aec5d2567c1b46ecd29b217a8a3309fd5f205。CARGO_TARGET_DIR=$PWD/target/w6，离线静默，独占临时 SQLite 与合成进程句柄。初测 sh app/cargo.sh test --locked --offline -p mock-pool --test service_reopen 在原实现 3 项失败，维护前退出和独立宿主同号旧租约均为 Ready（预期 Invalid），探测异常仍返回 Some(42)（预期 None），本地原始输出 target/w6/baseline-pool.log。修复并增加不明状态延后空闲回收，现 4 项通过。sh app/cargo.sh test --locked --offline -p mock-pool -p records -p mock-codex 通过 49、723、80 项，含自建隔离子进程的外部进程不受影响回归。测试断言改借用后池 49 项再通过。python3 -EsB tools/git_guard/continuity.py --line W6 2 项、python3 -EsB tools/git_guard/conversation.py --complete 58 项通过。python3 -EsB tools/runtime-acceptance/run.py 在实现提交干净树上 T0–T10 全部通过，含 T9 写权核对。git work backend、backend evolution、quality、npm run lint 均通过。",
+  "risks": "生产修改仅在进程池。跨宿主的代次起点随机化降低复用风险，不能将持久化编号当作活租约或授权。Core 通过公开接口核对真实账本，路由代次由测试装配显式推进，物理退出不替代业务裁决。未接真实服务、客户端、账户、模型、UI 或常驻后台。W5 同版组合、W8 原方按最终 SHA 签回、独立审查、CI 与本人验收待核。",
+  "next": "先按最终提交复跑 W6 和 mock-pool 的 service_reopen。由 #240 对 240-238-health-before-tick 逐版本复验，确认维护前旧租约失效、同号新实例不受影响。按计划固定 W5→W6 后验证未知写权、旧审批和停止、零补发，再接 W1/W7、W8 并复跑 T2、T5、T9。失败停止接线，保留原尝试、授权代次和证据，按批准版本回退。",
+  "feature_check": "SESSION-006=core/tests/service_reopen.rs | python3 -EsB tools/git_guard/continuity.py --line W6 在 records 包各通过 w6_s08_normal 和 w6_s08_reject 一次。每个故障场景初发 1 次，重发 0 次。有独立读权且路由仍有效时，按原尝试只查 1 次，重放 0 次。错代回执不入账，换代后外查、答复和停止均 0 次，未知继续阻止同线程新写者，当前代对照答复与停止各 1 次。",
+  "feature_impact": {
+    "features": [
+      "CHAT-012",
+      "CHAT-013",
+      "EXECUTION-003",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "73c6ed576882a2d9e78cd9d785643c69e26de4ab47ba5378b842250780fb66fa"
+  }
 }
