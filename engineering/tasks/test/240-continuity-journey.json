@@ -1,0 +1,17 @@
+{
+  "branch": "test/240-continuity-journey",
+  "issue": 240,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-240",
+  "goal": "P2-CE · 会话连续性跨域验收 #240",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W8 的 S01、S02、S03、S04、S05、S06、S07、S08、S09、S10 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/tests/continuity_journey.rs",
+    "core/tests/continuity_journey/",
+    "adapters/acp/tests/continuity_journey.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ]
+}
