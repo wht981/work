@@ -1,0 +1,58 @@
+{
+  "branch": "feature/239-manual-retry",
+  "issue": 239,
+  "status": "ready",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-239",
+  "goal": "P2-CD · 可信未发后的人工重试 #239",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W7 的 S09 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/chat/send.rs",
+    "core/src/chat/send/",
+    "core/src/chat/scenario_tests.rs",
+    "core/src/compose/chat.rs",
+    "core/src/compose/tests/chat_replay.rs",
+    "core/tests/manual_retry.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "CHAT-013:508429ad53c1c05c466e670edc96c956811651c609aba002eb534a8fb6aaafaa",
+  "evidence": "基线 74251ba9d6915b4e3a3415b0441acba46acc30bf，git work sync 使用该离线快照，GitHub API 另核 main 同版。原始失败为基线上 sh app/cargo.sh test --locked --offline -p records --test manual_retry 的 ordinary_send_cannot_bypass_confirmation（当时第 46 行），同一消息新许可换号走普通发送得到 Unknown，申请、启动、发送、释放 [1,1,1,1]，预期 [0,0,0,0]。修改后该反例通过。CARGO_TARGET_DIR 分用 target/w7-tests 与 target/w7，临时 SQLite 由 Scratch 回收。新 Run.retry_of 指向原 Run.id，parent_run_id 未改。7 项含并发、登记中断、二次未发、只读核对后重试和 10 种故障注入。python3 -EsB tools/git_guard/continuity.py --line W7 2/2，python3 -EsB tools/git_guard/conversation.py --complete 58/58，sh app/cargo.sh test --locked --offline -p records 728 项，python3 -EsB tools/runtime-acceptance/run.py T0–T10 离线通过（提交前 dirty，提交后用干净 HEAD 复跑）。npm ci --offline 后 npm run lint、git work backend、git work quality、git diff --cached --check 通过。Clippy 详细报告未命中变更文件。提交 SHA 及提交后检查见分支 HEAD 和 lifecycle evidence。",
+  "risks": "仅验证可信 Core 内同消息、同修订、同路由和代次的 chat.send。确认由宿主取得，未接 UI，未测真实客户端、账户、外部模型或跨环境。尚未组合 W1、W5、W6 和 W8，240-239-retry-link 待原提出方在本次交付 SHA 独立复验。未送审，CI、本人试用和验收均未知。",
+  "next": "在 Core::with_chat 中调用 chat.retry_message(&new_request, original_request_id, new_grant_id, true)，按 core/src/chat/send/README.md 复跑。组合顺序 W5→W6，再加 W1 与 W7，最后 W8。复验 S09、T2、T5、T9 和阻塞反馈，重跑 relay gate 后再考虑送审。失败停新发送，保留草稿、未知尝试及账本，只核对原请求。",
+  "boundary": [
+    "chat=保留 发送仍由原 Immediate 事务冻结、去重并登记。重试显式绑定来源、原请求与许可，错主体、改消息及同号换参零出站，重开不碰草稿。",
+    "compose=保留 仅在受信会话接入原 chat.send 链路。同一事务核对派发回执、已耗许可及批准先后并写 retry_of，写权和核销仍由派发域裁决。关联写入故障整笔回滚。"
+  ],
+  "feature_check": "CHAT-013=core/tests/manual_retry.rs | sh app/cargo.sh test --locked --offline -p records --test manual_retry 7/7，continuity.py --line W7 的 w7_s09_normal 和 w7_s09_reject 各通过一次。拒绝租约后零发送，双连接显式重试总计一次新出站，新稿修订与原 Run 保留，错许可、未确认、未知及已受理均零新增出站。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-005",
+      "CHAT-001",
+      "CHAT-002",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-005",
+      "CHAT-006",
+      "CHAT-007",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EVENTS-002",
+      "FILES-002",
+      "SESSION-001",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "f567b6cef923f128721233e26f95d555377e59bb1087fd4bf8f0551f1db85873"
+  }
+}

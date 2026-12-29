@@ -22,3 +22,20 @@
 才可转交 `NotSentClaim`。Chat 在回执事务内重读冻结输入、状态和修订，只对仍为
 `unknown` 的原尝试登记证明并解除写权。切换后的选择与已耗许可不变。普通
 `apply_receipt` 不能用未发声明解锁。见 [切换后核对](../model_switch_tests.rs)。
+
+## 可信未发后的人工重试
+
+在受信用户会话的 `Core::with_chat` 中，宿主取得本人确认后调用
+`chat.retry_message(&new_request, original_request_id, new_grant_id, true)`。
+只处理原 `chat.send`，仍使用原消息、修订和目标。新草稿留给下一条消息。
+派发域确认未发并记录回执后，另行批准并绑定新的单次许可。许可早于证明、
+证明缺失、原尝试未知或已受理都不能重试。重新打开不会触发执行。
+
+[请求绑定](retry.rs)沿用原冻结输入，重试时追加原请求、新许可和来源标识。
+同号同参只重放本地结果。普通发送换号不能重发同一消息修订。
+[组合入口](../../compose/chat.rs)在登记事务提交前核对两条 Run 及回执，
+仅将新 Run 的 `retry_of` 绑定到原 Run。写权、许可核销、出站仍走原派发路径。
+再次确证未发后，下一次只能从这次尝试继续。失败时停止新发送，保留原尝试供核对。
+
+离线复跑 `sh app/cargo.sh test --locked --offline -p records --test manual_retry`。
+[临时库对照](../../../tests/manual_retry.rs)覆盖双连接、登记中断和关联失败回滚。
