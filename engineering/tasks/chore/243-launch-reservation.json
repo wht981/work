@@ -1,0 +1,29 @@
+{
+  "branch": "chore/243-launch-reservation",
+  "issue": 243,
+  "status": "ready",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "main-launch-243",
+  "goal": "创建聊天前独占派工并校验绑定",
+  "acceptance": "临时库并发、回执不明、错绑、领取与兼容正反例",
+  "scope": [
+    "AGENTS.md",
+    "engineering/STAGES.md",
+    "engineering/ISSUES.md",
+    "engineering/OWNERSHIP.md",
+    "engineering/KIMI.md",
+    "design/features/README.md",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/flow/features/dispatch.py",
+    "tools/git_guard/flow/launch.py",
+    "tools/git_guard/test_launch.py"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "authorization": "本人允许修改派工保护工具、规范和并发测试，独立审查后推送草稿 PR",
+  "evidence": "候选 launch 11 项、continuity 9 项、conversation 7 项和 issues 9 项、Node 静默 2 项、quality 与 diff --check 通过。交叠双进程仅一方成功。初审 19dad88 同一执行者可在首单领取后再绑定第二单，已在绑定与领取时核对持续的 relay 归属，覆盖 Codex、Kimi 和主规划冲突。",
+  "risks": "仅同一克隆标准入口，不能拦截宿主直接创建或跨克隆派工。未实际双开聊天、断电或代本人验收。",
+  "next": "实际 SHA 再审、复验和推送草稿。保留异常与原始记录，不自动重试。"
+}
