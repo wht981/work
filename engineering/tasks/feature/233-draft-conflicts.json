@@ -1,7 +1,7 @@
 {
   "branch": "feature/233-draft-conflicts",
   "issue": 233,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-233",
   "goal": "P2-BX · 草稿恢复与多窗口冲突 #233",
@@ -16,5 +16,40 @@
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "CHAT-007:df865d2836fec94e0fbf985a7fd5c69759784e02878547c4b1ad2bdd6d490a0d"
+  "feature_plan": "CHAT-007:df865d2836fec94e0fbf985a7fd5c69759784e02878547c4b1ad2bdd6d490a0d",
+  "evidence": "实现 6fbfd6eac5095f259fe2e08ca009b5914fe7d2a6。规范为开工基线的离线快照，GitHub API 另核 main 同版。基线加首批专项跑 sh app/cargo.sh test --locked --offline -p records --test draft_reopen，w1_s01_normal 通过，w1_s01_reject 的旧窗错误缺修订 2，relocation_rechecks_version_even_when_history_remains_readable 在材料已换 v3 时误存 v2 并产生 ckpt-2。修复后该文件 5/5，双连接并发专项另复跑 20/20，临时库随测试清理。构建目录 target/w1-233。python3 -EsB tools/git_guard/continuity.py --line W1 2/2，python3 -EsB tools/git_guard/conversation.py --complete 58/58，python3 -EsB tools/runtime-acceptance/run.py T0–T10 11/11，sh app/cargo.sh test --locked --offline -p records 726/726，含库 666 和 Chat 56。python3 -IB tools/api-fixtures/chat/scenarios.py --check 13/13，检出 5/5。git work backend、quality、npm run lint 通过，lint:rust -- --report 未命中改动文件。W8 对实现提交的 240-233-outdated-position 已独立复验通过。",
+  "risks": "只验证同一档案内真实 Core、临时 SQLite 与合成端口。未测 UI、输入法、真实客户端、账号、模型或跨环境行为，未做八线组合、正式审查、CI 和本人验收。未保存的本地输入由窗口保留，历史检查点只读。没有修改公共契约、存储格式或依赖。",
+  "next": "交接提交后重报 240-233-outdated-position，按新 SHA 由 W8 再签回，跟踪 233-240-stale-material-confirmation。W1 无联调前置，组合方用固定版本复跑 W7 人工重试保留新稿及 W8 S01/S10。失败时停止受影响接线，保留原稿、原尝试和证据，不重发。独立审查与本人验收另行核对。",
+  "boundary": [
+    "chat=保留 草稿和接续点仍归 Chat。保存与重定位共用草稿修订校验和条件写事务，旧窗口、旧原点和过时的材料位置拒绝，末步故障整笔回滚。材料域只供本地版本事实，写权、许可、消息和派发不变，J01–J10、T0–T10 通过。"
+  ],
+  "feature_check": "CHAT-007=core/tests/draft_reopen.rs | sh app/cargo.sh test --locked --offline -p records --test draft_reopen 5/5。A→B 后重开 A 精确恢复多字节文本、引用、反向 UTF-16 选区 7→1 和滚动 63.25。双连接同修订竞争仅一笔事件，旧窗看见当前修订，旧点、越界及切开代理对均拒绝。v2 过时后拒绝旧确认，重确认 v3 成功。外查、申请、启动和发送均为 0。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-005",
+      "CHAT-001",
+      "CHAT-002",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-005",
+      "CHAT-006",
+      "CHAT-007",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EVENTS-002",
+      "FILES-002",
+      "SESSION-001",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "d6485743ee38aeb720eea010d40ca190b4933ad41e43f3665803f4f088a5860b"
+  }
 }
