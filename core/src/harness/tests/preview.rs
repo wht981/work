@@ -308,3 +308,36 @@ fn preview_fork_requires_pair_facts_and_new_chat() {
         code::CAPABILITY_MISSING
     );
 }
+
+#[test]
+fn fork_refuses_other_profile_even_with_both_read_grants() {
+    let mut w = fresh();
+    w.scope = w.scope_for("source", &facts_full(), 1);
+    let source = w.bind_session("source", "thread");
+    let target = super::catalog::select_b(&mut w, "account1", "profile2");
+    let req = PreviewSessionRoute {
+        mode: MODE_FORK.into(),
+        source_session_id: Some(source.id),
+        cutoff_id: Some("cut1".into()),
+        harness_id: target.harness_id.clone(),
+        ..super::new_req(&target, Some("m7"))
+    };
+    assert_eq!(err_code(w.preview(&req)), code::TARGET_MISMATCH);
+}
+
+#[test]
+fn fork_requires_disclosure_even_without_attached_materials() {
+    let mut w = fresh();
+    let source = w.bind_session("W", "thread");
+    let mut facts = facts_full();
+    facts.disclose_ok = false;
+    let child = w.scope_for("child", &facts, 1);
+    let req = PreviewSessionRoute {
+        mode: MODE_FORK.into(),
+        source_session_id: Some(source.id),
+        cutoff_id: Some("cut1".into()),
+        chat_id: child.chat_id.clone(),
+        ..super::new_req(&child, Some("m7"))
+    };
+    assert_eq!(err_code(w.preview(&req)), code::CAPABILITY_MISSING);
+}

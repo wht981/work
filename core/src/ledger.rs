@@ -36,8 +36,9 @@ pub(crate) fn writer_key(source: &str, account: &str, profile: &str, thread: &st
 /// (`chat_attempts.route_id`) raw strings are compared directly AND scoped by
 /// `frozen` JSON's camelCase `sourceId`/`accountId`/`profileId` so another account's
 /// identical string never conflicts. `dispatch_run.route_ref` is compared against
-/// all raw candidates scoped by its subject columns. Legacy and chat attempts
-/// block while unknown/accepted (chat additionally requires writer=1).
+/// all raw candidates scoped by its subject columns. A bound native thread
+/// also resolves to its session, even when the owner used a different preview.
+/// Legacy and chat attempts block while unknown/accepted (chat also needs writer=1).
 /// Dispatch owns its writer lifecycle. A terminal run can still have a pending
 /// or unresolved approval, so writer_held alone determines its occupancy.
 pub(crate) fn cross_writer_busy(
@@ -129,6 +130,47 @@ pub(crate) fn cross_writer_busy_excluding(
                 return Ok(true);
             }
         }
+        if !thread.is_empty() {
+            return dispatch_native_busy(db, source, account, profile, thread);
+        }
     }
     Ok(false)
+}
+
+// A route is an address for leases and receipts. The native key is unique
+// across sessions, so look up the owner independently of that address.
+// A later change of generation or availability does not release a writer.
+fn dispatch_native_busy(
+    db: &Connection,
+    source: &str,
+    account: &str,
+    profile: &str,
+    thread: &str,
+) -> rusqlite::Result<bool> {
+    let session: Option<String> = db
+        .query_row(
+            "SELECT id FROM harness_session WHERE native_key=?",
+            [writer_key(source, account, profile, thread)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(session) = session else {
+        return Ok(false);
+    };
+
+    // Old runs may only have their immutable preview. A new thread can
+    // already be bound by SessionBound before RunContext is backfilled.
+    db.prepare(
+        "SELECT 1 FROM dispatch_run d
+         LEFT JOIN harness_route r ON r.id=d.route_ref
+         WHERE d.writer_held=1 AND d.source_id=?1 AND d.account_id=?2 AND d.profile_id=?3
+           AND (d.session_id=?4 OR d.route_ref=?4 OR r.session_id=?4 OR (d.session_id IS NULL AND EXISTS(
+               SELECT 1 FROM harness_event e WHERE e.kind='SessionBound'
+                 AND json_extract(e.payload, '$.sessionId')=?4
+                 AND json_extract(e.payload, '$.runId')=d.id
+                 AND (d.chat_id IS NULL OR json_extract(e.payload, '$.chatId')=d.chat_id)
+                 AND (d.harness_id IS NULL OR json_extract(e.payload, '$.harnessId')=d.harness_id)
+           )))",
+    )?
+    .exists(params![source, account, profile, session])
 }
