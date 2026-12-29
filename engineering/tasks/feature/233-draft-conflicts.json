@@ -1,0 +1,20 @@
+{
+  "branch": "feature/233-draft-conflicts",
+  "issue": 233,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-233",
+  "goal": "P2-BX · 草稿恢复与多窗口冲突 #233",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W1 的 S01 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/chat/actions.rs",
+    "core/src/chat/actions/checkpoints.rs",
+    "core/src/chat/store.rs",
+    "core/src/chat/tests.rs",
+    "core/tests/draft_reopen.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "CHAT-007:df865d2836fec94e0fbf985a7fd5c69759784e02878547c4b1ad2bdd6d490a0d"
+}

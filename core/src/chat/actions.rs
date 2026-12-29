@@ -179,11 +179,17 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             Some(draft) => draft,
             None => {
                 let id = store::next_id(&tx, "draft")?;
-                tx.execute(
-                    "INSERT INTO chat_drafts(id,chat_id,revision,text,reference_ids) VALUES(?,?,0,'','[]')",
-                    params![id, chat_id],
-                )
-                .map_err(persist_err)?;
+                // 等待写锁时另一窗口可能已删除对话，不能给已删除的对话分配草稿。
+                let inserted = tx
+                    .execute(
+                        "INSERT INTO chat_drafts(id,chat_id,revision,text,reference_ids)
+                         SELECT ?,id,0,'','[]' FROM chat_chats WHERE id=?",
+                        params![id, chat_id],
+                    )
+                    .map_err(persist_err)?;
+                if inserted != 1 {
+                    return Err(missing_target("OpenDraft", "chatId"));
+                }
                 Draft {
                     id,
                     chat_id: chat_id.to_string(),
