@@ -1,0 +1,23 @@
+{
+  "branch": "chore/263-continuity-scope",
+  "issue": 263,
+  "status": "ready",
+  "base": "b0ef74ff77d8d56a8f2eab5c22febdeae06d4db8",
+  "owner": "main-continuity-scope",
+  "goal": "仅调整 #237 与 #239 的共享文件归属和原回执核对",
+  "acceptance": "新范围仅各增一文件，原票据可盘点不可送审，伪造错配或相邻越界被拒，保留原开工基线",
+  "scope": [
+    "tools/git_guard/continuity.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/test_continuity.py",
+    "engineering/CONTINUITY-PLAN.md",
+    "engineering/STAGES.md"
+  ],
+  "depends": [
+    "b0ef74ff77d8d56a8f2eab5c22febdeae06d4db8"
+  ],
+  "authorization": "本人批准 #263 仅扩 W5 和 W7 各一文件，更新归属与范围测试，独立复核和 CI 通过后合入",
+  "evidence": "四组离线回归共 35 项通过，其中连续性 10 项，普通对话 7 项，Bot 和项目 7 项，派工预留 11 项。核对两张在办原始回执各只新增一个文件，拒绝分支、基线、范围、依赖、票据错配，新增路径冲突被拒，原记录只读盘点正常。git work quality 和 git diff --check 通过。",
+  "risks": "仅调整分工检查。未修复产品、未代替原作者交接、原方复验或本人验收。原提交必须按新范围和新回执重新交接。",
+  "next": "独立审查及 CI 后先合入本单，由 W5 和 W7 原作者同步后更新各自记录、补回归并再次交给 W8 复验。"
+}

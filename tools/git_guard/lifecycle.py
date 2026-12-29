@@ -98,12 +98,17 @@ def active():
         merged = "refs/heads/main:" + record(branch)
         if exists(merged) and git("show", merged) == raw:
             continue
-        schema(data, branch)
+        # Only the inventory view reserves both newly assigned paths while the
+        # original owners refresh their records. Never migrate a claim or a PR.
+        from continuity import rework_scope
+        schema(rework_scope(data), branch)
         yield data
 
 
 def no_overlap(data, items):
+    from continuity import rework_scope
     for other in items:
+        other = rework_scope(other)
         if other["branch"] == data["branch"]:
             continue
         if data.get("issue"):
