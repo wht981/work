@@ -20,7 +20,7 @@ mod wire;
 
 pub use gate::{Gate, GateError, Permit, Scope};
 pub use json::Value;
-pub use native::NativeSession;
+pub use native::{HistoryPage, NativeSession};
 pub use proto::{
     answer_approval, approval_route, interrupt, is_execution, is_read_only, read_history,
     start_turn, status, Capabilities, Evidence, ExecutionPayload, Message, INITIALIZE,

@@ -14,7 +14,7 @@ fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
     value.get(name)?.as_str().filter(|v| !v.trim().is_empty())
 }
 
-fn conflicts(value: &Value, name: &str, expected: &str) -> bool {
+pub(super) fn conflicts(value: &Value, name: &str, expected: &str) -> bool {
     value
         .get(name)
         .is_some_and(|v| v.as_str() != Some(expected))
@@ -115,7 +115,15 @@ impl<S: Read + Write> NativeSession<S> {
         match pending {
             Pending::Hello => self.initialized(result),
             Pending::Read(permit, expected) => {
+                if permit.scope == Scope::ReadHistory
+                    && !self.history_owner(&frame, &permit.thread, &id)
+                {
+                    return None;
+                }
                 self.read_result(id, &permit, expected.as_deref(), result)
+            }
+            Pending::Page(permit, cursor) => {
+                self.page_result(id, permit, cursor.as_deref(), &frame, result)
             }
             Pending::Start(attempt) => self.started(id, &attempt, result),
             Pending::Stop(thread, turn) => {
@@ -256,7 +264,7 @@ impl<S: Read + Write> NativeSession<S> {
             return None;
         }
         let checked = match &permit.scope {
-            Scope::ReadHistory if !conflicts(result, "requestId", &id) => {
+            Scope::ReadHistory if self.history_owner(result, thread, &id) => {
                 self.snapshot(result, thread)?
             }
             Scope::Reconcile { attempt } => {
@@ -302,9 +310,26 @@ impl<S: Read + Write> NativeSession<S> {
         })
     }
 
+    fn matches_thread(&self, thread: &Value, expected: &str) -> bool {
+        field(thread, "id") == Some(expected)
+            && !conflicts(thread, "threadId", expected)
+            && !self.routing.wrong_origin(thread)
+    }
+
+    // An explicit nested thread can contradict, but never substitute for,
+    // the owner required by the particular history response.
+    pub(super) fn history_owner(&self, value: &Value, thread: &str, id: &str) -> bool {
+        !self.routing.wrong_origin(value)
+            && !conflicts(value, "threadId", thread)
+            && !conflicts(value, "requestId", id)
+            && value.get("thread").is_none_or(|hint| {
+                self.matches_thread(hint, thread) && !conflicts(hint, "requestId", id)
+            })
+    }
+
     fn snapshot(&self, result: &Value, expected: &str) -> Option<Value> {
         let thread = result.get("thread")?;
-        if field(thread, "id")? != expected || self.routing.wrong_origin(thread) {
+        if !self.matches_thread(thread, expected) {
             return None;
         }
         let mut fields = vec![("threadId", expected.into())];
