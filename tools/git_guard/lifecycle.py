@@ -195,7 +195,7 @@ def save(path, data):
 
 
 def main():
-    extensions = ("inventory", "backup", "queue", "archive", "features")
+    extensions = ("inventory", "backup", "queue", "archive", "features", "launch")
     if sys.argv[1:2] and sys.argv[1] in extensions:
         import importlib
         require(not value("rev-parse", "--show-prefix"), "请在工作树根目录执行")
@@ -286,6 +286,8 @@ def main():
         no_overlap(data, active())
         if cmd == "start":
             from relay import check_registration
+            from flow import launch
+            launch.check(data["issue"], data)
             check_registration(data)
             if feature_task(data):
                 from flow.features.delivery import check
@@ -306,6 +308,8 @@ def main():
         from relay import register, prompt
         if cmd == "start":
             register(data)
+            if not offline:
+                launch.consumed(data)
         notice = prompt()
         if notice:
             print(notice)

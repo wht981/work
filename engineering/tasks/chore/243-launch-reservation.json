@@ -1,0 +1,29 @@
+{
+  "branch": "chore/243-launch-reservation",
+  "issue": 243,
+  "status": "ready",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "main-launch-243",
+  "goal": "创建聊天前独占派工并校验绑定",
+  "acceptance": "临时库并发、回执不明、错绑、领取与兼容正反例",
+  "scope": [
+    "AGENTS.md",
+    "engineering/STAGES.md",
+    "engineering/ISSUES.md",
+    "engineering/OWNERSHIP.md",
+    "engineering/KIMI.md",
+    "design/features/README.md",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/flow/features/dispatch.py",
+    "tools/git_guard/flow/launch.py",
+    "tools/git_guard/test_launch.py"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "authorization": "本人允许修改派工保护工具、规范和并发测试，独立审查后推送草稿 PR",
+  "evidence": "隔离双进程交叠批次仅一方取得两席，另一方无部分写入。候选 launch 9 项、continuity 9 项、conversation 7 项和 issues 9 项通过，Node 静默 2 项、quality 和 diff --check 通过。已修正单独复跑时的 Git 公共目录定位。",
+  "risks": "只约束同一共享克隆的标准派工入口，不能拦截宿主直接建聊或跨克隆派工。未对真实工单重复派发，未测试断电，未替本人验收。",
+  "next": "核对最终 SHA，独立审查并送草稿 PR。失败保留预留与绑定，停派核实，不自动回收或换绑。"
+}

@@ -61,6 +61,11 @@ def prepare(cards, data, lines):
              f"{label} 拟写范围与主功能的已登记模块不匹配，请核对派工")
     base = baseline()
     numbers = {data["lines"][label]["issue"] for label in proposals}
+    from ..launch import unreserved
+    try:
+        unreserved(numbers)
+    except SystemExit as exc:
+        raise ValueError(str(exc)) from exc
     require_free(numbers)
     tickets, links = {}, {}
     for label, scope in proposals.items():

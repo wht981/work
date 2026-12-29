@@ -6,6 +6,8 @@
 
 Kimi Code 聊天先读 [Kimi 入口](engineering/KIMI.md)，沿用本聊天的 WORK_KIMI_ID。API 实现按[分工与依赖](engineering/API-IMPLEMENTATION.md)领取，设计工单不重复领取。
 
+新派写入会话（含侧聊、批量和 Kimi）先查在办任务、同项目聊天和预检结果，再按[派工预留](engineering/OWNERSHIP.md#派工预留)执行 `git work lifecycle launch reserve`，逐单 `begin` 成功才可建树、开聊，按 ID 回读后 `bind`。未获许可、已有负责人或回执不明时只核对，不重建。独立只读审查不占写入名额。
+
 创建或复用开发聊天先按[会话命名](engineering/STAGES.md#开发会话命名)运行 `git work issues title 工单号 --live`，独立审查加 `--review`。创建后按 ID 回读，用 `--check` 核对。返工沿用原聊天。汇总时用 `--audit` 查偏差。宿主无权限只报告。
 
 ## 先定位
