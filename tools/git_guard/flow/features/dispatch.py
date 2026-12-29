@@ -64,6 +64,9 @@ def prepare(cards, data, lines):
     from ..launch import unreserved
     try:
         unreserved(numbers)
+        from bot_project import LINES, baseline as require_previous
+        if numbers.intersection(LINES):
+            require_previous(base)
     except SystemExit as exc:
         raise ValueError(str(exc)) from exc
     require_free(numbers)

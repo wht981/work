@@ -158,6 +158,23 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-CE | 会话连续性跨域验收 | [#240](https://github.com/wht981/work/issues/240) | — | = |
 | P2-CF | 会话连续性分工与离线验收检查 | [#241](https://github.com/wht981/work/issues/241) | — | = |
 | P2-CG | 开工前独占派工与重复会话防护 | [#243](https://github.com/wht981/work/issues/243) | — | = |
+| P2-CH | Bot 配置创建、编辑与复制 | [#245](https://github.com/wht981/work/issues/245) | — | = |
+| P2-CI | Bot 运行环境与模型可用性 | [#246](https://github.com/wht981/work/issues/246) | — | = |
+| P2-CJ | 对话固定 Bot 版本与主动升级 | [#247](https://github.com/wht981/work/issues/247) | — | = |
+| P2-CK | 单 Bot 授权与单次发送 | [#248](https://github.com/wht981/work/issues/248) | — | = |
+| P2-CL | Bot 流式回复与历史归属 | [#249](https://github.com/wht981/work/issues/249) | — | = |
+| P2-CM | Bot 暂停、恢复与删除 | [#250](https://github.com/wht981/work/issues/250) | — | = |
+| P2-CN | Bot 记忆与来源撤权 | [#251](https://github.com/wht981/work/issues/251) | — | = |
+| P2-CO | 单 Bot 跨域验收 | [#252](https://github.com/wht981/work/issues/252) | — | = |
+| P2-CP | 同名项目、改名与归档恢复 | [#253](https://github.com/wht981/work/issues/253) | — | = |
+| P2-CQ | 项目与对话、任务、材料关联 | [#254](https://github.com/wht981/work/issues/254) | — | = |
+| P2-CR | 材料登记、版本差异与缺失 | [#255](https://github.com/wht981/work/issues/255) | — | = |
+| P2-CS | 材料片段引用、预览与移除 | [#256](https://github.com/wht981/work/issues/256) | — | = |
+| P2-CT | 工作位置与受限读取 | [#257](https://github.com/wht981/work/issues/257) | — | = |
+| P2-CU | 材料披露、撤回与留存核对 | [#258](https://github.com/wht981/work/issues/258) | — | = |
+| P2-CV | 项目上下文预览与跨环境确认 | [#259](https://github.com/wht981/work/issues/259) | — | = |
+| P2-CW | 项目与材料跨域验收 | [#260](https://github.com/wht981/work/issues/260) | — | = |
+| P2-CX | 单 Bot 与项目材料分工、派工保护和验收检查 | [#261](https://github.com/wht981/work/issues/261) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。
