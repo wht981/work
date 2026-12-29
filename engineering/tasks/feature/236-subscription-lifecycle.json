@@ -1,0 +1,20 @@
+{
+  "branch": "feature/236-subscription-lifecycle",
+  "issue": 236,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-236",
+  "goal": "P2-CA · 原生订阅与退订隔离 #236",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W4 的 S06 正反例并记录未测与组合依赖",
+  "scope": [
+    "core/src/events/",
+    "core/src/compose/events.rs",
+    "core/src/compose/ports/events_access.rs",
+    "core/src/compose/tests/subscriptions.rs",
+    "core/tests/session_subscription.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "SESSION-003:0c5a38f0c4b85a67d24b008d26344daa429b69ab74b9424706275985f74d2b67"
+}

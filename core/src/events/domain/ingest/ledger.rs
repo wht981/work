@@ -133,7 +133,7 @@ impl Ledger {
 }
 
 /// 去重/隔离台账只保存内容指纹，不落事件载荷、摘要或旧正文。
-fn content_fingerprint(text: &str) -> String {
+pub(in crate::events::domain) fn content_fingerprint(text: &str) -> String {
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
     let mut h2: u64 = 0x9e37_79b9_7f4a_7c15;
     for (index, byte) in text.bytes().enumerate() {

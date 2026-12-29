@@ -37,3 +37,24 @@ Core 为游标、订阅和消息流绑定用途、来源、档案。老版本未
 `expired_cursor_rebuilds_filtered_snapshot_and_rejects_delayed_old_stream` 验证过期后重建、过滤与重订阅。
 
 [返回 Events](../../README.md)
+
+## 原生通知与本地变更分开
+
+[Core 接线](../../../compose/events.rs) 只接受可信宿主给出的身份、时钟和原生端口。
+同一用户的独立观察窗口使用各自稳定的 `SessionPrincipal::with_purpose`，同一窗口重订沿用原用途。
+读历史、普通视图订阅和原生观察互不代开。
+
+1. 显式调用 `compose_subscribe_native_session`。Harness 校验能力与原生读权，提供临时句柄。
+   [原生进度](native.rs) 用该句柄登记独立的 `NativeSession` 订阅，空查询号不会命中普通视图。
+   原请求仅能找回仍有效的进度。开订结果不明时先核实原请求，不自动换号重试。
+2. 适配器在原回调上固定订阅号、连接代次与完整 `NativeKey`。用 `compose_deliver_native_event`
+   传入该绑定、当前游标、稳定事件号与内容引用。引用不携带正文或控制指令。每次先由 Harness
+   复核订阅，再在更新游标的同一事务内核对主体、对话归属和授权版本。两次检查间若另一连接提交，
+   本次不交付，保留原游标重新核对。有效新事件返回一次引用，同号同引用返回空，同号异引用拒绝。
+   去重范围为同档案、观察主体、用途与原会话，沿用 Events 保留窗口。通知不写 Chat、Run 或审批。
+3. 取消用 `compose_cancel_native_session` 先停止本地交付，再由 Harness 释放原观察资源。
+   只有本地 `compose_cancel_view` 时不会主动调用原生端口，需带端口补做取消。撤权、换代或到期后
+   不允许重用旧进度。重新观察须显式使用新请求号。
+
+运行 `sh app/cargo.sh test --locked --offline -p records --test session_subscription`。
+用例覆盖两窗口、临时库重开、撤回后立即重授、迟到通知与进度写入失败。真实协议回调另验。

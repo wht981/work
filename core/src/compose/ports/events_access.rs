@@ -1,8 +1,8 @@
 use crate::compose::SessionPrincipal;
-use crate::events::AccessGrant;
 use crate::events::Reader;
 use crate::events::RowFact;
 use crate::events::ViewAccessPort;
+use crate::events::{AccessGrant, Failure, NativeBinding};
 use rusqlite::params;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -76,6 +76,10 @@ impl<'a> EventsAccessAdapter<'a> {
         if is_project {
             return self.project_participation_present(anchor, user_id);
         }
+        self.chat_permitted(anchor)
+    }
+
+    fn chat_permitted(&self, anchor: &str) -> bool {
         if crate::ledger::table_exists(self.db, "chat_chats") {
             let chat_live: bool = self
                 .db
@@ -97,6 +101,42 @@ impl<'a> EventsAccessAdapter<'a> {
         }
         // Unknown anchor (including a nonexistent project id) never grants access.
         false
+    }
+
+    // Check the local reader before the first external call, then again
+    // inside the transaction which advances the observer's cursor.
+    pub(crate) fn native_binding(&self, session_id: &str) -> Result<NativeBinding, Failure> {
+        let s = self.session;
+        if !s.online || !s.has("external_read") {
+            return Err(Failure::Denied);
+        }
+        let (revision, expires) = self.read_binding(self.now).ok_or(Failure::Denied)?;
+        let (chat, version, generation, native_key): (String, i64, i64, String) = self
+            .db
+            .query_row(
+                "SELECT n.chat_id,n.revision,e.generation,n.native_key
+             FROM harness_session n JOIN harness_env e ON e.id=n.harness_id
+             WHERE n.id=?1 AND n.state='bound' AND n.native_key IS NOT NULL
+               AND e.source_id=?2 AND e.account_id=?3 AND e.profile_id=?4",
+                params![session_id, s.source_id, s.account_id, s.profile_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| Failure::Unavailable(e.to_string()))?
+            .ok_or(Failure::Denied)?;
+        if !self.chat_permitted(&chat) {
+            return Err(Failure::Denied);
+        }
+        Ok(NativeBinding {
+            session_id: session_id.into(),
+            generation,
+            revision,
+            expires,
+            native_key,
+            // Freeze the host revision separately from the withdrawal counter.
+            host_revision: s.grant_revision,
+            session_revision: version,
+        })
     }
 
     fn task_linked_projects(&self, task_id: &str) -> Vec<String> {
