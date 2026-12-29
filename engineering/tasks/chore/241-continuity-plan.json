@@ -1,0 +1,29 @@
+{
+  "branch": "chore/241-continuity-plan",
+  "issue": 241,
+  "status": "ready",
+  "base": "bc25f699ffe6687110924afbf53f3853c7b0ba21",
+  "owner": "continuity-plan-241",
+  "goal": "按功能地图登记会话连续性分工并接入分包验收",
+  "acceptance": "八单试排无重叠，七回执与测试单隔离，缺项错包和角色漂移拒绝，原检查保留",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/RUNTIME-PLAN.md",
+    "engineering/CONTINUITY-PLAN.md",
+    "tools/git_guard/flow/features/__init__.py",
+    "tools/git_guard/conversation.py",
+    "tools/git_guard/quality.py",
+    "tools/git_guard/continuity.py",
+    "tools/git_guard/test_continuity.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py"
+  ],
+  "depends": [
+    "bc25f699ffe6687110924afbf53f3853c7b0ba21"
+  ],
+  "authorization": "本人明确同意 #150 下另建维护单、修改相关保护检查与 CI、请主会话审查复验并按条件合入。限八线配套分工与测试，不放宽现有保护。",
+  "evidence": "候选 unittest discover 281 项和无干扰 Node 2 项通过，候选及主线 quality、backend、diff --check 通过。八张子单预检无冲突，实单阻塞期正式派工被拒。独立临时 Rust 工作区合成 38 个测试名分包通过，S03 移错包被拒，任务缺失时 --complete 拒绝。全量计数为首版 04214d0。第二版 4196d85 已按审查复验跨包重复、混合基线和旧工作树。再补初领和离线续领的远端检查，九项连续性与七项原批次测试通过，错版本及同号开放 PR 都不会改状态。",
+  "risks": "只验派工和验收机制。真实 S01–S10 待分支交付。合成样例不证明真实客户端能力、UI 或本人验收。#50 占用总计划，改后端计划与分工表。",
+  "next": "按实际 HEAD 请汇总主会话独立审查、复验，待 CI 通过后按授权合入。八单解除阻塞后同版预检再统一领取。"
+}

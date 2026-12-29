@@ -82,8 +82,14 @@ def proposals():
     return [f"{line.feature}@{n}={path}" for n, line in LINES.items() for path in line.scope]
 
 
+def planned(number):
+    # The CLI and acceptance counts remain separate for each wave.
+    from continuity import LINES as continuity
+    return LINES.get(number) or continuity.get(number)
+
+
 def assignment(task):
-    line = LINES.get(task.get("issue"))
+    line = planned(task.get("issue"))
     if not line:
         return
     if task["branch"] != line.branch or sorted(task["scope"]) != sorted(line.scope):
@@ -92,12 +98,14 @@ def assignment(task):
     binding = task.get("feature_plan", "")
     if not isinstance(binding, str) or binding.partition(":")[0] != key:
         raise SystemExit(f"{line.name} 主功能与普通对话计划不符")
+    if line.name.startswith("W") and task.get("depends") != [task.get("base")]:
+        raise SystemExit(f"{line.name} 须使用同一开工基线作为分工依赖")
     if not task["depends"]:
         raise SystemExit(f"{line.name} 须登记已合入的分工基线")
 
 
 def dispatch_key(n, item, key, scope):
-    line = LINES.get(n)
+    line = planned(n)
     if not line:
         return key
     if item.get("number") != n or key != line.feature or set(line.scope) != scope:
@@ -107,7 +115,7 @@ def dispatch_key(n, item, key, scope):
 
 def live_role(issue, key):
     """Re-read type and unique routing marker at dispatch, claim and PR time."""
-    line = LINES.get(issue.get("number"))
+    line = planned(issue.get("number"))
     if not line:
         return
     test = line.branch.startswith("test/")

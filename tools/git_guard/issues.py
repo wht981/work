@@ -127,10 +127,18 @@ def claim(n, task=None):
     available(issue)
     require(status(issue) == "ready", f"#{n} 不可重复领取，请核实原会话和当前状态")
     feature_link(issue, (task or {}).get("feature_plan", "").partition(":")[0])
-    if task and "feature_plan" in task:
+    from continuity import LINES
+    if n in LINES:
+        from lifecycle import schema
+        require(task and task.get("branch") == LINES[n].branch, "须从已核实的会话连续性任务领取")
+        schema(task, LINES[n].branch)
+        if LINES[n].branch.startswith("test/"):
+            require(not any(k.startswith("feature_") for k in task), "独立测试不得取得功能回执")
+    if n in LINES or (task and "feature_plan" in task):
         from flow.features.dispatch import baseline, require_free
         from flow.features.delivery import primary
-        require(association(task, task["branch"]) == n and primary(task), "预检工单不匹配")
+        if "feature_plan" in task:
+            require(association(task, task["branch"]) == n and primary(task), "预检工单不匹配")
         try:
             require_free({n})
             require(baseline() == task["base"], "主线已变化，先重新预检")
@@ -146,13 +154,16 @@ def resume_claim(n):
     from pathlib import Path
     branch = value("branch", "--show-current")
     task = None
-    if branch.startswith("feature/") and number(branch) == n:
+    from continuity import LINES
+    if n in LINES:
+        require(branch == LINES[n].branch, "请在对应会话连续性分支领取")
+    if n in LINES or (branch.startswith("feature/") and number(branch) == n):
         from flow.features.delivery import check
         file = Path(record(branch))
         require(file.is_file(), "请先用 lifecycle start 准备功能任务")
         task = decode(file.read_bytes())
         schema(task, branch)
-        check(task, "refs/heads/main")
+        check(task, "refs/heads/main", starting=n in LINES)
         no_overlap(task, active())
     claim(n, task)
 

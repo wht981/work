@@ -104,6 +104,9 @@ def check():
             from conversation import run as check_conversation
             with isolated() as env:
                 check_conversation(env=env)
+            from continuity import run as check_continuity
+            with isolated() as env:
+                check_continuity(env=env)
     else:
         print("根工程尚未创建，应用检查未运行")
     print("文档、任务、决策和发布记录检查通过")
