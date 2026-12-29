@@ -1,7 +1,7 @@
 {
   "branch": "feature/235-native-history",
   "issue": 235,
-  "status": "active",
+  "status": "ready",
   "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
   "owner": "continuity-235",
   "goal": "P2-BZ · 原生历史只读能力核对 #235",
@@ -15,5 +15,16 @@
   "depends": [
     "74251ba9d6915b4e3a3415b0441acba46acc30bf"
   ],
-  "feature_plan": "SESSION-002:7c823e6520c0a07d33d770698b7889709e9071c4cc63c9b387f0636f501aaf3a"
+  "feature_plan": "SESSION-002:7c823e6520c0a07d33d770698b7889709e9071c4cc63c9b387f0636f501aaf3a",
+  "evidence": "实现 ffba3f8d195b1d62a101e4a7bce585208d80f0c0。74251ba 基线运行 python3 -EsB tools/git_guard/continuity.py --line W3 首停缺 w3_s03_normal 和 w3_s03_reject。旧摘要遇 thread.id 与 thread.threadId 冲突仍返回预览，新增接口最初 E0599/E0432，首版还误收外层匹配而内层异线程的页。反例均已复绿。独立 target/w3，内存字节流、MockPipe、临时 SQLite 重开，未启动客户端。sh app/cargo.sh test --locked --offline -p mock-codex -p mock-acp -p records 串行重跑共 899 项通过（86、92、721），含读权、审批重放与撤权换代，三包 doctest 命令成功。初次与 lint 共用构建目录时 records 文档测试缺 rusqlite rlib，保留失败输出于本地 target/w3/regression.log。npm run lint、git work lifecycle check backend、quality 通过。python3 -EsB tools/git_guard/continuity.py --line W3 6/6，python3 -EsB tools/git_guard/conversation.py --complete 58/58，python3 -EsB tools/runtime-acceptance/run.py T0–T10 离线 11/11。隔离导出 W8 be472e11220196222eb8cfffd7830a9a254deda0 的 core/tests/continuity_journey/candidate.py W3 和本实现 SHA 复验，mock-acp 6/6、records 3/3，已签回 235-240-native-history-pages。",
+  "risks": "仅验证合成协议。Codex 读能力上限由可信配置给出，合成页最多 32 条，要求显式线程归属。ACP 两端未验证无副作用的取页方法，加载与恢复不能替代读取。读权和时钟仍由核心维护。未测真实版本、账号、外部模型、UI、跨环境传递或多线实际组合。工作分支保留 74251ba 开工基线，按 a6adaeb 规范核对，新增主线变化限派工治理，未合并。",
+  "next": "按交接提交完整 SHA 进行非作者审查和原方同版复验。由集成方固定主线与 W2→W3→W4，再叠加 W8 核对 S03–S06、T2、T5、T9。候选变化重验。异常暂停该读路径，丢弃旧页，保留原尝试与授权代次，不恢复、不补发。送审、合入与本人验收分开。",
+  "feature_check": "SESSION-002=adapters/codex/tests/native_history.rs | sh app/cargo.sh test --locked --offline -p mock-codex -p mock-acp --test native_history 覆盖 Codex 6 项及 adapters/acp/tests/native_history.rs 4 项。S03 只返轮次引用，拒绝跨账号、混页、旧许可、迟到与异常游标。S04 OpenCode、S05 Kimi Code 仅协商，读权匹配仍明确 Unsupported，错来源、无读权、非请求页均拒绝。",
+  "feature_impact": {
+    "features": [
+      "EXECUTION-002",
+      "SESSION-002"
+    ],
+    "digest": "11494a075c1dc52a4cb58a70cc74e1974ca1d9575a22d2a1e833c999b7d19b3c"
+  }
 }
