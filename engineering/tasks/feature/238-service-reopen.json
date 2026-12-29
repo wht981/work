@@ -1,0 +1,19 @@
+{
+  "branch": "feature/238-service-reopen",
+  "issue": 238,
+  "status": "active",
+  "base": "74251ba9d6915b4e3a3415b0441acba46acc30bf",
+  "owner": "continuity-238",
+  "goal": "P2-CC · 服务换代与重开核对 #238",
+  "acceptance": "按 CONTINUITY-PLAN.md 复跑 W6 的 S08 正反例并记录未测与组合依赖",
+  "scope": [
+    "runtime/process-pool/src/",
+    "runtime/process-pool/tests/service_reopen.rs",
+    "core/src/compose/runtime/",
+    "core/tests/service_reopen.rs"
+  ],
+  "depends": [
+    "74251ba9d6915b4e3a3415b0441acba46acc30bf"
+  ],
+  "feature_plan": "SESSION-006:80ec41ebaffa1f857b40f68cf7a3958e02fbff2f9798b25522620170c8296295"
+}
