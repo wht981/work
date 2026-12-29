@@ -9,24 +9,24 @@
 - 禁止 保存不授权执行，模型同名不代表能力一致。
 - 模块 coordination harness
 - 接口 coordination.SaveBot
-- 工单 #71 #154 #158
+- 工单 #71 #154 #158 #245 #246
 - 场景 T5
 - 检查 core/src/coordination/tests.rs#t08_bot_config_versions_identity_and_model_ownership
 - 缺口 配置归属与运行时真实能力需分别验证。
 
 ## BOT-002 · 对话中更换 Bot 版本
 
-- 定义 待决定
+- 定义 有约定
 - 产品 委托的连续性
-- 预期 原尝试保留原配置身份，明确哪条新消息开始生效。
+- 预期 已有对话固定所选版本，主动升级后下一次发送采用新版，原尝试保留原配置身份。
 - 换序 旧版本正在输出时编辑配置，再发送或重开。
 - 禁止 不得把旧结果归给新 Bot 或无提示扩大权限。
-- 模块 coordination chat dispatch
+- 模块 coordination chat dispatch events
 - 接口 coordination.SaveBot chat.SelectChatTarget
-- 工单 #66 #71 #155 #158 #165
+- 工单 #66 #71 #155 #158 #165 #247 #248 #249 #252
 - 场景 chat.unknown T1 T5
 - 检查 core/src/coordination/tests.rs#t08_bot_config_versions_identity_and_model_ownership core/src/chat/tests.rs#receipt_source_matrix_requires_matching_frozen_identity
-- 缺口 两组单测未证明版本贯穿发送和回执。跟随最新还是固定版本待决定。
+- 缺口 须复验主动升级、在途回复、停用和重开后的版本归属。
 
 ## BOT-003 · 暂停、重新启用或删除 Bot
 
@@ -37,7 +37,7 @@
 - 禁止 不得悄悄改派或终止已有运行。
 - 模块 coordination dispatch
 - 接口 coordination.ChangeBotState
-- 工单 #71 #158 #161
+- 工单 #71 #158 #161 #250
 - 场景 T7
 - 检查 core/src/coordination/tests.rs#t09_bot_disable_enable_pauses_director_stales_proposals_keeps_runs core/src/coordination/tests.rs#t10_bot_delete_requires_preview_roles_and_is_terminal
 - 缺口 需组合复验并发删除、旧提示和延迟回执。
@@ -51,7 +51,7 @@
 - 禁止 不得复制到其他身份或继续使用过期内容。
 - 模块 coordination materials
 - 接口 coordination.ChangeBotMemory
-- 工单 #71 #158 #160
+- 工单 #71 #158 #160 #251
 - 场景 T6
 - 检查 core/src/coordination/tests.rs#t11_bot_memory_crud_expiry_scope_and_source_revocation
 - 缺口 尚需追踪缓存与上下文实际披露。
@@ -68,7 +68,7 @@
 - 工单 #71 #155 #157 #158
 - 场景 T5
 - 检查 core/src/coordination/tests.rs#t02_participation_six_combos_and_invalid_kinds
-- 缺口 成员关系仅作参照。发言顺序、可见历史、费用和中断范围待定义。
+- 缺口 本人确认先做群聊，任务协作另行交付。成员关系仅作参照。发言顺序、可见历史、费用和中断范围待定义。
 
 ## BOT-006 · 让 Director 提议协作
 

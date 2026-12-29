@@ -34,6 +34,7 @@ def parser():
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("--json", action="store_true")
         if mode == "plan":
+            cmd.add_argument("--bot-project", action="store_true", help="展开 #150 单 Bot 与项目材料十六线")
             cmd.add_argument("--continuity", action="store_true", help="展开 #150 会话连续性八线")
             cmd.add_argument("--conversation", action="store_true", help="展开 #150 普通对话七条分工")
             cmd.add_argument("--dispatch", action="store_true", help="只读核对主线、工单与 PR，生成分工回执")
@@ -77,7 +78,11 @@ def query(args):
         from lifecycle import active
         from .plan import plan
         lines = args.line
-        if args.continuity:
+        if args.bot_project:
+            from bot_project import proposals
+            need(not args.continuity and not args.conversation and not lines, "--bot-project 不可混用其他分工")
+            lines = proposals()
+        elif args.continuity:
             from continuity import proposals
             need(not args.conversation and not lines, "--continuity 不可混用 --conversation 或 --line")
             lines = proposals()
