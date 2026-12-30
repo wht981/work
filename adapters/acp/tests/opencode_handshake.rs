@@ -366,6 +366,67 @@ fn new_generation_needs_its_own_authorization_and_whole_reply() {
 }
 
 #[test]
+fn reply_before_taking_initialize_seals_the_connection() {
+    let s = scope();
+    let (mut h, wire) = Handshake::start(grant(&s, Open::New), launch(), 0, 10, || {
+        MockPipe::new(s.clone())
+    })
+    .unwrap();
+    let failed = Status::Failed(Failure::Negotiation);
+    assert_eq!(h.observe(&s, 1, Input::Bytes(frame(0))), Ok(failed));
+    assert_eq!(wire.into_bytes(&s), Err(mock_acp::Error::Unknown));
+    assert_eq!(h.observe(&s, 2, Input::Bytes(frame(0))), Ok(failed));
+    only_initialize(&h);
+}
+
+#[test]
+fn failed_initialize_for_another_profile_cannot_enable_a_reply() {
+    let s = scope();
+    let (mut h, wire) = Handshake::start(grant(&s, Open::New), launch(), 0, 10, || {
+        MockPipe::new(s.clone())
+    })
+    .unwrap();
+    let mut other = s.clone();
+    other.profile = "other".into();
+    assert_eq!(wire.into_bytes(&other), Err(mock_acp::Error::Origin));
+    let failed = Status::Failed(Failure::Negotiation);
+    assert_eq!(h.observe(&s, 1, Input::Bytes(frame(0))), Ok(failed));
+    assert_eq!(h.observe(&s, 2, Input::Tick), Ok(failed));
+    only_initialize(&h);
+}
+
+#[test]
+fn taking_initialize_does_not_enable_a_sibling_or_buffer_early_fragments() {
+    let s = scope();
+    let pending = || {
+        Handshake::start(grant(&s, Open::New), launch(), 0, 10, || {
+            MockPipe::new(s.clone())
+        })
+        .unwrap()
+    };
+    let (mut first, wire) = pending();
+    let (mut sibling, other) = pending();
+    assert_eq!(first.observe(&s, 1, Input::Bytes(&[])), Ok(Status::Waiting));
+    assert_eq!(first.observe(&s, 2, Input::Tick), Ok(Status::Waiting));
+    assert!(!wire.into_bytes(&s).unwrap().is_empty());
+    let (prefix, suffix) = frame(0).split_at(7);
+    let failed = Status::Failed(Failure::Negotiation);
+    assert_eq!(sibling.observe(&s, 3, Input::Bytes(prefix)), Ok(failed));
+    assert_eq!(other.into_bytes(&s), Err(mock_acp::Error::Unknown));
+    assert_eq!(sibling.observe(&s, 4, Input::Bytes(suffix)), Ok(failed));
+    assert_eq!(
+        first.observe(&s, 3, Input::Bytes(prefix)),
+        Ok(Status::Waiting)
+    );
+    assert_eq!(
+        first.observe(&s, 4, Input::Bytes(suffix)),
+        Ok(Status::Ready { load_session: true })
+    );
+    only_initialize(&first);
+    only_initialize(&sibling);
+}
+
+#[test]
 fn unused_initialize_is_invalidated_on_failure() {
     let s = scope();
     let (mut h, wire) = Handshake::start(grant(&s, Open::New), launch(), 0, 9, || {

@@ -20,7 +20,9 @@
 
 从 [Handshake::start](handshake.rs) 注入已授权的 MockPipe，沿用 Client 的来源和目录校验及公共 [Stream](../transport/README.md)。传入可信端核实的版本、工作目录、参数、单调时钟起点及正的毫秒预算。只覆盖 `1.19.6` 和参数列表 `["acp"]`，其他组合注入前拒绝。`opencode2` 仅是来源别名。既有单帧 Client 入口不变，不能把同一次握手再送入 Client。
 
-取一次绑定来源的 Outbound，交出一行 initialize。按同一来源调用 `observe`，传入字节片段、时钟、撤权、EOF 或退出事件。等待期间即使无字节也须由调用方推进时钟。每行[合成样例](../../tests/opencode/initialize.jsonl)独立使用一条新连接。
+`Handshake::start` 返回的第二项为本模块的 `Initialize`，内部持有公共 Outbound。调用方沿用 `wire.into_bytes(&scope)`，显式标注 Outbound 类型的代码需改用 Initialize。只有本次握手按绑定来源成功取出初始化帧后，才能接收回复。`sent()` 只记录编码次数，成功取出也不能证明已写入对端。未取、丢弃或错档案取出失败时，本来源首个非空片段即触发 Negotiation，关闭连接并作废尚未取出的帧。即使来源相同，另一条连接的取帧结果也无效。
+
+按同一来源调用 `observe`，传入字节片段、时钟、撤权、EOF 或退出事件。等待期间即使无字节也须由调用方推进时钟。每行[合成样例](../../tests/opencode/initialize.jsonl)独立使用一条新连接。
 
 | 输入 | 可保留的诊断 |
 | --- | --- |

@@ -4,6 +4,8 @@ use super::{check_admission, extensions};
 use crate::transport::{BoundFrame, Outbound, Stream};
 use crate::{Admission, Error, Event, MockPipe, Open, Scope};
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const RELEASE: &str = "1.19.6";
 
@@ -49,8 +51,25 @@ pub enum Input<'a> {
     Revoked,
 }
 
+/// Single-use output paired with one handshake, even if another has the same
+/// scope. Extraction proves local handoff only, not a write to the peer.
+#[must_use]
+pub struct Initialize {
+    output: Outbound,
+    taken: Arc<AtomicBool>,
+}
+
+impl Initialize {
+    pub fn into_bytes(self, target: &Scope) -> Result<Vec<u8>, Error> {
+        let bytes = self.output.into_bytes(target)?;
+        self.taken.store(true, Ordering::Release);
+        Ok(bytes)
+    }
+}
+
 pub struct Handshake {
     stream: Stream,
+    initialize_taken: Arc<AtomicBool>,
     origin: Scope,
     operation: Open,
     cwd: String,
@@ -66,7 +85,7 @@ impl Handshake {
         now_ms: u64,
         budget_ms: u64,
         inject: impl FnOnce() -> MockPipe,
-    ) -> Result<(Self, Outbound), Failure> {
+    ) -> Result<(Self, Initialize), Failure> {
         let (origin, operation) =
             check_admission(&admission, launch.cwd).map_err(Failure::Admission)?;
         // Limit the offline profile to the release and argv covered by fixtures.
@@ -80,9 +99,11 @@ impl Handshake {
         let deadline_ms = now_ms.checked_add(budget_ms).ok_or(Failure::Arguments)?;
         let (origin, operation) = (origin.clone(), operation.clone());
         let (stream, output) = Stream::start(admission, inject).map_err(Failure::Admission)?;
+        let initialize_taken = Arc::new(AtomicBool::new(false));
         Ok((
             Self {
                 stream,
+                initialize_taken: Arc::clone(&initialize_taken),
                 origin,
                 operation,
                 cwd: launch.cwd.into(),
@@ -90,7 +111,10 @@ impl Handshake {
                 deadline_ms,
                 status: Status::Waiting,
             },
-            output,
+            Initialize {
+                output,
+                taken: initialize_taken,
+            },
         ))
     }
 
@@ -137,6 +161,10 @@ impl Handshake {
     }
 
     fn receive(&mut self, bytes: &[u8]) -> Result<Status, Failure> {
+        // An unsolicited prefix must never survive until a later handoff.
+        if !self.initialize_taken.load(Ordering::Acquire) {
+            return Err(Failure::Negotiation);
+        }
         // This probe accepts exactly one reply. Reject any suffix, including
         // the start of another line, before returning a capability snapshot.
         let prefix = bytes.strip_suffix(b"\n").unwrap_or(bytes);
@@ -154,7 +182,7 @@ impl Handshake {
         outcome
     }
 
-    /// Synthetic transcript, for checking the exact number and kind of outputs.
+    /// Counts encoded frames, including an initialize that was never taken.
     pub fn sent(&self) -> &[Value] {
         self.stream.sent()
     }
