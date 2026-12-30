@@ -1,0 +1,16 @@
+{
+  "branch": "test/260-project-journey",
+  "issue": 260,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-260",
+  "goal": "P2-CW · 项目与材料跨域验收 #260",
+  "acceptance": "公开入口贯穿同名项目、关联、选择、披露、撤回与重开，组合复测 Bot 仅见授权片段。项目切换、版本漂移、撤权或丢回执后，隔离历史、无多发、无越权。",
+  "scope": [
+    "core/tests/project_journey.rs",
+    "core/tests/project_journey/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ]
+}
