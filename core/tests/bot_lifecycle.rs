@@ -4,6 +4,8 @@
 mod attempt;
 #[path = "conversation_journey/baseline.rs"]
 mod baseline;
+#[path = "bot_lifecycle/deletion.rs"]
+mod deletion;
 #[path = "conversation_journey/fixture.rs"]
 mod fixture;
 #[path = "conversation_journey/ports.rs"]

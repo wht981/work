@@ -61,9 +61,15 @@ impl CoordinationDomain<'_> {
                 .map(|d| format!("{}@{}", d.dir.user_id, d.dir.scope_ref))
                 .collect(),
         );
-        let automations = sorted(self.facts.bot_automations(bot_id));
-        let unhandled = sorted(self.facts.bot_unhandled_tasks(bot_id));
-        let inflight = sorted(self.facts.bot_inflight_runs(bot_id));
+        // Read all deletion facts under the writer lock. A failed lookup
+        // cannot issue or consume a confirmation, even if no IDs were read.
+        let (inflight, unhandled, automations, retained_attempt_ids) = self
+            .facts
+            .bot_deletion_facts(bot_id)
+            .ok_or_else(|| db_err("无法核实 Bot 的删除影响。"))?;
+        let inflight = sorted(inflight);
+        let unhandled = sorted(unhandled);
+        let automations = sorted(automations);
 
         // Removal affects membership and memory even when the visible IDs
         // did not change. Bind their revisions, without copying any content.
@@ -110,6 +116,8 @@ impl CoordinationDomain<'_> {
             &automations,
             &unhandled,
             &inflight,
+            // Include terminal attempts even when both in-flight sets are empty.
+            &retained_attempt_ids,
             &memberships,
             &memories,
             &proposals,
