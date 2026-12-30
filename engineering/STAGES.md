@@ -186,6 +186,8 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-DG | 多 Harness 跨客户端离线验收 | [#280](https://github.com/wht981/work/issues/280) | — | = |
 | P2-DH | 单 Bot 返工归属、接线检查与 Harness 分工登记 | [#288](https://github.com/wht981/work/issues/288) | — | = |
 | P2-DI | 材料撤回后接续清理 Bot 记忆与失败恢复 | [#289](https://github.com/wht981/work/issues/289) | — | = |
+| P2-DJ | 单 Bot 管理入口核对当前会话授权与到期边界 | [#292](https://github.com/wht981/work/issues/292) | — | = |
+| P2-DK | 登记单 Bot 管理授权修复与分工表维护 | [#293](https://github.com/wht981/work/issues/293) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。
