@@ -222,6 +222,8 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             } else {
                 pin_bot_selection(&tx, auth, &chat, &target, &route, selection)?;
             }
+        } else if let Some(old) = current_target(&tx, &chat)?.filter(|t| t.bot_id.is_some()) {
+            Models::record_bot_exit(&tx, &old, selection)?;
         }
         let revision = chat.revision + 1;
         let now_iso = iso8601(now_ts);

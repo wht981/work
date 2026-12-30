@@ -1,4 +1,6 @@
 //! 用真实选择、草稿、消息及尝试账本检验选择边界。目录和执行仅用合成端口。
+mod clear;
+
 use super::tests::{
     auth, checkpoint_req, create, observe, read_req, rig, route, save_msg, TestChat,
 };
@@ -174,7 +176,7 @@ fn b3_c03_normal() {
 fn b3_c03_reject() {
     reject_saved_version_drift();
     reject_cross_environment();
-    reject_handoff_after_clear();
+    clear::reject_handoff_after_clear();
     reject_invalid_or_changed_identity();
     reject_stale_same_route();
     let mut db = crate::storage::memory().unwrap();
@@ -409,67 +411,6 @@ fn reject_stale_same_route() {
         (chat.exec().sends.len(), chat.harness().spend_count()),
         (1, 1)
     );
-}
-
-fn reject_handoff_after_clear() {
-    let mut db = crate::storage::memory().unwrap();
-    let mut chat = rig(&mut db);
-    let id = create(&mut chat, "start", "清除").id;
-    setup(&mut chat, &id);
-    let a = preview(&chat, &id, "A", Some(1));
-    chat.select_chat_target(&auth(), &choose("select", &a, 1))
-        .unwrap();
-    let old = save_msg(&mut chat, "old", &id, 2, "原话");
-    let clear = SelectChatTarget {
-        target_id: None,
-        ..choose("clear", &a, old.chat_revision)
-    };
-    let cleared = chat.select_chat_target(&auth(), &clear).unwrap();
-    assert!(chat.selected_target(&auth(), &id).unwrap().is_none());
-    let plain = preview(&chat, &id, "B", None);
-    let choice = choose("plain", &plain, cleared.chat.revision);
-    let next = chat.select_chat_target(&auth(), &choice).unwrap();
-    assert!(observe(&mut chat, &id, "B", next.selection, 1, &["m7"]));
-    chat.harness_mut().add_grant("B", Some("m7"), 1);
-    let new = save_msg(&mut chat, "ordinary", &id, next.chat.revision, "普通消息");
-    let inherited = request("inherited", &id, &new.message.id, "A");
-    assert_eq!(
-        chat.send_message(&auth(), &inherited).unwrap_err().code,
-        code::NOT_PERMITTED
-    );
-    assert_eq!(chat.harness().spend_count(), 0);
-    assert!(chat.exec().sends.is_empty());
-    // 重选同一普通目标也不允许旧消息、旧线程成为新请求。
-    let again = choose("again", &plain, new.chat_revision);
-    let reselected = chat.select_chat_target(&auth(), &again).unwrap();
-    assert!(observe(
-        &mut chat,
-        &id,
-        "B",
-        reselected.selection,
-        1,
-        &["m7"]
-    ));
-    let before = request("before", &id, &new.message.id, "B");
-    assert_eq!(
-        chat.send_message(&auth(), &before).unwrap(),
-        SendVerdict::Blocked("catalog".into())
-    );
-    let new = save_msg(
-        &mut chat,
-        "current",
-        &id,
-        reselected.chat.revision,
-        "普通消息",
-    );
-    let fresh = request("fresh", &id, &new.message.id, "B");
-    assert_eq!(
-        chat.send_message(&auth(), &fresh).unwrap(),
-        SendVerdict::Attempt(AttemptState::Unknown)
-    );
-    assert_eq!(chat.exec().sends.len(), 1);
-    assert_eq!(chat.exec().sends[0].text, "普通消息");
-    assert_eq!(chat.harness().spend_count(), 1);
 }
 
 fn reject_saved_version_drift() {

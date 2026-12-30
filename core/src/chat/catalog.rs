@@ -117,18 +117,33 @@ impl Models {
             .transpose()
     }
 
+    // 旧版可能从未收到目录。清除时按已选目标在新序号只记限制，
+    // 不依赖旧环境在线，也不为这个无目标的序号生成可用目录或身份。
+    pub fn record_bot_exit(db: &Connection, old: &ChatTarget, selection: i64) -> ChatResult<()> {
+        db.execute(
+            "INSERT INTO chat_catalog VALUES(?,?,?,0,0,0,0,?)",
+            params![
+                old.chat_id,
+                selection,
+                old.route_id,
+                r#"{"local_history":true}"#
+            ],
+        )
+        .map_err(persist_err)?;
+        Ok(())
+    }
+
     pub fn keeps_history_local(db: &Connection, chat: &str) -> ChatResult<bool> {
-        let last = db
-            .query_row(
-                "SELECT MAX(selection) FROM chat_catalog WHERE chat_id=?",
-                [chat],
-                |row| row.get::<_, Option<i64>>(0),
-            )
-            .map_err(persist_err)?;
-        let Some(selection) = last else {
-            return Ok(false);
-        };
-        Ok(Self::load(db, chat, selection)?.is_some_and(|models| models.local_history))
+        // 清除记录与完整目录共用这个标记。重复清除不覆盖前一条限制。
+        db.query_row(
+            "SELECT COALESCE(json_extract(model_ids,'$.local_history'),0)
+             FROM chat_catalog WHERE chat_id=? ORDER BY selection DESC LIMIT 1",
+            [chat],
+            |row| row.get(0),
+        )
+        .optional()
+        .map(|flag| flag.unwrap_or(false))
+        .map_err(persist_err)
     }
 
     pub fn available(&self) -> bool {
