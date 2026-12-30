@@ -1,0 +1,44 @@
+{
+  "branch": "feature/253-project-identity",
+  "issue": 253,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-253",
+  "goal": "P2-CP · 同名项目、改名与归档恢复 #253",
+  "acceptance": "按稳定身份创建、区分同名项目，改名归档后恢复原关联，不要求 Git。旧修订写入被拒，归档不删除对话、材料、文件或中止执行。",
+  "scope": [
+    "core/src/project/domain/projects.rs",
+    "core/src/project/domain/projects/",
+    "core/src/project/store.rs",
+    "core/src/project/tests/projects.rs",
+    "core/tests/project_identity.rs",
+    "core/tests/project_identity/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "PROJECT-001:668fbf1f408e7b148c81ef955d96caa431db551d1dec81665d04f1188572de60",
+  "evidence": "基线 40a0615。sh app/cargo.sh test --locked --offline -p records --lib project:: 60/60，--lib -- --test-threads=2 689/689。5 个领域反例先红后绿。P1 公开 Core 双例通过，合成临时库和文件随用例清理。正例未建 Git 或来源，原项目事件 create/link/rename/archive/restore 修订 1 至 5，另一项目仅 create，执行端口 0。反例 accepted、unknown 各一次模拟发送，归档恢复新增发送、停止、审批答复均 0，消息、材料版本、文件、原单写权保留。git work backend、git work quality、npm run lint、git diff --cached --check 通过。",
+  "risks": "并行运行 Cargo 时 P1 首轮文档测试缺 rusqlite 产物，串行复跑通过。仅测合成端口，未接真实账号、客户端、模型或 UI。跨账号来源归属依赖 #254 适配器，未做 P8 同版组合。",
+  "next": "在交付 SHA 串行复跑 P1 和项目域。请 #254 独立复验 unavailable_source_is_hidden_without_destroying_its_link 及撤权后解除，P8 再做项目与材料组合。独立审查及本人试用另核。",
+  "boundary": [
+    "project=保留 项目身份、修订和归档沿用 ProjectDomain 与原写事务，重复名称未选择时不解析关联。空白筛选拒绝，写入被跳过则无事件及回执，来源不可核实时隐藏但不删关联。"
+  ],
+  "feature_check": "PROJECT-001=core/tests/project_identity.rs | python3 -EsB tools/git_guard/bot_project.py --line P1 串行复跑 p1_c01_normal 和 p1_c01_reject 2/2 通过。同名不同 ID，改名归档恢复后关联及修订可重读，旧修订改名、重复归档和恢复均 conflict。",
+  "feature_impact": {
+    "features": [
+      "COORDINATION-001",
+      "DELIVERY-002",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008"
+    ],
+    "digest": "dbf2b9a80d45f26821b8d2f6617345a1688da28ecb4c4d866dd3ee9514a599bc"
+  }
+}
