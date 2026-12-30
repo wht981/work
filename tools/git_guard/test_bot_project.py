@@ -14,13 +14,13 @@ from lifecycle import schema, dependencies
 from thread_titles import PLAN, catalog
 
 
-BASE = "c" * 40
+BASE = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
 
 
 def task(n, sha=BASE):
     line = bp.LINES[n]
     result = dict(branch=line.branch, base=sha, depends=[sha], scope=list(line.scope), issue=n,
-                  owner=line.name, goal="slice", acceptance="tests", status="ready",
+                  owner=f"bp-{n}", goal="slice", acceptance="tests", status="ready",
                   evidence="isolated", risks="integration", next="review")
     if line.branch.startswith("feature/"):
         result["feature_plan"] = ticket(sha, line.feature, n, line.scope)
@@ -58,19 +58,24 @@ class TestBotProject(unittest.TestCase):
                     self.assertIn(p, new["scope"])
                     with self.assertRaisesRegex(SystemExit, "范围冲突"):
                         no_overlap(dict(branch="fix/999-other", scope=[p]), [old])
-                for changes in (dict(base=BASE), dict(branch="fix/999-other"), dict(owner="other"),
-                                dict(issue=250), dict(depends=[BASE]), dict(feature_plan=new["feature_plan"]),
+                for changes in (dict(base="c" * 40), dict(branch="fix/999-other"), dict(owner="other"),
+                                dict(issue=250), dict(depends=["c" * 40]), dict(feature_plan=new["feature_plan"]),
                                 dict(scope=scope[:-1])):
                     other = dict(old, **changes)
                     self.assertIs(bp.rework_scope(other), other)
-                for invalid in (old, dict(new, feature_plan=old["feature_plan"])):
+                for invalid in (old, dict(new, feature_plan=old["feature_plan"]),
+                                dict(new, owner="other"), task(n, "c" * 40),
+                                dict(new, feature_plan=line.feature + ":invalid")):
+                    with self.assertRaises(SystemExit):
+                        schema(invalid, line.branch)
                     path.write_text(json.dumps(invalid))
                     with self.assertRaises(SystemExit):
                         bp.selected(root, line=line.name)
                 self.assertEqual(bp.rework_scope(old), new)
                 self.assertIs(bp.rework_scope(new), new)
                 path.write_text(json.dumps(new))
-                self.assertEqual(bp.selected(root, line=line.name), [line])
+                with patch("bot_project.baseline"):
+                    self.assertEqual(bp.selected(root, line=line.name), [line])
 
     def test_followup_titles(self):
         table = catalog(PLAN.read_text())

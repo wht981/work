@@ -11,6 +11,7 @@ from conversation import Line
 from guard import require
 
 # #288 reserves these paths for the two already claimed lines.
+REWORK_BASE = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
 ADDITIONS = {
     246: ("core/src/coordination/port.rs", "core/src/coordination/tests.rs"),
     259: ("core/src/compose/mod.rs",),
@@ -168,20 +169,33 @@ LINES = {
 }
 
 
+def _matches_claim(task, scope):
+    from flow.features.dispatch import ticket
+    n = task["issue"]
+    line = LINES[n]
+    return (task.get("branch") == line.branch and task.get("owner") == f"bp-{n}"
+            and task.get("base") == REWORK_BASE and task.get("depends") == [REWORK_BASE]
+            and task.get("scope") == list(scope)
+            and task.get("feature_plan") == ticket(REWORK_BASE, line.feature, n, scope))
+
+
+def check_rework_claim(task):
+    n = task.get("issue")
+    if isinstance(n, int) and n in ADDITIONS:
+        require(_matches_claim(task, LINES[n].scope), f"#{n} 返工须保留原归属和基线，使用新范围及完整回执")
+
+
 def rework_scope(task):
     """Reserve all new paths during migration. Never use this to validate delivery."""
     from flow.features.dispatch import ticket
-    base = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
     n = task.get("issue") if isinstance(task, dict) else None
-    if not isinstance(n, int) or n not in ADDITIONS or task.get("base") != base:
+    if not isinstance(n, int) or n not in ADDITIONS:
         return task
     line = LINES[n]
     prior = [p for p in line.scope if p not in ADDITIONS[n]]
-    if (task.get("owner") != f"bp-{n}" or task.get("branch") != line.branch
-            or task.get("depends") != [base] or task.get("scope") != prior
-            or task.get("feature_plan") != ticket(base, line.feature, n, prior)):
+    if not _matches_claim(task, prior):
         return task
-    return dict(task, scope=list(line.scope), feature_plan=ticket(base, line.feature, n, line.scope))
+    return dict(task, scope=list(line.scope), feature_plan=ticket(REWORK_BASE, line.feature, n, line.scope))
 
 
 def proposals():
