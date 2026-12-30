@@ -1,6 +1,6 @@
-//! Local project review for one DiscloseReference. A preview is neither an
-//! execution grant nor permission to transfer a thread. Only Materials writes
-//! an attempt, deduplicates its stable request ID and records the receipt.
+// Local project review for one DiscloseReference. A preview is neither an
+// execution grant nor permission to transfer a thread. Only Materials writes
+// an attempt, deduplicates its stable request ID and records the receipt.
 use crate::compose::SessionPrincipal;
 use crate::events::{AccessGrant, Reader};
 use crate::materials::{
@@ -81,6 +81,40 @@ impl Preview {
     pub fn scope(&self) -> &Scope {
         &self.scope
     }
+
+    /// Stable local identity of the reviewed input beyond DiscloseReference.
+    /// Materials freezes this alongside the original request before delivery.
+    /// Pin content by version and exact range, never store the excerpt, clock,
+    /// grant contents, UI names or native thread handles in the replay key.
+    fn binding(&self) -> String {
+        let s = &self.scope;
+        let endpoint = |env: &Harness| {
+            serde_json::json!([
+                env.id,
+                env.revision,
+                env.source_id,
+                env.account_id,
+                env.profile_id
+            ])
+        };
+        serde_json::json!({
+            "format": "project-context-v1",
+            "actor": [&self.actor_kind, &self.user, &self.reader.principal],
+            "archive": self.reader.archive,
+            "scope": self.reader.scope,
+            "chat": s.chat_id,
+            "project": [s.project_id, s.project_revision],
+            "bot": s.bot,
+            "selection": self.choice.selection,
+            "from": [self.choice.source_session, self.session_revisions.0, endpoint(&self.source)],
+            "to": [s.target_session, self.session_revisions.1, endpoint(&s.target)],
+            "reference": s.reference,
+            "content": s.content_id,
+            "sourceRevision": self.source_revision,
+            "materialRevision": self.material_revision,
+        })
+        .to_string()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -160,7 +194,13 @@ impl ProjectContext {
             port,
         };
         live.core
-            .compose_materials_disclose_reference(live.who, live.now, &req, &gate)
+            .compose_materials_disclose_reference_bound(
+                live.who,
+                live.now,
+                &req,
+                &preview.binding(),
+                &gate,
+            )
             .map_err(Error::Disclosure)
     }
 }

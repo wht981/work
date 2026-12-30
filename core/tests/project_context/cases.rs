@@ -30,6 +30,7 @@ fn p7_c07_normal() {
     assert_eq!(sent[0].text, "选🌱段");
     assert_eq!(sent[0].version_id, scope.reference.version_id);
     assert_eq!(sent[0].destination_id, scope.target_session);
+    assert_eq!(sent[0].purpose_id, "work");
     assert_eq!(sent[0].run_id, None);
     assert_eq!(slot.handoff(&f.live(), &preview, &sink), Err(Error::Stale));
     f.assert_local(Some("delivered"));
@@ -142,6 +143,12 @@ fn unknown_receipt_reopens_without_a_second_delivery() {
         reopened.handoff(&f.live(), &duplicate, &sink),
         Err(Error::Disclosure(Failure::Unknown))
     );
+    f.choice.bot = Some(("other".into(), 3));
+    let changed = f.confirmed(&mut reopened);
+    assert!(matches!(
+        reopened.handoff(&f.live(), &changed, &sink),
+        Err(Error::Disclosure(Failure::Conflict(_)))
+    ));
     assert_eq!(sink.authorized.get(), 1);
     assert_eq!(sink.delivered.borrow().len(), 1);
     f.assert_local(Some("unknown"));
@@ -229,4 +236,97 @@ fn permission_expiry_withdrawal_and_identical_reselection_are_distinct() {
     assert_eq!(slot.handoff(&f.live(), &preview, &sink), Err(Error::Stale));
     assert_eq!(sink.authorized.get(), 0);
     f.assert_local(None);
+}
+
+#[test]
+fn reopened_request_cannot_move_a_receipt_between_recipients() {
+    let mut f = Fixture::new("recipient-replay");
+    let mut slot = ProjectContext::default();
+    let sink = Sink::default();
+    let p = f.confirmed(&mut slot);
+    let original = slot.handoff(&f.live(), &p, &sink).unwrap();
+    f.reopen();
+    let mut slot = ProjectContext::default();
+    let p = f.confirmed(&mut slot);
+    let later = project::Live {
+        now: fixture::NOW + 1,
+        ..f.live()
+    };
+    assert_eq!(slot.handoff(&later, &p, &sink).unwrap(), original);
+
+    let first = f.choice.clone();
+    for (bot, selection) in [
+        (Some(("other".into(), 3)), 2),
+        (Some(("bot".into(), 8)), 1),
+        (Some(("other".into(), 7)), 1),
+        (Some(("bot".into(), 7)), 2),
+        (None, 1),
+    ] {
+        f.choice.bot = bot;
+        f.choice.selection = selection;
+        let p = f.confirmed(&mut slot);
+        let replay = slot.handoff(&f.live(), &p, &sink);
+        assert_eq!(sink.authorized.get(), 1);
+        assert_eq!(sink.delivered.borrow().len(), 1);
+        assert!(
+            matches!(replay, Err(Error::Disclosure(Failure::Conflict(_)))),
+            "{replay:?}"
+        );
+    }
+    f.choice = first;
+    let p = f.confirmed(&mut slot);
+    assert_eq!(slot.handoff(&f.live(), &p, &sink).unwrap(), original);
+    assert_eq!(sink.authorized.get(), 1);
+    assert_eq!(sink.delivered.borrow().len(), 1);
+    f.assert_local(Some("delivered"));
+}
+
+#[test]
+fn same_reference_and_destination_do_not_make_two_projects_the_same_request() {
+    let mut f = Fixture::new("project-replay");
+    let second = f.second_project();
+    assert_ne!(second, f.choice.project_id);
+    let sink = Sink::default();
+    let mut slot = ProjectContext::default();
+    let p = f.confirmed(&mut slot);
+    slot.handoff(&f.live(), &p, &sink).unwrap();
+    f.reopen();
+    f.choice.project_id = second;
+    let mut slot = ProjectContext::default();
+    let p = f.confirmed(&mut slot);
+    assert!(matches!(
+        slot.handoff(&f.live(), &p, &sink),
+        Err(Error::Disclosure(Failure::Conflict(_)))
+    ));
+    assert_eq!(sink.authorized.get(), 1);
+    assert_eq!(sink.delivered.borrow().len(), 1);
+    f.assert_local(Some("delivered"));
+}
+
+#[test]
+fn a_plain_material_receipt_is_not_evidence_for_a_project_handoff() {
+    use handoff::api::files::DiscloseReference;
+    let mut f = Fixture::new("unbound");
+    let sink = Sink::default();
+    let request = DiscloseReference {
+        request_id: f.choice.request_id.clone(),
+        reference_id: f.choice.reference.id.clone(),
+        expected_revision: f.choice.reference.revision,
+        destination_id: f.choice.target_session.clone(),
+        purpose_id: "work".into(),
+        run_id: None,
+    };
+    f.core
+        .compose_materials_disclose_reference(&f.who, fixture::NOW, &request, &sink)
+        .unwrap();
+    f.reopen();
+    let mut slot = ProjectContext::default();
+    let p = f.confirmed(&mut slot);
+    assert!(matches!(
+        slot.handoff(&f.live(), &p, &sink),
+        Err(Error::Disclosure(Failure::Conflict(_)))
+    ));
+    assert_eq!(sink.authorized.get(), 1);
+    assert_eq!(sink.delivered.borrow().len(), 1);
+    f.assert_local(Some("delivered"));
 }

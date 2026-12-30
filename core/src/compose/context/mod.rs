@@ -1,6 +1,6 @@
 //! Local context review. The legacy reader never sends. Project handoff
 //! delegates only a confirmed excerpt to Materials via [`project`].
-//! Run `sh core/src/compose/context/check.sh` for isolated root registration.
+//! Run `sh core/src/compose/context/check.sh [P6_SHA]` for isolated root registration.
 
 pub mod project;
 mod read;

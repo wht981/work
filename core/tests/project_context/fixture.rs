@@ -186,7 +186,7 @@ pub struct Fixture {
     pub choice: Choice,
     pub other: String,
     pub approval: Rc<Cell<i64>>,
-    db: Connection,
+    pub(super) db: Connection,
     dir: Directory,
 }
 
@@ -219,7 +219,62 @@ fn register(core: &Core, who: &SessionPrincipal, seq: i64) -> RegisterOutcome {
     .unwrap()
 }
 
+fn link_project(
+    core: &Core,
+    who: &SessionPrincipal,
+    db: &Connection,
+    chat_id: &str,
+    source_id: &str,
+    source_revision: i64,
+    key: &str,
+) -> String {
+    let project = core
+        .compose_create_project(
+            who,
+            &CreateProject {
+                request_id: format!("project-{key}"),
+                name: "同名".into(),
+                source_id: Some(source_id.into()),
+                source_revision: Some(source_revision),
+            },
+        )
+        .unwrap();
+    let revision = db
+        .query_row(
+            "SELECT revision FROM chat_chats WHERE id=?1",
+            [chat_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    core.compose_set_project_link(
+        who,
+        &SetProjectLink {
+            request_id: format!("link-{key}"),
+            project_id: project.id.clone(),
+            expected_revision: project.revision,
+            target_kind: "Chat".into(),
+            target_id: chat_id.into(),
+            target_revision: revision,
+            linked: true,
+        },
+    )
+    .unwrap();
+    project.id
+}
+
 impl Fixture {
+    pub fn second_project(&self) -> String {
+        link_project(
+            &self.core,
+            &self.who,
+            &self.db,
+            &self.choice.chat_id,
+            &self.choice.reference.source_id,
+            1,
+            "second",
+        )
+    }
+
     pub fn new(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!("work-p7-{label}-{}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
@@ -256,41 +311,19 @@ impl Fixture {
             )
             .unwrap()
             .reference;
-        let project = core
-            .compose_create_project(
-                &who,
-                &CreateProject {
-                    request_id: "project".into(),
-                    name: "同名".into(),
-                    source_id: Some(item.source.id),
-                    source_revision: Some(item.source.revision),
-                },
-            )
-            .unwrap();
-        let revision = db
-            .query_row(
-                "SELECT revision FROM chat_chats WHERE id=?1",
-                [&chat_id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        core.compose_set_project_link(
+        let project_id = link_project(
+            &core,
             &who,
-            &SetProjectLink {
-                request_id: "link".into(),
-                project_id: project.id.clone(),
-                expected_revision: project.revision,
-                target_kind: "Chat".into(),
-                target_id: chat_id.clone(),
-                target_revision: revision,
-                linked: true,
-            },
-        )
-        .unwrap();
+            &db,
+            &chat_id,
+            &item.source.id,
+            item.source.revision,
+            "first",
+        );
         let choice = Choice {
             request_id: "p7-intent".into(),
             chat_id,
-            project_id: project.id,
+            project_id,
             reference,
             source_session,
             target_session,
