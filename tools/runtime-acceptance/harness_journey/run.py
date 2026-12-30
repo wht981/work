@@ -29,7 +29,7 @@ CASES = {
     "H3": ("mock-acp", pair("h3")),
     "H4": ("records", pair("catalog::h4")),
     "H5": ("records", pair("catalog::h5")),
-    "H6": ("records", ("windows::h6_normal", "windows::h6_delivery_reject", "h6_regrant_reject")),
+    "H6": ("records", ("windows::h6_normal", "windows::h6_delivery_reject")),
     "H7": ("mock-pool", pair("h7")),
     "H8": ("records", tuple(n for _, name in CLIENTS.values() for n in pair("switch::" + name))
            + ("switch::cross_client_late_event",)),
@@ -46,7 +46,33 @@ def clean_head():
     return git("rev-parse", "HEAD")
 
 
-def export(root, candidate, suite):
+# Checks that work on the original product are mandatory there, even when red.
+# A feature commit must also compile its new API. No presence-based skipping.
+REGRESSIONS = {
+    "H5": ("refresh", "catalog::h5_late_revision"),
+    "H6": ("poll", "h6_regrant_reject"),
+    "H7": ("eof", "h7_output_closed"),
+}
+ADDITIONS = {
+    "H1": ("content", "h1_content"),
+    "H2": ("opencode", "h2_launch"),
+    "H3": ("kimi", "h3_launch"),
+    "H4": ("locations", "catalog::h4_locations"),
+    "H6": ("recovery", "windows::h6_recovery"),
+}
+
+
+def extensions(line, candidate):
+    for group in (REGRESSIONS, ADDITIONS):
+        if line in group and (group is REGRESSIONS or candidate != BASE):
+            yield group[line]
+
+
+def names_for(line, candidate):
+    return CASES[line][1] + tuple(name for _, name in extensions(line, candidate))
+
+
+def export(root, candidate, suite, selected):
     if not re.fullmatch("[0-9a-f]{40}", candidate) or git("cat-file", "-t", candidate) != "commit":
         raise ValueError("expected full local commit")
     git("merge-base", "--is-ancestor", BASE, candidate)
@@ -72,19 +98,25 @@ def export(root, candidate, suite):
         for path in paths:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(git("show", f"{suite}:{path}") + "\n", encoding="utf-8")
-    with (root / "core/tests/harness_journey.rs").open("a", encoding="utf-8") as target:
-        target.write(git("show", f"{suite}:{HERE}/poll.rs") + "\n")
+    for line in selected:
+        folder = root / PACKAGES[CASES[line][0]] / "tests"
+        for source, name in extensions(line, candidate):
+            module, _, _ = name.rpartition("::")
+            target = folder / (f"harness_journey/{module}.rs" if module else "harness_journey.rs")
+            with target.open("a", encoding="utf-8") as out:
+                print(git("show", f"{suite}:{HERE}/{source}.rs"), file=out)
 
 
-def command(line):
-    package, names = CASES[line]
+def command(line, candidate):
+    package = CASES[line][0]
+    names = names_for(line, candidate)
     return ["sh", "app/cargo.sh", "test", "--locked", "--offline", "-j", "1", "-p", package,
             "--test", "harness_journey", "--", "--format", "pretty", "--test-threads=1",
             "--exact", *names]
 
 
-def parse(line, stdout, code):
-    names = CASES[line][1]
+def parse(line, stdout, code, candidate=BASE):
+    names = names_for(line, candidate)
     results = re.findall(r"^test ([\w:]+) \.\.\. (ok|FAILED)$", stdout, re.M)
     failed = sum(state == "FAILED" for _, state in results)
     summary = re.findall(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; "
@@ -102,13 +134,13 @@ def report(suite, candidate, results):
     def status(line, subset=None):
         if line not in results:
             return "untested"
-        return "pass" if all(results[line][n] == "ok" for n in subset or CASES[line][1]) else "fail"
+        return "pass" if all(results[line][n] == "ok" for n in subset or names_for(line, candidate)) else "fail"
 
     clients = {}
     for client, (line, name) in CLIENTS.items():
         clients[client] = dict(discovery=status("H4"), handshake=status(line), catalog=status("H5"),
                                execution=status("H8", pair("switch::" + name)), real="untested")
-    packages = {line: dict(package=CASES[line][0], command=command(line), tests=len(rows),
+    packages = {line: dict(package=CASES[line][0], command=command(line, candidate), tests=len(rows),
                            status=status(line), cases=rows) for line, rows in results.items()}
     return dict(baseline=BASE, candidate=candidate, suite=suite, clients=clients,
                 scope="combined" if set(results) == set(CASES) else "partial",
@@ -144,17 +176,17 @@ def main():
     results = {}
     with tempfile.TemporaryDirectory(prefix="h8-") as tmp:
         root = Path(tmp)
-        export(root, args.sha, suite)
+        export(root, args.sha, suite, args.only)
         for line in args.only:
             with isolated() as env:
                 env.update(CARGO_BUILD_JOBS="1", CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(root / "target"))
                 env.pop("RUST_TEST_NOCAPTURE", None)
-                proc = subprocess.run(command(line), cwd=root, env=env, text=True,
+                proc = subprocess.run(command(line, args.sha), cwd=root, env=env, text=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 if proc.returncode:
                     print(proc.stdout, file=sys.stderr)
                     print(proc.stderr[-1800:], file=sys.stderr)
-                results[line] = parse(line, proc.stdout, proc.returncode)
+                results[line] = parse(line, proc.stdout, proc.returncode, args.sha)
     if clean_head() != suite:
         raise ValueError("tester changed during run")
     evidence = report(suite, args.sha, results)
