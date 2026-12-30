@@ -1,0 +1,18 @@
+{
+  "branch": "feature/259-project-context",
+  "issue": 259,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-259",
+  "goal": "P2-CV · 项目上下文预览与跨环境确认 #259",
+  "acceptance": "Work 本地保留可读历史，切换环境后仅预览选定项目引用，明确确认范围和目标后才允许交接。取消、换账号、换版本或撤权后不得使用旧确认，不复制原生线程、许可或全量历史。",
+  "scope": [
+    "core/src/compose/context/",
+    "core/tests/project_context.rs",
+    "core/tests/project_context/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "SESSION-005:1bd171d2b7f40431af1c73d019c6626a4b7ba32e0df36bca5d179d43a0655367"
+}
