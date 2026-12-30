@@ -51,23 +51,22 @@ impl<'a> MaterialsAccessAdapter<'a> {
 
 impl AccessPort for MaterialsAccessAdapter<'_> {
     fn authorize(&self, request: &AccessRequest) -> AccessVerdict {
-        if request.actor != self.session.actor_id {
+        // 会话必须先有效。具体许可只能收窄其范围，不能续期或补出修订。
+        if request.actor != self.session.actor_id
+            || !self.session.has(&request.permission)
+            || self.session.grant_revision < 1
+        {
             return AccessVerdict::Denied;
         }
-        if !self.session.has(&request.permission) {
-            return AccessVerdict::Denied;
+        if self.now >= self.session.grant_expires_at {
+            return AccessVerdict::Expired;
         }
-        if matches!(request.action.as_str(), "ReadMaterial" | "InspectLocation") {
-            if self.now >= self.session.grant_expires_at {
-                return AccessVerdict::Expired;
-            }
-            // ReadMaterial 的本地 read 目标是已绑定项目的位置。外读目标仍是引用。
-            if request.action == "ReadMaterial"
-                && request.permission == "read"
-                && !self.project_location_current(request)
-            {
-                return AccessVerdict::Denied;
-            }
+        // ReadMaterial 的本地 read 目标是已绑定项目的位置。外读目标仍是引用。
+        if request.action == "ReadMaterial"
+            && request.permission == "read"
+            && !self.project_location_current(request)
+        {
+            return AccessVerdict::Denied;
         }
         // Narrow fine-grained `dispatch_grant` rows to this request's scope/target
         // context so scope A's grant cannot shadow scope B's explicit revocation
@@ -133,23 +132,21 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                 .collect();
             if !matching.is_empty() {
                 let now_ms = now_ms_of(self.now);
-                let live: Vec<i64> = matching
+                let live_revision = matching
                     .iter()
                     .filter(|(_, revoked, exp, _, _, _, _)| !*revoked && *exp > now_ms)
                     .map(|(rev, _, _, _, _, _, _)| *rev)
-                    .collect();
-                if let Some(rev) = live.into_iter().max() {
-                    return AccessVerdict::Granted {
+                    .max();
+                // 有匹配记录时，失效、撤销和到期均不能退回会话许可。
+                return match live_revision {
+                    Some(revision) if revision > 0 => AccessVerdict::Granted {
                         account_id: self.session.account_id.clone(),
-                        revision: rev.max(1),
-                    };
-                }
-                if matching.iter().any(|(_, revoked, _, _, _, _, _)| *revoked) {
-                    // Explicit revocation in the matching scope/target never falls
-                    // back to a coarse session allow.
-                    return AccessVerdict::Revoked;
-                }
-                return AccessVerdict::Expired;
+                        revision,
+                    },
+                    Some(_) => AccessVerdict::Denied,
+                    None if matching.iter().any(|row| row.1) => AccessVerdict::Revoked,
+                    None => AccessVerdict::Expired,
+                };
             }
         }
         // Host session permission trust boundary: when no fine-grained grant row
@@ -157,7 +154,7 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
         // session's effective permission set (revision = session grant revision).
         AccessVerdict::Granted {
             account_id: self.session.account_id.clone(),
-            revision: self.session.grant_revision.max(1),
+            revision: self.session.grant_revision,
         }
     }
 }

@@ -13,6 +13,9 @@ use rusqlite::Connection;
 use std::cell::Cell;
 use std::path::PathBuf;
 
+#[path = "material_location/grants.rs"]
+mod grant_tests;
+
 const NOW: i64 = 1_798_156_800;
 
 struct Database(PathBuf);
@@ -124,6 +127,7 @@ fn grants() -> [ScopeGrantFact; 1] {
 struct Selection {
     inspect: InspectLocation,
     read: ReadMaterial,
+    material: String,
     version: String,
     location: WorkLocation,
 }
@@ -160,7 +164,7 @@ fn select(core: &Core, files: &Files<'_>) -> Selection {
             NOW,
             &SelectReference {
                 request_id: "select".into(),
-                material_id: reg.material.id,
+                material_id: reg.material.id.clone(),
                 version_id: reg.version.id.clone(),
                 expected_revision: reg.material.revision,
                 start: Some(1),
@@ -201,6 +205,7 @@ fn select(core: &Core, files: &Files<'_>) -> Selection {
     Selection {
         inspect,
         read,
+        material: reg.material.id,
         version: reg.version.id,
         location,
     }
