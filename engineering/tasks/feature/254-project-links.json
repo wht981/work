@@ -1,0 +1,51 @@
+{
+  "branch": "feature/254-project-links",
+  "issue": 254,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-254",
+  "goal": "P2-CQ · 项目与对话、任务、材料关联 #254",
+  "acceptance": "同一对话连接两个项目，移除一个关联后保留另一侧和历史，重开可查。撤权、同名或来源失效时不误连、不泄露，不级联删除目标。",
+  "scope": [
+    "core/src/project/domain/links.rs",
+    "core/src/project/domain/links/",
+    "core/src/project/domain/ports.rs",
+    "core/src/project/tests/links.rs",
+    "core/src/compose/project.rs",
+    "core/src/compose/ports/project.rs",
+    "core/tests/project_links.rs",
+    "core/tests/project_links/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "PROJECT-003:86d57acee478e16569b606a0b3a9e75e1d0ec0a27211de34dde8ceb4a8938e5a",
+  "evidence": "6e03b54 上 5 个反例实测失败，含无权改名、过期归档、无来源建项、成员越范围与过期名单读取。修复后 sh app/cargo.sh test --locked --offline -p records --lib --test project_links --test r1_security_regressions --test materials_facade 通过 684+12+15+2 项。python3 -EsB tools/git_guard/bot_project.py --line P2 通过 2 项。隔离归档 d9a3eaac40402cd11912ee41e3a34894cc143f45 叠加本分支暂存 core 文件后运行 project_identity 与 project_links 通过 14 项，另叠加 #260 35394e4 的 project_journey 测试，projects:: 4 项通过。npm run lint、git work quality、backend evolution 和暂存检查通过。",
+  "risks": "沿用既有项目创建回执按 actor 标识创建者，非创建者编辑须有有效参与关系且写会话绑定目标项目。无新增账号归属表，未改变任务归属规则。仅合成数据和隔离库，未测 UI、真实账号、客户端、模型及跨环境披露。本地联调不替代新 SHA 独立复验、CI 或本人验收。",
+  "next": "请原审查方复跑 core/tests/project_links/authorization.rs，核实访客改名、过期归档、无来源创建及重放均拒绝。请 #260 对新 HEAD 复验 260-254-source-account，确认 p8_c02_reject 跨账号来源关联零写入。未清阻塞不放行。",
+  "boundary": [
+    "project=保留 项目域继续独占项目修订、关联写入和重放账本。授权重放不会复活旧关联或覆盖恢复后的项目。",
+    "compose=保留 受信入口在调用领域前检查授权有效期，项目变更与关联写共用创建者或有效参与及项目范围核对。过期建项、访客改名、撤权重放皆被拒绝。"
+  ],
+  "feature_check": "PROJECT-003=core/tests/project_links.rs | sh app/cargo.sh test --locked --offline -p records --test project_links 共 12 项通过，含 authorization 模块 6 项。无参与、范围错误、撤回、过期均拒绝写入和回放，拒绝不增加事件或回执，授权重放不覆盖新修订。双项目解除、重开历史与跨账号来源隔离仍通过。",
+  "feature_impact": {
+    "features": [
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "DELIVERY-002",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "68dc63da5778287ecea9155c710b924ee10128a5a2bff9256d3af47ac13a9bdc"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "branch": "chore/288-bot-scope",
+  "issue": 288,
+  "status": "ready",
+  "base": "b156bb193acfc66fd55bbfa4aee1177dad57b9da",
+  "owner": "main-bot-scope",
+  "goal": "单 Bot 返工归属、接线检查与 Harness 分工登记",
+  "acceptance": "仅为两份原记录增加三条路径，旧回执仅盘点不可交付，保留原基线、派工互斥与新范围核对，登记八条接入线及任务编排顺序",
+  "scope": [
+    "tools/git_guard/bot_project.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/test_bot_project.py",
+    "engineering/STAGES.md",
+    "engineering/BOT-PROJECT-PLAN.md",
+    "engineering/BACKEND-PLAN.md",
+    "design/features/bot.md"
+  ],
+  "depends": [
+    "b156bb193acfc66fd55bbfa4aee1177dad57b9da"
+  ],
+  "authorization": "本人已明确批准为单 Bot 与接线修复调整最小范围、更新分工和保护检查，独立复核与 CI 通过后合入，不改 GitHub 保护设置",
+  "evidence": "独立审查反例先失败，现两单改 owner、篡改基线及重算回执、新旧混用均拒绝。bot_project 9、continuity 11、conversation 7、launch 11 项通过。候选 list --brief 读取两份实际在办记录，features plan --bot-project 成功。git work quality 与 diff --check 通过。BOT-005 暂缓与计划一致。",
+  "risks": "只保留原两份开工记录，未替原作者迁移或做真实接线。contracts/src/api/mod.rs 规模提示为存量。",
+  "next": "独立复验后合入，由原作者按 #288 更新两份登记，按实际 SHA 独立复核及组合验证。#289 等 #251。"
+}

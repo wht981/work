@@ -11,12 +11,14 @@
     "core/src/compose/ports/coordination/facts.rs",
     "core/src/compose/tests/harness.rs",
     "core/tests/bot_environment.rs",
-    "core/tests/bot_environment/"
+    "core/tests/bot_environment/",
+    "core/src/coordination/port.rs",
+    "core/src/coordination/tests.rs"
   ],
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
-  "feature_plan": "BOT-001:7e334c986b429dd98030d48c2af9eba50c8bf07e67981c429f920ffcf33db879",
+  "feature_plan": "BOT-001:8227141e01eab74b16a75ec6c80a1d9e9555982253a8a2a56055dc1731d1fcd2",
   "evidence": "基线 40a0615 的 bot_catalog_never_borrows_another_account 断言失败，修复后通过。sh app/cargo.sh test --locked --offline -p records --lib 689 项通过。python3 -EsB tools/git_guard/bot_project.py --line B2 具名正反例 2 项通过。内存 SQLite 同库 SaveBot 两版，旧版按原环境返回，缺工具、同名跨账号、同修订重刷、到期及撤权均拒绝。每次核对 total_changes 不变，模拟池和传输端口零调用。独立导出 B1 c2c6fe2 复跑 bot_config 4 项通过，非组合验收。git work backend、git work quality、npm run lint 通过。",
   "risks": "旧 model_in_harness 无时钟入参，用本机 UTC，显式模型需会话 scope 为当前 Harness scope_id。运行时仅核已明确环境和模型的配置，返回只读证据。未接邻线、真实客户端或外发。B8 复验 252-246-model-membership 前不放行。管理主体及删除影响读取失败另见 relay 245-246-bot-manager-actor、250-246-lifecycle-facts。",
   "next": "B8 按提交复跑 b8_c02_reject 的跨账号与撤权。B1、B3、B4 同版联调时以固定的 Bot ID 和配置版本调用 Core::compose_bot_environment，核对来源、账号、档案、路由、能力修订和截止时间。披露与执行另核，不可用要求重选，未知不重发。",

@@ -1,17 +1,20 @@
 //! 不可变版本观测、序号裁决和事件写入。登记手选材料时沿用调用方事务。
 use super::access::{require_source_owner, AccessTarget};
-use super::catalog::{
-    fetch_material, fetch_material_seq, fetch_source, fetch_version, fetch_version_row,
-};
+use super::catalog::{fetch_material, fetch_material_seq, fetch_source, fetch_version};
 use super::events::emit_event;
 use super::{begin, check_id, db_err};
 use crate::materials::{
     invalid, store, Failure, MaterialsDomain, ObserveVerdict, PortResult, SelectionSnapshot,
-    VersionObservation, KIND_BINARY, KIND_TEXT, STATE_REVOKED,
+    VersionObservation, KIND_BINARY, KIND_TEXT, STATE_AVAILABLE, STATE_REVOKED,
 };
 use handoff::api::files::{Material, MaterialVersion};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
+
+// 本地留存预算按 UTF-8 字节计。超限仍登记不可变版本，避免旧指针继续生效。
+// 仅在存储层标记原因，输入仍只接收 text / binary，正文绝不截断。
+pub(super) const MAX_TEXT_BYTES: usize = 1024 * 1024;
+pub(super) const OVER_LIMIT: &str = "text_over_limit";
 
 pub(super) struct ObservationInput<'a> {
     version_id: Option<&'a str>,
@@ -26,7 +29,7 @@ pub(super) struct ObservationInput<'a> {
     relative_id: Option<&'a str>,
 }
 
-fn validate_observation(obs: &ObservationInput<'_>) -> PortResult<()> {
+fn validate_observation(obs: &mut ObservationInput<'_>) -> PortResult<()> {
     if !store::non_empty(obs.content_id) {
         return invalid("contentId 为空");
     }
@@ -36,11 +39,15 @@ fn validate_observation(obs: &ObservationInput<'_>) -> PortResult<()> {
     if !store::non_empty(obs.observed_at) {
         return invalid("observedAt 为空");
     }
-    if obs.seq < 1 {
-        return invalid("seq 必须为正整数");
+    if !(1..=9_007_199_254_740_991).contains(&obs.seq) {
+        return invalid("seq 必须为安全正整数");
     }
     if obs.kind == KIND_BINARY && obs.content.is_some() {
         return invalid("二进制不保留文本内容");
+    }
+    if obs.content.is_some_and(|s| s.len() > MAX_TEXT_BYTES) {
+        obs.kind = OVER_LIMIT;
+        obs.content = None;
     }
     Ok(())
 }
@@ -53,48 +60,49 @@ pub(super) fn apply_observation(
     material: &Material,
     obs: &ObservationInput<'_>,
 ) -> PortResult<(ObserveVerdict, MaterialVersion)> {
-    validate_observation(obs)?;
     let current_seq = fetch_material_seq(tx, &material.id)?;
-    let existing_at_seq: Option<(String, String)> = tx
+    // 比较已存证据，不把正文带出 SQLite。观测时刻不属于内容身份。
+    let existing: Option<(String, bool)> = tx
         .query_row(
-            "SELECT id,content_id FROM files_versions WHERE material_id=?1 AND seq=?2 LIMIT 1",
-            params![material.id, obs.seq],
+            "SELECT id, content_id=?3 AND kind=?4 AND content IS ?5 AND location_id IS ?6
+                AND repository_id IS ?7 AND commit_id IS ?8 AND relative_id IS ?9
+         FROM files_versions WHERE material_id=?1 AND seq=?2",
+            params![
+                material.id,
+                obs.seq,
+                obs.content_id,
+                obs.kind,
+                obs.content,
+                obs.location_id,
+                obs.repository_id,
+                obs.commit_id,
+                obs.relative_id
+            ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(db_err)?;
-    if let Some((version_id, content_id)) = existing_at_seq {
-        let row = fetch_version_row(tx, &version_id)?
-            .ok_or_else(|| Failure::Unavailable("版本记录缺失".into()))?;
-        if content_id == obs.content_id {
-            return Ok((ObserveVerdict::Duplicate, row.version));
+    if let Some((id, matches)) = existing {
+        if !matches || obs.version_id.is_some_and(|given| given != id) {
+            return Err(Failure::Conflict("同序号的版本或内容证据冲突".into()));
         }
-        return Err(Failure::Conflict(format!(
-            "材料 {} 序号 {} 已有不同内容",
-            material.id, obs.seq
-        )));
+        let version =
+            fetch_version(tx, &id)?.ok_or_else(|| Failure::Unavailable("版本记录缺失".into()))?;
+        return Ok((ObserveVerdict::Duplicate, version));
     }
     if let Some(explicit) = obs.version_id {
-        if !store::non_empty(explicit) {
-            return invalid("versionId 为空");
-        }
-        if let Some(existing) = fetch_version_row(tx, explicit)? {
-            if existing.version.material_id != material.id {
-                return Err(Failure::Conflict(format!(
-                    "versionId {explicit} 已属于其他材料"
-                )));
-            }
-            return Ok((ObserveVerdict::Duplicate, existing.version));
+        if fetch_version(tx, explicit)?.is_some() {
+            return Err(Failure::Conflict("版本标识已绑定其他材料或序号".into()));
         }
     }
-    if obs.seq > current_seq + 1 {
+    if obs.seq > current_seq.saturating_add(1) {
         return Ok((
             ObserveVerdict::Resync,
             fetch_version(tx, material.version_id.as_deref().unwrap_or(""))?
-                .unwrap_or_else(|| placeholder_version(material)),
+                .ok_or_else(|| Failure::Unavailable("当前版本缺失".into()))?,
         ));
     }
-    let verdict = if obs.seq == current_seq + 1 {
+    let verdict = if obs.seq == current_seq.saturating_add(1) {
         ObserveVerdict::Updated
     } else {
         ObserveVerdict::Historical
@@ -103,35 +111,7 @@ pub(super) fn apply_observation(
         Some(id) => id.to_string(),
         None => fresh_version_id(tx)?,
     };
-    tx.execute(
-        "INSERT INTO files_versions(id,material_id,seq,content_id,kind,content,location_id,
-            repository_id,commit_id,relative_id,observed_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        params![
-            version_id,
-            material.id,
-            obs.seq,
-            obs.content_id,
-            obs.kind,
-            obs.content,
-            obs.location_id,
-            obs.repository_id,
-            obs.commit_id,
-            obs.relative_id,
-            obs.observed_at
-        ],
-    )
-    .map_err(db_err)?;
-    let version = MaterialVersion {
-        id: version_id,
-        material_id: material.id.clone(),
-        content_id: obs.content_id.to_string(),
-        location_id: obs.location_id.map(str::to_string),
-        repository_id: obs.repository_id.map(str::to_string),
-        commit_id: obs.commit_id.map(str::to_string),
-        relative_id: obs.relative_id.map(str::to_string),
-        observed_at: obs.observed_at.to_string(),
-    };
+    let version = obs.insert(tx, &material.id, version_id)?;
     let revision = if verdict == ObserveVerdict::Updated {
         let revision = material.revision + 1;
         tx.execute(
@@ -158,23 +138,10 @@ pub(super) fn apply_observation(
     Ok((verdict, version))
 }
 
-fn placeholder_version(material: &Material) -> MaterialVersion {
-    MaterialVersion {
-        id: material.version_id.clone().unwrap_or_default(),
-        material_id: material.id.clone(),
-        content_id: String::new(),
-        location_id: None,
-        repository_id: None,
-        commit_id: None,
-        relative_id: None,
-        observed_at: String::new(),
-    }
-}
-
 pub(super) fn fresh_version_id(tx: &Connection) -> PortResult<String> {
     loop {
         let id = store::next_id(tx, "version").map_err(db_err)?;
-        if fetch_version_row(tx, &id)?.is_none() {
+        if fetch_version(tx, &id)?.is_none() {
             return Ok(id);
         }
     }
@@ -204,11 +171,14 @@ impl MaterialsDomain<'_> {
         if source.state == STATE_REVOKED {
             return Err(Failure::Revoked);
         }
-        let obs = ObservationInput {
+        if source.state != STATE_AVAILABLE {
+            return Err(Failure::Unavailable("来源不可用".into()));
+        }
+        let mut obs = ObservationInput {
             version_id: if observation.version_id.trim().is_empty() {
                 None
             } else {
-                Some(observation.version_id.as_str())
+                Some(observation.version_id.trim())
             },
             content_id: &observation.content_id,
             kind: &observation.kind,
@@ -220,6 +190,7 @@ impl MaterialsDomain<'_> {
             commit_id: observation.commit_id.as_deref(),
             relative_id: observation.relative_id.as_deref(),
         };
+        validate_observation(&mut obs)?;
         let (verdict, _) = apply_observation(&tx, &material, &obs)?;
         tx.commit().map_err(db_err)?;
         Ok(verdict)
@@ -227,8 +198,47 @@ impl MaterialsDomain<'_> {
 }
 
 impl<'a> ObservationInput<'a> {
+    pub(super) fn insert(
+        &self,
+        tx: &Connection,
+        material_id: &str,
+        version_id: String,
+    ) -> PortResult<MaterialVersion> {
+        tx.execute(
+            "INSERT INTO files_versions(id,material_id,seq,content_id,kind,content,location_id,
+            repository_id,commit_id,relative_id,observed_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![
+                version_id,
+                material_id,
+                self.seq,
+                self.content_id,
+                self.kind,
+                self.content,
+                self.location_id,
+                self.repository_id,
+                self.commit_id,
+                self.relative_id,
+                self.observed_at
+            ],
+        )
+        .map_err(db_err)?;
+        let version = MaterialVersion {
+            id: version_id,
+            material_id: material_id.to_string(),
+            content_id: self.content_id.to_string(),
+            location_id: self.location_id.map(str::to_string),
+            repository_id: self.repository_id.map(str::to_string),
+            commit_id: self.commit_id.map(str::to_string),
+            relative_id: self.relative_id.map(str::to_string),
+            observed_at: self.observed_at.to_string(),
+        };
+
+        Ok(version)
+    }
+
     pub(super) fn from_selection(snapshot: &'a SelectionSnapshot) -> PortResult<Self> {
-        let obs = ObservationInput {
+        let mut obs = ObservationInput {
             version_id: None,
             content_id: &snapshot.content_id,
             kind: &snapshot.kind,
@@ -240,7 +250,7 @@ impl<'a> ObservationInput<'a> {
             commit_id: None,
             relative_id: None,
         };
-        validate_observation(&obs)?;
+        validate_observation(&mut obs)?;
         Ok(obs)
     }
 }
