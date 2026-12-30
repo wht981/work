@@ -133,6 +133,20 @@ fn stream(l: &Lab) {
 }
 
 fn history(l: &Lab, bot: &Bot, run: &Run, messages: &[Message]) {
+    let q = query(l);
+    let cached = l
+        .core
+        .compose_query_view(
+            &l.s,
+            CLOCK,
+            &QueryView {
+                query_id: q.id.clone(),
+                page_cursor_id: None,
+            },
+            &q,
+        )
+        .unwrap();
+    assert_origin(&cached.rows, bot, run, messages);
     let rows = l
         .core
         .compose_rebuild_view(
@@ -144,6 +158,10 @@ fn history(l: &Lab, bot: &Bot, run: &Run, messages: &[Message]) {
         )
         .unwrap()
         .rows;
+    assert_origin(&rows, bot, run, messages);
+}
+
+fn assert_origin(rows: &[ViewRow], bot: &Bot, run: &Run, messages: &[Message]) {
     let version = bot.config_version.to_string();
     for (kind, id) in messages
         .iter()
@@ -157,6 +175,12 @@ fn history(l: &Lab, bot: &Bot, run: &Run, messages: &[Message]) {
         assert_eq!(found.len(), 1, "{kind} {id} missing or duplicated");
         let row = found[0];
         assert_eq!(row.version.as_ref(), Some(&version));
+        if kind == "Run" {
+            assert!(
+                row.summary.ends_with("succeeded"),
+                "missing terminal state: {row:?}"
+            );
+        }
         for fact in [
             format!("bot:{}", bot.id),
             format!("botConfigVersion:{version}"),

@@ -48,10 +48,11 @@ fn availability_is_bound_to_the_bot_and_model() {
             &client,
         )
         .unwrap();
-    let check = |s, now, v, c| {
-        l.core
-            .compose_bot_environment(s, now, (&b.id, v), &selection, &allowed, c)
-    };
+    let check =
+        |s: &records::compose::SessionPrincipal, now: &str, v, c: &ClientObservation<'_>| {
+            l.core
+                .compose_bot_environment(s, now, (&b.id, v), &selection, &allowed, c)
+        };
     let resolved = check(&l.s, NOW, 1, &client).unwrap();
     assert_eq!(resolved.bot_id, b.id);
     assert_eq!(resolved.config_version, 1);
