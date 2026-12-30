@@ -1,15 +1,18 @@
 //! Offline Kimi Code observations. Only the trusted caller labels a connection.
 //! A session update carries no evidence tying it to a particular Work attempt.
+mod negotiation;
 mod tools;
 
 use crate::{
     rpc, Admission, Delivery, Error, Event, MockPipe, Models, Permission, Phase, Protocol, Scope,
 };
+pub use negotiation::{CommandStatus, Handshake, Launch, LaunchError, Pending, Probe};
 use serde_json::Value;
 pub use tools::ToolStatus;
 use tools::Tools;
 
 pub const CLIENT: &str = "kimi-code";
+const PRODUCT: &str = "Kimi Code CLI";
 
 /// Evidence from this live session, never a grant or a prompt result.
 /// Capabilities come from negotiation, not from ordering version strings.
@@ -120,6 +123,16 @@ pub struct Kimi {
 }
 
 impl Kimi {
+    fn verify_agent(&mut self, result: &Value, load_session: bool) -> Result<(), Error> {
+        let info = &result["agentInfo"];
+        if info["name"] != PRODUCT || info["version"] != self.version {
+            self.disconnect();
+            return Err(Error::Mismatch);
+        }
+        self.load_session = load_session;
+        Ok(())
+    }
+
     pub fn start(
         admission: Admission,
         version: &str,
@@ -298,12 +311,7 @@ impl Kimi {
         } = delivery;
         let signal = match event {
             Event::Initialized { load_session } => {
-                let info = &frame["result"]["agentInfo"];
-                if info["name"] != "Kimi Code CLI" || info["version"] != self.version {
-                    self.disconnect();
-                    return Err(Error::Mismatch);
-                }
-                self.load_session = load_session;
+                self.verify_agent(&frame["result"], load_session)?;
                 Signal::Acp(event)
             }
             Event::Live { kind } => {
