@@ -1,7 +1,7 @@
 {
   "branch": "feature/273-codex-history-content",
   "issue": 273,
-  "status": "active",
+  "status": "ready",
   "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
   "owner": "harness-273",
   "goal": "Codex 原生历史内容与只读分页",
@@ -16,5 +16,16 @@
   "depends": [
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
-  "feature_plan": "SESSION-002:3b453e1586ff08d05ddd87ea0455ee7bfba364a2b624877546ce1d9cfef69d28"
+  "feature_plan": "SESSION-002:3b453e1586ff08d05ddd87ea0455ee7bfba364a2b624877546ce1d9cfef69d28",
+  "evidence": "基线 73876a8ffb295c1d5d2f44232718261c0058afff 缺 read_history_content 和 take_history_content，专项首跑 E0599。首版 a_cursor_cannot_return_after_an_intervening_page 失败（8 通过 1 失败），按本轮游标集合校验后 9/9。实现 c31987fe45b9f06848a22e88a57b92b9b3c23e02。根目录 export CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true WORK_QUIET=1，sh app/cargo.sh test --locked --offline -p mock-codex 95/95（库 80、内容 9、引用 6）。sh app/cargo.sh test --locked --offline -p records --lib -- inspect_requires_side_effect_free_and_grant answer_approval_ 5/5。候选名 codex_pages_remain_bound_to_their_original_reader 未注册，零命中不计，改跑 sh app/cargo.sh test --locked --offline -p records --test continuity_journey -- codex:: 2/2。npm ci --offline、npm run lint、git work backend、git work quality 通过。Rust 报告 189 处提示，改动路径无命中。无窗口合成身份和内存字节流，检查精确出站帧、脱敏 Debug、回包后撤权和副本一次消费。",
+  "risks": "仅验证注入式 Simulated 协议。沿用 #235 的显式 result.threadId，行要求 turnId 和 item，缺归属拒绝。仅 userMessage 的文本片段与 agentMessage 文本，整页最多 32 项，单项 16 KiB 按 UTF-8 边界截断。同一许可只投影最新内容请求。核心仍须为当前选择核实轮次、读权、时钟及版本能力。未验证真实客户端、账号、模型、UI 或 H8 跨线组合。",
+  "next": "H8 #280 以本单完整交接 SHA 独立复跑。先 read_history_page 得引用页，再 read_history_content(许可, 页, 轮次)，poll 取 HistoryPage，take_history_content 回调一次消费，返回值标截断。history_has_more 后传内容页继续。-32601 为不支持，Gate 为无权，空页无回调。异常停接线，丢弃旧页，重新核权后从引用页显式重查。原尝试仅只读核对，不恢复或重发。",
+  "feature_check": "SESSION-002=adapters/codex/tests/history_content.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-codex --test history_content 9/9。引用页一次，选 t 后显式读三页各一次，正文两页后空末页。错账号、错线程、换许可、撤权、过期、换通道、回环游标、混入未知条目拒绝正文。拒绝请求 0 字节，输出仅握手和指定读取，订阅、恢复、执行、自动重试、持久写入均 0。",
+  "feature_impact": {
+    "features": [
+      "EXECUTION-002",
+      "SESSION-002"
+    ],
+    "digest": "e244ae6247ee96322b30cb12f19907632285ddc6c3b0ae9a5eeefd524f231151"
+  }
 }
