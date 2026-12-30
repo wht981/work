@@ -1,0 +1,53 @@
+{
+  "branch": "feature/257-material-location",
+  "issue": 257,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-257",
+  "goal": "P2-CT · 工作位置与受限读取 #257",
+  "acceptance": "核实项目、主机和目录，仅返回获准版本和范围，重开重新核实。切换主机、读取中撤权、越界或位置失效时不返回片段，不授写权。",
+  "scope": [
+    "core/src/materials/domain/location.rs",
+    "core/src/materials/domain/access.rs",
+    "core/src/materials/domain/read.rs",
+    "core/src/materials/tests/location.rs",
+    "core/src/materials/tests/read.rs",
+    "core/src/materials/tests/location_inflight.rs",
+    "core/src/materials/tests/read_inflight.rs",
+    "core/src/compose/ports/materials.rs",
+    "core/tests/material_location.rs",
+    "core/tests/material_location/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-003:fee8d3f778387cd4a2845683b269aac39e6021a417eb4264fbae17762ebd18eb",
+  "evidence": "40a0615 基线材料域 54 项通过，新增反例复现主机变化、异常端点、目录缩权回放和在途解关联仍返回原结果。修复后 sh app/cargo.sh test --offline --locked -p records --lib --test material_location --test materials_facade --no-fail-fast 通过 689+2+2 项，其中材料域 59 项。P5 脚本两项均通过。合成端口与临时 SQLite，位置事件 1、正常读取 2、写许可与披露 0，解关联在途 external=1 且 result 为空。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
+  "risks": "未组合 P1/P3 及 P6–P8，未启动真实客户端或读取真实文件。宿主每次提供有效范围和时刻，真实打开时链接与目录身份由 SourceReadPort 核实。来源恢复且修订改变时新键需重核位置，旧未知键不重发。未做独立审查、CI 或本人验收。",
+  "next": "由 #256 按此提交复验 invalid_stored_fragment_never_replays_or_calls_source。组合方按同版 P1/P3 重跑 P5 和 P8，确认换项目、位置、选区、版本或撤权均不带出旧片段，披露仍需单独授权。",
+  "boundary": [
+    "materials=保留 位置与片段仍由材料域统一核实，read_permit 和 check_location 复用在外读与回放路径。position_or_grant_changes_while_reading_leave_no_cached_result 覆盖换主机、位置失效、来源或授权换代，未改执行或聊天。",
+    "compose=保留 MaterialsAccessAdapter 复用 ProjectFactAdapter 校验项目绑定和当前修订。p5_c05_reject 在端口返回前解除关联，重开后旧缓存与新读均被拒，项目写入仍在项目域。"
+  ],
+  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目和目录后仅取 UTF-16 [1,3)，重开同键零增读、新键一次，无写权和披露。p5_c05_reject 覆盖越界、主机切换、到期、在途撤回与解除关联，重开拒绝且无新增外调。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "4c78f3ce99557a75660b885acd734ef6a9274cbc6cba5ebb41a5ab167f3d9321"
+  }
+}

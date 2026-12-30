@@ -1,11 +1,11 @@
 use super::now_ms_of;
 use crate::compose::SessionPrincipal;
-use crate::materials::AccessPort;
 use crate::materials::AccessRequest;
 use crate::materials::AccessVerdict;
 use crate::materials::ScopeAccessPort;
 use crate::materials::ScopeQuery;
 use crate::materials::ScopeVerdict;
+use crate::materials::{AccessPort, ProjectFactPort, ProjectVerdict};
 use rusqlite::params;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -17,6 +17,24 @@ pub struct MaterialsAccessAdapter<'a> {
 }
 
 impl<'a> MaterialsAccessAdapter<'a> {
+    fn project_location_current(&self, request: &AccessRequest) -> bool {
+        let binding = self.db.query_row(
+            "SELECT project_id,project_revision FROM files_locations
+             WHERE id=?1 AND source_id=?2 AND scope_id=?3",
+            params![request.object_id, request.source_id, request.scope_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        );
+        let (Ok((project, revision)), Some(source)) = (binding, request.source_id.as_deref())
+        else {
+            return false;
+        };
+        let facts = ProjectFactAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        facts.check_source(&request.actor, &project, source) == ProjectVerdict::Linked { revision }
+    }
+
     /// Public constructor usable by host crates without touching `Core.db`.
     pub fn for_core<P, W>(
         core: &'a crate::Core<P, W>,
@@ -38,6 +56,18 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
         }
         if !self.session.has(&request.permission) {
             return AccessVerdict::Denied;
+        }
+        if matches!(request.action.as_str(), "ReadMaterial" | "InspectLocation") {
+            if self.now >= self.session.grant_expires_at {
+                return AccessVerdict::Expired;
+            }
+            // ReadMaterial 的本地 read 目标是已绑定项目的位置。外读目标仍是引用。
+            if request.action == "ReadMaterial"
+                && request.permission == "read"
+                && !self.project_location_current(request)
+            {
+                return AccessVerdict::Denied;
+            }
         }
         // Narrow fine-grained `dispatch_grant` rows to this request's scope/target
         // context so scope A's grant cannot shadow scope B's explicit revocation
@@ -75,7 +105,10 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                     Ok(m) => m,
                     Err(_) => return AccessVerdict::Unknown,
                 };
-                mapped.filter_map(|x| x.ok()).collect()
+                match mapped.collect::<rusqlite::Result<Vec<_>>>() {
+                    Ok(rows) => rows,
+                    Err(_) => return AccessVerdict::Unknown,
+                }
             };
             let scope_req = request.scope_id.as_deref().filter(|s| !s.trim().is_empty());
             let target_req = request

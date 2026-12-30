@@ -1,23 +1,109 @@
 //! 读取已选片段。返回时重查引用、版本、位置和账户，失效内容不写回。
 use super::access::{location_scope_query, require_source_owner, scope_verdict, AccessTarget};
 use super::catalog::{
-    fetch_location, fetch_material, fetch_reference, fetch_source, fetch_version_row,
-    require_verified_location,
+    fetch_location, fetch_material, fetch_reference, fetch_source, fetch_version_row, VersionRow,
 };
-use super::location::valid_relative_candidate;
+use super::location::{check_location, valid_relative_candidate};
 use super::lookup::{request_key_check, Lookup};
 use super::requests::{decode_result, frozen_value};
-use super::selection::{slice_utf16, utf16_len};
-use super::{check_id, check_revision};
+use super::selection::slice_utf16;
+use super::{begin, check_id, check_revision, db_err};
 use crate::materials::{
     stale, store, Failure, MaterialsDomain, PortResult, ReadContent, ReadOutcome, ReadReply,
     ReadRequest, ReferenceView, ScopeAccessPort, SourceReadPort, StaleNotice, KIND_BINARY,
-    STATE_REVOKED, STATE_SELECTED, STATE_UNAVAILABLE,
+    STATE_AVAILABLE, STATE_REVOKED, STATE_SELECTED,
 };
-use handoff::api::files::{ReadMaterial, Reference, WorkLocation};
+use handoff::api::files::{ReadMaterial, Reference, Source, WorkLocation};
 use rusqlite::Connection;
 
+// 只接受一对规范化 UTF-16 端点或显式整件。校验必须早于回放和外读。
+fn expected_text(reference: &Reference, row: &VersionRow) -> PortResult<String> {
+    let text = row
+        .content
+        .as_deref()
+        .ok_or_else(|| Failure::Missing("版本正文未留存".into()))?;
+    match (reference.start, reference.end) {
+        (None, None) if !text.is_empty() => Ok(text.to_owned()),
+        (Some(a), Some(b)) if a < b => {
+            slice_utf16(text, a, b).ok_or_else(|| Failure::Range("选区越界或切开字符".into()))
+        }
+        _ => Err(Failure::Range("选区端点不完整或范围无效".into())),
+    }
+}
+
+#[derive(PartialEq)]
+struct ReadPermit {
+    access_revision: i64,
+    scope_revision: i64,
+    project_access_revision: Option<i64>,
+}
+
+struct BoundRead<'a> {
+    location: &'a WorkLocation,
+    permit: ReadPermit,
+    source: &'a Source,
+    reference: &'a Reference,
+    direction: &'a str,
+    row: &'a VersionRow,
+    expected: &'a str,
+}
+
+impl BoundRead<'_> {
+    fn replay(&self, json: &str) -> PortResult<ReadOutcome> {
+        let result = decode_result::<ReadOutcome>(json)?;
+        if let ReadOutcome::Content(content) = &result {
+            if &content.reference.reference != self.reference
+                || content.reference.direction != self.direction
+                || content.version != self.row.version
+                || content.content_id != self.row.version.content_id
+                || (content.start, content.end) != (self.reference.start, self.reference.end)
+                || content.text != self.expected
+            {
+                return stale("已登记片段不再匹配当前选区或版本");
+            }
+        }
+        Ok(result)
+    }
+}
+
 impl MaterialsDomain<'_> {
+    fn read_permit(
+        &self,
+        account: &str,
+        location: &WorkLocation,
+        reference: &Reference,
+        scope: &dyn ScopeAccessPort,
+    ) -> PortResult<ReadPermit> {
+        let authorize = |permission: &str, object: &str| {
+            let (current, revision) = self.authorize_revision(
+                "ReadMaterial",
+                permission,
+                AccessTarget {
+                    source_id: Some(&reference.source_id),
+                    scope_id: Some(&location.scope_id),
+                    object_id: Some(object),
+                    ..Default::default()
+                },
+            )?;
+            if current != account {
+                return Err(Failure::Denied);
+            }
+            Ok(revision)
+        };
+        let access_revision = authorize("external_read", &reference.id)?;
+        let scope_revision = scope_verdict(scope, &location_scope_query(location, &self.actor))?;
+        let project_access_revision = match (&location.project_id, location.project_revision) {
+            (None, None) => None,
+            (Some(_), Some(_)) => Some(authorize("read", &location.id)?),
+            _ => return Err(Failure::Denied),
+        };
+        Ok(ReadPermit {
+            access_revision,
+            scope_revision,
+            project_access_revision,
+        })
+    }
+
     pub fn read_material(
         &self,
         request_key: &str,
@@ -50,8 +136,8 @@ impl MaterialsDomain<'_> {
             .ok_or_else(|| Failure::Missing("来源不存在".into()))?;
         match source.state.as_str() {
             STATE_REVOKED => return Ok(ReadOutcome::Revoked("来源已撤回，停止新读取".into())),
-            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
-            _ => {}
+            STATE_AVAILABLE => {}
+            _ => return Err(Failure::Unavailable("来源当前不可核实".into())),
         }
         if reference.revision != req.expected_revision {
             return stale("引用修订已变化");
@@ -67,8 +153,7 @@ impl MaterialsDomain<'_> {
         if location.source_id != reference.source_id {
             return Err(Failure::Denied);
         }
-        require_verified_location(self.db, &location.id)?;
-        scope_verdict(scope, &location_scope_query(&location, &self.actor))?;
+        let permit = self.read_permit(&account_id, &location, &reference, scope)?;
         let material = fetch_material(self.db, &reference.material_id)?
             .ok_or_else(|| Failure::Missing("材料不存在".into()))?;
         if material.version_id.as_deref() != Some(reference.version_id.as_str()) {
@@ -93,7 +178,9 @@ impl MaterialsDomain<'_> {
             return Err(Failure::Missing("版本缺少来源相对定位".into()));
         }
         let version = &version_row.version;
-        if !valid_relative_candidate(&relative_id)
+        if material.source_id != source.id
+            || version.material_id != material.id
+            || !valid_relative_candidate(&relative_id)
             || version
                 .location_id
                 .as_ref()
@@ -102,9 +189,21 @@ impl MaterialsDomain<'_> {
         {
             return Err(Failure::Denied);
         }
-        // B1：以上主体/权限/来源状态/范围/引用/版本复核先于 F3 台账查重。
-        if let Some(json) = lookup.cached()? {
-            return decode_result::<ReadOutcome>(&json);
+        let expected = expected_text(&reference, &version_row)?;
+        let binding = BoundRead {
+            location: &location,
+            permit,
+            source: &source,
+            reference: &reference,
+            direction: &direction,
+            row: &version_row,
+            expected: &expected,
+        };
+        // 来源恢复后仍保留已外调未回写的 Unknown。新键和有结果的旧键都须核实位置。
+        let cached = lookup.cached()?;
+        check_location(self.db, &location, &source)?;
+        if let Some(json) = cached {
+            return binding.replay(&json);
         }
         let port =
             source_port.ok_or_else(|| Failure::Unsupported("文件来源读取端口未提供".into()))?;
@@ -119,64 +218,71 @@ impl MaterialsDomain<'_> {
             start: reference.start,
             end: reference.end,
         });
-        let outcome = match reply {
-            Err(e) => Err(e),
-            Ok(reply) => {
-                self.finish_read(&reference, &direction, &location, reply, scope, &account_id)
-            }
-        };
-        // 在途撤权可返回业务结果 Revoked，但不得把结果写回已清台账。
-        if matches!(outcome, Ok(ReadOutcome::Revoked(_))) {
-            return outcome;
-        }
-        let guard_query = location_scope_query(&location, &self.actor);
-        lookup.finish_checked(
-            &reference.source_id,
-            &reference.id,
-            scope,
-            &guard_query,
-            &outcome,
-        )?;
-        outcome
+        self.complete_read(&lookup, binding, scope, reply)
     }
 
-    fn finish_read(
+    fn complete_read(
         &self,
-        reference: &Reference,
-        direction: &str,
-        location: &WorkLocation,
-        reply: ReadReply,
+        lookup: &Lookup<'_>,
+        binding: BoundRead<'_>,
         scope: &dyn ScopeAccessPort,
-        account_id: &str,
+        reply: PortResult<ReadReply>,
     ) -> PortResult<ReadOutcome> {
-        let source = fetch_source(self.db, &reference.source_id)?;
-        match source {
+        let BoundRead {
+            source,
+            location,
+            reference,
+            ..
+        } = binding;
+        // 不跨外调持有事务。返回后在写回的同一事务重读项目、位置和来源。
+        let tx = begin(self.db)?;
+        let current = fetch_source(&tx, &reference.source_id)?;
+        match current {
             Some(s) if s.state == STATE_REVOKED => {
                 return Ok(ReadOutcome::Revoked(
                     "来源在读取期间撤回，丢弃在途内容".into(),
                 ))
             }
-            Some(s) if s.state == STATE_UNAVAILABLE => {
+            Some(s) if s.state != STATE_AVAILABLE => {
                 return Err(Failure::Unavailable(
                     "来源在读取期间不可核实，丢弃在途内容".into(),
                 ))
             }
-            Some(_) => {}
+            Some(s) if &s == source => {}
+            Some(_) => return stale("来源在读取期间已变化"),
             None => return Err(Failure::Unavailable("来源当前不可核实".into())),
         }
-        let location_now = fetch_location(self.db, &location.id)?;
-        if location_now.as_ref().map(|l| l.revision) != Some(location.revision) {
-            return Ok(ReadOutcome::Stale(StaleNotice {
-                reference: reference.clone(),
-                current_version_id: current_version_id(self.db, &reference.material_id),
-                relocate: false,
-                reason: "位置在读取期间已变化".into(),
-            }));
+        require_source_owner(&tx, &source.id, &self.actor, lookup.account_id)?;
+        if self.read_permit(lookup.account_id, location, reference, scope)? != binding.permit {
+            return Err(Failure::Denied);
         }
+        if fetch_location(&tx, &location.id)?.as_ref() != Some(location) {
+            return stale("位置在读取期间已变化");
+        }
+        check_location(&tx, location, source)?;
+        let outcome = self.validate_reply(binding, reply);
+        lookup.finish_tx(&tx, &outcome)?;
+        tx.commit().map_err(db_err)?;
+        outcome
+    }
+
+    fn validate_reply(
+        &self,
+        binding: BoundRead<'_>,
+        reply: PortResult<ReadReply>,
+    ) -> PortResult<ReadOutcome> {
+        let BoundRead {
+            reference,
+            direction,
+            source,
+            row: original,
+            expected,
+            ..
+        } = binding;
         let reference_now = fetch_reference(self.db, &reference.id)?;
         let unchanged = matches!(
             reference_now,
-            Some((ref r, _)) if r.state == STATE_SELECTED && r.revision == reference.revision
+            Some((ref r, ref d)) if r == reference && d == direction
         );
         if !unchanged {
             return Ok(ReadOutcome::Stale(StaleNotice {
@@ -187,7 +293,10 @@ impl MaterialsDomain<'_> {
             }));
         }
         let material_now = fetch_material(self.db, &reference.material_id)?;
-        if material_now.as_ref().and_then(|m| m.version_id.as_deref())
+        if material_now
+            .as_ref()
+            .filter(|m| m.source_id == source.id)
+            .and_then(|m| m.version_id.as_deref())
             != Some(reference.version_id.as_str())
         {
             return Ok(ReadOutcome::Stale(StaleNotice {
@@ -197,24 +306,14 @@ impl MaterialsDomain<'_> {
                 reason: "材料在读取期间换版，旧偏移不应用于新正文".into(),
             }));
         }
-        let current_account = self.authorize(
-            "ReadMaterial",
-            "external_read",
-            AccessTarget {
-                source_id: Some(&reference.source_id),
-                scope_id: Some(&location.scope_id),
-                object_id: Some(&reference.id),
-                ..Default::default()
-            },
-        )?;
-        if current_account != account_id {
-            return Err(Failure::Denied);
-        }
-        require_source_owner(self.db, &reference.source_id, &self.actor, account_id)?;
-        scope_verdict(scope, &location_scope_query(location, &self.actor))?;
+        let reply = reply?;
         let row = fetch_version_row(self.db, &reference.version_id)?
             .ok_or_else(|| Failure::Missing("版本不存在".into()))?;
-        if reply.content_id != row.version.content_id {
+        if row.version != original.version
+            || row.kind != original.kind
+            || row.content != original.content
+            || reply.content_id != row.version.content_id
+        {
             return Ok(ReadOutcome::Stale(StaleNotice {
                 reference: reference.clone(),
                 current_version_id: Some(row.version.id.clone()),
@@ -222,19 +321,10 @@ impl MaterialsDomain<'_> {
                 reason: "外部内容版本已变化".into(),
             }));
         }
-        if let (Some(a), Some(b)) = (reference.start, reference.end) {
-            if utf16_len(&reply.text) != (b - a) as usize {
-                return Err(Failure::Unavailable("读取片段范围与请求不符".into()));
-            }
-        }
-        if let Some(content) = row.content.as_deref() {
-            let expected = match (reference.start, reference.end) {
-                (Some(a), Some(b)) => slice_utf16(content, a, b),
-                _ => Some(content.to_string()),
-            };
-            if expected.as_deref() != Some(reply.text.as_str()) {
-                return Err(Failure::Unavailable("读取内容与已登记版本不一致".into()));
-            }
+        if reply.text != expected {
+            return Err(Failure::Unavailable(
+                "读取内容与已登记版本和选区不一致".into(),
+            ));
         }
         Ok(ReadOutcome::Content(ReadContent {
             reference: ReferenceView {

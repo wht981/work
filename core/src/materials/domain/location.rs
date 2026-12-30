@@ -1,6 +1,6 @@
 //! 主机解析前拒绝越界候选，返回后复核真实范围。位置、检出、事件与结果原子登记。
 use super::access::{require_repository_active, require_source_owner, scope_verdict, AccessTarget};
-use super::catalog::{fetch_location, fetch_source};
+use super::catalog::{fetch_location, fetch_source, require_verified_location};
 use super::checkout::{ensure_repository, upsert_worktree_from_fact};
 use super::events::emit_event;
 use super::git_read::{fetch_repository, fetch_worktree};
@@ -10,7 +10,7 @@ use super::{begin, check_id, check_revision, db_err};
 use crate::materials::{
     invalid, stale, store, DirFact, Failure, InspectReply, InspectRequest, LocationOutcome,
     MaterialsDomain, PortResult, ProjectFactPort, ProjectVerdict, ScopeAccessPort, ScopeQuery,
-    SourceReadPort, STATE_REVOKED, STATE_UNAVAILABLE, STATE_VERIFIED,
+    SourceReadPort, STATE_AVAILABLE, STATE_REVOKED, STATE_VERIFIED,
 };
 use handoff::api::files::{InspectLocation, Source, WorkLocation};
 use rusqlite::{params, OptionalExtension};
@@ -23,6 +23,7 @@ struct LocationBinding<'a> {
     query: &'a ScopeQuery,
     project_id: Option<String>,
     project_revision: Option<i64>,
+    access_revision: i64,
 }
 
 /// 核验候选定位串：只接受相对片段，拒绝绝对路径、`..` 段、NUL 与
@@ -49,7 +50,7 @@ pub(super) fn valid_relative_candidate(candidate_id: &str) -> bool {
 /// 与父目录外的前缀。返回 Some(规范化路径) 表示在授权根内。
 pub(super) fn contained_absolute(root_path: &str, resolved_path: &str) -> Option<String> {
     fn normalize(path: &str) -> Option<String> {
-        if !path.starts_with('/') || path.contains('\0') {
+        if !path.starts_with('/') || path.contains('\\') || path.chars().any(char::is_control) {
             return None;
         }
         let mut parts: Vec<&str> = Vec::new();
@@ -78,6 +79,94 @@ pub(super) fn contained_absolute(root_path: &str, resolved_path: &str) -> Option
     }
 }
 
+fn project_binding(
+    actor: &str,
+    req: &InspectLocation,
+    source: &Source,
+    project_port: Option<&dyn ProjectFactPort>,
+) -> PortResult<(Option<String>, Option<i64>)> {
+    Ok(match &req.project_id {
+        Some(pid) => {
+            let port =
+                project_port.ok_or_else(|| Failure::Unavailable("缺少项目事实端口".into()))?;
+            match port.check_source(actor, pid, &source.id) {
+                ProjectVerdict::Linked { revision } => {
+                    check_revision(revision, "projectRevision")?;
+                    (Some(pid.clone()), Some(revision))
+                }
+                ProjectVerdict::NotLinked => {
+                    return Err(Failure::Range("项目与该来源无关联".into()))
+                }
+                ProjectVerdict::Unknown => return Err(Failure::Denied),
+                ProjectVerdict::Unavailable => {
+                    return Err(Failure::Unavailable("项目事实不可核实".into()))
+                }
+            }
+        }
+        None => (None, None),
+    })
+}
+
+// 位置证据可以失效，旧的成功回执不能代替当前登记和范围。
+pub(super) fn check_location(
+    db: &rusqlite::Connection,
+    location: &WorkLocation,
+    source: &Source,
+) -> PortResult<()> {
+    require_verified_location(db, &location.id)?;
+    if location.source_id != source.id
+        || location.source_revision != source.revision
+        || location.host_id != source.host_id.as_deref().unwrap_or("local")
+        || location.root_id != source.root_id
+    {
+        return stale("来源或位置已变化，需重新核实");
+    }
+    if let Some(repo) = &location.repository_id {
+        require_repository_active(db, repo)?;
+        if !fetch_repository(db, repo)?
+            .is_some_and(|r| r.host_id == location.host_id && r.root_id == location.root_id)
+        {
+            return stale("仓库与位置不符");
+        }
+    }
+    if let Some(id) = &location.worktree_id {
+        if !fetch_worktree(db, id)?.is_some_and(|w| {
+            Some(&w.worktree.repository_id) == location.repository_id.as_ref()
+                && w.worktree.directory_id == location.directory_id
+                && Some(w.worktree.revision) == location.worktree_revision
+        }) {
+            return stale("检出与位置不符");
+        }
+    } else if location.worktree_revision.is_some() {
+        return stale("检出身份缺失");
+    }
+    Ok(())
+}
+
+fn visible_candidates(
+    candidates: &[crate::materials::Candidate],
+    scope: &dyn ScopeAccessPort,
+    query: &ScopeQuery,
+) -> PortResult<()> {
+    for candidate in candidates {
+        if candidate.host_id != query.host_id
+            || candidate.root_id != query.root_id
+            || !valid_relative_candidate(&candidate.candidate_id)
+            || !store::non_empty(&candidate.directory_id)
+        {
+            return Err(Failure::Denied);
+        }
+        scope_verdict(
+            scope,
+            &ScopeQuery {
+                directory_id: candidate.directory_id.clone(),
+                ..query.clone()
+            },
+        )?;
+    }
+    Ok(())
+}
+
 impl MaterialsDomain<'_> {
     pub fn inspect_location(
         &self,
@@ -102,7 +191,7 @@ impl MaterialsDomain<'_> {
         if !valid_relative_candidate(&candidate_id) {
             return Err(Failure::Denied);
         }
-        let account_id = self.authorize(
+        let (account_id, access_revision) = self.authorize_revision(
             "InspectLocation",
             "external_read",
             AccessTarget {
@@ -119,8 +208,8 @@ impl MaterialsDomain<'_> {
         require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
         match source.state.as_str() {
             STATE_REVOKED => return Err(Failure::Revoked),
-            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
-            _ => {}
+            STATE_AVAILABLE => {}
+            _ => return Err(Failure::Unavailable("来源当前不可核实".into())),
         }
         if source.revision != req.source_revision {
             return stale("来源修订已变化");
@@ -129,26 +218,8 @@ impl MaterialsDomain<'_> {
             .host_id
             .clone()
             .unwrap_or_else(|| "local".to_string());
-        let (project_id, project_revision) = match &req.project_id {
-            Some(pid) => {
-                let port =
-                    project_port.ok_or_else(|| Failure::Unavailable("缺少项目事实端口".into()))?;
-                match port.check_source(&self.actor, pid, &source.id) {
-                    ProjectVerdict::Linked { revision } => {
-                        check_revision(revision, "projectRevision")?;
-                        (Some(pid.clone()), Some(revision))
-                    }
-                    ProjectVerdict::NotLinked => {
-                        return Err(Failure::Range("项目与该来源无关联".into()))
-                    }
-                    ProjectVerdict::Unknown => return Err(Failure::Denied),
-                    ProjectVerdict::Unavailable => {
-                        return Err(Failure::Unavailable("项目事实不可核实".into()))
-                    }
-                }
-            }
-            None => (None, None),
-        };
+        let (project_id, project_revision) =
+            project_binding(&self.actor, req, &source, project_port)?;
         let pre_query = ScopeQuery {
             actor: self.actor.clone(),
             scope_id: scope_id.clone(),
@@ -156,11 +227,32 @@ impl MaterialsDomain<'_> {
             root_id: source.root_id.clone(),
             directory_id: candidate_id.clone(),
         };
-        scope_verdict(scope, &pre_query)?;
+        let scope_revision = scope_verdict(scope, &pre_query)?;
         // B1：先完成主体/权限/来源状态/范围复核，再查 F3 台账；失效权限
         // 不能从旧缓存拿回位置事实。
         if let Some(json) = lookup.cached()? {
-            return decode_result::<LocationOutcome>(&json);
+            let result = decode_result::<LocationOutcome>(&json);
+            match &result {
+                Ok(LocationOutcome::Verified(location)) => {
+                    if location.project_id != project_id
+                        || location.project_revision != project_revision
+                        || location.scope_id != scope_id
+                        || fetch_location(self.db, &location.id)?.as_ref() != Some(location)
+                    {
+                        return stale("位置或项目关联已变化");
+                    }
+                    check_location(self.db, location, &source)?;
+                    scope_verdict(
+                        scope,
+                        &super::access::location_scope_query(location, &self.actor),
+                    )?;
+                }
+                Ok(LocationOutcome::Clarify(candidates)) | Err(Failure::Clarify(candidates)) => {
+                    visible_candidates(candidates, scope, &pre_query)?
+                }
+                _ => {}
+            }
+            return result;
         }
         let port =
             source_port.ok_or_else(|| Failure::Unsupported("文件来源读取端口未提供".into()))?;
@@ -173,6 +265,16 @@ impl MaterialsDomain<'_> {
             candidate_id: candidate_id.clone(),
             scope_id: scope_id.clone(),
         });
+        if project_binding(&self.actor, req, &source, project_port)?.1 != project_revision {
+            return stale("项目关联在核实期间已变化");
+        }
+        if scope_verdict(scope, &pre_query)? != scope_revision {
+            return Err(Failure::Denied);
+        }
+        if let Ok(InspectReply::Candidates(candidates)) | Err(Failure::Clarify(candidates)) = &reply
+        {
+            visible_candidates(candidates, scope, &pre_query)?;
+        }
         let outcome = match reply {
             Err(e) => Err(e),
             Ok(InspectReply::Unavailable) => Ok(LocationOutcome::Unavailable(
@@ -185,6 +287,7 @@ impl MaterialsDomain<'_> {
                     req,
                     project_id,
                     project_revision,
+                    access_revision,
                     query: &pre_query,
                     lookup: &lookup,
                 };
@@ -211,12 +314,13 @@ impl MaterialsDomain<'_> {
             query,
             project_id,
             project_revision,
+            access_revision,
         } = binding;
         let account_id = lookup.account_id;
         let host_id = query.host_id.as_str();
         let scope_id = query.scope_id.as_str();
         // R1/R4：外调返回后先复核主体权限/账户、来源所有者与当前状态/修订、范围。
-        let current_account = self.authorize(
+        let (current_account, current_revision) = self.authorize_revision(
             "InspectLocation",
             "external_read",
             AccessTarget {
@@ -226,7 +330,7 @@ impl MaterialsDomain<'_> {
                 ..Default::default()
             },
         )?;
-        if current_account != account_id {
+        if current_account != account_id || current_revision != access_revision {
             return Err(Failure::Denied);
         }
         require_source_owner(self.db, &source.id, &self.actor, account_id)?;
@@ -234,10 +338,10 @@ impl MaterialsDomain<'_> {
             .ok_or_else(|| Failure::Unavailable("来源当前不可核实".into()))?;
         match fresh.state.as_str() {
             STATE_REVOKED => return Err(Failure::Revoked),
-            STATE_UNAVAILABLE => return Err(Failure::Unavailable("来源当前不可核实".into())),
-            _ => {}
+            STATE_AVAILABLE => {}
+            _ => return Err(Failure::Unavailable("来源当前不可核实".into())),
         }
-        if fresh.revision != req.source_revision {
+        if &fresh != source {
             return stale("来源修订已变化");
         }
         if fact.host_id != host_id || fact.root_id != source.root_id {
@@ -319,20 +423,21 @@ impl MaterialsDomain<'_> {
         if let Some(repo_id) = &repository_id {
             require_repository_active(&tx, repo_id)?;
         }
-        let existing_id: Option<String> = tx
+        let existing_row: Option<(String, String)> = tx
             .query_row(
-                "SELECT id FROM files_locations WHERE source_id=?1 AND directory_id=?2",
+                "SELECT id,state FROM files_locations WHERE source_id=?1 AND directory_id=?2",
                 params![source.id, fact.directory_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(db_err)?;
-        let existing = match existing_id {
-            Some(id) => fetch_location(&tx, &id)?,
-            None => None,
+        let (existing, verified) = match existing_row {
+            Some((id, state)) => (fetch_location(&tx, &id)?, state == STATE_VERIFIED),
+            None => (None, false),
         };
         let changed = existing.as_ref().is_some_and(|old| {
-            old.source_revision != req.source_revision
+            !verified
+                || old.source_revision != req.source_revision
                 || old.host_id != host_id
                 || old.root_id != source.root_id
                 || old.scope_id != scope_id

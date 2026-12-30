@@ -24,6 +24,16 @@ impl MaterialsDomain<'_> {
         permission: &str,
         target: AccessTarget<'_>,
     ) -> PortResult<String> {
+        self.authorize_revision(action, permission, target)
+            .map(|(account, _)| account)
+    }
+
+    pub(super) fn authorize_revision(
+        &self,
+        action: &str,
+        permission: &str,
+        target: AccessTarget<'_>,
+    ) -> PortResult<(String, i64)> {
         let AccessTarget {
             source_id,
             scope_id,
@@ -52,7 +62,7 @@ impl MaterialsDomain<'_> {
                 if account_id.is_empty() {
                     return Err(Failure::Denied);
                 }
-                Ok(account_id)
+                Ok((account_id, revision))
             }
             AccessVerdict::Denied | AccessVerdict::Unknown => Err(Failure::Denied),
             AccessVerdict::Expired => Err(Failure::Expired),
@@ -135,9 +145,12 @@ pub(super) fn require_repository_active(db: &Connection, repo_id: &str) -> PortR
     Ok(())
 }
 
-pub(super) fn scope_verdict(port: &dyn ScopeAccessPort, query: &ScopeQuery) -> PortResult<()> {
+pub(super) fn scope_verdict(port: &dyn ScopeAccessPort, query: &ScopeQuery) -> PortResult<i64> {
     match port.check(query) {
-        ScopeVerdict::Granted { .. } => Ok(()),
+        ScopeVerdict::Granted { revision } => {
+            check_revision(revision, "scopeRevision")?;
+            Ok(revision)
+        }
         ScopeVerdict::Denied | ScopeVerdict::Unknown => Err(Failure::Denied),
         ScopeVerdict::Expired => Err(Failure::Expired),
         ScopeVerdict::Revoked => Err(Failure::Revoked),
