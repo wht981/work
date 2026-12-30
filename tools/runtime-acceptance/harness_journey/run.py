@@ -109,15 +109,20 @@ def export(root, candidate, suite, selected):
 
 
 def command(line, candidate):
-    package = CASES[line][0]
-    names = names_for(line, candidate)
+    return test_command(CASES[line][0], names_for(line, candidate))
+
+
+def test_command(package, names):
     return ["sh", "app/cargo.sh", "test", "--locked", "--offline", "-j", "1", "-p", package,
             "--test", "harness_journey", "--", "--format", "pretty", "--test-threads=1",
             "--exact", *names]
 
 
 def parse(line, stdout, code, candidate=BASE):
-    names = names_for(line, candidate)
+    return parse_tests(line, names_for(line, candidate), stdout, code)
+
+
+def parse_tests(line, names, stdout, code):
     results = re.findall(r"^test ([\w:]+) \.\.\. (ok|FAILED)$", stdout, re.M)
     failed = sum(state == "FAILED" for _, state in results)
     summary = re.findall(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; "

@@ -58,3 +58,12 @@ class Evidence(unittest.TestCase):
         for client in report["clients"].values():
             self.assertEqual(client["execution"], "untested")
             self.assertEqual(client["real"], "untested")
+
+    def test_cross_version_failures_survive_passing_controls(self):
+        from cross_version import summarize
+        rows = {"H6": {"control": "ok"}, "first_poll": {"previous": "FAILED"}}
+        result = summarize(rows, 2)
+        self.assertEqual((result["tests"], result["failed"], result["offline"]), (2, 1, "fail"))
+        for partial in ({}, {"H6": rows["H6"]}, {**rows, "first_poll": {"previous": "ignored"}}):
+            with self.assertRaises(ValueError):
+                summarize(partial, 2)
