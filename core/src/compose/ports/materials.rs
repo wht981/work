@@ -1,11 +1,12 @@
-use super::now_ms_of;
+use super::{now_ms_of, CoordFactsAdapter, CoordHostInputs, ProjectAccessAdapter};
 use crate::compose::SessionPrincipal;
-use crate::materials::AccessPort;
+use crate::coordination::{CoordinationDomain, CoordinationFactsPort, KIND_BOT, KIND_USER};
 use crate::materials::AccessRequest;
 use crate::materials::AccessVerdict;
 use crate::materials::ScopeAccessPort;
 use crate::materials::ScopeQuery;
 use crate::materials::ScopeVerdict;
+use crate::materials::{AccessPort, ProjectFactPort, ProjectVerdict};
 use rusqlite::params;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -17,6 +18,65 @@ pub struct MaterialsAccessAdapter<'a> {
 }
 
 impl<'a> MaterialsAccessAdapter<'a> {
+    // 只查询当前主体在该项目下的读权修订，不代替来源或目录许可。
+    fn project_read_revision(&self, project: &str) -> Option<i64> {
+        let access = ProjectAccessAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        access.require_project(project, false).ok()?;
+        let facts = CoordFactsAdapter {
+            db: self.db,
+            session: self.session,
+            inputs: &CoordHostInputs::default(),
+        };
+        let actor = self.session.actor_context();
+        let kind = if actor.actor_kind == "bot" {
+            KIND_BOT
+        } else {
+            KIND_USER
+        };
+        if !facts.can_read_scope(&actor, project) {
+            // 项目创建者无需参与记录。范围未绑定该项目时，只有创建者能
+            // 通过项目域的编辑资格判断。此处仅识别独立读权，不授予写权。
+            return (self.session.scope() != project && access.project_permitted(project, true))
+                .then_some(self.session.grant_revision);
+        }
+        let members = CoordinationDomain::new(&facts)
+            .project_participation_projection(self.db, &actor, project)
+            .ok()?;
+        match members.iter().find(|row| {
+            row.subject_kind == kind
+                && row.subject_id == self.session.actor_id()
+                && row.container_kind == "Project"
+                && row.container_id == project
+        }) {
+            Some(row) => (row.present && row.revision > 0).then_some(row.revision),
+            // 已核实项目读权且没有对应参与关系，读权限来自项目创建者。
+            None => access
+                .project_permitted(project, false)
+                .then_some(self.session.grant_revision),
+        }
+    }
+
+    fn project_location_current(&self, request: &AccessRequest) -> bool {
+        let binding = self.db.query_row(
+            "SELECT project_id,project_revision FROM files_locations
+             WHERE id=?1 AND source_id=?2 AND scope_id=?3",
+            params![request.object_id, request.source_id, request.scope_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        );
+        let (Ok((project, revision)), Some(source)) = (binding, request.source_id.as_deref())
+        else {
+            return false;
+        };
+        let facts = ProjectFactAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        facts.check_source(&request.actor, &project, source) == ProjectVerdict::Linked { revision }
+    }
+
     /// Public constructor usable by host crates without touching `Core.db`.
     pub fn for_core<P, W>(
         core: &'a crate::Core<P, W>,
@@ -33,10 +93,37 @@ impl<'a> MaterialsAccessAdapter<'a> {
 
 impl AccessPort for MaterialsAccessAdapter<'_> {
     fn authorize(&self, request: &AccessRequest) -> AccessVerdict {
-        if request.actor != self.session.actor_id {
+        // 会话必须先有效。具体许可只能收窄其范围，不能续期或补出修订。
+        if request.actor != self.session.actor_id
+            || !self.session.has(&request.permission)
+            || self.session.grant_revision < 1
+        {
             return AccessVerdict::Denied;
         }
-        if !self.session.has(&request.permission) {
+        if self.now >= self.session.grant_expires_at {
+            return AccessVerdict::Expired;
+        }
+        if request.action == "ReadProjectParticipation" {
+            if request.permission != "read" {
+                return AccessVerdict::Denied;
+            }
+            return match request
+                .object_id
+                .as_deref()
+                .and_then(|id| self.project_read_revision(id))
+            {
+                Some(revision) => AccessVerdict::Granted {
+                    account_id: self.session.account_id.clone(),
+                    revision,
+                },
+                None => AccessVerdict::Denied,
+            };
+        }
+        // ReadMaterial 的本地 read 目标是已绑定项目的位置。外读目标仍是引用。
+        if request.action == "ReadMaterial"
+            && request.permission == "read"
+            && !self.project_location_current(request)
+        {
             return AccessVerdict::Denied;
         }
         // Narrow fine-grained `dispatch_grant` rows to this request's scope/target
@@ -75,7 +162,10 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                     Ok(m) => m,
                     Err(_) => return AccessVerdict::Unknown,
                 };
-                mapped.filter_map(|x| x.ok()).collect()
+                match mapped.collect::<rusqlite::Result<Vec<_>>>() {
+                    Ok(rows) => rows,
+                    Err(_) => return AccessVerdict::Unknown,
+                }
             };
             let scope_req = request.scope_id.as_deref().filter(|s| !s.trim().is_empty());
             let target_req = request
@@ -100,23 +190,21 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
                 .collect();
             if !matching.is_empty() {
                 let now_ms = now_ms_of(self.now);
-                let live: Vec<i64> = matching
+                let live_revision = matching
                     .iter()
                     .filter(|(_, revoked, exp, _, _, _, _)| !*revoked && *exp > now_ms)
                     .map(|(rev, _, _, _, _, _, _)| *rev)
-                    .collect();
-                if let Some(rev) = live.into_iter().max() {
-                    return AccessVerdict::Granted {
+                    .max();
+                // 有匹配记录时，失效、撤销和到期均不能退回会话许可。
+                return match live_revision {
+                    Some(revision) if revision > 0 => AccessVerdict::Granted {
                         account_id: self.session.account_id.clone(),
-                        revision: rev.max(1),
-                    };
-                }
-                if matching.iter().any(|(_, revoked, _, _, _, _, _)| *revoked) {
-                    // Explicit revocation in the matching scope/target never falls
-                    // back to a coarse session allow.
-                    return AccessVerdict::Revoked;
-                }
-                return AccessVerdict::Expired;
+                        revision,
+                    },
+                    Some(_) => AccessVerdict::Denied,
+                    None if matching.iter().any(|row| row.1) => AccessVerdict::Revoked,
+                    None => AccessVerdict::Expired,
+                };
             }
         }
         // Host session permission trust boundary: when no fine-grained grant row
@@ -124,7 +212,7 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
         // session's effective permission set (revision = session grant revision).
         AccessVerdict::Granted {
             account_id: self.session.account_id.clone(),
-            revision: self.session.grant_revision.max(1),
+            revision: self.session.grant_revision,
         }
     }
 }
@@ -193,7 +281,12 @@ impl crate::materials::ProjectFactPort for ProjectFactAdapter<'_> {
         source_id: &str,
     ) -> crate::materials::ProjectVerdict {
         use crate::materials::ProjectVerdict;
-        if actor != self.session.actor_id || !self.session.has("read") {
+        // 来源关联可以比参与权存续更久。核实、回放和外读返回均按当前项目读权判断。
+        let access = ProjectAccessAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        if actor != self.session.actor_id || access.require_project(project_id, false).is_err() {
             return ProjectVerdict::Unknown;
         }
         let proj: Option<i64> = self
