@@ -74,6 +74,7 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<ChangeBotMemoryResult> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "write")?;
+        self.require_memory_grant(actor, now_ms)?;
         check_id(&req.bot_id, "botId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         let bot = self.live_bot(db, &req.bot_id)?;
@@ -365,6 +366,8 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<usize> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "read")?;
+        // Reject before clearing an existing cache, even if this Bot has no rows.
+        self.require_memory_grant(actor, now_ms)?;
         let tx = self.begin_tx(db)?;
         let bot = self.live_bot(&tx, bot_id)?;
         if !self.facts.can_manage_bot(actor, &bot.bot.owner_id) {

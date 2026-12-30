@@ -26,12 +26,21 @@ impl CoordinationDomain<'_> {
         self.facts.memory_source_revision(db, actor, source, scope)
     }
 
-    pub(crate) fn memory_session_time(now: &str, expires_at: i64) -> CoordResult<i64> {
-        let secs = super::now_millis(now)?.div_euclid(1000);
-        if secs >= expires_at {
-            return Err(expired("当前会话许可已过期。"));
+    pub(super) fn require_memory_grant(
+        &self,
+        actor: &ActorContext,
+        now_ms: i64,
+    ) -> CoordResult<()> {
+        if !self.facts.memory_grant_valid(actor, now_ms) {
+            return Err(hidden());
         }
-        Ok(secs)
+        Ok(())
+    }
+
+    pub(crate) fn memory_session_time(&self, actor: &ActorContext, now: &str) -> CoordResult<i64> {
+        let now_ms = super::now_millis(now)?;
+        self.require_memory_grant(actor, now_ms)?;
+        Ok(now_ms.div_euclid(1000))
     }
 
     pub(super) fn check_memory(
@@ -42,6 +51,8 @@ impl CoordinationDomain<'_> {
         scope: &str,
         now_ms: i64,
     ) -> CoordResult<i64> {
+        // A denied session cannot read a reference or trigger derived index repair.
+        self.require_memory_grant(actor, now_ms)?;
         let mem = &row.mem;
         if mem.scope_ref != scope || !self.facts.can_read_memory(actor, &mem.bot_id, scope) {
             return Err(hidden());

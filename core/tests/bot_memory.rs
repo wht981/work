@@ -1,5 +1,7 @@
 #[path = "bot_memory/fixture.rs"]
 mod fixture;
+#[path = "bot_memory/grant.rs"]
+mod grant;
 
 use fixture::{config, owner, Case, END, NOW};
 use handoff::api::{

@@ -193,9 +193,9 @@ impl CoordFactsAdapter<'_> {
     ) -> CoordResult<(PendingBotMemory, String)> {
         let session = self.session;
         let domain = CoordinationDomain::new(self);
-        let secs = CoordinationDomain::memory_session_time(now, session.grant_expires_at)?;
+        let actor = session.actor_context();
+        let secs = domain.memory_session_time(&actor, now)?;
         if session.actor_kind != "user"
-            || session.grant_revision <= 0
             || session.purpose.trim().is_empty()
             || session.archive.trim().is_empty()
         {
@@ -204,7 +204,7 @@ impl CoordFactsAdapter<'_> {
         let (target, selection, route) = self.current_target(chat_id, secs)?;
         let (mut memory, bot_revision) = domain.selected_memory(
             self.db,
-            &session.actor_context(),
+            &actor,
             now,
             &target,
             &session.scope,
@@ -245,10 +245,6 @@ impl<P, W> crate::Core<P, W> {
     ) -> CoordResult<ChangeBotMemoryResult> {
         let facts = CoordFactsAdapter::for_core(self, session, inputs);
         let domain = CoordinationDomain::new(&facts);
-        CoordinationDomain::memory_session_time(now, session.grant_expires_at)?;
-        if session.grant_revision <= 0 {
-            return Err(hidden());
-        }
         if !matches!(
             (req.operation.as_str(), source_revision),
             ("delete", None) | ("save" | "correct", Some(1..))
@@ -276,6 +272,12 @@ impl<P, W> crate::Core<P, W> {
         source_id: &str,
     ) -> CoordResult<usize> {
         session.require("write")?;
+        if session.actor_kind != "user" || session.actor_id != session.user_id {
+            return Err(hidden());
+        }
+        let facts = CoordFactsAdapter::for_core(self, session, inputs);
+        let domain = CoordinationDomain::new(&facts);
+        domain.memory_session_time(&session.actor_context(), now)?;
         let revoked: bool = self
             .db
             .query_row(
@@ -285,11 +287,10 @@ impl<P, W> crate::Core<P, W> {
                 |r| r.get(0),
             )
             .map_err(db_err)?;
-        if !revoked || session.actor_kind != "user" {
+        if !revoked {
             return Err(hidden());
         }
-        let facts = CoordFactsAdapter::for_core(self, session, inputs);
-        CoordinationDomain::new(&facts).invalidate_source(&self.db, now, source_id)
+        domain.invalidate_source(&self.db, now, source_id)
     }
 
     pub fn compose_preview_bot_memory(
@@ -334,9 +335,13 @@ impl<P, W> crate::Core<P, W> {
         {
             return Err(hidden());
         }
+        let domain = CoordinationDomain::new(&facts);
+        let secs = domain.memory_session_time(&session.actor_context(), now)?;
+        if pending.grant_revision != session.grant_revision {
+            return Err(hidden());
+        }
         CoordinationDomain::discard_memory_cache(&self.db, &pending.memory.id)?;
-        let secs = CoordinationDomain::memory_session_time(now, session.grant_expires_at)?;
-        if pending.grant_revision != session.grant_revision || !confirmed(&pending) {
+        if !confirmed(&pending) {
             return Err(hidden());
         }
         let tx = self.db.unchecked_transaction().map_err(db_err)?;

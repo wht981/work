@@ -19,14 +19,14 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-004:7b3a63aa1ce58ba66d3d4e03693fded78e0a858cd0d58b7b0e1ab63df0ed40aa",
-  "evidence": "基线 40a0615 复现来源变版仍可见、到期刷新残留缓存、撤回后重放仍返回旧引用。sh app/cargo.sh test --locked --offline -p records --lib --test bot_memory 通过 684+7 项。B7 计划 2/2，git work backend、backend evolution、quality、npm run lint、git diff --cached --check 通过。隔离副本用 #252 503cf90 测试复验 b8_c07 正反例与待发消费 3/3，bdb6541 仅交接记录变化。仅合成数据，临时库随测试清理。",
-  "risks": "旧记录无法证明保存主体和来源修订时拒绝读取，未迁移。缓存仅保留间接引用，撤权立即阻读，材料侧提交与 B7 失效清理是两步，#150 同版须接续清理。B1、B3、B4、P6 未同版组合，B7 只提供本地受控消费，无真实客户端、账号、模型、UI 或外发测试。Clippy 提示 selected_memory 参数数量，测试文件超过 500 行已核对仅含记忆用例。",
-  "next": "交 B8 按本提交独立复跑 candidate.py B7 与 252-251-withdrawn-cache，复核撤回重开缓存清零且原请求无引用，阻塞清除前不得放行。#150 组合核对 compose_materials_revoke_source 后接 compose_invalidate_bot_memory_source，失败只重试清理。本人验收另核。",
+  "evidence": "同步 origin/main 73876a8 后在 7b77481 复现会话到期、修订为零时旧视图返回引用、回填成功、同号重放成功，清理也误放行。修复后 sh app/cargo.sh test --locked --offline -p records --test bot_memory 17/17、B7 具名 2/2、git work backend、backend evolution、quality、npm run lint、rustfmt --check 和 git diff --cached --check 通过。使用合成临时库和单线程。",
+  "risks": "会话授权无效统一拒绝，不区分过期或修订无效。旧记录缺少主体或来源修订时仍拒绝。材料撤回立即阻读，持久引用须由 #289 使用有效主体接续清理。未做完整组合、真实客户端、账户、模型或外发验证。新提交待 B8 独立复验和 CI。",
+  "next": "B8 对本版独立复验 252-251-memory-grant 与 252-251-withdrawn-cache。#289 接续 compose_invalidate_bot_memory_source，清理失败只重试清理，撤回结果不变。本人验收另核。",
   "boundary": [
-    "coordination=保留 记忆域独占变更、修订、撤源与缓存。同号重放按原主体复查当前行，过期、纠正或撤回不返回旧引用，派发与许可账本不变。",
-    "compose=保留 在 Core 同一连接读取来源版本与当前选择。使用前按会话、路由范围及选择序号复核，改选又切回或确认期间撤权均零消费，不取得执行写权。"
+    "coordination=保留 记忆域单写，使用 #246 许可事实及可信请求毫秒，回填前先核权，过期时不替换缓存，同号重放不返回引用。",
+    "compose=保留 从同一会话取主体，预览和消费复用协调域校验，换版需重预览。撤源清理仅限有效且有读写权的本人及所属账号，重复清理不增加版本。"
   ],
-  "feature_check": "BOT-004=core/tests/bot_memory.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。合成临时库一次确认仅取所选引用，重开撤源、到期、换身份、改选、改范围与旧请求重放均拒绝，未建派发尝试。",
+  "feature_check": "BOT-004=core/tests/bot_memory/grant.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。sh app/cargo.sh test --locked --offline -p records --test bot_memory 17/17，覆盖到期前 1 毫秒、临界、过期、零修订、跨档案、代理、重放、重开撤源和清理幂等。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -47,6 +47,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "574700250a6d8460138773aded98e8d07f5b1b5853131b6cde16dc7eb0fec8ac"
+    "digest": "35b51a8041ea7bd8bf74080550224cd8d6a8a74c8f5f17b56367ec0d7b33918b"
   }
 }
