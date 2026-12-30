@@ -1,0 +1,17 @@
+{
+  "branch": "chore/293-bot-registration",
+  "issue": 293,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "main-bot-registration",
+  "goal": "独立登记单 Bot 授权修复与配套维护分工",
+  "acceptance": "仅新增 P2-DJ 和 P2-DK，按工单实时核对两个角色标题及错配拒绝，运行规范检查",
+  "scope": [
+    "engineering/STAGES.md"
+  ],
+  "depends": [],
+  "authorization": "本人明确同意单独建单、登记 #292 和维护单自身，独立复核、CI 通过后合入。",
+  "evidence": "候选 issues.py title 292、293 --live 分别核对开发及 --review 标题均与工单和角色一致。293 错用 292 标题被拒绝。git diff --check 通过，原表仅插入两行。",
+  "risks": "主线发布新登记前使用候选脚本核对，未变更派工工具或产品。",
+  "next": "独立复核和 CI 后合入，使用可信主线再核对两项登记。"
+}
