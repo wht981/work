@@ -101,21 +101,26 @@ impl MaterialsDomain<'_> {
             .collect::<std::result::Result<_, _>>()
             .map_err(db_err)?;
         drop(stmt);
+        // 交付前已登记，撤权可能先于回执入库。保留当时的风险说明，
+        // 不把在途或中断当成未交付，也不对外部副本作删除承诺。
         let mut stmt = tx
             .prepare(
-                "SELECT d.id,d.destination_id FROM files_disclosures d
+                "SELECT d.id,d.destination_id,d.state FROM files_disclosures d
                  JOIN files_references r ON d.reference_id=r.id
-                 WHERE r.source_id=?1 AND d.state IN ('delivered','unknown')
+                 WHERE r.source_id=?1 AND d.state IN ('delivered','unknown','pending')
                  ORDER BY d.id",
             )
             .map_err(db_err)?;
         let retained: Vec<String> = stmt
             .query_map([&source.id], |r| {
-                Ok(format!(
-                    "{}:{}",
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?
-                ))
+                let id: String = r.get(0)?;
+                let destination: String = r.get(1)?;
+                let state: String = r.get(2)?;
+                Ok(if state == "delivered" {
+                    format!("{id}:{destination}")
+                } else {
+                    format!("{id}:{destination}（回执未知，可能留存）")
+                })
             })
             .map_err(db_err)?
             .collect::<std::result::Result<_, _>>()

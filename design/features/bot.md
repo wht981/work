@@ -68,7 +68,7 @@
 - 工单 #71 #155 #157 #158
 - 场景 T5
 - 检查 core/src/coordination/tests.rs#t02_participation_six_combos_and_invalid_kinds
-- 缺口 本人确认先做群聊，任务协作另行交付。成员关系仅作参照。发言顺序、可见历史、费用和中断范围待定义。
+- 缺口 本人已暂停多 AI 群聊，先完成单 Bot，再推进任务编排。成员关系仅作参照。发言顺序、可见历史、费用和中断范围待定义。
 
 ## BOT-006 · 让 Director 提议协作
 

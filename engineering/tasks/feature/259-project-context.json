@@ -9,12 +9,13 @@
   "scope": [
     "core/src/compose/context/",
     "core/tests/project_context.rs",
-    "core/tests/project_context/"
+    "core/tests/project_context/",
+    "core/src/compose/mod.rs"
   ],
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
-  "feature_plan": "SESSION-005:1bd171d2b7f40431af1c73d019c6626a4b7ba32e0df36bca5d179d43a0655367",
+  "feature_plan": "SESSION-005:f6c4f4329c366602d58522b403391e941bc1e29a0ac5da5c99dfbf618b5d0a6e",
   "evidence": "返工前 3bf20db 新增回归 4 失败，换 Bot 伪成功。基线 40a0615 单线用测试适配器跑 project_context 10/10，加 chat_model_switch、session_preview 共 16/16。真实 #258 a99f89a 隔离副本注册父入口，compose 71/71、项目 11/11，无适配器，核对原请求号、用途、目的地和无正文。叠加 B1–3 9fbd26e/2c17dbf/0ca7786、P1–6 d9a3eaa/6e03b54/5fe1977/79dc7aa/9ef9147/a99f89a 和 P8 35394e4，离线 project_journey 21/21 含 Bot 5/5、project_context 10/10、material_revocation --include-ignored 7/7（旧 P5 4e1ad43 到期用例失败，见 258-257-expired-disclosure）。已按原提出方复验 #258 两条及 #260 夹具。backend、quality、npm run lint 通过。",
   "risks": "正式 compose/mod.rs 待集成方注册，必须与 #258 a99f89a 的绑定入口同版使用。单线基线以测试夹具用途模拟绑定，不是生产回退。旧无绑定记录同号按冲突处理。宿主须提供真实选定版本、选择代次、实时读权和稳定请求号。仅合成端口，未用真实客户端、模型、账号，未做本人验收。",
   "next": "集成方纳入 #257 9ef9147 和 #258 a99f89a 后注册 pub mod context。原审查方按最终 SHA 复核同号换项目或 Bot 版本，复跑 sh core/src/compose/context/check.sh、P7 和 P8 --bot 确认原输入只读、改选冲突、撤权零披露及未知不重发。正式接线和本人验收另核。",
