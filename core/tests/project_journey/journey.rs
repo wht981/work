@@ -1,5 +1,5 @@
-//! Cross-domain observations possible on the common baseline. The separate
-//! P7 combination also exercises the chooser's cancel/confirm/handoff lifecycle.
+//! Shared local history and independent Materials checks. The named C07
+//! cases go through ProjectContext in combined.rs.
 use super::{
     disclosure::*,
     fixture::*,
@@ -178,7 +178,7 @@ impl Journey {
 }
 
 #[test]
-fn p8_c07_normal() {
+fn materials_requires_exact_permit_before_disclosure() {
     let mut j = Journey::new();
     let mut sink = Recipient::default();
     let e = j.preview();
@@ -200,7 +200,7 @@ fn p8_c07_normal() {
 }
 
 #[test]
-fn p8_c07_reject() {
+fn materials_rejects_retarget_widening_and_stale_version() {
     let mut j = Journey::new();
     j.preview();
     let sink = Recipient {
@@ -287,7 +287,7 @@ fn p8_c08_normal() {
 }
 
 #[test]
-fn p8_c08_reject() {
+fn revoked_source_stays_unreadable_after_project_switch() {
     let mut j = Journey::new();
     j.preview();
     let sink = Recipient {

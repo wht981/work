@@ -1,12 +1,19 @@
-//! Additional P7 checks in the isolated combined tree. See project_journey.rs.
-//! Use the unmodified ProjectContext implementation and the same Core / ports.
+//! Exercise project confirmation and disclosure as an external consumer.
+#[path = "bot.rs"]
+mod bot;
+
 use super::{
     disclosure::{permit, Recipient},
     fixture::{NOW, PIECE},
     journey::Journey,
-    p7::{Authority, Choice, Error, Live, ProjectContext, Scope},
 };
-use records::{compose::SessionPrincipal, materials::Failure};
+use records::{
+    compose::{
+        context::project::{Authority, Choice, Error, Live, ProjectContext, Scope},
+        SessionPrincipal,
+    },
+    materials::Failure,
+};
 
 struct HostChoice {
     current: Choice,
@@ -54,7 +61,7 @@ fn recipient(j: &Journey) -> Recipient {
 }
 
 #[test]
-fn combined_p7_confirmation_and_bot_scope() {
+fn p8_c07_normal() {
     let mut j = Journey::new();
     let mut choice = HostChoice::new(&j);
     let sink = recipient(&j);
@@ -64,6 +71,7 @@ fn combined_p7_confirmation_and_bot_scope() {
         slot.handoff(&choice.live(&j), &preview, &sink),
         Err(Error::Unconfirmed)
     );
+    assert_eq!(j.f.count("SELECT count(*) FROM files_disclosures"), 0);
     let canceled = slot.preview(&choice.live(&j)).unwrap();
     slot.cancel(&canceled).unwrap();
     assert_eq!(
@@ -88,6 +96,7 @@ fn combined_p7_confirmation_and_bot_scope() {
     assert!(sink.seen.borrow().is_empty());
     let out = slot.handoff(&choice.live(&j), &p, &sink).unwrap();
     assert_eq!(out.destination_id, j.to);
+    assert_eq!(sink.checks.get(), 1);
     assert_eq!(slot.handoff(&choice.live(&j), &p, &sink), Err(Error::Stale));
     j.f = j.f.reopen();
     sink.once(&j.f, &j.a, &j.to, "delivered");
@@ -95,14 +104,33 @@ fn combined_p7_confirmation_and_bot_scope() {
 }
 
 #[test]
-fn combined_p7_upgrade_and_project_switch_invalidate_approval() {
+fn p8_c07_reject() {
     let j = Journey::new();
     let mut choice = HostChoice::new(&j);
     let sink = recipient(&j);
     let mut slot = ProjectContext::default();
+    let preview = slot.preview(&choice.live(&j)).unwrap();
+    choice.allowed = Some(preview.scope().clone());
+    let mut changed = preview.scope().clone();
+    changed.target_session = j.from.clone();
+    assert_eq!(
+        slot.confirm(&choice.live(&j), &preview, &changed),
+        Err(Error::Stale)
+    );
+
+    let approved = slot.preview(&choice.live(&j)).unwrap();
+    slot.confirm(&choice.live(&j), &approved, approved.scope())
+        .unwrap();
+    choice.allowed = None;
+    assert_eq!(
+        slot.handoff(&choice.live(&j), &approved, &sink),
+        Err(Error::Denied)
+    );
+
     let p = slot.preview(&choice.live(&j)).unwrap();
     choice.allowed = Some(p.scope().clone());
     slot.confirm(&choice.live(&j), &p, p.scope()).unwrap();
+    // A new Bot version cannot reuse the old approval, even in the same chat.
     choice.current.bot = Some(("red".into(), 2));
     assert_eq!(slot.handoff(&choice.live(&j), &p, &sink), Err(Error::Stale));
     let next = slot.preview(&choice.live(&j)).unwrap();
@@ -117,8 +145,11 @@ fn combined_p7_upgrade_and_project_switch_invalidate_approval() {
     slot.confirm(&choice.live(&j), &p, p.scope()).unwrap();
     choice.current.project_id = j.other.id.clone();
     choice.current.selection += 1;
-    assert!(slot.handoff(&choice.live(&j), &p, &sink).is_err());
-    assert!(slot.preview(&choice.live(&j)).is_err());
+    assert_eq!(
+        slot.handoff(&choice.live(&j), &p, &sink),
+        Err(Error::Denied)
+    );
+    assert!(matches!(slot.preview(&choice.live(&j)), Err(Error::Denied)));
     assert_eq!(sink.checks.get(), 0);
     assert!(sink.seen.borrow().is_empty());
     assert_eq!(j.f.count("SELECT count(*) FROM files_disclosures"), 0);
@@ -126,7 +157,7 @@ fn combined_p7_upgrade_and_project_switch_invalidate_approval() {
 }
 
 #[test]
-fn combined_p7_switch_revoke_then_return_to_same_name() {
+fn p8_c08_reject() {
     let mut j = Journey::new();
     let mut choice = HostChoice::new(&j);
     let sink = recipient(&j);
@@ -153,7 +184,7 @@ fn combined_p7_switch_revoke_then_return_to_same_name() {
 }
 
 #[test]
-fn combined_p7_unknown_before_withdrawal() {
+fn unknown_before_withdrawal() {
     let mut j = Journey::new();
     let mut choice = HostChoice::new(&j);
     let sink = Recipient {
