@@ -20,13 +20,13 @@
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
   "feature_plan": "HARNESS-001:6402e9545c5e126ee79e2381e4fa259941732eefe20fe0c09b36c684a1dfb823",
-  "evidence": "73876a8 基线先跑 h5_，跨证据补页、同修订冲突后恢复、在途换读权三例均误接纳。改后 CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib h5_ 8/8，换过滤为 harness:: 93/93，去过滤 723/723。合成客户端、固定时钟、内存库和独占临时 SQLite 重开，结束清理。npm ci --offline、npm run lint、git work quality、git work backend evolution、暂存差异检查通过。无真实端口。",
-  "risks": "补页无独立游标，仅合并相同 evidence_id 且修订连续的残页链，来源变化须重选。纯离线后完全相同的显式核实沿用 #212 目录 ID，旧 ModelSelection 仍失效。时钟由宿主注入，真实客户端、账号、模型出站、组合集成与独立验收未测。280-277-late-catalog 须提出方按交付 SHA 独立签回。",
-  "next": "H8 按完整交付 SHA 跑 #280 run.py --sha <SHA> --only H5，核对同修订冲突后原页与预览均拒绝且仅保留原路由，检查 relay gate。Core::harness_catalog_evidence 只读明确模型，执行前仍须核对选择与单次许可。",
+  "evidence": "73876a8 基线先跑 h5_，跨证据补页、同修订冲突后恢复、在途换读权三例均误接纳。改后 CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib h5_ 8/8，换过滤为 harness:: 93/93，去过滤 723/723。合成客户端、固定时钟、内存库和独占临时 SQLite 重开，结束清理。npm ci --offline、npm run lint、git work quality、git work backend evolution、暂存差异检查通过。无真实端口。 3d59a19 合入 49eac91 后原专项 8/8、Harness 109/109、records 763/763，#280 v6 签回。此次在 3d59a19 先用 harness::tests::catalog::evidence 复现 3/4，绑定入口可读 m7，裸路径误报缺模型。只修诊断后 CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib h5_ 9/9，换过滤 harness:: 110/110，npm run lint 通过。",
+  "risks": "补页无独立游标，仅合并同 evidence_id 连续修订。纯离线后完全相同的显式核实沿用 #212 目录 ID，旧 ModelSelection 仍失效。宿主负责核实安装和时钟。仅用合成观测、内存库与临时 SQLite，未测真实客户端、账号、模型、线上 CI。原签回仅适用旧 SHA。",
+  "next": "按本次 SHA 重验 280-277-late-catalog。复跑 h5_installation_bound_catalog_requires_the_original_pin，确认绑定入口可读但不授权，裸路径拒绝并提示绑定安装位置，模型移除仍明确缺失。",
   "boundary": [
-    "harness=保留 catalog 复用 Discovery 核验当前账号档案和逐模型动作，refresh 独占补页与回写。撤权重放零外读，在途换权拒绝，冲突后同修订不恢复旧路由，进程、派发、Bot 配置和历史归属不变。"
+    "harness=保留 catalog 在同一只读事务中按目录成员区分未提供安装绑定与模型缺失，保持 CAPABILITY_MISSING。Discovery 继续决定能力可见性，刷新、授权及派发不变。"
   ],
-  "feature_check": "HARNESS-001=core/src/harness/tests/refresh/validity.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib h5_ 通过 8 项。只读证据成功及混用档案拒绝均零写，撤权后新请求和重放零调用，换权仅原读一次、目录零新增，新请求恢复一次。冲突后离线重开再送原页仅留一条路由，更新修订后显式预览才新增一条，全程零派发。",
+  "feature_check": "HARNESS-001=core/src/harness/tests/catalog/evidence.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib h5_ 9/9。绑定目录刷新一次，裸路径拒绝并提示通过绑定安装位置核实，绑定入口返回 m7 的 new 和 send，两次查询均零写且不授权，模型移除仍报告缺失。撤权零外读，冲突重放不恢复原路由。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -40,6 +40,6 @@
       "SESSION-004",
       "SESSION-005"
     ],
-    "digest": "7d98d656a14ca3a8d15dcaa58ce2c1f0f36b892f207f0e4f9c8ebdac89df63fc"
+    "digest": "a59cd7440a4c431acda377fa682e720477f8773bb76c092cde53e5a5b0b57378"
   }
 }

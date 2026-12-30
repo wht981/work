@@ -56,6 +56,49 @@ fn h5_normal_current_model_is_passive_and_bounded() {
 }
 
 #[test]
+fn h5_installation_bound_catalog_requires_the_original_pin() {
+    let mut w = fresh();
+    w.scope = w
+        .core
+        .harness_select_scope("W", "A", None, facts_full())
+        .unwrap();
+    let mut obs = client();
+    obs.model.as_mut().unwrap().capabilities_id = "hcaps-2";
+    let path = Path::new(CLIENT);
+    let entries = ClientObservation::installation_candidates(
+        &[("vendorA", path)],
+        &[obs.at_location(path, "file1", "manifest")],
+    );
+    let mut pin = w
+        .core
+        .harness_pin_installation(NOW, &w.scope, &entries[0])
+        .unwrap();
+    let mut reply = page(&w.scope, &facts_full(), 1, 1);
+    reply.evidence_id = pin.evidence_id().into();
+    let mut port = MockPort {
+        page: Some(reply),
+        ..Default::default()
+    };
+    let caps = w.refresh(&mut port, "pinned").unwrap().capabilities;
+    assert_eq!(caps.id, "hcaps-2");
+    assert_eq!(caps.model_ids, ["m7"]);
+
+    let changes = w.core.db.total_changes();
+    let denied = evidence(&w, NOW, &obs).unwrap_err();
+    let bound = w
+        .core
+        .harness_discover_installation(NOW, &mut pin, &entries[0], None)
+        .unwrap();
+    assert_eq!(bound.model_id.as_deref(), Some("m7"));
+    assert_eq!(bound.actions, ["new", "send"]);
+    assert!(!bound.executable);
+    assert_eq!(port.catalog_calls, 1);
+    assert_eq!(w.core.db.total_changes(), changes);
+    assert_eq!(denied.code, code::CAPABILITY_MISSING);
+    assert_eq!(denied.reason, "须通过目录绑定的安装位置核实指定模型。");
+}
+
+#[test]
 fn h5_reject_mixed_subject_and_source_revision_without_writes() {
     let w = fresh();
     let changes = w.core.db.total_changes();
@@ -122,7 +165,9 @@ fn h5_unknown_offline_expired_and_removed_never_choose_another_model() {
     model.capabilities_id = &caps.id;
     model.revision = caps.revision;
     let changes = w.core.db.total_changes();
-    assert_eq!(err_code(evidence(&w, NOW, &obs)), code::CAPABILITY_MISSING);
+    let removed = evidence(&w, NOW, &obs).unwrap_err();
+    assert_eq!(removed.code, code::CAPABILITY_MISSING);
+    assert_eq!(removed.reason, "当前目录中没有指定模型。");
     assert_eq!(
         err_code(evidence(&w, END, &obs)),
         code::AUTHORIZATION_EXPIRED

@@ -194,7 +194,10 @@ impl<P, W> crate::Core<P, W> {
             if model.capabilities_id != caps.id || model.revision != caps.revision {
                 return Err(stale("模型观测与当前目录标识或来源修订不一致。"));
             }
-            return Err(unsupported("当前目录中没有指定模型。"));
+            if !caps.model_ids.iter().any(|id| id == model_id) {
+                return Err(unsupported("当前目录中没有指定模型。"));
+            }
+            return Err(unsupported("须通过目录绑定的安装位置核实指定模型。"));
         }
         if snapshot.actions.is_empty() {
             return Err(unsupported("当前模型没有已核实的可用能力。"));
