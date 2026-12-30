@@ -15,14 +15,14 @@
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
   "feature_plan": "HARNESS-001:c6beb9f42e1983d3c8715aa35fca8661a28e86d910b0215902853181f57c1128",
-  "evidence": "基线 73876a8ffb295c1d5d2f44232718261c0058afff 缺入口 E0432/E0599，首版身份夹带 permissions 反例误就绪，收紧校验后 8/8。合成 0.0.0-fixture.1 和 .2，无窗口、纯内存 MockPipe，无外部启动、登录、模型、业务写入或自动重试。CARGO_BUILD_JOBS=1，sh app/cargo.sh test --locked --offline -p mock-acp 104/104（原 Kimi 30），同参数 -p records --lib harness::tests::directory 5/5，mock-acp 全目标 clippy -D warnings 通过，npm run lint 通过（既有提示），git work backend、quality 通过。",
-  "risks": "只认可信调用方绑定的记录和窄握手字段，未知扩展会拒绝。未测真实安装身份、客户端、登录、权限、模型、跨进程恢复及 H8 组合。未改公共契约、依赖、存储、UI 或既有调用路径。",
-  "next": "H8 在本提交按 adapters/acp/src/kimi_code/README.md 复跑 kimi_negotiation，核对同号错源和误报权限失败、登录错误只分类、换代不继承。联调失败停接并保留原尝试只读核对，真实接入另行授权。",
-  "feature_check": "HARNESS-001=adapters/acp/tests/kimi_negotiation.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_negotiation 通过 8/8。手选、未授权、无效来源 0 探测 0 连接，缺程序、冒名、缺版本、不兼容、命令需登录各 1 探测 0 连接。acp 与 --acp 各 1 探测 1 连接 1 initialize，明确 loadSession 且显式 open 才加载 1 次，其余加载 0 次。误报权限、跨档案或旧代次无就绪，断线不重发。",
+  "evidence": "基线 73876a8ffb295c1d5d2f44232718261c0058afff 缺入口 E0432/E0599，首版身份夹带 permissions 反例误就绪，收紧校验后 8/8。独立审查退回 972d91dafae34085c56f72975077b6cdb2b40d1d，旧入口错误暴露 Handshake。新增三例先复现 8 过 3 败，修复后 11/11，覆盖权限误报、未知能力及打开前后证据隔离。合成 0.0.0-fixture.1 和 .2，无窗口、纯内存 MockPipe，无外部启动、登录、模型、业务写入或自动重试。CARGO_BUILD_JOBS=1，sh app/cargo.sh test --locked --offline -p mock-acp 107/107（原 Kimi 30），同参数 -p records --lib harness::tests::directory 5/5，mock-acp 全目标 clippy -D warnings 通过，npm run lint 通过（既有提示），git work backend、quality 通过。",
+  "risks": "严格入口只认可信调用方绑定的记录和窄握手字段，未知扩展会拒绝。旧 receive 保留兼容事件，不能用作严格握手证据。未测真实安装身份、客户端、登录、权限、模型、跨进程恢复及 H8 组合。未改公共契约、依赖、存储、UI 或既有调用路径。",
+  "next": "原审查方与 H8 在本提交按 adapters/acp/src/kimi_code/README.md 复跑 kimi_negotiation，核对同号错源和误报权限失败、登录错误只分类、换代不继承。联调失败停接并保留原尝试只读核对，真实接入另行授权。",
+  "feature_check": "HARNESS-001=adapters/acp/tests/kimi_negotiation.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_negotiation 通过 11/11。双入口对照 permissions.autoApprove、futureCapability，严格入口 Unsupported，旧入口保留 Initialized 且 negotiated() 为 None。手选、未授权、无效来源 0 探测 0 连接，缺程序、冒名、缺版本、不兼容、命令需登录各 1 探测 0 连接。acp 与 --acp 各 1 探测 1 连接 1 initialize，明确 loadSession 且显式 open 才加载 1 次，其余加载 0 次。误报权限、跨档案或旧代次无就绪，断线不重发。",
   "feature_impact": {
     "features": [
       "HARNESS-001"
     ],
-    "digest": "a5993608f385fb7221b01f548db78ca3808db400ee87a984658722cce7dafd00"
+    "digest": "7cc207a853e7f689b6d1c7a91b495b79a81fb02926e16c39e8748c62aa8bf193"
   }
 }

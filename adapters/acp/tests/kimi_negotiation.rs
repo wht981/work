@@ -167,6 +167,67 @@ fn negotiate(s: &Scope, response: &Value) -> Result<Kimi, LaunchError> {
     pending(s, &["acp"], Launch::Subcommand).negotiate(s, response.to_string().as_bytes())
 }
 
+fn legacy(s: &Scope, frame: &Value) -> Kimi {
+    let mut k = Kimi::start(grant(s), VERSION, || MockPipe::new(s.clone())).unwrap();
+    let observation = k.receive(s, frame.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        observation.signal,
+        mock_acp::kimi_code::Signal::Acp(mock_acp::Event::Initialized { load_session: true })
+    );
+    assert_eq!(k.sent().len(), 1);
+    k
+}
+
+fn no_handshake_from_claim(key: &str, claim: Value) {
+    let s = scope();
+    let mut frame = hello();
+    frame["result"]["agentCapabilities"][key] = claim;
+    assert_eq!(
+        negotiate(&s, &frame).err(),
+        Some(LaunchError::Protocol(Error::Unsupported))
+    );
+    let k = legacy(&s, &frame);
+    assert_eq!(k.negotiated(), None);
+    assert!(k.compatibility().is_none());
+    assert!(k.models().is_none());
+}
+
+#[test]
+fn neither_entry_proves_a_handshake_for_claimed_permissions() {
+    no_handshake_from_claim("permissions", json!({"autoApprove":true}));
+}
+
+#[test]
+fn neither_entry_proves_a_handshake_for_unknown_capabilities() {
+    no_handshake_from_claim("futureCapability", json!(true));
+}
+
+#[test]
+fn only_the_probed_connection_exposes_evidence_even_after_open() {
+    let s = scope();
+    let mut old = legacy(&s, &hello());
+    assert!(old.negotiated().is_none());
+    old.open().unwrap();
+    assert!(old.negotiated().is_none());
+    old.receive(&s, br#"{"jsonrpc":"2.0","id":2,"result":{}}"#)
+        .unwrap();
+    assert!(old.compatibility().unwrap().load_session);
+    assert!(old.negotiated().is_none());
+    assert_eq!(old.sent().len(), 2);
+
+    let mut strict = negotiate(&s, &hello()).unwrap();
+    assert!(strict.negotiated().unwrap().load_session);
+    strict.open().unwrap();
+    assert!(strict.negotiated().is_some());
+    strict
+        .receive(&s, br#"{"jsonrpc":"2.0","id":2,"result":{}}"#)
+        .unwrap();
+    assert_eq!(strict.negotiated().unwrap().scope, &s);
+    assert_eq!(strict.sent().len(), 2);
+    strict.disconnect();
+    assert!(strict.negotiated().is_none());
+}
+
 #[test]
 fn version_alone_and_unnegotiated_permissions_cannot_establish_readiness() {
     let s = scope();

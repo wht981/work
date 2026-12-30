@@ -10,7 +10,9 @@
 2. 记录匹配后只发送一次合成 `initialize`。`Pending::negotiate` 消费当前连接的一个应答。公共层核对来源、请求号、帧结构和 ACP v1。匹配的 [ACP 认证错误](https://agentclientprotocol.com/protocol/v1/authentication)（-32000）返回 `LoginRequired`，不解析错误文案，不登录。失败时丢弃本次连接，无回退或重发。
 3. 成功后 `Kimi::negotiated` 只提供当前来源、版本和加载能力。合成握手仅接受身份、协议版本、可选的能力表与认证方法列表。能力表只识别布尔 `loadSession`，缺省为假。额外权限声明或未知能力直接拒绝。这一范围可能拒绝带扩展的真实版本。认证方法不能证明已登录，模型仍未知。调用方显式 `open` 才会新建或加载，未协商加载时零加载帧。断线后握手信息失效，原尝试由核心只读核对。
 
-复跑[启动反例与调用计数](../../tests/kimi_negotiation.rs)。`0.0.0-fixture.1`、`0.0.0-fixture.2` 为合成版本。未执行程序、读写账号、操作真实模型或写业务记录。安装来源鉴别、实际权限与跨进程恢复仍由外层独立验证。
+只有通过 `probe` 和 `Pending::negotiate` 的连接能从 `negotiated()` 取得握手证据。旧入口 `start` 与 `receive` 沿用原有 ACP 事件，可能对带有额外字段的响应返回 `Initialized`。这些字段不授予权限。旧入口即使已打开会话，`negotiated()` 也始终返回 `None`，已有的会话级 `compatibility()` 仍可使用。
+
+复跑[启动反例与调用计数](../../tests/kimi_negotiation.rs)。其中 `neither_entry_proves_a_handshake` 两项对照同一响应里的错误权限与未知能力，`only_the_probed_connection_exposes_evidence_even_after_open` 覆盖打开前后和断线。`0.0.0-fixture.1`、`0.0.0-fixture.2` 为合成版本。未执行程序、读写账号、操作真实模型或写业务记录。安装来源鉴别、实际权限与跨进程恢复仍由外层独立验证。
 
 ```sh
 CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_negotiation

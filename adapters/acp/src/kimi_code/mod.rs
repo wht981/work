@@ -118,6 +118,7 @@ pub struct Kimi {
     link: Protocol,
     version: String,
     load_session: bool,
+    strict_handshake: bool,
     tools: Tools,
     prompt: Watch,
 }
@@ -150,6 +151,7 @@ impl Kimi {
             link: Protocol::start(admission, inject)?,
             version: version.into(),
             load_session: false,
+            strict_handshake: false,
             tools: Tools::default(),
             prompt: Watch::Idle,
         })

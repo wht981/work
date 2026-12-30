@@ -71,7 +71,12 @@ pub struct Handshake<'a> {
 }
 
 impl Kimi {
+    /// Only a checked probe and its strict initialize response establish
+    /// this evidence. Legacy receive can reach the same ACP phases without either.
     pub fn negotiated(&self) -> Option<Handshake<'_>> {
+        if !self.strict_handshake {
+            return None;
+        }
         match self.link.phase {
             Phase::Negotiated(_) | Phase::Opening | Phase::Live => Some(Handshake {
                 scope: &self.link.pipe.origin,
@@ -128,6 +133,7 @@ impl Pending {
                     .verify_agent(result, load_session)
                     .map_err(LaunchError::Protocol)?;
                 verify_capabilities(&bound.frame)?;
+                self.kimi.strict_handshake = true;
                 Ok(self.kimi)
             }
             Event::RemoteError if bound.frame["error"]["code"].as_i64() == Some(-32000) => {
