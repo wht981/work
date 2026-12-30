@@ -1,7 +1,7 @@
 {
   "branch": "test/260-project-journey",
   "issue": 260,
-  "status": "active",
+  "status": "ready",
   "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
   "owner": "bp-260",
   "goal": "P2-CW · 项目与材料跨域验收 #260",
@@ -12,5 +12,8 @@
   ],
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
-  ]
+  ],
+  "evidence": "P8 dfcb87d29a9f802df0c53d9b226df1b9dadcea17。Core 独占写入，每例临时 SQLite 与独立只读观测、合成端口。原树 python3 -EsB tools/git_guard/bot_project.py --line P8 15/16，p8_c02_reject 跨账号误连 1 行。relay 260-254-source-account 在 6e03b54ee19c8015b02fd1b48e83ae3e210368ec 叠加 P8 测试后 16/16 已签回。隔离归档按 P1–P7 d9a3eaac40402cd11912ee41e3a34894cc143f45、6e03b54ee19c8015b02fd1b48e83ae3e210368ec、3925388faf64884330d44cb96fa6d4c61ca02827、69658a72799d0f6d031558d19199892692dde0cc、4e1ad43d3bb420eaa90f1740f3ec4cea703e4f4c、c9283b9d6090c8aabe3b5f0e6dac521ed444e329、b17bb4bca2ef344b59e519f219b4d2d2444af50d 加 B1 c2c6fe267f0e697aeb7f46ac164efa3fd7260367、B3 0ca778681c7853290f547c96ea3a623dfa7d10de 的 core/src 变化，按 check.sh 的模块路径装入 P7 与 --bot 附加测试，cargo test --offline --locked -p records --test project_journey 21/21，bot_project.py --line P8 16/16。编辑保留旧版，主动改选废止旧确认，重确认 1 次且仅选段，历史草稿不变，unknown 重开不多发。sh core/tests/project_journey/check.sh b17bb4bca2ef344b59e519f219b4d2d2444af50d 4/4，P7 3bf20dba0c8f55b7ccc0174c508fe280b217c042 另按模块复验 4/4 已签回。lint、quality、backend 通过。",
+  "risks": "单线未合入 #254，原基线保留红例。P7 父模块尚未注册，组合只验证原样模块及公开入口，不证明正式接线或全组预演。Bot 终点为合成披露端口，无真实执行。仅复用 B8 脱敏结论，Codex 0.180.0 握手可用但未返回模型能力，OpenCode 1.19.6 ACP 退出 1，Kimi CLI 未见，未测真实账户和模型。无 UI、IPC、迁移、契约或依赖变更，未代表本人验收。",
+  "next": "集成方纳入 #254 修复及 P1–P7、B1/B3，注册 compose::context::project 后重跑 python3 -EsB tools/git_guard/bot_project.py --line P8 及 sh core/tests/project_journey/check.sh --bot，分别核对 16 项和 5 项。变更 SHA 重新核对 relay；全批组合、独立审查和本人验收另核。"
 }
