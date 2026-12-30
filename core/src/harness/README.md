@@ -48,6 +48,14 @@
 
 复跑 `python3 -EsB tools/git_guard/continuity.py --line W2`。见[临时库和合成端口](../../tests/session_preview.rs)、[跨档案反例](tests/preview.rs)和[旧选择与线程占用](tests/discovery/selection.rs)。组合时由 W3、W4、W8 分别核对历史、订阅与独立场景。
 
+## 单 Bot 环境复核（#246）
+
+1. 保存显式模型时，可信会话的范围取当前 `harness_select_scope` 返回的 `scope_id`。在保存事务内按来源、账号、档案、规范 Harness、当前选择及读权查完整有效目录。旧 `model_in_harness` 没有时间参数，适配器使用本机 UTC。这个检查只能确认模型归属。
+2. 由宿主传入同范围的会话、当前时间、对话固定的 Bot ID 与配置版本、已确认的 `ModelSelection`、安装清单及最新逐模型证据，调用 [Core::compose_bot_environment](../compose/ports/coordination/facts.rs)。按指定版本读配置，核对启用状态和显式环境、模型。未指定时要求重新选择。能力依据须覆盖会话方式、发送和该版全部工具。切换账号、撤权、过期或重新刷新后须重新核实，不能借用同名模型。
+3. [BotEnvironment](bot.rs) 仅说明本次核对结果，包含版本、路由、目录修订和共同截止时间。模型动作不授予角色权限。选择、升级、跨环境披露确认与发送前的权限复核仍由各自入口负责。没有新路由、启动、外发或重试。
+
+运行 `python3 -EsB tools/git_guard/bot_project.py --line B2`，见[同库保存、旧版和拒绝用例](tests/discovery/bot.rs)。相同修订刷新与同名切号另跑 `sh app/cargo.sh test --locked --offline -p records --lib discovery::bot`。
+
 ## 对外行为
 
 实现 `design/api/domains/harness/contract.json` 的全部五个动作：ReadHarness、
