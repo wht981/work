@@ -1,0 +1,52 @@
+{
+  "branch": "feature/251-bot-memory",
+  "issue": 251,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-251",
+  "goal": "P2-CN · Bot 记忆与来源撤权 #251",
+  "acceptance": "按 Bot、身份和来源版本读取最小授权记忆，重开后撤权仍生效。预览后撤权、过期、改选 Bot，缓存和待发内容都不得再次披露。",
+  "scope": [
+    "core/src/coordination/domain/memory.rs",
+    "core/src/coordination/domain/memory/",
+    "core/src/coordination/store/memory.rs",
+    "core/src/compose/ports/coordination.rs",
+    "core/src/compose/ports/coordination/memory.rs",
+    "core/tests/bot_memory.rs",
+    "core/tests/bot_memory/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-004:7b3a63aa1ce58ba66d3d4e03693fded78e0a858cd0d58b7b0e1ab63df0ed40aa",
+  "evidence": "基线 40a0615 复现来源变版仍可见、到期刷新残留缓存、撤回后重放仍返回旧引用。sh app/cargo.sh test --locked --offline -p records --lib --test bot_memory 通过 684+7 项。B7 计划 2/2，git work backend、backend evolution、quality、npm run lint、git diff --cached --check 通过。隔离副本用 #252 503cf90 测试复验 b8_c07 正反例与待发消费 3/3，bdb6541 仅交接记录变化。仅合成数据，临时库随测试清理。",
+  "risks": "旧记录无法证明保存主体和来源修订时拒绝读取，未迁移。缓存仅保留间接引用，撤权立即阻读，材料侧提交与 B7 失效清理是两步，#150 同版须接续清理。B1、B3、B4、P6 未同版组合，B7 只提供本地受控消费，无真实客户端、账号、模型、UI 或外发测试。Clippy 提示 selected_memory 参数数量，测试文件超过 500 行已核对仅含记忆用例。",
+  "next": "交 B8 按本提交独立复跑 candidate.py B7 与 252-251-withdrawn-cache，复核撤回重开缓存清零且原请求无引用，阻塞清除前不得放行。#150 组合核对 compose_materials_revoke_source 后接 compose_invalidate_bot_memory_source，失败只重试清理。本人验收另核。",
+  "boundary": [
+    "coordination=保留 记忆域独占变更、修订、撤源与缓存。同号重放按原主体复查当前行，过期、纠正或撤回不返回旧引用，派发与许可账本不变。",
+    "compose=保留 在 Core 同一连接读取来源版本与当前选择。使用前按会话、路由范围及选择序号复核，改选又切回或确认期间撤权均零消费，不取得执行写权。"
+  ],
+  "feature_check": "BOT-004=core/tests/bot_memory.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。合成临时库一次确认仅取所选引用，重开撤源、到期、换身份、改选、改范围与旧请求重放均拒绝，未建派发尝试。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "574700250a6d8460138773aded98e8d07f5b1b5853131b6cde16dc7eb0fec8ac"
+  }
+}
