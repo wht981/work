@@ -87,28 +87,6 @@ fn disclose_approval_idempotency_unknown_and_errors() {
     ));
     assert_eq!(port.calls(), 1);
 
-    // 结果未知：保留原尝试，重复请求不再交付，只按原尝试核对。
-    let mut unknown_req = req.clone();
-    unknown_req.request_id = "disc-unknown".into();
-    port.set_reply(Ok(DiscloseReply::Unknown));
-    assert!(matches!(
-        domain.disclose_reference(&unknown_req, &port),
-        Err(Failure::Unknown)
-    ));
-    assert_eq!(port.calls(), 2);
-    assert!(matches!(
-        domain.disclose_reference(&unknown_req, &port),
-        Err(Failure::Unknown)
-    ));
-    assert_eq!(port.calls(), 2);
-    let state: String = db
-        .query_row(
-            "SELECT state FROM files_disclosures ORDER BY id DESC LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(state, "unknown");
     // 交付途中发现撤回：记录撤回，不重试。
     let mut revoked_req = req.clone();
     revoked_req.request_id = "disc-revoked".into();
@@ -117,7 +95,29 @@ fn disclose_approval_idempotency_unknown_and_errors() {
         domain.disclose_reference(&revoked_req, &port),
         Err(Failure::Revoked)
     ));
+    assert_eq!(port.calls(), 2);
+    // 结果未知：保留原尝试，重复请求不再交付，只按原尝试核对。
+    let mut unknown_req = req.clone();
+    unknown_req.request_id = "disc-unknown".into();
+    port.set_reply(Ok(DiscloseReply::Unknown));
+    assert!(matches!(
+        domain.disclose_reference(&unknown_req, &port),
+        Err(Failure::Unknown)
+    ));
     assert_eq!(port.calls(), 3);
+    assert!(matches!(
+        domain.disclose_reference(&unknown_req, &port),
+        Err(Failure::Unknown)
+    ));
+    assert_eq!(port.calls(), 3);
+    let state: String = db
+        .query_row(
+            "SELECT state FROM files_disclosures ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(state, "unknown");
     // 目的、接收方为空非法。
     let mut bad = revoked_req.clone();
     bad.request_id = "disc-bad".into();
@@ -127,4 +127,71 @@ fn disclose_approval_idempotency_unknown_and_errors() {
         Err(Failure::Invalid(_))
     ));
     assert_eq!(port.calls(), 3);
+}
+
+#[test]
+fn damaged_selection_never_reaches_disclosure_approval() {
+    use crate::materials::{DisclosePort, DiscloseRequest, PortResult};
+
+    struct NoDisclosure;
+    impl DisclosePort for NoDisclosure {
+        fn authorize(&self, _: &DiscloseRequest) -> DiscloseVerdict {
+            panic!("失效选段不能送交许可核对")
+        }
+        fn deliver(&self, _: &DiscloseRequest) -> PortResult<DiscloseReply> {
+            panic!("失效选段不能交付")
+        }
+    }
+
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", snapshot("s", "obj", "C", Some("甲😀乙")));
+    let selected = domain
+        .select_reference(&SelectReference {
+            request_id: "select".into(),
+            material_id: reg.material.id,
+            version_id: reg.version.id,
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap();
+    let req = DiscloseReference {
+        request_id: "send".into(),
+        reference_id: selected.reference.id,
+        expected_revision: 1,
+        destination_id: "dest".into(),
+        purpose_id: "purpose".into(),
+        run_id: None,
+    };
+    for bounds in [
+        (Some(1), None),
+        (None, Some(3)),
+        (Some(1), Some(1)),
+        (Some(1), Some(2)),
+        (Some(3), Some(1)),
+        (Some(1), Some(5)),
+    ] {
+        db.execute("UPDATE files_references SET start=?1,end=?2", bounds)
+            .unwrap();
+        assert!(matches!(
+            domain.disclose_reference(&req, &NoDisclosure),
+            Err(Failure::Range(_))
+        ));
+    }
+    db.execute("UPDATE files_references SET start=1,end=3", [])
+        .unwrap();
+    db.execute("UPDATE files_versions SET material_id='other'", [])
+        .unwrap();
+    assert!(matches!(
+        domain.disclose_reference(&req, &NoDisclosure),
+        Err(Failure::Range(_))
+    ));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM files_disclosures", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }
