@@ -366,3 +366,79 @@ fn candidate_segments_before_external_read() {
         assert_eq!(port.inspect_calls() - before, usize::from(permitted));
     }
 }
+
+#[test]
+fn location_replay_rechecks_resolved_directory_and_project_revision() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", snapshot("sel", "obj", "v", Some("正文")));
+    let files = SourceMock::new();
+    files.set_inspect(InspectReply::Resolved(dir_fact(
+        "resolved",
+        "/work/root/docs",
+    )));
+    let req = InspectLocation {
+        source_id: reg.source.id,
+        source_revision: 1,
+        candidate_id: "alias".into(),
+        scope_id: "scope".into(),
+        project_id: Some("p".into()),
+        harness_id: None,
+    };
+    let all = TestScope::granted("host-1", "root-1", None);
+    let alias_only = TestScope::granted("host-1", "root-1", Some("alias"));
+    let inspect = |scope: &TestScope, revision| {
+        let project = ProjectMock(HashMap::from([(
+            "p".into(),
+            ProjectVerdict::Linked { revision },
+        )]));
+        domain.inspect_location("loc", &req, scope, Some(&files), Some(&project))
+    };
+    assert!(matches!(inspect(&all, 1), Ok(LocationOutcome::Verified(_))));
+    assert_eq!(inspect(&alias_only, 1), Err(Failure::Denied));
+    assert!(matches!(inspect(&all, 2), Err(Failure::Stale(_))));
+    db.execute("UPDATE files_locations SET state='unavailable'", [])
+        .unwrap();
+    assert!(matches!(inspect(&all, 1), Err(Failure::Unavailable(_))));
+    assert_eq!(files.inspect_calls(), 1);
+}
+
+#[test]
+fn ambiguous_directories_require_current_host_and_scope_even_on_replay() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", snapshot("sel", "obj", "v", Some("正文")));
+    let files = SourceMock::new();
+    let req = InspectLocation {
+        source_id: reg.source.id,
+        source_revision: 1,
+        candidate_id: "docs".into(),
+        scope_id: "scope".into(),
+        project_id: None,
+        harness_id: None,
+    };
+    let all = TestScope::granted("host-1", "root-1", None);
+    let narrowed = TestScope::granted("host-1", "root-1", Some("docs"));
+    let mut candidate = Candidate {
+        candidate_id: "sub".into(),
+        host_id: "host-1".into(),
+        root_id: "root-1".into(),
+        directory_id: "other".into(),
+        detail: "同名".into(),
+    };
+    files.set_inspect(InspectReply::Candidates(vec![candidate.clone()]));
+    let inspect = |key: &str, scope: &TestScope| {
+        domain.inspect_location(key, &req, scope, Some(&files), None)
+    };
+    assert!(matches!(
+        inspect("saved", &all),
+        Ok(LocationOutcome::Clarify(_))
+    ));
+    assert_eq!(inspect("saved", &narrowed), Err(Failure::Denied));
+    candidate.host_id = "host-2".into();
+    files.set_inspect(InspectReply::Candidates(vec![candidate]));
+    assert_eq!(inspect("mismatch", &all), Err(Failure::Denied));
+    assert_eq!(files.inspect_calls(), 2);
+}
