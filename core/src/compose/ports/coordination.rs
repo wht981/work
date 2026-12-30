@@ -1,4 +1,5 @@
 mod facts;
+mod memory;
 
 use crate::compose::SessionPrincipal;
 use crate::coordination::ActorContext;
