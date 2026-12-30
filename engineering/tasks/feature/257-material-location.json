@@ -1,0 +1,53 @@
+{
+  "branch": "feature/257-material-location",
+  "issue": 257,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-257",
+  "goal": "P2-CT · 工作位置与受限读取 #257",
+  "acceptance": "核实项目、主机和目录，仅返回获准版本和范围，重开重新核实。切换主机、读取中撤权、越界或位置失效时不返回片段，不授写权。",
+  "scope": [
+    "core/src/materials/domain/location.rs",
+    "core/src/materials/domain/access.rs",
+    "core/src/materials/domain/read.rs",
+    "core/src/materials/tests/location.rs",
+    "core/src/materials/tests/read.rs",
+    "core/src/materials/tests/location_inflight.rs",
+    "core/src/materials/tests/read_inflight.rs",
+    "core/src/compose/ports/materials.rs",
+    "core/tests/material_location.rs",
+    "core/tests/material_location/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-003:fee8d3f778387cd4a2845683b269aac39e6021a417eb4264fbae17762ebd18eb",
+  "evidence": "ab8b7c1 新增反例 3 项失败。修复后参与权在读取或核实期间撤销并恢复，首次 Denied，重开原键 Unknown 不重发，新键可用。已完成旧键和缺修订的旧项目缓存拒绝回放，非项目自有来源仍可读。sh app/cargo.sh test --offline --locked -p records --lib --test project_links --test project_identity --test material_location --test materials_facade --no-fail-fast 通过 730 项。隔离组合 #255 5fe1977、#256 79dc7aa、#258 a99f89a，增加 material_versions 及 material_revocation（含 --include-ignored）通过 748 项，含 P3 至 P6 具名 8 项。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
+  "risks": "项目回执仅在本地保存读权修订，旧版无证据的项目成功回执拒绝回放，需新键。仅临时 SQLite 和合成端口，未测真实目录、客户端、Bot 参与者实机路径及 P7/P8。宿主提供时刻和有效范围。未做 CI 或本人验收。",
+  "next": "原提出方按新 SHA 复验浏览、预览、异常选区和披露回放。独立审查复验位置核实和读取中的撤权恢复、同键重放及重开后旧缓存，集成方核对 CI 和授权。",
+  "boundary": [
+    "materials=保留 project_binding 归入现有授权模块，ProjectRead 关联项目与读权修订，read_permit 和 inspect_location 比较外调前后及回放的证据。membership_cycle_during_read_leaves_only_an_unknown_attempt 覆盖撤销恢复后的旧键不重发，来源和项目依旧各自单写。",
+    "compose=保留 MaterialsAccessAdapter 经内部 AccessPort 取指定项目的读权修订，复用项目权限及协调域的成员投影，精确匹配主体类型、主体和项目。unrelated_membership_changes_do_not_affect_reads_or_inspections 验证无关参与者不影响核实和读取，未增加跨域表查询或写入。"
+  ],
+  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目、主机和目录后仅取 UTF-16 [1,3)，无写权。p5_c05_reject 覆盖越界、切换主机、到期、在途撤回与解除关联。sh app/cargo.sh test --offline --locked -p records --test material_location 通过 17/17，含同次外调内参与修订 1→3、旧缓存、恢复及无关项目对照。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "afd8a5d4437e51dca9a46ef5d3160ab1a9665d7a33c6f2da0ec0271fba9ce8e6"
+  }
+}

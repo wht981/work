@@ -225,13 +225,23 @@ impl<P, W> crate::Core<P, W> {
         store::grant_insert(&tx, &grant).map_err(db_err)?;
         store::scope_set_approval_state(&tx, &scope.id, "approved").map_err(db_err)?;
         emit_grant_changed(&tx, now, &grant.id, 1)?;
+        let mut outcome = ok_outcome("grant", &grant.id);
+        if scope.action == "chat.send" {
+            if let Some(pin) = self.compose_bot_approval(&scope.id).map_err(db_err)? {
+                outcome = serde_json::json!({
+                    "ok": {"kind": "grant", "id": grant.id},
+                    "chatBot": pin,
+                })
+                .to_string();
+            }
+        }
         insert_request(
             &tx,
             &req.request_id,
             "DecideExecutionGrant",
             caller,
             &params,
-            &ok_outcome("grant", &grant.id),
+            &outcome,
         )?;
         tx.commit().map_err(db_err)?;
         Ok(GrantDecisionView {

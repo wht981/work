@@ -25,6 +25,8 @@ mod send;
 mod store;
 
 #[cfg(test)]
+mod bot_selection_tests;
+#[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
 mod locality_tests;

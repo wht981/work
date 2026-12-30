@@ -1,0 +1,45 @@
+{
+  "branch": "feature/256-material-references",
+  "issue": 256,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-256",
+  "goal": "P2-CS · 材料片段引用、预览与移除 #256",
+  "acceptance": "多字节和反向选区可复原，预览明确版本、片段及去向，移除后不再进入新引用。预览后来源变化或越界时拒绝旧选择，选整份不等于允许外发。",
+  "scope": [
+    "core/src/materials/domain/references.rs",
+    "core/src/materials/domain/selection.rs",
+    "core/src/materials/tests/references.rs",
+    "core/src/materials/views.rs",
+    "core/tests/material_references.rs",
+    "core/tests/material_references/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-002:ffc6f28987940314d5770284799dde2cbcae554c93ef07d80ae0d9533ff6f091",
+  "evidence": "基线 40a0615 新增 4 个用例均先失败。实现 69658a7 后仅整理正向测试断言，复跑 sh app/cargo.sh test --locked --offline -p records --lib materials:: 58/58，P4 2/2，npm run lint 通过，新代码无 Clippy 提示。合成 SQLite 隔离测试核对 selected/removed 事件同一引用修订 1→2，重选分配新 ID，来源不可核实时禁用预览和重放，缺端点不返回全文，披露尝试记录 0。69658a7 运行 sh core/src/compose/context/check.sh 临时副本 71/71。git work backend、quality 通过。分别隔离导出 4e1ad43 与 c9283b9，复验异常引用零新增读取和零披露，relay 256-257-partial-reference-range、256-258-partial-reference-range 各 1/1 已签回。",
+  "risks": "仅基线材料入口、合成端口与临时库。未组合 P3 新版本、P5/P6/P7 或 P8，未启动真实客户端、调用模型、验证真实披露或 UI。预览只核对当前可用来源和版本，目的地按披露入口去首尾空白，许可另核。既有复杂度等提示未越界清理。",
+  "next": "集成方按实际 SHA 组合 P3/P4 后复跑 P4 与 P8，核对移除、换版、撤权和切换接收方时旧确认均不可复用，未知不重发。真实客户端由 B8 统一核验，独立审查及本人验收另行记录。",
+  "boundary": [
+    "materials=保留 选区校验、引用状态和预览仍在材料域，重放在原事务核对当前版本与存量引用。单端点不得回退全文，移除后旧请求返回 Stale，读权、披露和执行仍由原入口判断。"
+  ],
+  "feature_check": "FILES-002=core/src/materials/tests/references.rs | python3 -EsB tools/git_guard/bot_project.py --line P4 复跑 p4_c04_normal 和 p4_c04_reject 各通过一次。反向 UTF-16 6→1 复原，预览与许可核对版本、片段和去向相同。移除、换版后重放 Stale，整件未获许可零交付。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005"
+    ],
+    "digest": "a62bf92c9569438537026d9255f8aa2b4ae349444f373afd973986ca0085ee0b"
+  }
+}

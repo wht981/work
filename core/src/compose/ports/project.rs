@@ -1,5 +1,7 @@
+use super::MaterialsAccessAdapter;
 use crate::compose::SessionPrincipal;
 use crate::delivery::DeliveryApi;
+use crate::materials::{AccessPort, AccessRequest, AccessVerdict};
 use crate::project::AcceptanceFact;
 use crate::project::AcceptanceQuery;
 use crate::project::DecisionFact;
@@ -7,6 +9,7 @@ use crate::project::DeliveryEvidencePort;
 use crate::project::DeliveryFact;
 use crate::project::DeliveryQuery;
 use crate::project::EndpointAccessPort;
+use crate::project::Failure;
 use crate::project::PortOutcome;
 use crate::project::ReturnFact;
 use crate::project::ReturnQuery;
@@ -21,6 +24,54 @@ pub struct ProjectAccessAdapter<'a> {
 }
 
 impl ProjectAccessAdapter<'_> {
+    pub(crate) fn require_current_grant(&self) -> Result<(), Failure> {
+        if self.session.grant_revision <= 0 {
+            return Err(Failure::Denied);
+        }
+        let now: i64 = self
+            .db
+            .query_row("SELECT unixepoch()", [], |r| r.get(0))
+            .map_err(|_| Failure::Denied)?;
+        if self.session.grant_expires_at <= now {
+            return Err(Failure::Expired);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_project(&self, id: &str, write: bool) -> Result<(), Failure> {
+        if !self.session.has("read") || !self.project_permitted(id.trim(), write) {
+            return Err(Failure::Denied);
+        }
+        Ok(())
+    }
+
+    // Local projects have no implicit Participation row. The creation receipt
+    // identifies their creator without copying the coordination ledger.
+    // Participation permits reading the project. For a non-creator's edit,
+    // the trusted write session must also be bound to this particular project.
+    pub(crate) fn project_permitted(&self, id: &str, write: bool) -> bool {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM project_requests
+                 WHERE actor=?1 AND action='CreateProject' AND json_extract(result,'$.id')=?2)
+             OR (?4 AND EXISTS(SELECT 1 FROM coordination_participation
+                 WHERE subject_kind=?3 AND subject_id=?1 AND container_kind='Project'
+                 AND container_id=?2 AND present=1))",
+                rusqlite::params![
+                    self.session.actor_id(),
+                    id,
+                    if self.session.actor_kind == "bot" {
+                        "Bot"
+                    } else {
+                        "User"
+                    },
+                    !write || self.session.scope() == id,
+                ],
+                |r| r.get(0),
+            )
+            .unwrap_or(false)
+    }
+
     fn bot_visible(&self, id: &str) -> Option<(bool, bool)> {
         self.db
             .query_row(
@@ -45,17 +96,7 @@ impl EndpointAccessPort for ProjectAccessAdapter<'_> {
             return false;
         }
         match kind {
-            "Chat" => self
-                .db
-                .query_row(
-                    "SELECT 1 FROM chat_chats c WHERE c.id=?1 AND NOT EXISTS (SELECT 1 FROM chat_tombstones t WHERE t.id=c.id)",
-                    [id],
-                    |_| Ok(()),
-                )
-                .optional()
-                .ok()
-                .flatten()
-                .is_some(),
+            "Chat" => chat_fact(self.db, self.session, id).is_some(),
             "Bot" => self.bot_visible(id).is_some_and(|(v, _)| v),
             "User" => self.session.actor_id == id || id == self.session.user_id,
             _ => false,
@@ -63,19 +104,11 @@ impl EndpointAccessPort for ProjectAccessAdapter<'_> {
     }
 
     fn writable(&self, kind: &str, id: &str) -> bool {
-        if !self.visible(kind, id) || !self.session.has("write") {
+        if !self.session.has("read") || !self.session.has("write") {
             return false;
         }
         match kind {
-            "Chat" => self
-                .db
-                .query_row("SELECT state FROM chat_chats WHERE id=?1", [id], |r| {
-                    r.get::<_, String>(0)
-                })
-                .optional()
-                .ok()
-                .flatten()
-                .is_some_and(|s| s == "active"),
+            "Chat" => chat_fact(self.db, self.session, id).is_some_and(|f| f.state == "active"),
             "Bot" => self.bot_visible(id).is_some_and(|(_, w)| w),
             "User" => self.session.actor_id == id || id == self.session.user_id,
             _ => false,
@@ -88,54 +121,70 @@ pub struct TargetCatalogAdapter<'a> {
     pub(crate) session: &'a SessionPrincipal,
 }
 
+// Match the Chat creation receipt used by event projections. A local id
+// alone is insufficient after switching actor, account or profile.
+fn chat_fact(db: &Connection, session: &SessionPrincipal, id: &str) -> Option<TargetFact> {
+    db.query_row(
+        "SELECT c.revision,c.state FROM chat_chats c WHERE c.id=?1
+           AND NOT EXISTS (SELECT 1 FROM chat_tombstones t WHERE t.id=c.id)
+           AND EXISTS (SELECT 1 FROM chat_requests q WHERE q.action='CreateChat'
+               AND q.principal=?2 AND json_extract(q.result,'$.chat.id')=c.id)",
+        rusqlite::params![id, crate::chat::principal_key(&session.chat_auth())],
+        target_fact,
+    )
+    .ok()
+}
+
+fn target_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<TargetFact> {
+    Ok(TargetFact {
+        revision: row.get(0)?,
+        state: row.get(1)?,
+    })
+}
+
+impl TargetCatalogAdapter<'_> {
+    fn source_fact(&self, id: &str) -> Option<TargetFact> {
+        // Use the same target-specific read grant as BrowseMaterials. This is
+        // a metadata check only, with no source I/O or disclosure permission.
+        let access = MaterialsAccessAdapter {
+            db: self.db,
+            session: self.session,
+            now: self
+                .db
+                .query_row("SELECT unixepoch()", [], |r| r.get(0))
+                .ok()?,
+        };
+        let AccessVerdict::Granted { account_id, .. } = access.authorize(&AccessRequest {
+            actor: self.session.actor_id().into(),
+            action: "BrowseMaterials".into(),
+            permission: "read".into(),
+            source_id: Some(id.into()),
+            object_id: Some(id.into()),
+            scope_id: None,
+            destination_id: None,
+            purpose_id: None,
+        }) else {
+            return None;
+        };
+        self.db
+            .query_row(
+                "SELECT revision,state FROM files_sources
+             WHERE id=?1 AND owner_actor=?2 AND owner_account=?3",
+                rusqlite::params![id, self.session.actor_id(), account_id],
+                target_fact,
+            )
+            .ok()
+    }
+}
+
 impl TargetCatalogPort for TargetCatalogAdapter<'_> {
     fn target(&self, kind: &str, id: &str) -> Option<TargetFact> {
         if !self.session.has("read") {
             return None;
         }
         match kind {
-            "Source" => self
-                .db
-                .query_row(
-                    "SELECT revision, state FROM files_sources WHERE id=?1",
-                    [id],
-                    |r| {
-                        Ok(TargetFact {
-                            revision: r.get(0)?,
-                            state: r.get(1)?,
-                        })
-                    },
-                )
-                .optional()
-                .ok()
-                .flatten(),
-            "Chat" => {
-                let tombstoned: bool = self
-                    .db
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM chat_tombstones WHERE id=?1)",
-                        [id],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(true);
-                if tombstoned {
-                    return None;
-                }
-                self.db
-                    .query_row(
-                        "SELECT revision, state FROM chat_chats WHERE id=?1",
-                        [id],
-                        |r| {
-                            Ok(TargetFact {
-                                revision: r.get(0)?,
-                                state: r.get(1)?,
-                            })
-                        },
-                    )
-                    .optional()
-                    .ok()
-                    .flatten()
-            }
+            "Source" => self.source_fact(id),
+            "Chat" => chat_fact(self.db, self.session, id),
             _ => None,
         }
     }

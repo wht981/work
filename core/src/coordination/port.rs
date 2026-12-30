@@ -106,10 +106,18 @@ pub struct ReturnReconcileOutcome {
     pub queried: bool,
 }
 
+/// In-flight runs, assigned unfinished tasks, automations, and all retained
+/// attempt IDs (including terminal ones). The last set is fingerprint-only.
+pub type BotDeletionFacts = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
+
 /// Domain facts and host-verified permissions. Management, source read,
 /// disclosure, execute, external reconcile and approval are distinct checks.
 pub trait CoordinationFactsPort {
     fn verified_user(&self, user_id: &str) -> Option<User>;
+    /// Current human session only. Ownership and operation permissions still apply.
+    fn bot_management_grant_valid(&self, _actor: &ActorContext, _now_ms: i64) -> bool {
+        false
+    }
     fn can_create_bot(&self, actor: &ActorContext) -> bool;
     fn can_manage_bot(&self, actor: &ActorContext, owner_id: &str) -> bool;
     fn can_enable_bot(&self, actor: &ActorContext, bot_id: &str) -> bool;
@@ -138,6 +146,11 @@ pub trait CoordinationFactsPort {
     fn bot_config_draft(&self, config_ref: &str) -> Option<BotConfigDraft>;
     fn model_in_harness(&self, harness_id: &str, model_ref: &str) -> bool;
 
+    /// The caller supplies trusted UTC milliseconds. Scope and source checks
+    /// are still required even for a current session grant.
+    fn memory_grant_valid(&self, _actor: &ActorContext, _now_ms: i64) -> bool {
+        false
+    }
     fn memory_draft(&self, draft_ref: &str) -> Option<MemoryDraft>;
     fn source_access(
         &self,
@@ -171,6 +184,11 @@ pub trait CoordinationFactsPort {
     fn delivery_version(&self, delivery_id: &str) -> Option<String>;
     fn rule_authorized(&self, trigger_ref: &str, delivery_id: &str, version: &str) -> bool;
 
+    /// Read on one snapshot. None denies both preview and confirmation.
+    fn bot_deletion_facts(&self, _bot_id: &str) -> Option<BotDeletionFacts> {
+        None
+    }
+    /// Best-effort display only. Never authorize deletion from these lists.
     fn bot_inflight_runs(&self, bot_id: &str) -> Vec<String>;
     fn bot_unhandled_tasks(&self, bot_id: &str) -> Vec<String>;
     fn bot_automations(&self, bot_id: &str) -> Vec<String>;

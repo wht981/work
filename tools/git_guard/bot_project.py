@@ -10,6 +10,12 @@ import subprocess
 from conversation import Line
 from guard import require
 
+# #288 reserves these paths for the two already claimed lines.
+REWORK_BASE = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+ADDITIONS = {
+    246: ("core/src/coordination/port.rs", "core/src/coordination/tests.rs"),
+    259: ("core/src/compose/mod.rs",),
+}
 ALL = tuple(range(1, 9))
 LINES = {
     245: Line("B1", "feature/245-bot-config", "BOT-001", (1,),
@@ -29,6 +35,7 @@ LINES = {
                   "core/src/compose/tests/harness.rs",
                   "core/tests/bot_environment.rs",
                   "core/tests/bot_environment/",
+                  *ADDITIONS[246],
               )),
     247: Line("B3", "feature/247-bot-selection", "BOT-002", (3,),
               tuple("B1 B2".split()), (
@@ -152,6 +159,7 @@ LINES = {
                   "core/src/compose/context/",
                   "core/tests/project_context.rs",
                   "core/tests/project_context/",
+                  *ADDITIONS[259],
               )),
     260: Line("P8", "test/260-project-journey", "FILES-002", ALL,
               tuple("P1 P2 P3 P4 P5 P6 P7".split()), (
@@ -159,6 +167,35 @@ LINES = {
                   "core/tests/project_journey/",
               )),
 }
+
+
+def _matches_claim(task, scope):
+    from flow.features.dispatch import ticket
+    n = task["issue"]
+    line = LINES[n]
+    return (task.get("branch") == line.branch and task.get("owner") == f"bp-{n}"
+            and task.get("base") == REWORK_BASE and task.get("depends") == [REWORK_BASE]
+            and task.get("scope") == list(scope)
+            and task.get("feature_plan") == ticket(REWORK_BASE, line.feature, n, scope))
+
+
+def check_rework_claim(task):
+    n = task.get("issue")
+    if isinstance(n, int) and n in ADDITIONS:
+        require(_matches_claim(task, LINES[n].scope), f"#{n} 返工须保留原归属和基线，使用新范围及完整回执")
+
+
+def rework_scope(task):
+    """Reserve all new paths during migration. Never use this to validate delivery."""
+    from flow.features.dispatch import ticket
+    n = task.get("issue") if isinstance(task, dict) else None
+    if not isinstance(n, int) or n not in ADDITIONS:
+        return task
+    line = LINES[n]
+    prior = [p for p in line.scope if p not in ADDITIONS[n]]
+    if not _matches_claim(task, prior):
+        return task
+    return dict(task, scope=list(line.scope), feature_plan=ticket(REWORK_BASE, line.feature, n, line.scope))
 
 
 def proposals():

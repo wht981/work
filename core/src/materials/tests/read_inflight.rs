@@ -82,7 +82,7 @@ fn r5_unavailable_rejects_entry_replay_inflight_and_available_transition() {
     ));
     assert_eq!(source_mock.read_calls(), 1);
     assert_eq!(source_mock.inspect_calls(), 0);
-    // 恢复 available 后旧键为已外调未回写 Unknown，零外调且不返回旧正文/位置；新键可读。
+    // 恢复后旧键仍 Unknown。新键须先重新核实新来源修订的位置。
     domain
         .observe_source_state(&reg.source.id, 2, STATE_AVAILABLE)
         .unwrap();
@@ -109,6 +109,17 @@ fn r5_unavailable_rejects_entry_replay_inflight_and_available_transition() {
     ));
     assert_eq!(source_mock.read_calls(), 1);
     assert_eq!(source_mock.inspect_calls(), 0);
+    assert!(matches!(
+        domain.read_material("r5-read-new", &read_req, &scope, Some(&source_mock)),
+        Err(Failure::Stale(_))
+    ));
+    assert_eq!(source_mock.read_calls(), 1);
+    let refreshed = inspect_plain(&db, &scope, &source_mock, &reg.source.id, 3, "r5-loc-new");
+    assert_eq!(refreshed.revision, location.revision + 1);
+    let read_req = ReadMaterial {
+        location_revision: refreshed.revision,
+        ..read_req
+    };
     match domain
         .read_material("r5-read-new", &read_req, &scope, Some(&source_mock))
         .unwrap()

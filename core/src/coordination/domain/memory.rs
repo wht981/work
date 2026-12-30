@@ -5,11 +5,13 @@ use super::{
 use crate::coordination::store::{bots, memory};
 use crate::coordination::time::parse_rfc3339_millis;
 use crate::coordination::{
-    clarify, db_err, expired, hidden, invalid, stale, store, withdrawn, ActorContext,
-    ChangeBotMemoryResult, CoordResult, CoordinationDomain, MemoryDraft, BOT_DELETED,
+    clarify, db_err, expired, hidden, invalid, stale, store, ActorContext, ChangeBotMemoryResult,
+    CoordResult, CoordinationDomain, MemoryDraft, BOT_DELETED,
 };
 use handoff::api::coordination::{BotMemory, ChangeBotMemory};
 use rusqlite::{Connection, Transaction};
+
+mod access;
 
 impl CoordinationDomain<'_> {
     fn validate_memory_draft(
@@ -19,7 +21,8 @@ impl CoordinationDomain<'_> {
         draft_ref: &str,
         expected_bot_id: &str,
         now_ms: i64,
-    ) -> CoordResult<(MemoryDraft, i64)> {
+        expected_source: Option<i64>,
+    ) -> CoordResult<(MemoryDraft, i64, i64)> {
         check_id(draft_ref, "draftRef")?;
         let draft = self
             .facts
@@ -44,22 +47,11 @@ impl CoordinationDomain<'_> {
         if now_ms >= expires_ms {
             return Err(expired("记忆保留期限已到期，拒绝保存。"));
         }
-        if memory::is_source_revoked(db, &draft.source_ref).map_err(db_err)? {
-            return Err(withdrawn("来源已被本地撤源登记，禁止派生或新增使用。"));
+        let revision = self.checked_source(db, actor, &draft.source_ref, &draft.scope_ref)?;
+        if expected_source.is_some_and(|v| v != revision) {
+            return Err(stale("记忆草案的来源版本已变化。"));
         }
-        let source = self
-            .facts
-            .source_access(actor, &draft.source_ref, &draft.scope_ref);
-        if source.revoked {
-            return Err(withdrawn("记忆来源已撤回，禁止派生或新增使用。"));
-        }
-        if !source.versioned {
-            return Err(clarify("sourceRef 未绑定可核实的版本，拒绝写入记忆。"));
-        }
-        if !source.readable {
-            return Err(hidden());
-        }
-        Ok((draft, expires_ms))
+        Ok((draft, expires_ms, revision))
     }
 
     pub fn change_bot_memory(
@@ -69,8 +61,20 @@ impl CoordinationDomain<'_> {
         now: &str,
         req: &ChangeBotMemory,
     ) -> CoordResult<ChangeBotMemoryResult> {
+        self.change_memory_at_revision(db, actor, now, req, None)
+    }
+
+    pub(crate) fn change_memory_at_revision(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        req: &ChangeBotMemory,
+        expected_source: Option<i64>,
+    ) -> CoordResult<ChangeBotMemoryResult> {
         let now_ms = now_millis(now)?;
-        self.require_actor(actor, "write")?;
+        self.require_human(actor, "write")?;
+        self.require_memory_grant(actor, now_ms)?;
         check_id(&req.bot_id, "botId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         let bot = self.live_bot(db, &req.bot_id)?;
@@ -112,7 +116,10 @@ impl CoordinationDomain<'_> {
             }
         }
 
-        let params = fingerprint(req)?;
+        let params = match expected_source {
+            Some(version) => fingerprint(&(req, version))?,
+            None => fingerprint(req)?,
+        };
         let tx = self.begin_tx(db)?;
         match dedup_check::<ChangeBotMemoryResult>(
             &tx,
@@ -122,6 +129,21 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
+                let row = memory::memory(&tx, &r.memory.id)
+                    .map_err(db_err)?
+                    .ok_or_else(hidden)?;
+                if row.mem.bot_id != req.bot_id {
+                    return Err(hidden());
+                }
+                if req.operation != "delete" {
+                    self.check_memory(&tx, actor, &row, &row.mem.scope_ref, now_ms)?;
+                    if row.mem.revision != r.memory.revision {
+                        return Err(stale("记忆已纠正，不能重放旧内容。"));
+                    }
+                } else if !row.deleted {
+                    return Err(hidden());
+                }
+                r.memory = row.mem;
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
                 return Ok(r);
@@ -146,7 +168,7 @@ impl CoordinationDomain<'_> {
             if req.expected_revision != 0 {
                 return Err(stale("新建记忆 expectedRevision 必须为 0。"));
             }
-            let (draft, expires_ms) = self.validate_memory_draft(
+            let (draft, expires_ms, revision) = self.validate_memory_draft(
                 &tx,
                 actor,
                 req.draft_ref
@@ -154,6 +176,7 @@ impl CoordinationDomain<'_> {
                     .ok_or_else(|| invalid("draftRef 必填"))?,
                 &req.bot_id,
                 now_ms,
+                expected_source,
             )?;
             if !self
                 .facts
@@ -184,20 +207,13 @@ impl CoordinationDomain<'_> {
                 now,
             )
             .map_err(db_err)?;
+            memory::bind_source(&tx, &mem.id, actor, revision).map_err(db_err)?;
             emit_participant(&tx, "memory", &mem.id, mem.revision, now)?;
             let result = ChangeBotMemoryResult {
                 memory: mem,
                 replayed: false,
             };
-            dedup_put(
-                &tx,
-                actor,
-                "ChangeBotMemory",
-                &req.request_id,
-                &params,
-                &result,
-                now,
-            )?;
+            record_change(&tx, actor, &req.request_id, &params, &result, now)?;
             tx.commit().map_err(db_err)?;
             return Ok(result);
         }
@@ -210,6 +226,12 @@ impl CoordinationDomain<'_> {
             .map_err(db_err)?
             .ok_or_else(hidden)?;
         if row.mem.bot_id != req.bot_id {
+            return Err(hidden());
+        }
+        if memory::bound_source(&tx, mid, actor)
+            .map_err(db_err)?
+            .is_none()
+        {
             return Err(hidden());
         }
         if row.mem.revision != req.expected_revision {
@@ -231,26 +253,13 @@ impl CoordinationDomain<'_> {
                 memory: row.mem.clone(),
                 replayed: false,
             };
-            dedup_put(
-                &tx,
-                actor,
-                "ChangeBotMemory",
-                &req.request_id,
-                &params,
-                &result,
-                now,
-            )?;
+            record_change(&tx, actor, &req.request_id, &params, &result, now)?;
             tx.commit().map_err(db_err)?;
             return Ok(result);
         }
 
-        if row.deleted || row.source_revoked {
-            return Err(withdrawn("已删除或来源已撤回的 memory 不可直接纠正。"));
-        }
-        if now_ms >= row.expires_ms {
-            return Err(expired("原记忆已到期，拒绝纠正并复用旧范围。"));
-        }
-        let (draft, expires_ms) = self.validate_memory_draft(
+        self.check_memory(&tx, actor, &row, &row.mem.scope_ref, now_ms)?;
+        let (draft, expires_ms, revision) = self.validate_memory_draft(
             &tx,
             actor,
             req.draft_ref
@@ -258,6 +267,7 @@ impl CoordinationDomain<'_> {
                 .ok_or_else(|| invalid("draftRef 必填"))?,
             &req.bot_id,
             now_ms,
+            expected_source,
         )?;
         if !self
             .facts
@@ -265,6 +275,7 @@ impl CoordinationDomain<'_> {
         {
             return Err(hidden());
         }
+        memory::bind_source(&tx, mid, actor, revision).map_err(db_err)?;
         row.mem.source_ref = draft.source_ref;
         row.mem.scope_ref = draft.scope_ref;
         row.mem.content_ref = draft.content_ref;
@@ -281,15 +292,7 @@ impl CoordinationDomain<'_> {
             memory: row.mem,
             replayed: false,
         };
-        dedup_put(
-            &tx,
-            actor,
-            "ChangeBotMemory",
-            &req.request_id,
-            &params,
-            &result,
-            now,
-        )?;
+        record_change(&tx, actor, &req.request_id, &params, &result, now)?;
         tx.commit().map_err(db_err)?;
         Ok(result)
     }
@@ -302,27 +305,24 @@ impl CoordinationDomain<'_> {
         req_scope: &str,
         now_ms: i64,
     ) -> bool {
-        if row.deleted || row.source_revoked || now_ms >= row.expires_ms {
-            return false;
+        match self.check_memory(db, actor, row, req_scope, now_ms) {
+            Ok(_) => true,
+            Err(error) => {
+                // Materials may have committed withdrawal just before exit.
+                // Repair only the derived index on read, never the source or
+                // the business journal. Cleanup failure cannot allow a read.
+                use handoff::api::code;
+                if matches!(
+                    error.code.as_str(),
+                    code::AUTHORIZATION_WITHDRAWN
+                        | code::REVISION_MISMATCH
+                        | code::AUTHORIZATION_EXPIRED
+                ) {
+                    let _ = memory::cache_clear(db, &row.mem.id);
+                }
+                false
+            }
         }
-        if memory::is_source_revoked(db, &row.mem.source_ref).unwrap_or(true) {
-            return false;
-        }
-        if !(row.mem.scope_ref == req_scope
-            || self.facts.scope_contains(req_scope, &row.mem.scope_ref))
-        {
-            return false;
-        }
-        if !self
-            .facts
-            .can_read_memory(actor, &row.mem.bot_id, &row.mem.scope_ref)
-        {
-            return false;
-        }
-        let src = self
-            .facts
-            .source_access(actor, &row.mem.source_ref, &row.mem.scope_ref);
-        src.readable && src.versioned && !src.revoked
     }
 
     /// Trusted internal seam for source withdrawal (wired by #74 from 06
@@ -366,19 +366,38 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<usize> {
         let now_ms = now_millis(now)?;
         self.require_actor(actor, "read")?;
-        let bot = self.live_bot(db, bot_id)?;
+        // Reject before clearing an existing cache, even if this Bot has no rows.
+        self.require_memory_grant(actor, now_ms)?;
+        let tx = self.begin_tx(db)?;
+        let bot = self.live_bot(&tx, bot_id)?;
         if !self.facts.can_manage_bot(actor, &bot.bot.owner_id) {
             return Err(hidden());
         }
-        let rows = memory::memories_for_bot(db, bot_id).map_err(db_err)?;
-        let tx = self.begin_tx(db)?;
+        let rows = memory::memories_for_bot(&tx, bot_id).map_err(db_err)?;
         let mut count = 0usize;
         for row in &rows {
-            if self.memory_readable(db, actor, row, &row.mem.scope_ref, now_ms) {
-                if let Some(content) = &row.mem.content_ref {
-                    memory::cache_put(&tx, &row.mem.id, content, now).map_err(db_err)?;
-                    count += 1;
-                }
+            let mem = &row.mem;
+            if mem.content_ref.is_some()
+                && self
+                    .check_memory(&tx, actor, row, &mem.scope_ref, now_ms)
+                    .is_ok()
+            {
+                memory::cache_put(&tx, mem, now).map_err(db_err)?;
+                count += 1;
+            } else if row.deleted
+                || row.source_revoked
+                || now_ms >= row.expires_ms
+                || memory::bound_source(&tx, &mem.id, actor)
+                    .map_err(db_err)?
+                    .is_some()
+                || self
+                    .facts
+                    .source_access(actor, &mem.source_ref, &mem.scope_ref)
+                    .revoked
+            {
+                // A different profile's live entry survives refresh. Withdrawal
+                // applies to every profile even before explicit source cleanup.
+                memory::cache_clear(&tx, &mem.id).map_err(db_err)?;
             }
         }
         tx.commit().map_err(db_err)?;
@@ -412,4 +431,19 @@ impl CoordinationDomain<'_> {
 
         Ok(())
     }
+}
+
+// The idempotency ledger is not a second content store. Only the current,
+// still-readable revision can supply a reference on replay.
+fn record_change(
+    tx: &Transaction<'_>,
+    actor: &ActorContext,
+    request: &str,
+    params: &str,
+    result: &ChangeBotMemoryResult,
+    now: &str,
+) -> CoordResult<()> {
+    let mut receipt = result.clone();
+    receipt.memory.content_ref = None;
+    dedup_put(tx, actor, "ChangeBotMemory", request, params, &receipt, now)
 }
