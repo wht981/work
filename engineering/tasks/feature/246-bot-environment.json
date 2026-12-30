@@ -1,0 +1,46 @@
+{
+  "branch": "feature/246-bot-environment",
+  "issue": 246,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-246",
+  "goal": "P2-CI · Bot 运行环境与模型可用性 #246",
+  "acceptance": "按身份、档案、Harness、模型及能力修订解析配置，返回可核对的可用性。同名但跨账号、过期、缺能力一律不可用，不静默降级或启动。",
+  "scope": [
+    "core/src/harness/",
+    "core/src/compose/ports/coordination/facts.rs",
+    "core/src/compose/tests/harness.rs",
+    "core/tests/bot_environment.rs",
+    "core/tests/bot_environment/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-001:7e334c986b429dd98030d48c2af9eba50c8bf07e67981c429f920ffcf33db879",
+  "evidence": "基线 40a0615 的 bot_catalog_never_borrows_another_account 断言失败，修复后通过。sh app/cargo.sh test --locked --offline -p records --lib 689 项通过。python3 -EsB tools/git_guard/bot_project.py --line B2 具名正反例 2 项通过。内存 SQLite 同库 SaveBot 两版，旧版按原环境返回，缺工具、同名跨账号、同修订重刷、到期及撤权均拒绝。每次核对 total_changes 不变，模拟池和传输端口零调用。独立导出 B1 c2c6fe2 复跑 bot_config 4 项通过，非组合验收。git work backend、git work quality、npm run lint 通过。",
+  "risks": "旧 model_in_harness 无时钟入参，用本机 UTC，显式模型需会话 scope 为当前 Harness scope_id。运行时仅核已明确环境和模型的配置，返回只读证据。未接邻线、真实客户端或外发。B8 复验 252-246-model-membership 前不放行。管理主体及删除影响读取失败另见 relay 245-246-bot-manager-actor、250-246-lifecycle-facts。",
+  "next": "B8 按提交复跑 b8_c02_reject 的跨账号与撤权。B1、B3、B4 同版联调时以固定的 Bot ID 和配置版本调用 Core::compose_bot_environment，核对来源、账号、档案、路由、能力修订和截止时间。披露与执行另核，不可用要求重选，未知不重发。",
+  "boundary": [
+    "harness=保留 复用当前选择、目录、读权与逐模型证据，重刷同修订后拒绝旧路由，不创建进程或授权。",
+    "compose=保留 可信会话只装配协调域配置历史和 Harness 事实，跨账号及读权撤回后不能借同名模型，派发和选择仍由原入口负责。"
+  ],
+  "feature_check": "BOT-001=core/src/harness/tests/discovery/bot.rs | python3 -EsB tools/git_guard/bot_project.py --line B2 通过 b2_c02_normal 和 b2_c02_reject。固定版本、目录与逐模型工具核对，跨账号或撤权后拒绝且零出站。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-014",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "021c4cbb0b496f8ac1a8c22fa7396e316b4c14dad4fd9aeb95e23e835f901efa"
+  }
+}

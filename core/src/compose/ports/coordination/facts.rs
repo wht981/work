@@ -1,6 +1,9 @@
-use super::CoordFactsAdapter;
+use super::{CoordFactsAdapter, SessionPrincipal};
 use crate::coordination::ActorContext;
+use crate::harness::{BotEnvironment, ClientObservation, ModelSelection};
+use handoff::api::{code, coordination::ReadCoordination, ApiError};
 use rusqlite::OptionalExtension;
+use std::path::Path;
 
 impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     fn verified_user(&self, user_id: &str) -> Option<handoff::api::coordination::User> {
@@ -190,18 +193,32 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     }
 
     fn model_in_harness(&self, harness_id: &str, model_ref: &str) -> bool {
-        let caps: Option<String> = self
-            .db
-            .query_row(
-                "SELECT model_ids FROM harness_caps WHERE harness_id=?1 ORDER BY revision DESC, rowid DESC LIMIT 1",
-                [harness_id],
-                |r| r.get(0),
+        // The legacy facts port carries no timestamp. Use the trusted
+        // local clock here, never a timestamp from the configuration.
+        let Ok(elapsed) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+            return false;
+        };
+        let Ok(now_ms) = i64::try_from(elapsed.as_millis()) else {
+            return false;
+        };
+        let session = self.session;
+        session.has("read")
+            && session.online
+            && session.grant_revision > 0
+            && now_ms.div_euclid(1000) < session.grant_expires_at
+            && crate::harness::bot_model_in_catalog(
+                self.db,
+                now_ms,
+                (
+                    session.source_id(),
+                    session.account_id(),
+                    session.profile_id(),
+                ),
+                session.scope(),
+                harness_id,
+                model_ref,
             )
-            .optional()
-            .ok()
-            .flatten();
-        caps.and_then(|c| serde_json::from_str::<Vec<String>>(&c).ok())
-            .is_some_and(|ids| ids.iter().any(|m| m == model_ref))
+            .unwrap_or(false)
     }
 
     fn memory_draft(&self, draft_ref: &str) -> Option<crate::coordination::MemoryDraft> {
@@ -504,5 +521,76 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
         proposal_id: &str,
     ) -> Option<String> {
         self.inputs.reminder_blocks.get(proposal_id).cloned()
+    }
+}
+
+impl<P, W> crate::Core<P, W> {
+    /// Read precisely the version pinned by Chat. Coordination owns the
+    /// configuration and state, dispatch must still recheck authorization.
+    /// No route or permission is created here.
+    pub fn compose_bot_environment(
+        &self,
+        session: &SessionPrincipal,
+        now: &str,
+        (bot_id, version): (&str, i64),
+        selection: &ModelSelection,
+        allowed: &[(&str, &Path)],
+        client: &ClientObservation<'_>,
+    ) -> Result<BotEnvironment, ApiError> {
+        session.require("read")?;
+        let env = &selection.basis().harness;
+        if !session.online
+            || session.grant_revision < 1
+            || session.scope != selection.basis().scope.scope_id
+            || session.source_id != env.source_id
+            || session.account_id != env.account_id
+            || session.profile_id != env.profile_id
+        {
+            return Err(ApiError::new(
+                code::NOT_PERMITTED,
+                "当前会话无法核实所选环境。",
+                None,
+                &["重新核对账号和档案"],
+            ));
+        }
+        let deadline = crate::chat::iso8601(session.grant_expires_at);
+        BotEnvironment::check_session(now, &deadline)?;
+        let view = self.compose_read_coordination(
+            session,
+            &super::CoordHostInputs::default(),
+            now,
+            &ReadCoordination {
+                scope_ref: session.scope.clone(),
+                view: "config".into(),
+                target_ref: Some(bot_id.into()),
+                page_ref: None,
+            },
+        )?;
+        if !view
+            .bots
+            .iter()
+            .any(|bot| bot.id == bot_id && bot.state == crate::coordination::BOT_ENABLED)
+        {
+            return Err(ApiError::new(
+                code::NOT_PERMITTED,
+                "当前 Bot 不可选择。",
+                None,
+                &["重新核对 Bot 状态"],
+            ));
+        }
+        let config = view
+            .configs
+            .iter()
+            .find(|config| config.bot_id == bot_id && config.version == version)
+            .ok_or_else(|| {
+                ApiError::new(
+                    code::REVISION_MISMATCH,
+                    "找不到指定的 Bot 配置版本。",
+                    None,
+                    &["重新选择配置版本"],
+                )
+            })?;
+        let basis = self.harness_check_model(now, selection, allowed, client, None)?;
+        BotEnvironment::checked(config, selection, basis, &deadline)
     }
 }
