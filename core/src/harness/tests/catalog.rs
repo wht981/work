@@ -64,7 +64,7 @@ fn same_model_before_binding_is_scoped_by_chat_and_profile() {
     assert_eq!(visible.harnesses[0].id, "A");
 }
 
-fn pins(route_id: String) -> (ChatPin, ChatTargetPin) {
+pub(super) fn pins(route_id: String) -> (ChatPin, ChatTargetPin) {
     let chat = ChatPin {
         id: "W".into(),
         revision: 1,
@@ -494,3 +494,5 @@ fn generation_change_during_read_discards_reply_without_replaying_the_probe() {
     drop(core);
     std::fs::remove_file(path).unwrap();
 }
+
+mod evidence;
