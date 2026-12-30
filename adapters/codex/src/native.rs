@@ -22,7 +22,7 @@ enum Pending {
     // Freeze the expected response when the query leaves. The original
     // turn/start can be acknowledged while thread/read is still in flight.
     Read(Permit, Option<String>),
-    Page(Permit, Option<String>),
+    Page(Permit, Option<Box<history::Query>>),
     Start(String),
     Stop(String, String),
 }
@@ -66,6 +66,9 @@ pub struct NativeSession<S> {
     next: u64,
     pending: BTreeMap<String, Pending>,
     history_origin: history::Origin,
+    // Only the latest explicit item selection per grant may be displayed.
+    // Keep only request ids and cursor history, never message bodies.
+    content_requests: BTreeMap<String, history::Selection>,
     // Explicit local subscriptions. A history read never adds one.
     watching: BTreeMap<String, String>,
     stopping: BTreeSet<String>,
@@ -114,6 +117,7 @@ impl<S: Read + Write> NativeSession<S> {
             next: 0,
             pending: BTreeMap::new(),
             history_origin: history::Origin::default(),
+            content_requests: BTreeMap::new(),
             watching: BTreeMap::new(),
             stopping: BTreeSet::new(),
             closed: BTreeSet::new(),
@@ -170,6 +174,7 @@ impl<S: Read + Write> NativeSession<S> {
         self.ready = false;
         self.pending.clear();
         self.history_origin = history::Origin::default();
+        self.content_requests.clear();
         self.watching.clear();
         self.stopping.clear();
         self.routing.fence();

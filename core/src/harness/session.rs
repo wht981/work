@@ -1,3 +1,5 @@
+mod basis;
+mod recovery;
 use super::access::{ambiguous, hidden, invalid, session_unavailable};
 use super::read::session_to_public;
 use super::store::{registry, sessions};
@@ -5,9 +7,10 @@ use super::{
     store, AvailabilitySignal, MODE_FORK, MODE_NEW, SESSION_BOUND, SESSION_CONFLICT,
     SESSION_UNAVAILABLE,
 };
+pub(super) use basis::Basis;
 use handoff::api::harness::{Session, SessionAvailabilityChanged};
 use handoff::api::ApiError;
-use rusqlite::TransactionBehavior;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 
 impl<P, W> crate::Core<P, W> {
     /// Register one creation or fork intent (called by the execution
@@ -104,30 +107,9 @@ impl<P, W> crate::Core<P, W> {
             }
             _ => return Err(invalid("未知的可用性状态迁移。")),
         };
-        let revision = row.revision + 1;
-        sessions::session_set_state(&tx, &row.id, next, revision)
-            .map_err(|e| invalid(e.to_string()))?;
-        let event = SessionAvailabilityChanged {
-            event_id: store::next_id(&tx, "event", "hevent").map_err(|e| invalid(e.to_string()))?,
-            session_id: row.id.clone(),
-            revision,
-            state: next.to_string(),
-        };
-        store::event_insert(
-            &tx,
-            &store::EventRow {
-                event_id: event.event_id.clone(),
-                revision,
-                kind: "SessionAvailabilityChanged".to_string(),
-                payload: serde_json::to_string(&event).map_err(|e| invalid(e.to_string()))?,
-            },
-        )
-        .map_err(|e| invalid(e.to_string()))?;
+        let session = change_availability(&tx, row, next)?;
         tx.commit().map_err(|e| invalid(e.to_string()))?;
-        let row = sessions::session(&self.db, session_id)
-            .map_err(|e| invalid(e.to_string()))?
-            .ok_or_else(|| invalid("Session 丢失。"))?;
-        Ok(session_to_public(&row))
+        Ok(session)
     }
 
     /// Record that a native thread's logical write lock is held (09/10
@@ -149,6 +131,27 @@ impl<P, W> crate::Core<P, W> {
         let Some(key) = row.native_key else {
             return Err(invalid("未绑定 Session 没有写权键。"));
         };
+        if request_id.trim().is_empty() {
+            return Err(invalid("写入者标识不能为空。"));
+        }
+        let owner: Option<String> = tx
+            .query_row(
+                "SELECT request_id FROM harness_writer WHERE native_key=?1",
+                [&key],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| invalid(e.to_string()))?;
+        if let Some(owner) = owner {
+            return if owner == request_id {
+                Ok(())
+            } else {
+                Err(writer_busy())
+            };
+        }
+        if row.state != SESSION_BOUND {
+            return Err(session_unavailable("线程归属未核实，不能登记新写入者。"));
+        }
         sessions::writer_set(&tx, &key, request_id).map_err(|e| invalid(e.to_string()))?;
         tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(())
@@ -170,4 +173,44 @@ impl<P, W> crate::Core<P, W> {
         tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(())
     }
+}
+
+fn change_availability(
+    tx: &rusqlite::Transaction<'_>,
+    mut row: sessions::SessionRow,
+    next: &str,
+) -> Result<Session, ApiError> {
+    // Even a transition back to bound invalidates handles opened while lost.
+    // The next port-equipped sweep releases them after this commit.
+    super::subscriptions::stop_session(tx, &row.id)?;
+    let revision = row.revision + 1;
+    sessions::session_set_state(tx, &row.id, next, revision).map_err(|e| invalid(e.to_string()))?;
+    let event = SessionAvailabilityChanged {
+        event_id: store::next_id(tx, "event", "hevent").map_err(|e| invalid(e.to_string()))?,
+        session_id: row.id.clone(),
+        revision,
+        state: next.to_string(),
+    };
+    store::event_insert(
+        tx,
+        &store::EventRow {
+            event_id: event.event_id.clone(),
+            revision,
+            kind: "SessionAvailabilityChanged".to_string(),
+            payload: serde_json::to_string(&event).map_err(|e| invalid(e.to_string()))?,
+        },
+    )
+    .map_err(|e| invalid(e.to_string()))?;
+    row.revision = revision;
+    row.state = next.into();
+    Ok(session_to_public(&row))
+}
+
+fn writer_busy() -> ApiError {
+    ApiError::new(
+        handoff::api::code::WRITE_LOCK_HELD,
+        "原线程仍有写入者，不能接管。",
+        None,
+        &["核对原尝试"],
+    )
 }

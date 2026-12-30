@@ -278,6 +278,9 @@ impl CoordinationFactsPort for MockFacts {
     fn verified_user(&self, user_id: &str) -> Option<User> {
         self.s.borrow().users.get(user_id).cloned()
     }
+    fn bot_management_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.actor_kind == "user"
+    }
     fn can_create_bot(&self, _actor: &ActorContext) -> bool {
         self.s.borrow().allow_create_bot
     }
@@ -449,11 +452,8 @@ impl CoordinationFactsPort for MockFacts {
         self.s.borrow().deliveries.get(delivery_id).cloned()
     }
     fn rule_authorized(&self, trigger_ref: &str, delivery_id: &str, version: &str) -> bool {
-        self.s.borrow().rules.contains(&(
-            trigger_ref.to_string(),
-            delivery_id.to_string(),
-            version.to_string(),
-        ))
+        let key = (trigger_ref.into(), delivery_id.into(), version.into());
+        self.s.borrow().rules.contains(&key)
     }
     fn memory_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
         actor.verified && actor.has("read")
