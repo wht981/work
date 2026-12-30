@@ -1,5 +1,5 @@
 use super::{missing_target, replay, stale, SelectChatTargetResult};
-use crate::chat::catalog::{Identity, Models};
+use crate::chat::catalog::{BotPin, Identity, Models};
 use crate::chat::store::Dedup;
 use crate::chat::{
     begin_immediate, err, iso8601, need_external_read, need_write, non_empty, persist_err,
@@ -10,7 +10,30 @@ use handoff::api::chat::{Chat as ChatRecord, ChatTarget, SelectChatTarget};
 use handoff::api::code;
 use rusqlite::params;
 
+pub(super) fn current_target(
+    db: &rusqlite::Connection,
+    chat: &ChatRecord,
+) -> ChatResult<Option<ChatTarget>> {
+    let Some(id) = &chat.target_id else {
+        return Ok(None);
+    };
+    store::get_target(db, id)?
+        .filter(|target| target.chat_id == chat.id)
+        .map(Some)
+        .ok_or_else(|| missing_target("ReadChat", "targetId"))
+}
+
 impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
+    /// 只读本地已选目标。即使环境不可达，也不以最新配置替换原版本。
+    pub fn selected_target(
+        &self,
+        auth: &ChatAuth,
+        chat_id: &str,
+    ) -> ChatResult<Option<ChatTarget>> {
+        crate::chat::need_read(auth)?;
+        current_target(self.db, &self.chat_or_missing("ReadChat", chat_id)?)
+    }
+
     /// 目录响应接纳（F1）：错选择序号、过期、不完整、修订不更高一律丢弃，
     /// 零副作用，从不清空或覆盖当前有效目录。expiry 只是单次响应 TTL，
     /// 不参与新旧排序；只比较同一选择、路由和连接代次内的 revision。
@@ -50,10 +73,15 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             return Ok(false);
         };
         let previous = Models::load(&tx, &chat.id, current)?;
-        if previous.as_ref().is_some_and(|m| m.identity != identity) {
+        let bot = BotPin::from_target(&target)?;
+        if previous.as_ref().is_some_and(|m| m.identity != identity)
+            || previous.as_ref().and_then(|m| m.bot.as_ref()) != bot.as_ref()
+        {
             return Ok(false);
         }
         let models = Models {
+            local_history: previous.as_ref().is_some_and(|m| m.local_history),
+            bot,
             identity,
             ids: obs.model_ids.clone(),
             after_sequence: previous.and_then(|m| m.after_sequence),
@@ -101,6 +129,56 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         self.select(auth, req, true)
     }
 
+    fn selection_route(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        chat: &ChatRecord,
+        target_id: &str,
+        location_id: Option<&String>,
+    ) -> ChatResult<(ChatTarget, crate::chat::RouteSnapshot)> {
+        const ACTION: &str = "SelectChatTarget";
+        let target =
+            store::get_target(tx, target_id)?.ok_or_else(|| missing_target(ACTION, "targetId"))?;
+        if target.chat_id != chat.id {
+            return Err(err(
+                code::TARGET_MISMATCH,
+                "目标不属于该对话。",
+                Some(ACTION.to_string()),
+                &["重读当前目标", "澄清后重选"],
+            ));
+        }
+        // 核心复核候选：routeId 必须仍解析到同一 Chat 的 SessionRoute，
+        // 位置须与路由范围相符（F5）。目标过期不回退到最近活跃项。
+        let route = self.harness.route(&target.route_id).ok_or_else(|| {
+            err(
+                code::TARGET_MISMATCH,
+                "目标路由已失效，请重新选择。",
+                Some(ACTION.to_string()),
+                &["重读当前目标", "澄清后重选"],
+            )
+        })?;
+        if !route.belongs_to(&chat.id, &target.route_id) {
+            return Err(err(
+                code::TARGET_MISMATCH,
+                "路由归属与该对话不符。",
+                Some(ACTION.to_string()),
+                &["重读当前目标", "澄清后重选"],
+            ));
+        }
+        let effective_location = location_id.or(target.location_id.as_ref());
+        if let Some(location) = effective_location {
+            if !route.locations.contains(location) {
+                return Err(err(
+                    code::TARGET_MISMATCH,
+                    "位置与路由范围不相符。",
+                    Some(ACTION.to_string()),
+                    &["更换或清除不相容目标", "重读当前目标"],
+                ));
+            }
+        }
+        Ok((target, route))
+    }
+
     fn select(
         &mut self,
         auth: &ChatAuth,
@@ -137,47 +215,12 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         }
         // 提交完整下一条选择：缺省 targetId/locationId 分别表示清除。
         if let Some(target_id) = &req.target_id {
-            let target = store::get_target(&tx, target_id)?
-                .ok_or_else(|| missing_target(ACTION, "targetId"))?;
-            if target.chat_id != chat.id {
-                return Err(err(
-                    code::TARGET_MISMATCH,
-                    "目标不属于该对话。",
-                    Some(ACTION.to_string()),
-                    &["重读当前目标", "澄清后重选"],
-                ));
-            }
-            // 核心复核候选：routeId 必须仍解析到同一 Chat 的 SessionRoute，
-            // 位置须与路由范围相符（F5）。目标过期不回退到最近活跃项。
-            let route = self.harness.route(&target.route_id).ok_or_else(|| {
-                err(
-                    code::TARGET_MISMATCH,
-                    "目标路由已失效，请重新选择。",
-                    Some(ACTION.to_string()),
-                    &["重读当前目标", "澄清后重选"],
-                )
-            })?;
-            if !route.belongs_to(&chat.id, &target.route_id) {
-                return Err(err(
-                    code::TARGET_MISMATCH,
-                    "路由归属与该对话不符。",
-                    Some(ACTION.to_string()),
-                    &["重读当前目标", "澄清后重选"],
-                ));
-            }
+            let (target, route) =
+                self.selection_route(&tx, &chat, target_id, req.location_id.as_ref())?;
             if switching {
                 pin_model_switch(&tx, auth, &chat, &target, &route, current)?;
-            }
-            let effective_location = req.location_id.as_ref().or(target.location_id.as_ref());
-            if let Some(location) = effective_location {
-                if !route.locations.contains(location) {
-                    return Err(err(
-                        code::TARGET_MISMATCH,
-                        "位置与路由范围不相符。",
-                        Some(ACTION.to_string()),
-                        &["更换或清除不相容目标", "重读当前目标"],
-                    ));
-                }
+            } else {
+                pin_bot_selection(&tx, auth, &chat, &target, &route, selection)?;
             }
         }
         let revision = chat.revision + 1;
@@ -230,6 +273,37 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
     }
 }
 
+// SelectChatTarget 是选用、升级与切回普通对话的明确确认。预览或配置编辑
+// 都不能改变选择。进入或离开 Bot 时从空目录开始，只允许之后的新消息。
+fn pin_bot_selection(
+    tx: &rusqlite::Transaction<'_>,
+    auth: &ChatAuth,
+    chat: &ChatRecord,
+    target: &ChatTarget,
+    route: &crate::chat::RouteSnapshot,
+    selection: i64,
+) -> ChatResult<()> {
+    let bot = BotPin::from_target(target)?;
+    // 清除、重复选择或再换模型都不构成对历史的披露确认。
+    if bot.is_none()
+        && !current_target(tx, chat)?.is_some_and(|old| old.bot_id.is_some())
+        && !Models::keeps_history_local(tx, &chat.id)?
+    {
+        return Ok(());
+    }
+    let identity = Identity::for_route(route, auth)
+        .filter(|_| chat.state == "active")
+        .ok_or_else(|| {
+            err(
+                code::TARGET_MISMATCH,
+                "当前对话或目标环境不可用，请重新选择。",
+                Some("SelectChatTarget".into()),
+                &["重新选择", "保留草稿"],
+            )
+        })?;
+    Models::pin_switch(tx, route, selection, identity, bot, true)
+}
+
 fn pin_model_switch(
     tx: &rusqlite::Transaction<'_>,
     auth: &ChatAuth,
@@ -258,5 +332,5 @@ fn pin_model_switch(
     {
         return Err(mismatch());
     }
-    Models::pin_switch(tx, route, current + 1, next)
+    Models::pin_switch(tx, route, current + 1, next, None, prior.local_history)
 }

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub(super) struct AttemptInput {
     #[serde(flatten)]
     pub frozen: FrozenSend,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<crate::chat::catalog::BotPin>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<Retry>,
 }

@@ -1,5 +1,6 @@
 //! Chat 只缓存已选择模型的身份和目录。Harness 判定实际能力，Dispatch 核销许可。
 use super::{persist_err, ChatAuth, ChatResult, FrozenSend, RouteSnapshot};
+use handoff::api::{chat::ChatTarget, code};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -59,8 +60,41 @@ fn principal_matches(auth: &ChatAuth, account: &str, profile: &str) -> bool {
         || (auth.account_id == account && auth.profile_id == profile)
 }
 
+/// 本地选择与原尝试共用的不可变引用，不复制配置内容或许可。
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BotPin {
+    target_id: String,
+    bot_id: String,
+    bot_config_version: i64,
+}
+
+impl BotPin {
+    pub fn from_target(target: &ChatTarget) -> ChatResult<Option<Self>> {
+        match (&target.bot_id, target.bot_config_version) {
+            (None, None) => Ok(None),
+            (Some(id), Some(version)) if !id.trim().is_empty() && version > 0 => Ok(Some(Self {
+                target_id: target.id.clone(),
+                bot_id: id.clone(),
+                bot_config_version: version,
+            })),
+            _ => Err(super::err(
+                code::TARGET_MISMATCH,
+                "Bot 版本不可用，请重新选择。",
+                None,
+                &["重新选择"],
+            )),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Models {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bot: Option<BotPin>,
+    // 进入或退出 Bot 的目标都不继承前一环境的线程或引用。
+    #[serde(default)]
+    pub local_history: bool,
     pub identity: Identity,
     pub ids: Vec<String>,
     // 切换只授权后续新消息成为候选，即使旧 A 与新 A 复用了目标引用。
@@ -83,6 +117,20 @@ impl Models {
             .transpose()
     }
 
+    pub fn keeps_history_local(db: &Connection, chat: &str) -> ChatResult<bool> {
+        let last = db
+            .query_row(
+                "SELECT MAX(selection) FROM chat_catalog WHERE chat_id=?",
+                [chat],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .map_err(persist_err)?;
+        let Some(selection) = last else {
+            return Ok(false);
+        };
+        Ok(Self::load(db, chat, selection)?.is_some_and(|models| models.local_history))
+    }
+
     pub fn available(&self) -> bool {
         self.ids.contains(&self.identity.model)
     }
@@ -92,6 +140,8 @@ impl Models {
         route: &RouteSnapshot,
         selection: i64,
         identity: Identity,
+        bot: Option<BotPin>,
+        local_history: bool,
     ) -> ChatResult<()> {
         let sequence = db
             .query_row(
@@ -101,6 +151,8 @@ impl Models {
             )
             .map_err(persist_err)?;
         let models = Self {
+            local_history,
+            bot,
             identity,
             ids: vec![],
             after_sequence: Some(sequence),
@@ -124,11 +176,12 @@ pub(super) fn permits(
     db: &Connection,
     auth: &ChatAuth,
     send: &FrozenSend,
+    bot: Option<&BotPin>,
     now: i64,
 ) -> ChatResult<bool> {
-    let row: Option<(String, i64)> = db
+    let row: Option<(String, i64, String)> = db
         .query_row(
-            "SELECT c.model_ids,m.sequence FROM chat_catalog c
+            "SELECT c.model_ids,m.sequence,m.source FROM chat_catalog c
          JOIN chat_chats h ON h.id=c.chat_id
          JOIN chat_messages m ON m.chat_id=h.id AND m.target_id=h.target_id
          WHERE c.chat_id=? AND c.selection=? AND c.route_id=? AND c.generation=?
@@ -142,18 +195,33 @@ pub(super) fn permits(
                 send.message_id,
                 send.message_revision
             ],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(persist_err)?;
-    let Some((json, sequence)) = row else {
+    let Some((json, sequence, source)) = row else {
         return Ok(false);
     };
     // 旧版模型名数组没有身份依据，重选或刷新后再发。
     let Ok(models) = serde_json::from_str::<Models>(&json) else {
         return Ok(false);
     };
-    Ok(models.available()
+    // 当前选择已绑定的不可变候选若变了，刷新目录也不能覆盖该冲突。
+    if models.bot.is_some() && models.bot.as_ref() != bot {
+        return Err(persist_err("目标和所选 Bot 版本的记录冲突，请重新选择"));
+    }
+    if (models.local_history || bot.is_some())
+        && (source != "user" || send.thread != send.route_id || !send.reference_ids.is_empty())
+    {
+        return Err(super::err(
+            code::NOT_PERMITTED,
+            "切换 Bot 不授权交接历史、引用或原生线程。",
+            Some("SendMessage".into()),
+            &["仅发送新原话", "另行确认交接范围"],
+        ));
+    }
+    Ok(models.bot.as_ref() == bot
+        && models.available()
         && models.identity.matches(send)
         && principal_matches(auth, &send.account_id, &send.profile_id)
         && models.after_sequence.is_none_or(|last| sequence > last))

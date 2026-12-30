@@ -93,6 +93,25 @@ RelocateCheckpoint。
   `chat_cursors`）以支持后续引用与分页；不产生业务事实、不登记 ChatChanged
   事件、不调用外部端口。ReadChat 仍为零外调本地读取。
 
+## 对话固定 Bot 版本（#247）
+
+1. 在 `read_chat` 的 `targets` 视图传入同一对话的路由、非空 Bot ID 和正整数版本。
+   预览不会改变选择。重开用 [selected_target](actions/targets.rs) 读取本地固定版本。
+   即便配置已更新或环境离线，也不跟随最新配置。
+2. 主动选用或升级时，向 `select_chat_target` 提交完整候选 ID 和当前对话修订。
+   切回普通对话使用不带 Bot 两字段的候选，清空目标则省略候选 ID。
+   `save_message` 不接受绕过这一步的 Bot 变化。选择不改动已有消息、草稿或在途运行。
+3. 进入和离开 Bot 都须按新选择序号重新核实目录。[目录](catalog.rs) 记录切换时的
+   消息序号和目标身份。旧消息即使被纠正到新目标也不能直接发送。没有披露确认时，
+   使用过 Bot 的对话仅向新目标发送新原话，线程键取当前路由 ID。清空、重选或切回普通对话都不允许转交引用或旧线程别名。
+4. 仅 Bot 尝试在既有 `chat_attempts.frozen` 顶层附加 `targetId`、`botId`、
+   `botConfigVersion`。原请求重放仍只读原尝试。旧目录缺少 Bot 绑定时须重选。
+   选择不授予执行权，配置可用性、全新路由和许可由组合发送入口复核。
+   不可用时停止新发送，保留本地历史和草稿。
+
+从仓库根执行 `python3 -EsB tools/git_guard/bot_project.py --line B3`。
+[正反例](bot_selection_tests.rs) 用临时库和合成端口检查换版、重开、单写及披露边界。
+
 ## 同一环境切换模型（#213）
 
 首次从 `ReadChat/targets` 得到候选，用 `select_chat_target` 选择并接纳目录。后续在
