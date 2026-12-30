@@ -71,7 +71,22 @@ impl<P, W> crate::Core<P, W> {
         now: i64,
         req: &handoff::api::files::RevokeSource,
     ) -> crate::materials::PortResult<crate::materials::RevokeOutcome> {
-        self.with_materials(session, now, |domain| domain.revoke_source(req))
+        // Replaying the same authorized request returns the committed withdrawal.
+        // Retry only the idempotent projection cleanup, even after a restart.
+        let mut outcome = self.with_materials(session, now, |domain| domain.revoke_source(req))?;
+        if self
+            .compose_invalidate_bot_memory_source(
+                session,
+                &super::CoordHostInputs::default(),
+                &crate::chat::iso8601(now),
+                &outcome.source.id,
+            )
+            .is_err()
+        {
+            // Do not hide a committed withdrawal or claim that cleanup succeeded.
+            outcome.pending_cleanup.push("bot-memory".into());
+        }
+        Ok(outcome)
     }
 
     pub fn compose_materials_read_git(
@@ -110,6 +125,21 @@ impl<P, W> crate::Core<P, W> {
         port: &dyn crate::materials::DisclosePort,
     ) -> crate::materials::PortResult<crate::materials::DiscloseOutcome> {
         self.with_materials(session, now, |domain| domain.disclose_reference(req, port))
+    }
+
+    /// 项目交接方在确认并复核后传入稳定的项目、Bot 和版本等标识。
+    /// 绑定串仅用于本地去重，不含正文或凭据，也不代替披露授权。
+    pub fn compose_materials_disclose_reference_bound(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::DiscloseReference,
+        binding: &str,
+        port: &dyn crate::materials::DisclosePort,
+    ) -> crate::materials::PortResult<crate::materials::DiscloseOutcome> {
+        self.with_materials(session, now, |domain| {
+            domain.disclose_reference_with_binding(req, Some(binding), port)
+        })
     }
 
     pub fn compose_materials_inspect_location(

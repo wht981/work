@@ -1,0 +1,50 @@
+{
+  "branch": "feature/258-material-revocation",
+  "issue": 258,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-258",
+  "goal": "P2-CU · 材料披露、撤回与留存核对 #258",
+  "acceptance": "仅对确认的目的地披露指定片段，撤权清理缓存并列出已留存副本。回执未知后撤权再重开，不补发、不声称已删除对端副本。",
+  "scope": [
+    "core/src/materials/domain/disclose.rs",
+    "core/src/materials/domain/source.rs",
+    "core/src/materials/tests/disclose.rs",
+    "core/src/materials/tests/source.rs",
+    "core/src/compose/materials.rs",
+    "core/tests/material_revocation.rs",
+    "core/tests/material_revocation/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-004:b9419bbd4509b5912b2420e47f6a8eb609a17ab0045ed73467bb63260f5e2a53",
+  "evidence": "以 c9283b9 返工，复现旧路径同号换项目误回原回执。sh app/cargo.sh test --locked --offline -p records --lib -- materials:: compose:: 113/113，--test material_revocation 6 通过另 1 项 #257 组合专测，--test materials_facade 2/2。python3 -EsB tools/git_guard/bot_project.py --line P6 正反 2/2。git work backend、npm run lint 和 git diff --cached --check 通过。隔离 SQLite 与合成输入，核对原请求冻结参数、唯一尝试、撤权事件及重开零补发。旧 #257 4e1ad43 与旧 #258 c9283b9 在隔离副本复现到期仍可预览并送达 1 次。",
+  "risks": "项目绑定由受信交接方复核并稳定编码，材料域不重建项目授权。旧请求保持原编码且不能与绑定请求混用。#257 共享适配器到期修复需按组合 SHA 复验，结果见 relay 258-257-expired-disclosure。#259 同版组合、#251 记忆缓存接续清理及 P8、本人试用另核。撤权清单为当时快照，不能代删外部副本。未启动真实客户端、未外发。",
+  "next": "按 relay 请 #259 对照同号换项目或 Bot/版本及普通入口绕过，#256 复验异常选区。与 #257 组合后执行 sh app/cargo.sh test --locked --offline -p records --test material_revocation -- --include-ignored，核对到期时预览、交付、重放均 Expired，送达增量 0。#150 整组复核现有授权、独立审查与 CI。",
+  "boundary": [
+    "materials=保留 继续在同一事务登记披露和 files_requests，冻结输入带项目绑定，重开后同号异参冲突且未知不重发。",
+    "compose=保留 仅增加与普通入口同会话及端口的 Rust 门面，真实项目绑定由 #259 复核，普通入口重放绑定请求冲突。"
+  ],
+  "feature_check": "FILES-004=core/tests/material_revocation/binding.rs | sh app/cargo.sh test --locked --offline -p records --test material_revocation 6 通过，1 项另跑组合。绑定与旧入口双向互斥，换项目或 Bot 版本冲突，同绑定重开仅回看原结果，撤权拒绝，许可与交付各一次。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "595541e3d17fc8f5c13e84013750fa971cafcd999e330bc49ae7a227b91a2db8"
+  }
+}

@@ -1,11 +1,14 @@
 //! 仅在同一材料的已留存版本之间计算差异。
 use super::access::{require_source_owner, AccessTarget};
-use super::catalog::{fetch_material, fetch_source, fetch_version_row};
+use super::catalog::{fetch_material, fetch_source, fetch_version};
+use super::versions::{MAX_TEXT_BYTES, OVER_LIMIT};
 use super::{check_id, db_err};
 use crate::materials::{
     invalid, missing, BrowseEntry, BrowseView, ContentDiff, Failure, MaterialsDomain, PortResult,
+    KIND_BINARY, KIND_TEXT, STATE_AVAILABLE, STATE_REVOKED,
 };
 use handoff::api::files::{BrowseMaterials, Material, MaterialVersion};
+use rusqlite::{params, Connection, OptionalExtension};
 
 fn diff_counts(from: &str, to: &str) -> (usize, usize, bool) {
     if from == to {
@@ -65,175 +68,66 @@ impl MaterialsDomain<'_> {
                 ..Default::default()
             },
         )?;
-        let source = fetch_source(self.db, &source_id)?;
-        let Some(source) = source else {
-            return missing("来源不存在");
-        };
-        require_source_owner(self.db, &source.id, &self.actor, &account_id)?;
-        let mut materials: Vec<Material> = Vec::new();
-        if let Some(mid) = &req.material_id {
-            let material = fetch_material(self.db, mid.trim())?;
-            let Some(material) = material else {
-                return missing("材料不存在");
-            };
-            if material.source_id != source.id {
-                return missing("材料不属于该来源");
-            }
-            materials.push(material);
-        } else {
-            let mut stmt = self
-                .db
-                .prepare(
-                    "SELECT id,source_id,object_id,revision,version_id FROM files_materials
-                     WHERE source_id=?1 ORDER BY id",
-                )
-                .map_err(db_err)?;
-            let rows = stmt
-                .query_map([&source.id], |r| {
-                    Ok(Material {
-                        id: r.get(0)?,
-                        source_id: r.get(1)?,
-                        object_id: r.get(2)?,
-                        revision: r.get(3)?,
-                        version_id: r.get(4)?,
-                    })
-                })
-                .map_err(db_err)?;
-            for row in rows {
-                materials.push(row.map_err(db_err)?);
-            }
-        }
-        // 若只给版本，跳过不含这些版本的材料。
-        if let Some(ids) = &req.version_ids {
-            if req.material_id.is_none() {
-                let mut owners: Vec<String> = Vec::new();
-                for id in ids {
-                    if let Some(row) = fetch_version_row(self.db, id.trim())? {
-                        let owner_material = fetch_material(self.db, &row.version.material_id)?;
-                        let Some(owner_material) = owner_material else {
-                            return Err(Failure::Denied);
-                        };
-                        if owner_material.source_id != source.id {
-                            return Err(Failure::Denied);
-                        }
-                        if !owners.contains(&row.version.material_id) {
-                            owners.push(row.version.material_id);
-                        }
-                    }
-                }
-                if owners.len() > 1 {
-                    return invalid("指定版本属于多个材料，请先给 materialId");
-                }
-                materials.retain(|m| owners.contains(&m.id));
-            }
-        }
-        let mut missing_versions: Vec<String> = Vec::new();
-        if let Some(ids) = &req.version_ids {
-            for id in ids {
-                let id = id.trim();
-                match fetch_version_row(self.db, id)? {
-                    None => {
-                        if !missing_versions.contains(&id.to_string()) {
-                            missing_versions.push(id.to_string());
-                        }
-                    }
-                    Some(row) => {
-                        // B5：版本必须属于请求来源（且若指定 material 则属于该材料），
-                        // 跨来源/错属在计算差异前即拒绝，不泄露其他来源内容。
-                        let owner_material = fetch_material(self.db, &row.version.material_id)?;
-                        let Some(owner_material) = owner_material else {
-                            return Err(Failure::Denied);
-                        };
-                        if owner_material.source_id != source.id {
-                            return Err(Failure::Denied);
-                        }
-                        if let Some(mid) = &req.material_id {
-                            if row.version.material_id != mid.trim() {
-                                return invalid("指定版本不属于该材料");
-                            }
-                        }
-                        if row.content.is_none() {
-                            if !missing_versions.contains(&id.to_string()) {
-                                missing_versions.push(id.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let mut entries: Vec<BrowseEntry> = Vec::new();
+        // 来源状态、当前指针与比较用的两个版本取自同一只读快照。
+        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        let source =
+            fetch_source(&tx, &source_id)?.ok_or_else(|| Failure::Missing("来源不存在".into()))?;
+        require_source_owner(&tx, &source.id, &self.actor, &account_id)?;
+        let ids: Vec<&str> = req
+            .version_ids
+            .iter()
+            .flatten()
+            .map(|id| id.trim())
+            .collect();
+        let materials = resolve_materials(
+            &tx,
+            &source.id,
+            req.material_id.as_deref().map(str::trim),
+            &ids,
+        )?;
+        let mut entries = Vec::new();
         for material in materials {
-            let mut stmt = self
-                .db
-                .prepare(
-                    "SELECT id,material_id,content_id,location_id,repository_id,commit_id,
-                            relative_id,observed_at
-                     FROM files_versions WHERE material_id=?1 ORDER BY seq,id",
-                )
-                .map_err(db_err)?;
-            let rows = stmt
-                .query_map([&material.id], |r| {
-                    Ok(MaterialVersion {
-                        id: r.get(0)?,
-                        material_id: r.get(1)?,
-                        content_id: r.get(2)?,
-                        location_id: r.get(3)?,
-                        repository_id: r.get(4)?,
-                        commit_id: r.get(5)?,
-                        relative_id: r.get(6)?,
-                        observed_at: r.get(7)?,
-                    })
-                })
-                .map_err(db_err)?;
-            let mut versions: Vec<MaterialVersion> = Vec::new();
-            for row in rows {
-                versions.push(row.map_err(db_err)?);
-            }
-            if let Some(ids) = &req.version_ids {
-                let wanted: Vec<String> = ids.iter().map(|s| s.trim().to_string()).collect();
-                versions.retain(|v| wanted.contains(&v.id));
-            }
-            let retained = material
-                .version_id
-                .as_deref()
-                .map(|vid| {
-                    fetch_version_row(self.db, vid)
-                        .ok()
-                        .flatten()
-                        .map(|row| row.content.is_some())
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false);
-            entries.push(BrowseEntry {
-                material,
-                versions,
-                retained,
-            });
+            entries.push(entry(&tx, material, &ids)?);
         }
-        let diff = match &req.version_ids {
-            Some(ids) if ids.len() == 2 => {
-                let first = fetch_version_row(self.db, ids[0].trim())?;
-                let second = fetch_version_row(self.db, ids[1].trim())?;
-                match (first, second) {
-                    (Some(a), Some(b))
-                        if a.version.material_id == b.version.material_id
-                            && a.content.is_some() == b.content.is_some()
-                            && a.content.is_some() =>
-                    {
-                        let (added, removed, equal) = diff_counts(
-                            a.content.as_deref().unwrap_or(""),
-                            b.content.as_deref().unwrap_or(""),
-                        );
-                        Some(ContentDiff {
-                            from_version_id: a.version.id,
-                            to_version_id: b.version.id,
-                            added,
-                            removed,
-                            equal,
-                        })
-                    }
-                    _ => None,
+        let mut missing = Vec::new();
+        let mut texts = Vec::new();
+        for &id in &ids {
+            let Some(entry) = entries
+                .first_mut()
+                .filter(|e| e.versions.iter().any(|v| v.id == id))
+            else {
+                // 未知版本保持原来的裸标识。仅已核实归属的版本可以说明未留存原因。
+                if !missing.iter().any(|m| m == id) {
+                    missing.push(id.to_owned());
                 }
+                continue;
+            };
+            match local_text(&tx, &source.state, &entry.material.id, id)? {
+                Ok(text) => texts.push(text),
+                Err(reason) => {
+                    if source.state == STATE_AVAILABLE
+                        && entry.material.version_id.as_deref() == Some(id)
+                    {
+                        entry.retained = false;
+                    }
+                    let description = format!("{id}：{reason}");
+                    if !missing.contains(&description) {
+                        missing.push(description);
+                    }
+                }
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        let diff = match texts.as_slice() {
+            [from, to] => {
+                let (added, removed, equal) = diff_counts(from, to);
+                Some(ContentDiff {
+                    from_version_id: ids[0].to_owned(),
+                    to_version_id: ids[1].to_owned(),
+                    added,
+                    removed,
+                    equal,
+                })
             }
             _ => None,
         };
@@ -241,7 +135,140 @@ impl MaterialsDomain<'_> {
             source,
             materials: entries,
             diff,
-            missing: missing_versions,
+            missing,
         })
     }
+}
+
+// 先验证全部版本的归属，只给版本时也无需列出整个来源。
+fn resolve_materials(
+    db: &Connection,
+    source_id: &str,
+    material_id: Option<&str>,
+    ids: &[&str],
+) -> PortResult<Vec<Material>> {
+    let mut selected = None;
+    if let Some(mid) = material_id {
+        let Some(material) = fetch_material(db, mid)? else {
+            return missing("材料不存在");
+        };
+        if material.source_id != source_id {
+            return missing("材料不属于该来源");
+        }
+        selected = Some(material);
+    }
+    for id in ids {
+        let Some(version) = fetch_version(db, id)? else {
+            continue;
+        };
+        let owner = fetch_material(db, &version.material_id)?.ok_or(Failure::Denied)?;
+        if owner.source_id != source_id {
+            return Err(Failure::Denied);
+        }
+        if selected.as_ref().is_some_and(|m| m.id != owner.id) {
+            return invalid("指定版本不属于同一材料");
+        }
+        selected = Some(owner);
+    }
+    if material_id.is_some() || !ids.is_empty() {
+        return Ok(selected.into_iter().collect());
+    }
+    let mut stmt = db
+        .prepare(
+            "SELECT id,source_id,object_id,revision,version_id FROM files_materials
+         WHERE source_id=?1 ORDER BY id",
+        )
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map([source_id], |r| {
+            Ok(Material {
+                id: r.get(0)?,
+                source_id: r.get(1)?,
+                object_id: r.get(2)?,
+                revision: r.get(3)?,
+                version_id: r.get(4)?,
+            })
+        })
+        .map_err(db_err)?;
+    rows.collect::<Result<_, _>>().map_err(db_err)
+}
+
+fn entry(db: &Connection, material: Material, ids: &[&str]) -> PortResult<BrowseEntry> {
+    let mut stmt = db.prepare(
+        "SELECT id,material_id,content_id,location_id,repository_id,commit_id,relative_id,observed_at
+         FROM files_versions WHERE material_id=?1 AND (?2 IS NULL OR id IN (?2,?3)) ORDER BY seq,id",
+    ).map_err(db_err)?;
+    let rows = stmt
+        .query_map(params![material.id, ids.first(), ids.get(1)], |r| {
+            Ok(MaterialVersion {
+                id: r.get(0)?,
+                material_id: r.get(1)?,
+                content_id: r.get(2)?,
+                location_id: r.get(3)?,
+                repository_id: r.get(4)?,
+                commit_id: r.get(5)?,
+                relative_id: r.get(6)?,
+                observed_at: r.get(7)?,
+            })
+        })
+        .map_err(db_err)?;
+    let versions = rows.collect::<Result<_, _>>().map_err(db_err)?;
+    // retained 始终指材料当前版，不把旧版缺失套给新版。
+    let retained = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM files_versions WHERE id=?1 AND material_id=?2
+         AND kind=?3 AND typeof(content)='text' AND octet_length(content)<=?4)",
+            params![
+                material.version_id,
+                material.id,
+                KIND_TEXT,
+                MAX_TEXT_BYTES as i64
+            ],
+            |r| r.get(0),
+        )
+        .map_err(db_err)?;
+    Ok(BrowseEntry {
+        material,
+        versions,
+        retained,
+    })
+}
+
+// 旧库可能已有超限、非文本或损坏的内容。只在范围和类型均核实后复制正文。
+fn local_text(
+    db: &Connection,
+    state: &str,
+    material_id: &str,
+    id: &str,
+) -> PortResult<Result<String, &'static str>> {
+    match state {
+        STATE_REVOKED => return Ok(Err("来源已撤回")),
+        STATE_AVAILABLE => {}
+        _ => return Ok(Err("来源不可用")),
+    }
+    db.query_row(
+        "SELECT kind, octet_length(content),
+            CASE WHEN kind=?3 AND typeof(content)='text' AND octet_length(content)<=?4
+            THEN content END
+         FROM files_versions WHERE id=?1 AND material_id=?2",
+        params![id, material_id, KIND_TEXT, MAX_TEXT_BYTES as i64],
+        |r| {
+            let size: Option<i64> = r.get(1)?;
+            Ok(match r.get::<_, String>(0)?.as_str() {
+                KIND_BINARY => Err("二进制材料无文本正文"),
+                OVER_LIMIT => Err("正文超限"),
+                KIND_TEXT if size.is_none() => Err("正文未留存"),
+                KIND_TEXT if size.is_some_and(|n| n > MAX_TEXT_BYTES as i64) => Err("正文超限"),
+                KIND_TEXT => r
+                    .get_ref(2)?
+                    .as_str()
+                    .map(str::to_owned)
+                    .map_err(|_| "正文不可读"),
+                _ => Err("正文不可读"),
+            })
+        },
+    )
+    .optional()
+    .map_err(db_err)?
+    .ok_or(Failure::Denied)
 }

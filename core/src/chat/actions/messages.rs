@@ -55,6 +55,19 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         if let Some(target_id) = &target_id {
             let target = store::get_target(&tx, target_id)?
                 .ok_or_else(|| missing_target(ACTION, "targetId"))?;
+            // 显式覆盖普通目标仍按原规则处理。涉及 Bot 的变化只能先明确选择。
+            let overrides_bot = chat.target_id.as_ref() != Some(target_id)
+                && (target.bot_id.is_some()
+                    || super::targets::current_target(&tx, &chat)?
+                        .is_some_and(|t| t.bot_id.is_some()));
+            if overrides_bot {
+                return Err(err(
+                    code::TARGET_MISMATCH,
+                    "Bot 或版本与当前选择不一致，请先确认下一条的目标。",
+                    Some(ACTION.into()),
+                    &["重新选择", "保留草稿"],
+                ));
+            }
             if target.chat_id != chat.id {
                 return Err(err(
                     code::TARGET_MISMATCH,

@@ -1,0 +1,61 @@
+{
+  "branch": "feature/246-bot-environment",
+  "issue": 246,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-246",
+  "goal": "P2-CI · Bot 运行环境与模型可用性 #246",
+  "acceptance": "按身份、档案、Harness、模型及能力修订解析配置，返回可核对的可用性。同名但跨账号、过期、缺能力一律不可用，不静默降级或启动。",
+  "scope": [
+    "core/src/harness/",
+    "core/src/compose/ports/coordination/facts.rs",
+    "core/src/compose/tests/harness.rs",
+    "core/tests/bot_environment.rs",
+    "core/tests/bot_environment/",
+    "core/src/coordination/port.rs",
+    "core/src/coordination/tests.rs"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-001:8227141e01eab74b16a75ec6c80a1d9e9555982253a8a2a56055dc1731d1fcd2",
+  "evidence": "基于 2c17dbf 仓外新增四例，默认端口时四例失败，接入后四例通过。合入 b1aea46 后 sh app/cargo.sh test --locked --offline -p records --lib 715 项通过。覆盖代理管理拒绝、会话角色与身份错配、撤读权、零和负授权版本、到期前一毫秒与等于边界、删除事实同事务读取、缺表及坏行拒绝、保留运行从在途到终态后关库重开和等量替换。python3 -EsB tools/git_guard/bot_project.py --line B2 两项通过。git work backend、git work quality、npm run lint 通过。",
+  "risks": "自动化依赖宿主随请求提供完整快照。原模型端口用本机 UTC 和当前 Harness scope_id。旧列表只适合展示，删除与记忆的实际调用仍由 B6、B7 接入复验。未调用真实客户端、模型或账号，未做整批组合或本人验收。",
+  "next": "B6 预览与首次确认用同事务 bot_deletion_facts，None 拒绝，保留 ID 只入指纹。B7 旧视图和缓存校验 memory_grant_valid，另核范围与撤源。请 B1、B4、B6、B8 按新 SHA 复验对应 relay。继续保持固定版本、披露前确认和 unknown 不重发。",
+  "boundary": [
+    "harness=保留 复用目录、当前选择和逐模型能力证据，跨账号同名或同修订重刷均拒绝。",
+    "compose=保留 仅核对会话及可信输入，在原连接上投影运行与任务。代理无管理权，缺表、坏行不能证明影响为空。",
+    "coordination=保留 只扩内部事实端口，默认无删除事实且无记忆许可。替身明确提供授权和保留尝试，删除决策与来源撤权仍归各自领域。"
+  ],
+  "feature_check": "BOT-001=core/src/harness/tests/discovery/bot.rs | python3 -EsB tools/git_guard/bot_project.py --line B2 通过 b2_c02_normal 和 b2_c02_reject，固定版本与逐模型能力核对，跨账号或撤权后拒绝且零出站。records --lib 的 compose::ports::coordination::facts::tests 四项均通过。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "CHAT-006",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-014",
+      "CHAT-021",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "HARNESS-001",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "0fb4ff67db0b0eb64a9e26677ce7620a993e2eb33adcc7e2e914382c790a5cc4"
+  }
+}

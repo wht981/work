@@ -9,6 +9,7 @@ use std::cell::RefCell;
 
 #[derive(Default)]
 pub(super) struct Facts {
+    pub hidden_config: RefCell<Option<String>>,
     pub proposal: RefCell<Option<ProposalDraft>>,
 }
 
@@ -19,6 +20,9 @@ impl CoordinationFactsPort for Facts {
             name: id.into(),
             revision: 1,
         })
+    }
+    fn bot_management_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.actor_kind == "user"
     }
     fn can_create_bot(&self, actor: &ActorContext) -> bool {
         actor.user_id == "owner"
@@ -37,6 +41,9 @@ impl CoordinationFactsPort for Facts {
     }
     fn object_visible(&self, actor: &ActorContext, kind: &str, _: &str) -> bool {
         actor.user_id == "owner" && matches!(kind, "Bot" | "CoordinationProposal")
+    }
+    fn can_read_bot_config(&self, actor: &ActorContext, id: &str) -> bool {
+        self.object_visible(actor, "Bot", id) && self.hidden_config.borrow().as_deref() != Some(id)
     }
     fn bot_config_draft(&self, name: &str) -> Option<BotConfigDraft> {
         let tools = match name {
