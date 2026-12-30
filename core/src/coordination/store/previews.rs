@@ -63,3 +63,15 @@ pub fn impact_delete_for_bot(db: &Connection, bot_id: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+// Parallel windows can hold different references to the same snapshot.
+pub(in crate::coordination) fn retire_snapshot(
+    db: &Connection,
+    preview: &ImpactPreviewRow,
+) -> Result<()> {
+    db.execute(
+        "DELETE FROM coordination_impact_preview WHERE kind='bot' AND bot_id=?1 AND fingerprint=?2",
+        params![preview.bot_id, preview.fingerprint],
+    )?;
+    Ok(())
+}

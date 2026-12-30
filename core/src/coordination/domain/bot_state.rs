@@ -2,15 +2,27 @@ use super::{
     check_id, check_nonnegative, dedup_check, dedup_put, emit_participant, fingerprint, now_millis,
     Dedup,
 };
-use crate::coordination::store::{bots, directors, memory, previews, proposals};
+use crate::coordination::store::{bots, directors, members, memory, previews, proposals};
 use crate::coordination::time::iso8601_millis;
 use crate::coordination::{
     busy, clarify, db_err, hidden, invalid, not_permitted, stale, store, ActorContext,
     BotImpactView, ChangeBotStateResult, CoordResult, CoordinationDomain, BOT_DELETED,
     BOT_DISABLED, BOT_ENABLED, PROP_OPEN, PROP_SELECTED,
 };
-use handoff::api::coordination::ChangeBotState;
-use rusqlite::Connection;
+use handoff::api::coordination::{Bot, ChangeBotState};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+fn begin(db: &Connection) -> CoordResult<Transaction<'_>> {
+    crate::coordination::init(db).map_err(db_err)?;
+    // Acquire the writer before reading either the Bot or its impact.
+    Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(db_err)
+}
+
+fn sorted(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort();
+    ids.dedup();
+    ids
+}
 
 struct BotImpactData {
     scopes: Vec<String>,
@@ -22,55 +34,88 @@ struct BotImpactData {
     fingerprint: String,
 }
 
+impl BotImpactData {
+    fn check_clear(&self) -> CoordResult<()> {
+        if !self.scopes.is_empty() {
+            return Err(clarify("该 Bot 仍担任 Director，须先解除角色后再删除。"));
+        }
+        if !self.unhandled.is_empty() || !self.automations.is_empty() || !self.inflight.is_empty() {
+            return Err(busy("仍有未处理责任、自动化或在途 Run，拒绝删除 Bot。"));
+        }
+        Ok(())
+    }
+}
+
 impl CoordinationDomain<'_> {
     fn bot_impact_data(
         &self,
         db: &Connection,
+        actor: &ActorContext,
         bot_id: &str,
         bot_revision: i64,
     ) -> CoordResult<BotImpactData> {
-        let mut scopes: Vec<String> = directors::directors_for_bot(db, bot_id)
+        let seats = directors::directors_for_bot(db, bot_id).map_err(db_err)?;
+        let scopes = sorted(
+            seats
+                .iter()
+                .map(|d| format!("{}@{}", d.dir.user_id, d.dir.scope_ref))
+                .collect(),
+        );
+        let automations = sorted(self.facts.bot_automations(bot_id));
+        let unhandled = sorted(self.facts.bot_unhandled_tasks(bot_id));
+        let inflight = sorted(self.facts.bot_inflight_runs(bot_id));
+
+        // Removal affects membership and memory even when the visible IDs
+        // did not change. Bind their revisions, without copying any content.
+        let mut memberships = members::participations_for_subject_bot(db, bot_id)
             .map_err(db_err)?
             .into_iter()
-            .map(|d| format!("{}@{}", d.dir.user_id, d.dir.scope_ref))
-            .collect();
-        scopes.sort();
-        scopes.dedup();
-        let mut automations = self.facts.bot_automations(bot_id);
-        automations.sort();
-        automations.dedup();
-        let mut unhandled = self.facts.bot_unhandled_tasks(bot_id);
-        unhandled.sort();
-        unhandled.dedup();
-        let mut inflight = self.facts.bot_inflight_runs(bot_id);
-        inflight.sort();
-        inflight.dedup();
-        let mut mem_ids: Vec<String> = memory::memories_for_bot(db, bot_id)
+            .map(|p| {
+                (
+                    p.part.container_kind,
+                    p.part.container_id,
+                    p.part.revision,
+                    p.part.present,
+                )
+            })
+            .collect::<Vec<_>>();
+        memberships.sort();
+        let mut memories = memory::memories_for_bot(db, bot_id)
             .map_err(db_err)?
             .into_iter()
             .filter(|m| !m.deleted)
-            .map(|m| m.mem.id)
-            .collect();
-        mem_ids.sort();
-        let mut open_props: Vec<String> = proposals::proposals_all(db)
+            .map(|m| (m.mem.id, m.mem.revision))
+            .collect::<Vec<_>>();
+        memories.sort();
+        let mut proposals = proposals::proposals_all(db)
             .map_err(db_err)?
             .into_iter()
             .filter(|p| {
                 p.prop.bot_id.as_deref() == Some(bot_id)
                     && matches!(p.prop.state.as_str(), PROP_OPEN | PROP_SELECTED)
             })
-            .map(|p| p.prop.id)
-            .collect();
-        open_props.sort();
+            .map(|p| (p.prop.id, p.prop.revision))
+            .collect::<Vec<_>>();
+        proposals.sort();
         let fingerprint = fingerprint(&(
+            (
+                &actor.source_id,
+                &actor.account_id,
+                &actor.profile_id,
+                &actor.actor_kind,
+                &actor.user_id,
+            ),
             bot_revision,
             &scopes,
             &automations,
             &unhandled,
             &inflight,
-            &mem_ids,
-            &open_props,
+            &memberships,
+            &memories,
+            &proposals,
         ))?;
+        let mem_ids = memories.into_iter().map(|(id, _)| id).collect();
+        let open_props = proposals.into_iter().map(|(id, _)| id).collect();
         Ok(BotImpactData {
             scopes,
             automations,
@@ -90,19 +135,16 @@ impl CoordinationDomain<'_> {
         bot_id: &str,
     ) -> CoordResult<BotImpactView> {
         let now_ms = now_millis(now)?;
-        self.require_actor(actor, "read")?;
-        let bot_row = self.live_bot(db, bot_id)?;
+        self.require_human(actor, "read")?;
+        check_id(bot_id, "botId")?;
+        let tx = begin(db)?;
+        let bot_row = self.live_bot(&tx, bot_id)?;
         if !self.facts.can_manage_bot(actor, &bot_row.bot.owner_id) {
             return Err(hidden());
         }
-        let data = self.bot_impact_data(db, bot_id, bot_row.bot.revision)?;
+        let data = self.bot_impact_data(&tx, actor, bot_id, bot_row.bot.revision)?;
         let expires_at = iso8601_millis(now_ms + self.impact_ttl_ms);
-        let can_delete = bot_row.bot.state == BOT_DISABLED
-            && data.scopes.is_empty()
-            && data.unhandled.is_empty()
-            && data.automations.is_empty()
-            && data.inflight.is_empty();
-        let tx = self.begin_tx(db)?;
+        let can_delete = bot_row.bot.state == BOT_DISABLED && data.check_clear().is_ok();
         let impact_ref = store::next_id(&tx, "imp").map_err(db_err)?;
         previews::impact_insert(
             &tx,
@@ -138,6 +180,79 @@ impl CoordinationDomain<'_> {
         })
     }
 
+    fn recheck_enable(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        bot: &Bot,
+        now_ms: i64,
+    ) -> CoordResult<()> {
+        if bot.state != BOT_DISABLED {
+            return Err(invalid("只有 disabled 状态的 Bot 才能重新启用。"));
+        }
+        if !self.facts.can_enable_bot(actor, &bot.id) {
+            return Err(not_permitted("重新启用重验配置或许可未通过。"));
+        }
+        let cfg = bots::config(db, &bot.id, bot.config_version)
+            .map_err(db_err)?
+            .ok_or_else(|| invalid("Bot 当前配置版本缺失。"))?;
+        if cfg.duty.trim().is_empty()
+            || cfg.model_ref.as_deref().is_some_and(|m| {
+                cfg.harness_id
+                    .as_deref()
+                    .is_none_or(|h| !self.facts.model_in_harness(h, m))
+            })
+        {
+            return Err(invalid("重新启用时配置或模型归属校验失败。"));
+        }
+        for seat in directors::directors_for_bot(db, &bot.id).map_err(db_err)? {
+            if seat.expires_ms.is_none_or(|end| now_ms >= end)
+                || self.facts.verified_user(&seat.dir.user_id).is_none()
+                || !self.facts.can_write_scope(actor, &seat.dir.scope_ref)
+            {
+                return Err(not_permitted(
+                    "原 Director 角色已过期或权限变化，请先核对并解除角色。",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn confirm_delete<'db>(
+        &self,
+        tx: Transaction<'db>,
+        actor: &ActorContext,
+        bot: &Bot,
+        impact_ref: Option<&str>,
+        now_ms: i64,
+    ) -> CoordResult<Transaction<'db>> {
+        if bot.state != BOT_DISABLED {
+            return Err(clarify("删除 Bot 前必须先停用。"));
+        }
+        let impact_ref =
+            impact_ref.ok_or_else(|| clarify("删除 Bot 必须提供 impactRef 删除预览引用。"))?;
+        check_id(impact_ref, "impactRef")?;
+        let preview = previews::impact_get(&tx, impact_ref)
+            .map_err(db_err)?
+            .ok_or_else(|| clarify("impactRef 不存在或已被使用，请重新预览。"))?;
+        if preview.kind != "bot" || preview.bot_id.as_deref() != Some(bot.id.as_str()) {
+            return Err(clarify("impactRef 不属于该 Bot，拒绝错误目标预览。"));
+        }
+        if now_ms >= preview.expires_ms {
+            return Err(stale("impactRef 预览已过期，请重新预览删除影响。"));
+        }
+        let data = self.bot_impact_data(&tx, actor, &bot.id, bot.revision)?;
+        if preview.revision != bot.revision || preview.fingerprint != data.fingerprint {
+            // Retire only derived previews. A late receipt can empty
+            // the Run list again, but cannot revive this confirmation.
+            previews::retire_snapshot(&tx, &preview).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            return Err(stale("删除影响修订或依据已变化，请重新预览。"));
+        }
+        data.check_clear()?;
+        Ok(tx)
+    }
+
     pub fn change_bot_state(
         &self,
         db: &Connection,
@@ -146,18 +261,18 @@ impl CoordinationDomain<'_> {
         req: &ChangeBotState,
     ) -> CoordResult<ChangeBotStateResult> {
         let now_ms = now_millis(now)?;
-        self.require_actor(actor, "write")?;
+        self.require_human(actor, "write")?;
         check_id(&req.bot_id, "botId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         if !matches!(req.state.as_str(), BOT_ENABLED | BOT_DISABLED | BOT_DELETED) {
             return Err(invalid("Bot state 只能是 enabled、disabled 或 deleted。"));
         }
-        let initial = self.live_bot(db, &req.bot_id)?;
-        if !self.facts.can_manage_bot(actor, &initial.bot.owner_id) {
+        let params = fingerprint(req)?;
+        let mut tx = begin(db)?;
+        let current = self.live_bot(&tx, &req.bot_id)?;
+        if !self.facts.can_manage_bot(actor, &current.bot.owner_id) {
             return Err(hidden());
         }
-        let params = fingerprint(req)?;
-        let tx = self.begin_tx(db)?;
         match dedup_check::<ChangeBotStateResult>(
             &tx,
             actor,
@@ -166,6 +281,9 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
+                if current.bot.state == BOT_DELETED && r.bot.state != BOT_DELETED {
+                    return Err(hidden());
+                }
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
                 return Ok(r);
@@ -173,12 +291,6 @@ impl CoordinationDomain<'_> {
             Dedup::None => {}
         }
 
-        let current = bots::bot(&tx, &req.bot_id)
-            .map_err(db_err)?
-            .ok_or_else(hidden)?;
-        if !self.facts.can_manage_bot(actor, &current.bot.owner_id) {
-            return Err(hidden());
-        }
         if current.bot.state == BOT_DELETED {
             return Err(invalid("已删除 Bot 不可复活或再次变更状态。"));
         }
@@ -186,117 +298,48 @@ impl CoordinationDomain<'_> {
             return Err(stale("Bot expectedRevision 已过期，请重读。"));
         }
 
-        let mut bot = current.bot.clone();
-        let unhandled = self.facts.bot_unhandled_tasks(&req.bot_id);
-        let inflight = self.facts.bot_inflight_runs(&req.bot_id);
+        let mut bot = current.bot;
+        let (unhandled, inflight) = if req.state == BOT_DELETED {
+            tx = self.confirm_delete(tx, actor, &bot, req.impact_ref.as_deref(), now_ms)?;
+            (vec![], vec![])
+        } else {
+            (
+                sorted(self.facts.bot_unhandled_tasks(&bot.id)),
+                sorted(self.facts.bot_inflight_runs(&bot.id)),
+            )
+        };
 
-        if bot.state == req.state && req.state != BOT_DELETED {
-            let result = ChangeBotStateResult {
-                bot,
-                unhandled_tasks: unhandled,
-                inflight_runs: inflight,
-                replayed: false,
-            };
-            dedup_put(
+        if bot.state != req.state {
+            match req.state.as_str() {
+                BOT_ENABLED => self.recheck_enable(&tx, actor, &bot, now_ms)?,
+                BOT_DISABLED => {}
+                BOT_DELETED => {
+                    Self::erase_bot_memories(&tx, &bot.id, now, now_ms)?;
+                    super::participation::remove_bot(&tx, &bot.id, now, now_ms)?;
+                    previews::impact_delete_for_bot(&tx, &bot.id).map_err(db_err)?;
+                }
+                _ => return Err(invalid("未知目标状态。")),
+            }
+            bot.state.clone_from(&req.state);
+            bot.revision += 1;
+            if bot.state != BOT_DELETED {
+                super::director::invalidate_seats(&tx, &bot.id, now, now_ms)?;
+            }
+            self.stale_bot_proposals(&tx, &bot.id, None, now, now_ms)?;
+
+            let seq = store::bump_seq(&tx).map_err(db_err)?;
+            bots::bot_update(
                 &tx,
-                actor,
-                "ChangeBotState",
-                &req.request_id,
-                &params,
-                &result,
+                &bots::BotRow {
+                    bot: bot.clone(),
+                    updated_ms: now_ms,
+                    updated_seq: seq,
+                },
                 now,
-            )?;
-            tx.commit().map_err(db_err)?;
-            return Ok(result);
+            )
+            .map_err(db_err)?;
+            emit_participant(&tx, "bot", &bot.id, bot.revision, now)?;
         }
-
-        match req.state.as_str() {
-            BOT_DISABLED => {
-                bot.state = BOT_DISABLED.to_string();
-                bot.revision += 1;
-                super::director::invalidate_seats(&tx, &req.bot_id, now, now_ms)?;
-                self.stale_bot_proposals(&tx, &req.bot_id, None, now, now_ms)?;
-            }
-            BOT_ENABLED => {
-                if bot.state != BOT_DISABLED {
-                    return Err(invalid("只有 disabled 状态的 Bot 才能重新启用。"));
-                }
-                if !self.facts.can_enable_bot(actor, &req.bot_id) {
-                    return Err(not_permitted("重新启用重验配置或许可未通过。"));
-                }
-                let cfg = bots::config(&tx, &bot.id, bot.config_version)
-                    .map_err(db_err)?
-                    .ok_or_else(|| invalid("Bot 当前配置版本缺失。"))?;
-                if cfg.duty.trim().is_empty()
-                    || cfg.model_ref.as_deref().is_some_and(|m| {
-                        cfg.harness_id
-                            .as_deref()
-                            .is_none_or(|h| !self.facts.model_in_harness(h, m))
-                    })
-                {
-                    return Err(invalid("重新启用时配置或模型归属校验失败。"));
-                }
-                bot.state = BOT_ENABLED.to_string();
-                bot.revision += 1;
-                super::director::invalidate_seats(&tx, &req.bot_id, now, now_ms)?;
-                self.stale_bot_proposals(&tx, &req.bot_id, None, now, now_ms)?;
-            }
-            BOT_DELETED => {
-                if bot.state != BOT_DISABLED {
-                    return Err(clarify("删除 Bot 前必须先停用。"));
-                }
-                let impact_ref = req
-                    .impact_ref
-                    .as_deref()
-                    .ok_or_else(|| clarify("删除 Bot 必须提供 impactRef 删除预览引用。"))?;
-                check_id(impact_ref, "impactRef")?;
-                let preview = previews::impact_get(&tx, impact_ref)
-                    .map_err(db_err)?
-                    .ok_or_else(|| clarify("impactRef 不存在或已被使用，请重新预览。"))?;
-                if preview.kind != "bot" || preview.bot_id.as_deref() != Some(bot.id.as_str()) {
-                    return Err(clarify("impactRef 不属于该 Bot，拒绝错误目标预览。"));
-                }
-                if now_ms >= preview.expires_ms {
-                    return Err(stale("impactRef 预览已过期，请重新预览删除影响。"));
-                }
-                let data = self.bot_impact_data(db, &bot.id, bot.revision)?;
-                if preview.revision != bot.revision || preview.fingerprint != data.fingerprint {
-                    return Err(stale("删除影响修订或依据已变化，请重新预览。"));
-                }
-                if !data.scopes.is_empty() {
-                    return Err(clarify("该 Bot 仍担任 Director，须先解除角色后再删除。"));
-                }
-                if !data.unhandled.is_empty()
-                    || !data.automations.is_empty()
-                    || !data.inflight.is_empty()
-                {
-                    return Err(busy("仍有未处理责任、自动化或在途 Run，拒绝删除 Bot。"));
-                }
-
-                bot.state = BOT_DELETED.to_string();
-                bot.revision += 1;
-
-                Self::erase_bot_memories(&tx, &bot.id, now, now_ms)?;
-                super::participation::remove_bot(&tx, &bot.id, now, now_ms)?;
-                self.stale_bot_proposals(&tx, &bot.id, None, now, now_ms)?;
-                previews::impact_delete_for_bot(&tx, &bot.id).map_err(db_err)?;
-            }
-            _ => return Err(invalid("未知目标状态。")),
-        }
-
-        let seq = store::bump_seq(&tx).map_err(db_err)?;
-        bots::bot_update(
-            &tx,
-            &bots::BotRow {
-                bot: bot.clone(),
-                updated_ms: now_ms,
-                updated_seq: seq,
-            },
-            now,
-        )
-        .map_err(db_err)?;
-        emit_participant(&tx, "bot", &bot.id, bot.revision, now)?;
-
         let result = ChangeBotStateResult {
             bot,
             unhandled_tasks: unhandled,
