@@ -1,7 +1,7 @@
 {
   "branch": "feature/255-material-versions",
   "issue": 255,
-  "status": "active",
+  "status": "ready",
   "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
   "owner": "bp-255",
   "goal": "P2-CR · 材料登记、版本差异与缺失 #255",
@@ -21,5 +21,29 @@
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
-  "feature_plan": "FILES-001:88423a8b5f52a96b469017d4dfd08cd4a9213777c0dceabdb9cc78565810b0f5"
+  "feature_plan": "FILES-001:88423a8b5f52a96b469017d4dfd08cd4a9213777c0dceabdb9cc78565810b0f5",
+  "evidence": "实现 3925388faf64884330d44cb96fa6d4c61ca02827。基线复现同号异文被判重复、来源不可用仍返回差异，修复后同例通过。静默隔离运行 sh app/cargo.sh test --locked --offline -p records --lib --test materials_facade --test material_versions -- --test-threads=2 materials:: compose::tests::materials materials_facade p3_c03_ external_materials_ 通过 58+2+2 项，含字节边界、空正文、旧库异常值、事件归属、迟到及冲突回滚。再隔离运行同版 records 库测试二进制全部 688 项通过，临时目录随测试清理。P3 脚本 2 项通过，正常 3 次选择解析、2 版、3 条请求，异常含无效选择共 4 次解析、3 版、0 份正文。npm ci --offline 后 npm run lint、npm run lint:rust -- --report 和 git work lifecycle check backend 通过，命中本次文件的 3 条复杂度提示均在原有代码。relay gate clear。",
+  "risks": "本地按 UTF-8 单版 1 MiB 留存，超限只记录元数据和内部原因，旧库超限正文不参与比较、不自动清理。无正文的文本快照只能说明未留存，不能推断操作系统错误。已知版本缺失说明带原因，未知版本保留原标识。字符数乘积超过 400 万沿用原首尾估算。仅合成手选端口，未验真实文件系统、客户端、P8 组合、独立审查、CI 或本人试用。",
+  "next": "按交付 SHA 复跑 P3 与材料域回归，P8 在同版组合复验引用、撤回及项目切换。核对 1 MiB 留存上限和缺失提示是否符合试用预期，跨线问题走 relay；未授权推送或合入。",
+  "boundary": [
+    "materials=保留 登记和可信观测共用版本写入，同一事务提交请求与事件。浏览只比较同源同材料的本地版本。错主机、同序号换正文及不可用来源反例通过，引用、位置、披露写入者不变。"
+  ],
+  "feature_check": "FILES-001=core/tests/material_versions.rs | python3 -EsB tools/git_guard/bot_project.py --line P3 通过 p3_c03_normal 与 p3_c03_reject。临时库重开后按请求顺序比较，重放不解析快照，缺失、无读权、二进制、超限及撤回均无差异或拒绝，外读与披露台账各 0 条。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005"
+    ],
+    "digest": "b5c186868c84d68949e8fdbfb88a569225dba23535c193e9100e97581a8c5fd9"
+  }
 }
