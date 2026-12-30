@@ -3,7 +3,7 @@ use super::journal::{
     dedup_err, dedup_finish, dedup_lookup, dedup_ok, dedup_register, fingerprint, replay_as, Dedup,
 };
 use super::read::caps_to_public;
-use super::store::registry;
+use super::store::{grants::GrantRow, registry};
 use super::{catalog, store, CatalogPage, CatalogRequest, HarnessPort, RefreshOutcome};
 use handoff::api::harness::{HarnessCapabilitiesChanged, RefreshHarnessCapabilities};
 use handoff::api::{code, ApiError};
@@ -44,6 +44,7 @@ enum CatalogUpdate {
 fn reconcile_page(
     mut page: CatalogPage,
     current: Option<&registry::CapsRow>,
+    last_verified: Option<&str>,
     now_ms: i64,
 ) -> Result<CatalogUpdate, ApiError> {
     if current.is_some_and(|c| page.revision < c.revision) {
@@ -52,6 +53,9 @@ fn reconcile_page(
     let (observed, mut deadline) = catalog::validate_page(&page, now_ms)?;
     if let Some(prior) = current.filter(|c| c.revision == page.revision) {
         let prior_start = catalog::fresh(prior, now_ms)?;
+        if prior.complete && last_verified != Some(&prior.id) {
+            return Err(stale("原目录修订已失效，须取得更新修订或重新选择环境。"));
+        }
         let matches = page.complete == prior.complete
             && page.missing == prior.missing
             && page.evidence_id == prior.evidence_id
@@ -79,6 +83,13 @@ fn reconcile_page(
     // the whole intersection, including a start later than the read.
     let previous = current.filter(|c| !c.complete);
     if let Some(prior) = previous {
+        // The port has no page cursor. Only adjacent revisions with
+        // the same evidence reference can prove an unbroken series.
+        if page.evidence_id != prior.evidence_id
+            || prior.revision.checked_add(1) != Some(page.revision)
+        {
+            return Err(stale("补页来源变化或修订不连续，须重新核实缺页。"));
+        }
         let prior_start = catalog::unexpired_start(prior, now_ms)?;
         if prior_start.max(observed) >= prior.expires_at_ms.min(deadline) {
             return Err(stale("补页与已有目录没有共同有效时段，须重新核实。"));
@@ -94,6 +105,53 @@ fn reconcile_page(
     page.model_ids = merge_unique(previous.map_or(&[], |c| &c.model_ids), &page.model_ids);
     page.actions = merge_unique(previous.map_or(&[], |c| &c.actions), &page.actions);
     Ok(CatalogUpdate::New(page, deadline))
+}
+
+struct RefreshBasis {
+    env: registry::EnvRow,
+    scope: registry::ScopeRow,
+    grant: GrantRow,
+    last_verified: Option<String>,
+}
+
+impl RefreshBasis {
+    /// Recheck the frozen subject at the write boundary. A display rename
+    /// is harmless. A replacement grant never covers a read already made.
+    fn check(
+        &self,
+        tx: &Transaction<'_>,
+        request_id: &str,
+        page: Option<CatalogPage>,
+        now_ms: i64,
+    ) -> Result<CatalogUpdate, ApiError> {
+        let env = registry::env(tx, &self.env.id)
+            .map_err(|e| invalid(e.to_string()))?
+            .ok_or_else(hidden)?;
+        if env.generation != self.env.generation {
+            return Err(stale("读取期间环境已换代，丢弃原响应。"));
+        }
+        if require_grant(tx, &env, now_ms)? != self.grant {
+            return Err(stale("读取期间读权已变化，须重新核实。"));
+        }
+        let scope = catalog::current_scope(tx, &env, &self.scope.chat_id, &self.scope.id)?;
+        let latest =
+            registry::latest_refresh(tx, &scope.id, None).map_err(|e| invalid(e.to_string()))?;
+        if scope != self.scope || !latest.is_some_and(|(id, _)| id == request_id) {
+            return Err(stale("范围已变化或已有更新的目录请求，迟到响应已丢弃。"));
+        }
+        let page = page.ok_or_else(offline)?;
+        if page.scope_key != scope_key(&scope) || page.generation != env.generation {
+            return Err(stale("迟到或错代次的目录响应已丢弃，当前目录保持不变。"));
+        }
+        let current =
+            registry::caps_current(tx, &env.id, &scope.id).map_err(|e| invalid(e.to_string()))?;
+        reconcile_page(
+            page,
+            current.as_ref(),
+            self.last_verified.as_deref(),
+            now_ms,
+        )
+    }
 }
 
 impl<P, W> crate::Core<P, W> {
@@ -112,7 +170,7 @@ impl<P, W> crate::Core<P, W> {
         // then scope currency. The pending dedup record is the last step
         // before commit — no external call happens before it exists.
         let now_ms = parse_now(now)?;
-        let (env, scope) = {
+        let basis = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -123,7 +181,7 @@ impl<P, W> crate::Core<P, W> {
             else {
                 return Err(hidden());
             };
-            require_grant(&tx, &env, now_ms)?;
+            let grant = require_grant(&tx, &env, now_ms)?;
             let params = fingerprint(req)?;
             match dedup_lookup(&tx, &req.request_id, "RefreshHarnessCapabilities", &params)? {
                 Some(Dedup::Replay(outcome)) => {
@@ -146,16 +204,30 @@ impl<P, W> crate::Core<P, W> {
                 return Err(stale("刷新依据或选择序号已过期，重读或重定位。"));
             }
             catalog::online(&scope)?;
+            // Capture before registering this request. A transport outage
+            // permits explicit verification of identical evidence (#212).
+            // A conflicting or pending observation requires a new revision,
+            // even across a restart or an intervening outage.
+            let last_verified =
+                registry::latest_refresh(&tx, &scope.id, Some(code::TEMPORARILY_UNAVAILABLE))
+                    .map_err(|e| invalid(e.to_string()))?
+                    .and_then(|(_, accepted)| accepted);
             dedup_register(&tx, &req.request_id, "RefreshHarnessCapabilities", &params)?;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
-            (env, scope)
+            RefreshBasis {
+                env,
+                scope,
+                grant,
+                last_verified,
+            }
         };
 
+        let env = &basis.env;
         let page = port.read_catalog(&CatalogRequest {
             source_id: env.source_id.clone(),
             account_id: env.account_id.clone(),
             profile_id: env.profile_id.clone(),
-            scope_key: scope_key(&scope),
+            scope_key: scope_key(&basis.scope),
             generation: env.generation,
             selection: req.selection,
         });
@@ -164,33 +236,12 @@ impl<P, W> crate::Core<P, W> {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| invalid(e.to_string()))?;
-        let checked = (|| {
-            // A selection, permission or installation may have changed
-            // while the read-only adapter was out of the transaction.
-            let current_env = registry::env(&tx, &env.id)
-                .map_err(|e| invalid(e.to_string()))?
-                .ok_or_else(hidden)?;
-            if current_env.generation != env.generation {
-                return Err(stale("读取期间环境已换代，丢弃原响应。"));
-            }
-            require_grant(&tx, &current_env, now_ms)?;
-            catalog::current_scope(&tx, &env, &scope.chat_id, &scope.id)?;
-            let latest = registry::latest_refresh(&tx, &scope.id, None)
-                .map_err(|e| invalid(e.to_string()))?;
-            if latest.map(|(id, _)| id) != Some(req.request_id.clone()) {
-                return Err(stale("已有更新的目录请求，迟到响应已丢弃。"));
-            }
-            let page = page.ok_or_else(offline)?;
-            if page.scope_key != scope_key(&scope) || page.generation != env.generation {
-                return Err(stale("迟到或错代次的目录响应已丢弃，当前目录保持不变。"));
-            }
-            let current = registry::caps_current(&tx, &env.id, &scope.id)
-                .map_err(|e| invalid(e.to_string()))?;
-            reconcile_page(page, current.as_ref(), now_ms)
-        })();
+        let checked = basis.check(&tx, &req.request_id, page, now_ms);
         let outcome = match checked {
             Ok(CatalogUpdate::Unchanged(previous)) => previous,
-            Ok(CatalogUpdate::New(page, deadline)) => insert_page(&tx, &scope, page, deadline)?,
+            Ok(CatalogUpdate::New(page, deadline)) => {
+                insert_page(&tx, &basis.scope, page, deadline)?
+            }
             Err(err) => {
                 dedup_finish(&tx, &req.request_id, &dedup_err(&err))?;
                 tx.commit().map_err(|e| invalid(e.to_string()))?;
