@@ -1,7 +1,7 @@
 {
   "branch": "feature/274-opencode-handshake",
   "issue": 274,
-  "status": "active",
+  "status": "ready",
   "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
   "owner": "harness-274",
   "goal": "OpenCode ACP 握手与版本兼容",
@@ -14,5 +14,15 @@
   "depends": [
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
-  "feature_plan": "HARNESS-001:df1c8bc3439e87cf7c469a8686ae846fb22038d070dbe79c27d648a211d3d021"
+  "feature_plan": "HARNESS-001:df1c8bc3439e87cf7c469a8686ae846fb22038d070dbe79c27d648a211d3d021",
+  "evidence": "实现 a34b4a6e9dc063e69127a479fd6e1ce946fc761a，基线 73876a8ffb295c1d5d2f44232718261c0058afff。先跑新增反例，基线无握手模块。初版先见 EOF 后得退出码及旧时钟撤权两例失败，调整后通过。合成帧 adapters/acp/tests/opencode/initialize.jsonl。Unix 无窗口子进程清空环境，仅管道读一帧 initialize、无响应退出 1、已 wait 回收。模拟连接核对 initialize 1，建会话、加载、登录、模型请求、自动重发均 0。未使用真实客户端。CARGO_BUILD_JOBS=1，sh app/cargo.sh test --locked --offline -p mock-acp 全包 107/107，含握手 11、原 OpenCode 24、协议 34、Kimi 30、历史 4、连续性 4。sh app/cargo.sh clippy --locked --offline -p mock-acp --all-targets -- -D warnings、npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
+  "risks": "仅验证受信版本 1.19.6 与参数 acp 的离线组合，要求对端明确给出相符 agentInfo 和能力对象。#252 退出 1 与 #261 成功的真实环境差异及根因未知。未复测真实程序、账号、模型、进程池接线、其他版本及 H8 组合。只新增模块内探测入口，旧 Client 单帧调用保持原样。",
+  "next": "H8 #280 按最终 SHA 从 adapters/acp/src/opencode/README.md 的 #274 段复跑，核对握手成功、错误协议、参数拒绝与子进程退出 1。失败停用该配置，原尝试仅由核心只读核对，不重试。等待独立复验与集成授权。",
+  "feature_check": "HARNESS-001=adapters/acp/tests/opencode_handshake.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test opencode_handshake 通过 11/11。1.19.6 acp 合成帧逐字节位置分片后 ACP v1 就绪，缺加载能力拒绝。拒绝许可、空账号、错目录、未覆盖版本及参数错误均零注入。错来源不拼帧，撤权、半帧断流、超时、错协议、退出 1 和迟到回复均无假就绪。",
+  "feature_impact": {
+    "features": [
+      "HARNESS-001"
+    ],
+    "digest": "dc65d9a4e2d7c5770bd408152e57c180fcb39758d2770b30f689e5908bcb875f"
+  }
 }
