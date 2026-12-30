@@ -2,7 +2,7 @@
 //! 不缓存待写数据。每次实际 I/O 与释放、退出探测共用同一把锁。
 use super::monitor::{destroy, take_recycled};
 use super::{idle_decision, Clock, Inner, Instance, Lease, ProcessFactory, ProcessPool, Slot};
-use crate::ChildPipes;
+use crate::{ChildPipes, PoolError, ProcessHandle};
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -19,6 +19,31 @@ fn denied() -> io::Error {
 
 fn pipes(inst: &mut Instance) -> io::Result<&mut ChildPipes> {
     inst.handle.pipes().ok_or(ErrorKind::Unsupported.into())
+}
+
+impl Inner {
+    pub(super) fn output_closed(&mut self, id: u64) -> Result<bool, PoolError> {
+        let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
+            return Err(PoolError::InvalidLease);
+        };
+        let Some(stream) = inst.handle.pipes() else {
+            return Ok(false); // 原工厂没有双向通道。
+        };
+        stream
+            .output_closed()
+            .map_err(|error| PoolError::StartFailed(format!("无法确认现有进程输出状态: {error}")))
+    }
+
+    /// 断开或失去读者时停止共享。仍有租约或负载的实例由原持有者排空。
+    pub(super) fn disconnect(&mut self, id: u64) -> Option<Box<dyn ProcessHandle>> {
+        self.drain(id);
+        let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
+            return None;
+        };
+        // 已退役只判断能否立即回收，不需要读取空闲时钟。
+        let cause = idle_decision(inst, 0)?;
+        take_recycled(self, id, cause)
+    }
 }
 
 fn live<'a>(inner: &'a mut Inner, lease: &Lease) -> io::Result<&'a mut Instance> {
@@ -119,16 +144,9 @@ impl Drop for DuplexLease {
             return;
         };
         let mut inner = pool.lock().unwrap_or_else(|e| e.into_inner());
-        inner.drain(self.instance);
-        let Some(Slot::Running(inst)) = inner.slots.get_mut(&self.instance) else {
-            return;
-        };
-        // 已退役只判断能否立即回收，不需要读取空闲时钟。
-        if let Some(cause) = idle_decision(inst, 0) {
-            if let Some(handle) = take_recycled(&mut inner, self.instance, cause) {
-                drop(inner);
-                destroy(handle);
-            }
+        if let Some(handle) = inner.disconnect(self.instance) {
+            drop(inner);
+            destroy(handle);
         }
     }
 }

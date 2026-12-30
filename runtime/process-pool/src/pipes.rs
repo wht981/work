@@ -2,7 +2,7 @@
 //! 各用一对匿名本地套接字，独立保留 EOF。只有池端非阻塞。
 use crate::{LaunchError, LeaseKey, ProcessFactory, ProcessHandle, SystemProcess};
 use std::collections::HashSet;
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -12,9 +12,25 @@ use std::process::{Command, Stdio};
 /// 由进程句柄保管。协议读者只拿到 DuplexLease，不能复制或取走文件描述符。
 pub struct ChildPipes {
     pub(crate) input: Option<UnixStream>,
-    pub(crate) output: UnixStream,
+    pub(crate) output: BufReader<UnixStream>,
     pub(crate) claimed: bool,
     pub(crate) disconnected: bool,
+}
+
+impl ChildPipes {
+    /// 进程仍存活时，输出也可能已经关闭。只看下一字节，保留给原读者。
+    /// 有未读内容时不能据此推测其后的 EOF。
+    pub(crate) fn output_closed(&mut self) -> io::Result<bool> {
+        match self.output.fill_buf() {
+            Ok([]) => {
+                self.disconnected = true;
+                Ok(true)
+            }
+            Ok(_) => Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// #26 的可选工厂。规格来自可信装配，不能从界面或协议请求动态登记。
@@ -78,7 +94,7 @@ fn spawn_piped(key: &LeaseKey) -> io::Result<SystemProcess> {
     let mut process = SystemProcess::new(child);
     process.pipes = Some(ChildPipes {
         input: Some(input),
-        output,
+        output: BufReader::with_capacity(1, output),
         claimed: false,
         disconnected: false,
     });
