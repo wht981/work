@@ -1,0 +1,51 @@
+{
+  "branch": "feature/254-project-links",
+  "issue": 254,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-254",
+  "goal": "P2-CQ · 项目与对话、任务、材料关联 #254",
+  "acceptance": "同一对话连接两个项目，移除一个关联后保留另一侧和历史，重开可查。撤权、同名或来源失效时不误连、不泄露，不级联删除目标。",
+  "scope": [
+    "core/src/project/domain/links.rs",
+    "core/src/project/domain/links/",
+    "core/src/project/domain/ports.rs",
+    "core/src/project/tests/links.rs",
+    "core/src/compose/project.rs",
+    "core/src/compose/ports/project.rs",
+    "core/tests/project_links.rs",
+    "core/tests/project_links/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "PROJECT-003:86d57acee478e16569b606a0b3a9e75e1d0ec0a27211de34dde8ceb4a8938e5a",
+  "evidence": "基线 40a0615 上 p2_c02_reject 复现撤回来源 ID 仍可见。python3 -EsB tools/git_guard/bot_project.py --line P2 两项各通过一次。sh app/cargo.sh test --locked --offline -p records --lib --test materials_facade --test r1_security_regressions --test project_links 共 707 项通过。临时库重开保留 B 侧三类关系与消息，A 侧解除，正例 5 次关联写、7 条项目事件。手选端口各场景一次，无派发、尝试或披露行。跨账号首次写 Denied 后两项目仍修订 1，关联与关联请求均 0。npm run lint、fmt --all --check、git work quality、backend evolution、暂存检查通过。",
+  "risks": "当前核实 Core 入口。项目创建者按既有 actor 回执识别，其他参与者编辑另需写会话绑定项目。对话匹配主体、账号及档案，材料按主体和账号核实。#253 直接领域读取、P1/P2 组合与 #260 独立复验另核。未启动真实客户端、账号或模型，未验 UI、跨环境披露与本人体验。",
+  "next": "请 #260 在隔离副本对当前提交复跑 p8_c02_reject，确认同主体换账号不落关联或事件，并签回 260-254-source-account。收到 #253 修复提交后独立复验 254-253-source-visibility。未清阻塞不放行。",
+  "boundary": [
+    "project=保留 关联判定复用目录和当前任务，set_project_link 仍是单对关联唯一写入入口。同号重放不复活，旧解除不覆盖重连。",
+    "compose=保留 受信身份、项目创建回执与当前参与关系在适配器核实。跨账号关联拒绝且零写入，材料授权与执行端口不变。"
+  ],
+  "feature_check": "PROJECT-003=core/tests/project_links.rs | sh app/cargo.sh test --locked --offline -p records --test project_links 通过 6 项。双项目解除一侧后重开并查消息、关联修订与事件，撤源重放、同名候选、跨账号首写、重连迟到解除及移除回执均通过。",
+  "feature_impact": {
+    "features": [
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "DELIVERY-002",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "bf5dfa7f2ede437fca7bcc3f38f7c2889b6eb023df6236774049e657d76ca246"
+  }
+}
