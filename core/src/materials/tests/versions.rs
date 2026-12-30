@@ -126,3 +126,48 @@ fn version_observations_update_isolate_late_and_keep_reference() {
         .unwrap();
     assert_eq!(still.as_deref(), Some(late_reg.version.id.as_str()));
 }
+
+#[test]
+fn immutable_observation_rejects_aliases_and_conflicting_bytes() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "initial", snapshot("sel", "obj", "C", Some("甲")));
+    let original = VersionObservation {
+        version_id: reg.version.id.clone(),
+        content_id: reg.version.content_id.clone(),
+        kind: KIND_TEXT.into(),
+        content: Some("甲".into()),
+        seq: 1,
+        observed_at: reg.version.observed_at.clone(),
+        location_id: None,
+        repository_id: None,
+        commit_id: None,
+        relative_id: None,
+    };
+    for changed in [
+        VersionObservation {
+            content: Some("乙".into()),
+            ..original.clone()
+        },
+        VersionObservation {
+            version_id: "another".into(),
+            ..original.clone()
+        },
+        VersionObservation {
+            seq: 2,
+            ..original.clone()
+        },
+        VersionObservation {
+            location_id: Some("other".into()),
+            ..original.clone()
+        },
+    ] {
+        assert!(matches!(
+            domain.observe_material_version(&reg.material.id, &changed),
+            Err(Failure::Conflict(_))
+        ));
+    }
+    assert_eq!(stored_content(&db, &reg.version.id).as_deref(), Some("甲"));
+    assert_eq!(domain.events().unwrap().len(), 2);
+}

@@ -365,3 +365,127 @@ fn read_material_version_drift_and_revoke_between_read_and_return() {
     ));
     assert_eq!(disclose_port.calls(), 0);
 }
+
+#[test]
+fn invalid_stored_fragment_never_replays_or_calls_source() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", snapshot("sel", "obj", "v", Some("甲😀乙")));
+    let scope = TestScope::granted("host-1", "root-1", None);
+    let files = SourceMock::new();
+    let location = inspect_plain(&db, &scope, &files, &reg.source.id, 1, "inspect");
+    let reference = domain
+        .select_reference(&SelectReference {
+            request_id: "choose".into(),
+            material_id: reg.material.id,
+            version_id: reg.version.id,
+            expected_revision: 1,
+            start: Some(1),
+            end: Some(3),
+        })
+        .unwrap()
+        .reference;
+    let req = ReadMaterial {
+        location_id: location.id,
+        location_revision: 1,
+        reference_id: reference.id,
+        expected_revision: 1,
+    };
+    files.set_read(ReadReply {
+        text: "😀".into(),
+        content_id: "v".into(),
+    });
+    assert!(matches!(
+        domain.read_material("saved", &req, &scope, Some(&files)),
+        Ok(ReadOutcome::Content(_))
+    ));
+    for (start, end) in [
+        (Some(1_i64), None),
+        (None, Some(3_i64)),
+        (Some(1), Some(2)),
+        (Some(2), Some(3)),
+        (Some(3), Some(1)),
+        (Some(1), Some(1)),
+        (Some(-1), Some(1)),
+        (Some(0), Some(i64::MAX)),
+    ] {
+        db.execute(
+            "UPDATE files_references SET start=?1,end=?2 WHERE id=?3",
+            rusqlite::params![start, end, req.reference_id],
+        )
+        .unwrap();
+        for key in ["saved", "fresh"] {
+            assert!(
+                matches!(
+                    domain.read_material(key, &req, &scope, Some(&files)),
+                    Err(Failure::Range(_))
+                ),
+                "range {start:?}..{end:?} key {key}"
+            );
+        }
+    }
+    assert_eq!(files.read_calls(), 1);
+}
+
+#[test]
+fn position_or_grant_changes_while_reading_leave_no_cached_result() {
+    for change in ["host", "state", "scope", "access", "source"] {
+        let db = open_db();
+        let access = TestAccess::allow_all();
+        let domain = MaterialsDomain::with_access(&db, "local", &access);
+        let reg = register_one(&db, "reg", snapshot("sel", "obj", "v", Some("正文")));
+        let scope = TestScope::granted("host-1", "root-1", None);
+        let files = SourceMock::new();
+        let location = inspect_plain(&db, &scope, &files, &reg.source.id, 1, "inspect");
+        let reference = super::select_whole_text(&db, &reg.material.id, &reg.version.id);
+        let req = ReadMaterial {
+            location_id: location.id,
+            location_revision: 1,
+            reference_id: reference.reference.id,
+            expected_revision: 1,
+        };
+        files.set_read(ReadReply {
+            text: "正文".into(),
+            content_id: "v".into(),
+        });
+        let conn = db.clone();
+        let grant = scope.clone();
+        let user = access.clone();
+        files.set_on_read(Rc::new(move || match change {
+            "host" => {
+                conn.execute("UPDATE files_sources SET host_id='host-2'", [])
+                    .unwrap();
+            }
+            "state" => {
+                conn.execute("UPDATE files_locations SET state='unavailable'", [])
+                    .unwrap();
+            }
+            "scope" => grant.set(ScopeVerdict::Granted { revision: 2 }),
+            "access" => user.set_verdict(crate::materials::AccessVerdict::Granted {
+                account_id: "acct-local".into(),
+                revision: 2,
+            }),
+            "source" => {
+                let domain = MaterialsDomain::with_access(&conn, "local", &user);
+                domain
+                    .observe_source_state(&reg.source.id, 1, crate::materials::STATE_UNAVAILABLE)
+                    .unwrap();
+                domain
+                    .observe_source_state(&reg.source.id, 2, crate::materials::STATE_AVAILABLE)
+                    .unwrap();
+            }
+            _ => unreachable!(),
+        }));
+        let result = domain.read_material("pending", &req, &scope, Some(&files));
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Stale(_) | Failure::Unavailable(_) | Failure::Denied)
+            ),
+            "{change}: {result:?}"
+        );
+        assert_eq!(files.read_calls(), 1);
+        assert!(super::lookup_result(&db, "pending").is_none());
+    }
+}

@@ -1,7 +1,7 @@
 //! 项目本身及 Chat、Task、Source 关联。参与资格仍由协作域维护。
 use super::{
     check_id, check_revision, conflict, db_err, invalid, store, Failure, LinkWrite, PortResult,
-    ProjectDomain, ProjectView, LINK_ENDPOINT_KINDS, PROJECT_TARGET_KINDS,
+    ProjectDomain, ProjectView, PROJECT_TARGET_KINDS,
 };
 use handoff::api::project::{
     ChangeProject, CreateProject, Project, ProjectLink, ReadProject, SetProjectLink,
@@ -10,24 +10,26 @@ use rusqlite::OptionalExtension;
 
 impl ProjectDomain<'_> {
     pub fn read_project(&self, req: &ReadProject) -> PortResult<Vec<ProjectView>> {
+        // 只有省略条件才表示不限。显式空白不能把指定项目的读取扩大成列表。
         let project_id = req
             .project_id
             .as_deref()
-            .map(|s| store::trim_owned(s))
-            .filter(|s| !s.is_empty());
+            .map(|s| check_id(s, "projectId"))
+            .transpose()?;
         let name = req
             .name
             .as_deref()
-            .map(|s| store::trim_owned(s))
-            .filter(|s| !s.is_empty());
-        let mut sql = "SELECT id FROM project_projects WHERE removed = 0".to_string();
-        let mut params: Vec<String> = Vec::new();
+            .map(|s| check_id(s, "name"))
+            .transpose()?;
+        let mut sql = "SELECT id, name, revision, archived FROM project_projects WHERE removed = 0"
+            .to_string();
+        let mut params = Vec::new();
         if let Some(id) = &project_id {
-            params.push(id.clone());
+            params.push(id);
             sql.push_str(&format!(" AND id = ?{}", params.len()));
         }
         if let Some(name) = &name {
-            params.push(name.clone());
+            params.push(name);
             sql.push_str(&format!(" AND name = ?{}", params.len()));
         }
         if !req.include_archived {
@@ -35,26 +37,36 @@ impl ProjectDomain<'_> {
         }
         sql.push_str(" ORDER BY id");
         let mut stmt = self.db.prepare(&sql).map_err(db_err)?;
-        let ids: Vec<String> = stmt
-            .query_map(rusqlite::params_from_iter(params.iter()), |r| r.get(0))
+        let projects: Vec<Project> = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                Ok(Project {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    revision: r.get(2)?,
+                    archived: r.get(3)?,
+                })
+            })
             .map_err(db_err)?
             .collect::<Result<_, _>>()
             .map_err(db_err)?;
-        if project_id.is_some() && ids.is_empty() {
-            // 无权与目标不存在不提供可区分的细节。
+        if project_id.is_some() && projects.is_empty() {
             return Err(Failure::Denied);
         }
-        let mut views = Vec::new();
-        for id in &ids {
-            let row = Self::load_project(&self.db, id)?.expect("listed project");
-            let mut stmt = self
-                .db
-                .prepare(
-                    "SELECT target_kind, target_id, revision FROM project_links
-                     WHERE project_id = ?1 AND linked = 1
-                     ORDER BY target_kind, target_id",
-                )
-                .map_err(db_err)?;
+        // 先辨认身份，重名候选不解析任何关联端点。
+        if name.is_some() && project_id.is_none() && projects.len() > 1 {
+            return Err(Failure::Ambiguous(projects));
+        }
+        let mut views = Vec::with_capacity(projects.len());
+        let mut stmt = self
+            .db
+            .prepare(
+                "SELECT target_kind, target_id, revision FROM project_links
+                 WHERE project_id = ?1 AND linked = 1
+                 ORDER BY target_kind, target_id",
+            )
+            .map_err(db_err)?;
+        for project in projects {
+            let id = &project.id;
             let links: Vec<ProjectLink> = stmt
                 .query_map([id], |r| {
                     Ok(ProjectLink {
@@ -68,23 +80,23 @@ impl ProjectDomain<'_> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(db_err)?
                 .into_iter()
-                .filter(|l| {
-                    !LINK_ENDPOINT_KINDS.contains(&l.target_kind.as_str())
-                        || self.access.visible(&l.target_kind, &l.target_id)
-                })
+                .filter(|link| self.project_link_visible(link))
                 .collect();
-            views.push(ProjectView {
-                project: row.project,
-                links,
-            });
-        }
-        // 重名返回候选供本人按稳定引用选择；未选择时不执行写入。
-        if name.is_some() && project_id.is_none() && views.len() > 1 {
-            return Err(Failure::Ambiguous(
-                views.into_iter().map(|v| v.project).collect(),
-            ));
+            views.push(ProjectView { project, links });
         }
         Ok(views)
+    }
+
+    fn project_link_visible(&self, link: &ProjectLink) -> bool {
+        match link.target_kind.as_str() {
+            "Chat" => self.access.visible("Chat", &link.target_id),
+            "Source" => self
+                .catalog
+                .target("Source", &link.target_id)
+                .is_some_and(|fact| fact.state == "available"),
+            "Task" => true,
+            _ => false,
+        }
     }
 
     pub fn create_project(&self, actor: &str, req: &CreateProject) -> PortResult<Project> {
@@ -115,19 +127,26 @@ impl ProjectDomain<'_> {
                 }
             }
             let id = store::next_id(tx, "prj").map_err(db_err)?;
-            tx.execute(
-                "INSERT INTO project_projects(id, name, revision, archived, removed)
+            let created = tx
+                .execute(
+                    "INSERT INTO project_projects(id, name, revision, archived, removed)
                  VALUES(?1, ?2, 1, 0, 0)",
-                rusqlite::params![id, name],
-            )
-            .map_err(db_err)?;
+                    rusqlite::params![id, name],
+                )
+                .map_err(db_err)?;
+            if created != 1 {
+                return Err(Failure::Unknown);
+            }
             if let Some(source_id) = &source {
-                tx.execute(
+                let linked = tx.execute(
                     "INSERT INTO project_links(project_id, target_kind, target_id, linked, revision)
                      VALUES(?1, 'Source', ?2, 1, 1)",
                     rusqlite::params![id, source_id],
                 )
                 .map_err(db_err)?;
+                if linked != 1 {
+                    return Err(Failure::Unknown);
+                }
             }
             Self::emit_project(tx, &id, 1, "create")?;
             Ok(Project {
@@ -143,63 +162,50 @@ impl ProjectDomain<'_> {
         let project_id = check_id(&req.project_id, "projectId")?;
         check_revision(req.expected_revision, "expectedRevision")?;
         let intent = req.intent.as_str();
-        match intent {
-            "rename" => {
-                let name = req
-                    .name
-                    .as_deref()
-                    .ok_or_else(|| Failure::Invalid("改名需要 name".to_string()))?;
-                check_id(name, "name")?;
-            }
-            "archive" | "restore" => {
-                if req.name.is_some() {
-                    return invalid("归档或恢复不接受 name");
-                }
-            }
+        let name = match (intent, req.name.as_deref()) {
+            ("rename", Some(value)) => Some(check_id(value, "name")?),
+            ("rename", None) => return invalid("改名需要 name"),
+            ("archive" | "restore", None) => None,
+            ("archive" | "restore", Some(_)) => return invalid("归档或恢复不接受 name"),
             _ => return invalid(format!("未知 intent {intent}")),
-        }
+        };
         self.write(actor, "ChangeProject", req, |tx| {
-            let current = Self::live_project(tx, &project_id)?;
-            if current.revision != req.expected_revision {
+            let mut project = Self::live_project(tx, &project_id)?;
+            if project.revision != req.expected_revision {
                 return conflict("项目修订已变化");
             }
-            let mut next = current.clone();
-            let mut changed = true;
-            match intent {
-                "rename" => {
-                    let name = store::trim_owned(req.name.as_deref().unwrap_or_default());
-                    if name == current.name {
-                        changed = false;
-                    } else {
-                        next.name = name;
-                    }
+            // 即使目标值相同，也只有当前修订可以作为无变化的成功返回。
+            if let Some(name) = name {
+                if name == project.name {
+                    return Ok(project);
                 }
-                "archive" => {
-                    if current.archived {
-                        changed = false;
-                    } else {
-                        next.archived = true;
-                    }
+                project.name = name;
+            } else {
+                let archived = intent == "archive";
+                if archived == project.archived {
+                    return Ok(project);
                 }
-                "restore" => {
-                    if !current.archived {
-                        changed = false;
-                    } else {
-                        next.archived = false;
-                    }
-                }
-                _ => unreachable!(),
+                project.archived = archived;
             }
-            if changed {
-                next.revision += 1;
-                tx.execute(
-                    "UPDATE project_projects SET name = ?2, revision = ?3, archived = ?4 WHERE id = ?1",
-                    rusqlite::params![next.id, next.name, next.revision, next.archived as i64],
+            project.revision += 1;
+            let updated = tx
+                .execute(
+                    "UPDATE project_projects SET name = ?2, revision = ?3, archived = ?4
+                     WHERE id = ?1 AND revision = ?5 AND removed = 0",
+                    rusqlite::params![
+                        project.id,
+                        project.name,
+                        project.revision,
+                        project.archived,
+                        req.expected_revision
+                    ],
                 )
                 .map_err(db_err)?;
-                Self::emit_project(tx, &next.id, next.revision, intent)?;
+            if updated != 1 {
+                return conflict("项目修订未更新");
             }
-            Ok(next)
+            Self::emit_project(tx, &project.id, project.revision, intent)?;
+            Ok(project)
         })
     }
 

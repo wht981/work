@@ -683,3 +683,43 @@ fn v1_j02_normal() {
         params![route.id,route.capabilities_id,message.id,scope.content_ref], |r| r.get(0)).unwrap();
     assert_eq!(matched, 1);
 }
+
+#[test]
+fn bot_catalog_never_borrows_another_account() {
+    use crate::compose::{CoordFactsAdapter, CoordHostInputs, SessionPrincipal};
+    use crate::coordination::CoordinationFactsPort;
+
+    let mut core = open_core();
+    let mut port = MockExecPort::default();
+    let (_, selected) = ordinary_chat(&mut core, &mut port);
+    let other = SessionPrincipal::for_user(
+        "user-1",
+        "srcA",
+        "other",
+        "profA",
+        "archive-1",
+        &selected.route().scope_id,
+        &["read", "write"],
+    );
+    let inputs = CoordHostInputs::default();
+    let facts = CoordFactsAdapter::for_core(&core, &other, &inputs);
+    assert!(!facts.model_in_harness("A", "m7"));
+
+    // The same selection is valid for the original identity at the
+    // fixture instant. A deadline is exclusive even with the right model.
+    let check = |now| {
+        crate::harness::bot_model_in_catalog(
+            &core.db,
+            now,
+            ("srcA", "acctA", "profA"),
+            &selected.route().scope_id,
+            "A",
+            "m7",
+        )
+    };
+    assert!(check(now_s() * 1000).unwrap());
+    assert_eq!(
+        check((now_s() + 86_400) * 1000).unwrap_err().code,
+        code::AUTHORIZATION_EXPIRED
+    );
+}
