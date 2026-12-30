@@ -48,7 +48,7 @@ impl EventsSnapshotsAdapter<'_> {
 
     pub(super) fn origin(&self, id: &str) -> Result<Origin> {
         let s = self.session;
-        if s.actor_kind != "user" || s.user_id != s.actor_id {
+        if s.actor_kind != "user" || s.user_id != s.actor_id || s.grant_revision < 1 {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
         self.db.query_row(
@@ -62,7 +62,7 @@ impl EventsSnapshotsAdapter<'_> {
              JOIN harness_route h ON h.id=t.route_id AND h.chat_id=t.chat_id
              JOIN harness_env e ON e.id=h.harness_id
              WHERE r.id=?1 AND r.actor_id=?2 AND r.source_id=?3 AND r.account_id=?4 AND r.profile_id=?5
-               AND a.principal=?6 AND a.chat_id=r.chat_id AND a.message_id=r.message_id
+               AND a.principal=?6 AND h.scope_id=?7 AND a.chat_id=r.chat_id AND a.message_id=r.message_id
                AND a.generation=r.generation AND r.route_ref=t.route_id AND r.action='chat.send' AND a.route_id=t.route_id
                AND t.chat_id=r.chat_id AND t.bot_id=r.bot_id AND length(trim(t.bot_id))>0
                AND t.bot_config_version>0 AND h.harness_id=r.harness_id AND h.generation=r.generation
@@ -89,7 +89,7 @@ impl EventsSnapshotsAdapter<'_> {
                    AND q.principal=a.principal AND json_extract(q.result,'$.chat.id')=r.chat_id)",
             params![
                 id, s.actor_id, s.source_id, s.account_id, s.profile_id,
-                crate::chat::principal_key(&s.chat_auth())
+                crate::chat::principal_key(&s.chat_auth()), s.scope
             ],
             |row| Ok(Origin {
                 chat: row.get(0)?,

@@ -24,6 +24,22 @@ fn setup() -> (Scratch, SessionPrincipal, Wire, Turn) {
     let mut wire = Wire::default();
     let mut core = db.open();
     let turn = ready(&mut core, &s, &mut wire);
+    let s = SessionPrincipal::for_user(
+        s.user_id(),
+        s.source_id(),
+        s.account_id(),
+        s.profile_id(),
+        "archive",
+        &turn.route.scope_id,
+        &[
+            "read",
+            "write",
+            "external_read",
+            "execute",
+            "approve",
+            "disclose",
+        ],
+    );
     send(&core, &s, &mut wire, &turn.req).unwrap();
     assert_eq!(wire.counts(), [1; 4]);
     let original = run(&core, &s, &turn);
@@ -174,17 +190,7 @@ fn b5_c05_normal() {
     core.compose_ingest_message(&s, CLOCK, &mut stream, 1, original[0].clone())
         .unwrap();
     let fragments = observe_fragments(&core, &s, &wire, &t);
-    let entries = messages(&core, &s);
-    assert_eq!(entries.len(), 3);
-    for n in [3, 3, 2, 2] {
-        let results = core
-            .compose_ingest_message(&s, CLOCK, &mut stream, n, entries[n as usize - 1].clone())
-            .unwrap();
-        assert!(!results
-            .iter()
-            .any(|r| matches!(r, IngestOutcome::Quarantined { .. })));
-    }
-    assert_eq!(stream.gap(), None);
+    replay_fragments(&core, &s, &mut stream);
     let before = rows(&core, &s, &q);
     assert_eq!(before.len(), 4);
     let status = before.iter().find(|r| r.source_kind == "Run").unwrap();
@@ -237,12 +243,7 @@ fn b5_c05_reject() {
     let (db, s, wire, t) = setup();
     let core = db.open();
     let q = query(&s, &t);
-    let mut forged = last_event(&core, &s);
-    assert_eq!(forged.kind, "RunChanged");
-    forged.payload["eventId"] = "unknown".into();
-    assert!(core.compose_ingest_events(&s, CLOCK, vec![forged]).is_err());
-    assert!(rows(&core, &s, &q).is_empty());
-    assert_eq!(db.count("SELECT count(*) FROM events_log"), 0);
+    reject_forged_event(&core, &s, &q, &db);
     let accepted = wire.receipt(0, "accepted");
     assert!(
         core.execution_observe_receipt(NOW, &accepted)
@@ -419,12 +420,31 @@ fn reject_foreign_sources(
     proof: &records::dispatch::ReceiptObservation,
     event: &IncomingEvent,
 ) {
+    let at_scope = |source: &str, account: &str, profile: &str| {
+        SessionPrincipal::for_user(
+            s.user_id(),
+            source,
+            account,
+            profile,
+            "archive",
+            s.scope(),
+            &[
+                "read",
+                "write",
+                "external_read",
+                "execute",
+                "approve",
+                "disclose",
+            ],
+        )
+    };
     for foreign in [
-        user("old"),
+        user("a"), // Same actor and account but a different scope.
+        s.clone().with_grant_expiry(0, CLOCK + 30),
         s.clone().as_bot_actor(s.actor_id()),
-        principal("unknown", s.account_id(), s.profile_id()),
-        principal(s.source_id(), "old", s.profile_id()),
-        principal(s.source_id(), s.account_id(), "old"),
+        at_scope("unknown", s.account_id(), s.profile_id()),
+        at_scope(s.source_id(), "old", s.profile_id()),
+        at_scope(s.source_id(), s.account_id(), "old"),
     ] {
         assert!(core
             .compose_register_bot_reply(&foreign, CLOCK, proof, "foreign")
@@ -523,4 +543,37 @@ fn pin_mismatch_hides_cached_and_rebuilt_replies() {
     assert_eq!(reply.message.sequence, 2);
     assert_eq!(db.count("SELECT count(*) FROM events_log"), 2);
     assert_eq!(wire.counts(), [1; 4]);
+}
+
+fn replay_fragments(
+    core: &Core,
+    s: &SessionPrincipal,
+    stream: &mut records::events::MessageStream,
+) {
+    let entries = messages(core, s);
+    assert_eq!(entries.len(), 3);
+    for n in [3, 3, 2, 2] {
+        let results = core
+            .compose_ingest_message(s, CLOCK, stream, n, entries[n as usize - 1].clone())
+            .unwrap();
+        assert!(!results
+            .iter()
+            .any(|r| matches!(r, IngestOutcome::Quarantined { .. })));
+    }
+    assert_eq!(stream.gap(), None);
+    // Both sequence numbers are behind the cursor, but a terminal fragment
+    // replayed at the progress fragment's position isn't an identical frame.
+    assert!(matches!(
+        core.compose_ingest_message(s, CLOCK, stream, 2, entries[2].clone()),
+        Err(Failure::Reset(_))
+    ));
+}
+
+fn reject_forged_event(core: &Core, s: &SessionPrincipal, q: &ViewQuery, db: &Scratch) {
+    let mut forged = last_event(core, s);
+    assert_eq!(forged.kind, "RunChanged");
+    forged.payload["eventId"] = "unknown".into();
+    assert!(core.compose_ingest_events(s, CLOCK, vec![forged]).is_err());
+    assert!(rows(core, s, q).is_empty());
+    assert_eq!(db.count("SELECT count(*) FROM events_log"), 0);
 }
