@@ -16,13 +16,13 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "SESSION-005:f6c4f4329c366602d58522b403391e941bc1e29a0ac5da5c99dfbf618b5d0a6e",
-  "evidence": "返工前 3bf20db 新增回归 4 失败，换 Bot 伪成功。基线 40a0615 单线用测试适配器跑 project_context 10/10，加 chat_model_switch、session_preview 共 16/16。真实 #258 a99f89a 隔离副本注册父入口，compose 71/71、项目 11/11，无适配器，核对原请求号、用途、目的地和无正文。叠加 B1–3 9fbd26e/2c17dbf/0ca7786、P1–6 d9a3eaa/6e03b54/5fe1977/79dc7aa/9ef9147/a99f89a 和 P8 35394e4，离线 project_journey 21/21 含 Bot 5/5、project_context 10/10、material_revocation --include-ignored 7/7（旧 P5 4e1ad43 到期用例失败，见 258-257-expired-disclosure）。已按原提出方复验 #258 两条及 #260 夹具。backend、quality、npm run lint 通过。",
-  "risks": "正式 compose/mod.rs 待集成方注册，必须与 #258 a99f89a 的绑定入口同版使用。单线基线以测试夹具用途模拟绑定，不是生产回退。旧无绑定记录同号按冲突处理。宿主须提供真实选定版本、选择代次、实时读权和稳定请求号。仅合成端口，未用真实客户端、模型、账号，未做本人验收。",
-  "next": "集成方纳入 #257 9ef9147 和 #258 a99f89a 后注册 pub mod context。原审查方按最终 SHA 复核同号换项目或 Bot 版本，复跑 sh core/src/compose/context/check.sh、P7 和 P8 --bot 确认原输入只读、改选冲突、撤权零披露及未知不重发。正式接线和本人验收另核。",
+  "evidence": "按 #288 用 rework_scope 仅增 core/src/compose/mod.rs 并更新回执，保留原归属和开工基线。6b97f9b 合入 b1aea46。移除测试源码引入和基线替身，公开入口先复现 E0432，正式注册后 11/11。脚本直接测试工作树，无拼装或重写。临时 SQLite、合成材料和计数端口核对同名项目隔离、撤权、版本、同号冲突、原用途、只读回放和草稿历史不变。records --test chat_model_switch --test session_preview --test material_revocation -- --include-ignored 共 13/13。backend、quality、npm run lint 通过。",
+  "risks": "注册后 Rust 对旧内部 ContextReader 及辅助代码有 15 项 dead_code 提示，旧实现仅在单元测试中调用，未更改其可见性。宿主须提供稳定请求号、实时读权和选定 Bot 版本。#260 需按正式入口复验最新组合。未调用真实客户端、账号、模型，未做本人验收。",
+  "next": "由 #260 对本次最终 SHA 经 records::compose::context::project 独立复验跨项目、改选、撤权和未知回执。集成方核对当前版审查、CI 与本人授权。",
   "boundary": [
-    "compose=保留 P7 在用户确认并复核后，将项目、Bot 固定版本、选择、源和目标、引用范围绑定到原请求。Materials 独占事务与回执，Chat 本地历史和草稿不变，unknown 重开不重发。"
+    "compose=保留 父模块仅增加 pub mod context，公开 records::compose::context::project。Chat 保留本地历史，Materials 独占披露事务。取消、改选、撤权或换版本后旧确认零交付，未知重开不重发。"
   ],
-  "feature_check": "SESSION-005=core/tests/project_context/cases.rs | python3 -EsB tools/git_guard/bot_project.py --line P7 2/2。sh core/src/compose/context/check.sh a99f89aeb2471911ddc57485db7a5c68433276d6 临时注册入口 11/11，重开同号同输入只读，换 Bot、版本、项目或未绑定记录冲突，撤权和取消不披露，unknown 累计一次交付。",
+  "feature_check": "SESSION-005=core/tests/project_context/cases.rs | python3 -EsB tools/git_guard/bot_project.py --line P7 具名 2/2。sh core/src/compose/context/check.sh 在当前工作树执行，compose 71/71，外部 project_context 11/11。公开入口仅交付确认片段，原号换项目、Bot、版本均冲突，来源撤权拒绝，unknown 重开累计一次交付。",
   "feature_impact": {
     "features": [
       "CHAT-010",
@@ -30,6 +30,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "9931f615d7e6824f798939be0d492f24982c29a49ab173d039c63c30aae5ebfc"
+    "digest": "8063ce053a5b5396b6ea27ca3ff62099bba993b02e9aa439d508b33af5e17f2b"
   }
 }
