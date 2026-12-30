@@ -10,6 +10,11 @@ import subprocess
 from conversation import Line
 from guard import require
 
+# #288 reserves these paths for the two already claimed lines.
+ADDITIONS = {
+    246: ("core/src/coordination/port.rs", "core/src/coordination/tests.rs"),
+    259: ("core/src/compose/mod.rs",),
+}
 ALL = tuple(range(1, 9))
 LINES = {
     245: Line("B1", "feature/245-bot-config", "BOT-001", (1,),
@@ -29,6 +34,7 @@ LINES = {
                   "core/src/compose/tests/harness.rs",
                   "core/tests/bot_environment.rs",
                   "core/tests/bot_environment/",
+                  *ADDITIONS[246],
               )),
     247: Line("B3", "feature/247-bot-selection", "BOT-002", (3,),
               tuple("B1 B2".split()), (
@@ -152,6 +158,7 @@ LINES = {
                   "core/src/compose/context/",
                   "core/tests/project_context.rs",
                   "core/tests/project_context/",
+                  *ADDITIONS[259],
               )),
     260: Line("P8", "test/260-project-journey", "FILES-002", ALL,
               tuple("P1 P2 P3 P4 P5 P6 P7".split()), (
@@ -159,6 +166,22 @@ LINES = {
                   "core/tests/project_journey/",
               )),
 }
+
+
+def rework_scope(task):
+    """Reserve all new paths during migration. Never use this to validate delivery."""
+    from flow.features.dispatch import ticket
+    base = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+    n = task.get("issue") if isinstance(task, dict) else None
+    if not isinstance(n, int) or n not in ADDITIONS or task.get("base") != base:
+        return task
+    line = LINES[n]
+    prior = [p for p in line.scope if p not in ADDITIONS[n]]
+    if (task.get("owner") != f"bp-{n}" or task.get("branch") != line.branch
+            or task.get("depends") != [base] or task.get("scope") != prior
+            or task.get("feature_plan") != ticket(base, line.feature, n, prior)):
+        return task
+    return dict(task, scope=list(line.scope), feature_plan=ticket(base, line.feature, n, line.scope))
 
 
 def proposals():
