@@ -14,13 +14,13 @@ from lifecycle import schema, dependencies
 from thread_titles import PLAN, catalog
 
 
-BASE = "c" * 40
+BASE = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
 
 
 def task(n, sha=BASE):
     line = bp.LINES[n]
     result = dict(branch=line.branch, base=sha, depends=[sha], scope=list(line.scope), issue=n,
-                  owner=line.name, goal="slice", acceptance="tests", status="ready",
+                  owner=f"bp-{n}", goal="slice", acceptance="tests", status="ready",
                   evidence="isolated", risks="integration", next="review")
     if line.branch.startswith("feature/"):
         result["feature_plan"] = ticket(sha, line.feature, n, line.scope)
@@ -36,6 +36,52 @@ def remote(n):
 
 
 class TestBotProject(unittest.TestCase):
+    def test_rework_reserves_only_exact_legacy_claims_without_permitting_delivery(self):
+        from lifecycle import active, no_overlap, record
+        base = "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+        for n, extra in ((246, ["core/src/coordination/port.rs", "core/src/coordination/tests.rs"]),
+                         (259, ["core/src/compose/mod.rs"])):
+            line = bp.LINES[n]
+            with self.subTest(n=n), tempfile.TemporaryDirectory() as directory:
+                new = dict(task(n, base), owner=f"bp-{n}")
+                scope = [s for s in line.scope if s not in extra]
+                old = dict(new, scope=scope, feature_plan=ticket(base, line.feature, n, scope))
+                root = Path(directory)
+                path = root / record(line.branch)
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(old))
+                listing = f"worktree {root}\0branch refs/heads/{line.branch}\0\0".encode()
+                with patch("lifecycle.git", return_value=listing), patch("lifecycle.exists", return_value=False):
+                    self.assertEqual(list(active(inventory=True)), [old])
+                    self.assertEqual(list(active()), [new])
+                for p in extra:
+                    self.assertIn(p, new["scope"])
+                    with self.assertRaisesRegex(SystemExit, "范围冲突"):
+                        no_overlap(dict(branch="fix/999-other", scope=[p]), [old])
+                for changes in (dict(base="c" * 40), dict(branch="fix/999-other"), dict(owner="other"),
+                                dict(issue=250), dict(depends=["c" * 40]), dict(feature_plan=new["feature_plan"]),
+                                dict(scope=scope[:-1])):
+                    other = dict(old, **changes)
+                    self.assertIs(bp.rework_scope(other), other)
+                for invalid in (old, dict(new, feature_plan=old["feature_plan"]),
+                                dict(new, owner="other"), task(n, "c" * 40),
+                                dict(new, feature_plan=line.feature + ":invalid")):
+                    with self.assertRaises(SystemExit):
+                        schema(invalid, line.branch)
+                    path.write_text(json.dumps(invalid))
+                    with self.assertRaises(SystemExit):
+                        bp.selected(root, line=line.name)
+                self.assertEqual(bp.rework_scope(old), new)
+                self.assertIs(bp.rework_scope(new), new)
+                path.write_text(json.dumps(new))
+                with patch("bot_project.baseline"):
+                    self.assertEqual(bp.selected(root, line=line.name), [line])
+
+    def test_followup_titles(self):
+        table = catalog(PLAN.read_text())
+        for n, code in zip([*range(273, 281), 288, 289], ["CZ", "DA", "DB", "DC", "DD", "DE", "DF", "DG", "DH", "DI"]):
+            self.assertEqual(table[n][0], "P2-" + code)
+
     def test_plan_matches_stages_and_has_no_dependency_cycle(self):
         table = catalog(PLAN.read_text())
         plan = (ROOT / "engineering/BOT-PROJECT-PLAN.md").read_text()
