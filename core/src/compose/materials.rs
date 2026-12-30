@@ -112,6 +112,21 @@ impl<P, W> crate::Core<P, W> {
         self.with_materials(session, now, |domain| domain.disclose_reference(req, port))
     }
 
+    /// 项目交接方在确认并复核后传入稳定的项目、Bot 和版本等标识。
+    /// 绑定串仅用于本地去重，不含正文或凭据，也不代替披露授权。
+    pub fn compose_materials_disclose_reference_bound(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        req: &handoff::api::files::DiscloseReference,
+        binding: &str,
+        port: &dyn crate::materials::DisclosePort,
+    ) -> crate::materials::PortResult<crate::materials::DiscloseOutcome> {
+        self.with_materials(session, now, |domain| {
+            domain.disclose_reference_with_binding(req, Some(binding), port)
+        })
+    }
+
     pub fn compose_materials_inspect_location(
         &self,
         session: &SessionPrincipal,

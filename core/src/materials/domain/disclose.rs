@@ -21,6 +21,15 @@ impl MaterialsDomain<'_> {
         req: &DiscloseReference,
         port: &dyn DisclosePort,
     ) -> PortResult<DiscloseOutcome> {
+        self.disclose_reference_with_binding(req, None, port)
+    }
+
+    pub(crate) fn disclose_reference_with_binding(
+        &self,
+        req: &DiscloseReference,
+        binding: Option<&str>,
+        port: &dyn DisclosePort,
+    ) -> PortResult<DiscloseOutcome> {
         let request_id = check_id(&req.request_id, "requestId")?;
         let reference_id = check_id(&req.reference_id, "referenceId")?;
         let destination_id = check_id(&req.destination_id, "destinationId")?;
@@ -29,7 +38,15 @@ impl MaterialsDomain<'_> {
         if let Some(run_id) = &req.run_id {
             check_id(run_id, "runId")?;
         }
-        let frozen = frozen_value(req)?;
+        let mut frozen = frozen_value(req)?;
+        // 普通请求保留原编码。项目输入与原参数共用请求号，身份检查和
+        // 登记都比较完整输入，重放时不能省去绑定或替换项目、Bot 及版本。
+        if let Some(input) = binding {
+            if input.trim().is_empty() {
+                return Err(Failure::Invalid("项目披露绑定为空".into()));
+            }
+            frozen["projectInput"] = input.into();
+        }
         let account_id = self.authorize(
             "DiscloseReference",
             "disclose",

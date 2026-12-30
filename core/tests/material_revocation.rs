@@ -12,6 +12,9 @@ use rusqlite::{Connection, OpenFlags};
 use std::cell::Cell;
 use std::path::PathBuf;
 
+#[path = "material_revocation/binding.rs"]
+mod binding;
+
 const NOW: i64 = 1_798_156_800;
 
 struct TempDb(PathBuf);
@@ -375,4 +378,61 @@ fn empty_receipt_is_unknown_even_after_reopen() {
     );
     drop(reopened);
     db.check(&send, &revoke, "unknown");
+}
+
+/// 与 #257 同版运行 cargo test -p records --test material_revocation -- --include-ignored。
+#[test]
+#[ignore = "组合回归，依赖 #257 的 MaterialsAccessAdapter 到期检查"]
+fn expired_grant_blocks_preview_delivery_and_receipt_replay() {
+    let db = TempDb::new("expiry");
+    let core = db.open();
+    let (session, send, revoke, port) = select(
+        &core,
+        Ok(DiscloseReply::Delivered {
+            receipt: "receipt-1".into(),
+        }),
+    );
+    let expired = session.clone().with_grant_expiry(1, NOW);
+    let preview = PreviewReference {
+        reference_id: send.reference_id.clone(),
+        destination_id: Some(send.destination_id.clone()),
+    };
+    let shown = core.compose_materials_preview_reference(&expired, NOW, &preview);
+    let sent = core.compose_materials_disclose_reference(&expired, NOW, &send, &port);
+    let bound = core.compose_materials_disclose_reference_bound(
+        &expired,
+        NOW,
+        &send,
+        binding::ORIGINAL,
+        &port,
+    );
+    assert_eq!(
+        (shown, sent, port.checks.get(), port.deliveries.get()),
+        (Err(Failure::Expired), Err(Failure::Expired), 0, 0)
+    );
+
+    assert_eq!(bound, Err(Failure::Expired));
+
+    // 未过期的同一范围构造原回执。重开后到期不能借原请求号读回。
+    let delivered = core
+        .compose_materials_disclose_reference(&session, NOW, &send, &port)
+        .unwrap();
+    drop(core);
+    let reopened = db.open();
+    assert_eq!(
+        reopened.compose_materials_disclose_reference(&expired, NOW, &send, &port),
+        Err(Failure::Expired)
+    );
+    assert_eq!(
+        reopened
+            .compose_materials_disclose_reference(&session, NOW, &send, &port)
+            .unwrap(),
+        delivered
+    );
+    assert_eq!((port.checks.get(), port.deliveries.get()), (1, 1));
+    reopened
+        .compose_materials_revoke_source(&session, NOW, &revoke)
+        .unwrap();
+    drop(reopened);
+    db.check(&send, &revoke, "delivered");
 }
