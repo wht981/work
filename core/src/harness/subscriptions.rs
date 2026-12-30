@@ -69,7 +69,7 @@ fn validate(
     {
         return Ok(false);
     }
-    match basis.verify(tx, &row.request_id, &log.outcome, true) {
+    match basis.verify(tx, &row.request_id, &log.outcome, false) {
         Ok(()) => Ok(true),
         Err(e) if e.code == handoff::api::code::REVISION_MISMATCH => Ok(false),
         Err(e) => Err(e),
@@ -111,7 +111,7 @@ impl<P, W> crate::Core<P, W> {
         Ok(handle.is_some())
     }
 
-    /// First poll pins the read grant and thread before any delivery.
+    /// Never infer creation-time authority from a later poll, even for legacy rows.
     /// Revalidate a subscription before each delivery: identity,
     /// generation, read grant and deadline. Any failure stops the
     /// subscription without auto-resubscribing. Old-generation or closed

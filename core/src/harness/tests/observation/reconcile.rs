@@ -158,3 +158,109 @@ fn regrant_between_live_polls_cannot_reauthorize_existing_handle() {
     );
     assert_eq!(port.subscribe_calls, 2);
 }
+
+#[test]
+fn legacy_receipt_without_creation_evidence_cannot_start_delivery() {
+    check_first_poll(true);
+}
+
+#[test]
+fn regrant_before_first_poll_cannot_extend_the_original_receipt() {
+    check_first_poll(false);
+}
+
+fn check_first_poll(legacy: bool) {
+    let mut w = fresh();
+    let session = w.bind_session("W", "old-thread");
+    let deadline = "2026-12-25T01:00:00Z";
+    w.core
+        .harness_register_read_grant(&grant("short", "vendorA", "account1", "profile1", deadline))
+        .unwrap();
+    let mut port = MockPort {
+        handle: Some("old-wire".into()),
+        ..Default::default()
+    };
+    let mut req = SubscribeNativeSession {
+        request_id: "original".into(),
+        session_id: session.id,
+        scope_id: w.scope.scope_id,
+        until: EXPIRES.into(),
+    };
+    let first = w
+        .core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    assert_eq!(first.until, deadline);
+    if legacy {
+        // Prior releases stored an otherwise valid receipt without the basis.
+        // Even unchanged live authority must not be used to backfill this row.
+        assert_eq!(
+            w.core
+                .db
+                .execute(
+                    "UPDATE harness_read_log SET outcome=json_remove(outcome,'$.observationBasis')
+             WHERE request_id=? AND json_type(outcome,'$.observationBasis')='object'",
+                    [&req.request_id],
+                )
+                .unwrap(),
+            1
+        );
+    } else {
+        w.core
+            .harness_revoke_read_grants_for_subject("vendorA", "account1", "profile1")
+            .unwrap();
+        w.core
+            .harness_register_read_grant(&grant(
+                "replacement",
+                "vendorA",
+                "account1",
+                "profile1",
+                EXPIRES,
+            ))
+            .unwrap();
+    }
+    let receipt = |db: &rusqlite::Connection| -> String {
+        db.query_row(
+            "SELECT outcome FROM harness_read_log WHERE request_id='original'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let original = receipt(&w.core.db);
+    for _ in 0..2 {
+        let replay = w
+            .core
+            .harness_subscribe_session(&mut port, NOW, &req)
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.subscription_id, first.subscription_id);
+        assert_eq!(replay.until, deadline);
+        assert_eq!(
+            w.core
+                .harness_poll_subscription(&mut port, &first.subscription_id, NOW)
+                .unwrap(),
+            "stopped"
+        );
+        assert_eq!(receipt(&w.core.db), original);
+        assert_eq!(port.unsubscribed, ["old-wire"]);
+        assert_eq!(port.subscribe_calls, 1);
+    }
+    req.request_id = "explicit-new".into();
+    port.handle = Some("new-wire".into());
+    let new = w
+        .core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    assert!(!new.replayed);
+    assert_ne!(new.subscription_id, first.subscription_id);
+    assert_eq!(new.until, if legacy { deadline } else { EXPIRES });
+    assert_eq!(
+        w.core
+            .harness_poll_subscription(&mut port, &new.subscription_id, NOW)
+            .unwrap(),
+        "active"
+    );
+    assert_eq!(port.unsubscribed, ["old-wire"]);
+    assert_eq!((port.subscribe_calls, port.inspect_calls), (2, 0));
+}
