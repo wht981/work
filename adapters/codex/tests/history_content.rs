@@ -321,3 +321,59 @@ fn a_cursor_cannot_return_after_an_intervening_page() {
     rejected(&peer.reply(&mut driver, &third, FIRST));
     assert_eq!(peer.sent(), "");
 }
+
+#[test]
+fn nested_ownership_is_checked_before_any_message_is_delivered() {
+    let (mut driver, peer, grant) = setup("a", true);
+    let refs = peer.refs(&mut driver, &grant);
+    let conflict = r#""turn":{"id":"t","thread":{"id":"same","turnId":"other"}}"#;
+    for hint in [
+        conflict,
+        r#""thread":{"id":"same","turn":{"id":"other"}}"#,
+        r#""turn":{"id":"t","thread":{"id":"same","turn":{"id":"t","profileId":"other"}}}"#,
+        r#""thread":{"id":"same","thread":{"id":"other"}}"#,
+        r#""turn":{"id":"t","turn":{"id":"t","requestId":"other"}}"#,
+        r#""turn":{"id":"t","thread":{"id":"same","itemId":"u"}}"#,
+        r#""thread":{"id":"same","turn":null}"#,
+    ] {
+        let id = peer.request(&mut driver, &grant, &refs, "");
+        // The first row is valid. A conflict on the second must suppress both.
+        let body = FIRST.replace(r#""id":"m""#, &format!(r#""id":"m",{hint}"#));
+        let notices = peer.reply(&mut driver, &id, &body);
+        let mut callbacks = 0;
+        for notice in &notices {
+            if let Notice::HistoryPage { page, .. } = notice {
+                let _ = driver.take_history_content(&grant, page, "t", |_, _, _| callbacks += 1);
+            }
+        }
+        assert_eq!(callbacks, 0);
+        rejected(&notices);
+        assert_eq!(peer.sent(), "");
+    }
+
+    // The same ownership rules apply outside the item, down to text parts.
+    for field in [
+        r#""threadId":"same""#,
+        r#""text":"题""#,
+        r#""item":{"id":"m""#,
+    ] {
+        let id = peer.request(&mut driver, &grant, &refs, "");
+        let body = FIRST.replace(field, &format!("{conflict},{field}"));
+        rejected(&peer.reply(&mut driver, &id, &body));
+    }
+    let id = peer.request(&mut driver, &grant, &refs, "");
+    let frame = format!(r#"{{"id":"{id}",{conflict},"result":{FIRST}}}"#);
+    rejected(&peer.frame(&mut driver, &frame));
+
+    let id = peer.request(&mut driver, &grant, &refs, "");
+    let valid = r#""id":"m","turn":{"id":"t","thread":{"id":"same","turnId":"t","itemId":"m"}},"thread":{"id":"same","turn":{"id":"t","accountId":"a"}}"#;
+    let page = peer.page(&mut driver, &id, &FIRST.replace(r#""id":"m""#, valid));
+    assert_eq!(
+        view(&driver, &grant, &page).unwrap(),
+        (
+            vec!["u/user/问题".into(), "m/assistant/private".into()],
+            false
+        )
+    );
+    assert_eq!(peer.sent(), "");
+}

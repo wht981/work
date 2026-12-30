@@ -111,6 +111,30 @@ impl<S: Read + Write> NativeSession<S> {
         Ok(content.truncated)
     }
 
+    // Follow only explicit ownership hints. The native JSON parser bounds
+    // nesting. Every hint must agree with the original selection, even when
+    // thread and turn alternate or the same kind of hint appears twice.
+    fn content_owner(
+        &self,
+        value: &Value,
+        thread: &str,
+        turn: &str,
+        request: &str,
+        item: Option<&str>,
+    ) -> bool {
+        self.history_owner(value, thread, request)
+            && !conflicts(value, "turnId", turn)
+            && !item.is_some_and(|id| conflicts(value, "itemId", id))
+            && [("thread", thread), ("turn", turn)]
+                .into_iter()
+                .all(|(key, expected)| {
+                    value.get(key).is_none_or(|hint| {
+                        hint.get("id").and_then(Value::as_str) == Some(expected)
+                            && self.content_owner(hint, thread, turn, request, item)
+                    })
+                })
+    }
+
     pub(super) fn decode_content(
         &self,
         request: &str,
@@ -120,19 +144,10 @@ impl<S: Read + Write> NativeSession<S> {
         result: &Value,
         rows: &[Value],
     ) -> Option<Content> {
-        let belongs = |value: &Value| {
-            self.history_owner(value, &grant.thread, request)
-                && !conflicts(value, "turnId", turn)
-                && value
-                    .get("thread")
-                    .is_none_or(|hint| !conflicts(hint, "turnId", turn))
-                && value.get("turn").is_none_or(|hint| {
-                    hint.get("id").and_then(Value::as_str) == Some(turn)
-                        && !conflicts(hint, "turnId", turn)
-                        && self.history_owner(hint, &grant.thread, request)
-                })
+        let belongs = |value: &Value, item: Option<&str>| {
+            self.content_owner(value, &grant.thread, turn, request, item)
         };
-        if !belongs(frame) || !belongs(result) {
+        if !belongs(frame, None) || !belongs(result, None) {
             return None;
         }
         let mut truncated = truncation(result)?;
@@ -142,10 +157,8 @@ impl<S: Read + Write> NativeSession<S> {
             let item = row.get("item")?;
             let id = identifier(item.get("id")?)?;
             if row.get("turnId")?.as_str()? != turn
-                || !belongs(row)
-                || !belongs(item)
-                || conflicts(row, "itemId", id)
-                || conflicts(item, "itemId", id)
+                || !belongs(row, Some(id))
+                || !belongs(item, Some(id))
                 || !seen.insert(id)
             {
                 return None;
@@ -153,7 +166,10 @@ impl<S: Read + Write> NativeSession<S> {
             truncated |= truncation(row)? | truncation(item)?;
             let (role, mut text) = match item.get("type")?.as_str()? {
                 "agentMessage" => ("assistant", item.get("text")?.as_str()?.to_owned()),
-                "userMessage" => ("user", user_text(item, id, &belongs, &mut truncated)?),
+                "userMessage" => (
+                    "user",
+                    user_text(item, |part| belongs(part, Some(id)), &mut truncated)?,
+                ),
                 _ => return None,
             };
             if text.len() > MAX_TEXT_BYTES {
@@ -181,8 +197,7 @@ fn truncation(value: &Value) -> Option<bool> {
 
 fn user_text(
     item: &Value,
-    id: &str,
-    belongs: &impl Fn(&Value) -> bool,
+    belongs: impl Fn(&Value) -> bool,
     truncated: &mut bool,
 ) -> Option<String> {
     let Value::Arr(parts) = item.get("content")? else {
@@ -193,8 +208,7 @@ fn user_text(
     }
     let mut text = String::new();
     for part in parts {
-        if !belongs(part) || conflicts(part, "itemId", id) || part.get("type")?.as_str()? != "text"
-        {
+        if !belongs(part) || part.get("type")?.as_str()? != "text" {
             return None;
         }
         *truncated |= truncation(part)?;
