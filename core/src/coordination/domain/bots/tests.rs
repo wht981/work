@@ -47,6 +47,39 @@ fn stale_edit_with_retired_draft_conflicts_and_non_manager_writes_nothing() {
 }
 
 #[test]
+fn direct_domain_create_and_copy_require_a_human_before_replay() {
+    // This port grants by user_id alone, including to a delegated actor.
+    let db = &Connection::open_in_memory().unwrap();
+    let facts = Facts::default();
+    let domain = CoordinationDomain::new(&facts);
+    let owner = ActorContext::user("owner");
+    let req = save("original", None, "review");
+    let original = domain.save_bot(db, &owner, NOW, &req).unwrap();
+    let copy = |actor: &ActorContext, key: &str| {
+        domain.copy_bot(db, actor, NOW, ("scope", &original.bot.id, 1), key, "副本")
+    };
+    let saved = copy(&owner, "copy").unwrap();
+    let before = db.total_changes();
+    for kind in ["bot", "flow", "tool"] {
+        let delegate = ActorContext {
+            actor_kind: kind.into(),
+            ..owner.clone()
+        };
+        for key in ["fresh-copy", "copy"] {
+            assert_eq!(copy(&delegate, key).unwrap_err().code, code::NOT_PERMITTED);
+        }
+        for create in [&save("fresh", None, "review"), &req] {
+            let err = domain.save_bot(db, &delegate, NOW, create).unwrap_err();
+            assert_eq!(err.code, code::NOT_PERMITTED);
+        }
+    }
+    let replay = copy(&owner, "copy").unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.bot, saved.bot);
+    assert_eq!(db.total_changes(), before);
+}
+
+#[test]
 fn copy_checks_scope_and_both_config_read_rights_before_replay() {
     let db = &Connection::open_in_memory().unwrap();
     let facts = Facts::default();

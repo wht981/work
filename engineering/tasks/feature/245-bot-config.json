@@ -19,14 +19,14 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-001:7d3f7ea8bc45dbb6aa8da8bd0d9ab09a70e6261add483d7c495a1deb17f5d160",
-  "evidence": "基线 40a0615b 上 B1 缺失 2 项。python3 -EsB tools/git_guard/bot_project.py --line B1 两项通过。sh app/cargo.sh test --locked --offline -p records 共 789 项通过（库 686，集成 103）。独立临时库重开后 v1/v2 可读，显式复制另建首版，同号重放无新增。两连接竞争仅一笔成功，另一笔 revision_mismatch，拒绝用例额外复跑 12 次。原记忆、已耗许可、unknown 运行与写锁仍属源，副本回执不带合成凭据标记，池与通信端口均 0 调用。已验证改名回执版本、撤读、删除和代理管理被拒。静默临时目录已清理。git work backend、npm run lint、git diff --cached --check 通过。",
-  "risks": "仅本地合成数据，未启动客户端、访问真实账号或请求模型。配置引用沿用宿主核实的可读草案，模型归属与可用性待 B2 同版核验。245-246-bot-manager-actor 为 note，新增管理入口已拒代理，其他入口是否统一收紧共享适配器待规划方定归属。未做独立审查、组合或本人验收。",
-  "next": "从 core/tests/bot_config.rs 复跑 B1。请 #246、#250 按交付 SHA 复核 relay，B8 组合验证固定版本、主动升级和生命周期。模型、跨环境披露或授权另核，不由配置保存触发。",
+  "evidence": "c2c6fe2 追加两个 direct_domain_ 反例均先失败，代理可写第 2 版或复制新身份。返工后同命令双绿，第二连接零写入，bot、flow、tool 创建与复制在去重前返回 not_permitted，原用户同号可提交并重放。python3 -EsB tools/git_guard/bot_project.py --line B1 两项通过。sh app/cargo.sh test --locked --offline -p records 共 791 项通过（库 687，集成 104）。临时库重开按指定版本复制独立首版，并发旧写拒绝，原记忆、许可和 unknown 运行写权未转移，副本无凭据标记，池与通信端口 0 调用。静默隔离目录清理完成。git work backend、npm run lint 和 git diff --cached --check 通过。",
+  "risks": "仅隔离合成样例，未启动真实客户端、账号或模型。未改 #246 共享适配器及其他领域，其他入口统一管理策略仍由规划方协调。模型归属、运行可用性及版本切换等待同版组合复验。旧版独立意见不能沿用。",
+  "next": "原方在新版复跑 direct_domain_ 和 core/tests/bot_config.rs，核对代理未写入、本人可重放。由规划方协调 #246 和 #250 按新版复验、B8 组合及独立审查。",
   "boundary": [
-    "coordination=保留 SaveBot 的配置与事件仍共用原请求账本和写事务。copy_checks_scope_and_both_config_read_rights_before_replay 验证源或副本撤权后不能重放，b1_c01_reject 验证并发旧写失败且未知运行未动。",
-    "compose=保留 Core 按宿主身份接入配置和状态入口，状态裁决仍归 B6。bot_actor_does_not_inherit_its_users_management_rights 验证代理不得代管，端口零调用，派发与历史不变。"
+    "coordination=保留 保存、复制和请求去重仍在同一领域。save_bot 和 copy_bot 在读写事务与回放前先用 require_human 核实用户。direct_domain_create_and_copy_require_a_human_before_replay 验证仅按 user_id 授权的端口也无法代管。",
+    "compose=保留 Core 仍按可信会话接入，状态规则归 B6。direct_domain_edit_rejects_bot_before_writing_or_replaying 从真实适配器和同库第二连接直接调用领域，被拒时零变更且无出站。"
   ],
-  "feature_check": "BOT-001=core/tests/bot_config.rs | python3 -EsB tools/git_guard/bot_project.py --line B1 复跑 b1_c01_normal 与 b1_c01_reject 各通过一次。创建、修改、重开后按指定版本复制出独立首版，旧修订和无读权被拒，原记忆、许可、运行和合成凭据标记未转移。",
+  "feature_check": "BOT-001=core/tests/bot_config.rs | python3 -EsB tools/git_guard/bot_project.py --line B1 两项通过。sh app/cargo.sh test --locked --offline -p records --lib --test bot_config --no-fail-fast direct_domain_ 两项通过。代理首次及同号重放均拒绝，用户可保存并重放。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -47,6 +47,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "0b2099dbf353b0f8f1688b796ba7df80d64570a68bec9af5ff0d7e17f3ec28de"
+    "digest": "a4637a04b41e72a5b12adbcd0e34126e56d0aa798d7b5354752058a5892f9ff0"
   }
 }

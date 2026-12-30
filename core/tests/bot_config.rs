@@ -5,8 +5,8 @@ mod fixture;
 use fixture::{Calls, Fixture};
 use handoff::api::code;
 use handoff::api::coordination::{Bot, BotConfig, ReadCoordination, SaveBot};
-use records::compose::{CoordHostInputs, SessionPrincipal};
-use records::coordination::{BotConfigDraft, BotSaveResult};
+use records::compose::{CoordFactsAdapter, CoordHostInputs, SessionPrincipal};
+use records::coordination::{BotConfigDraft, BotSaveResult, CoordinationDomain};
 use records::Core;
 use std::sync::Barrier;
 
@@ -311,6 +311,43 @@ fn deleted_source_cannot_be_copied_or_replayed() {
     );
     history(&core, &who, &copy.bot, &[copy.config]);
     db.check(&[(id, 1), (&copy.bot.id, 1), (id, 2), (id, 3)]);
+}
+
+#[test]
+fn direct_domain_edit_rejects_bot_before_writing_or_replaying() {
+    let db = Fixture::new("domain-edit");
+    let core = db.open();
+    let inputs = drafts();
+    let original = core
+        .compose_save_bot(&owner(), &inputs, NOW, &request("review", None))
+        .unwrap();
+    let agent = owner().as_bot_actor("other-bot");
+    let facts = CoordFactsAdapter::for_core(&core, &agent, &inputs);
+    let domain = CoordinationDomain::new(&facts);
+    let connection = db.domain_connection();
+    let edit = request("edit", Some(&original.bot));
+    let attempt = || domain.save_bot(&connection, &agent.actor_context(), NOW, &edit);
+
+    assert_eq!(attempt().unwrap_err().code, code::NOT_PERMITTED);
+    db.check(&[(&original.bot.id, 1)]);
+    let edited = core
+        .compose_save_bot(&owner(), &inputs, NOW, &edit)
+        .unwrap();
+    assert!(!edited.replayed);
+    assert_eq!(attempt().unwrap_err().code, code::NOT_PERMITTED);
+    let replay = core
+        .compose_save_bot(&owner(), &inputs, NOW, &edit)
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.config, edited.config);
+    assert_eq!(connection.total_changes(), 0);
+    history(
+        &core,
+        &owner(),
+        &edited.bot,
+        &[original.config, edited.config],
+    );
+    db.check(&[(&original.bot.id, 1), (&original.bot.id, 2)]);
 }
 
 #[test]

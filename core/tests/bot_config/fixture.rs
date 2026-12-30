@@ -66,6 +66,14 @@ impl Fixture {
             .with_ports(self.calls.clone(), self.calls.clone())
     }
 
+    pub fn domain_connection(&self) -> Connection {
+        Connection::open_with_flags(
+            self.dir.join("bot.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .unwrap()
+    }
+
     fn observer(&self) -> Connection {
         Connection::open_with_flags(
             self.dir.join("bot.sqlite"),

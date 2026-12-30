@@ -65,7 +65,7 @@ impl CoordinationDomain<'_> {
         req: &SaveBot,
     ) -> CoordResult<BotSaveResult> {
         let now_ms = now_millis(now)?;
-        self.require_actor(actor, "write")?;
+        self.require_human(actor, "write")?;
         let name = trimmed(&req.name, "name")?;
         check_id(&req.config_ref, "configRef")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
@@ -157,7 +157,7 @@ impl CoordinationDomain<'_> {
         name: &str,
     ) -> CoordResult<BotSaveResult> {
         let now_ms = now_millis(now)?;
-        self.require_actor(actor, "write")?;
+        self.require_human(actor, "write")?;
         self.require_actor(actor, "read")?;
         check_id(scope, "scopeRef")?;
         check_id(bot_id, "botId")?;
