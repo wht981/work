@@ -15,13 +15,13 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-002:d57de272e74caeae1fb0ee33e063a58bc19397d042e933246eaf4dc0e980e67e",
-  "evidence": "0ca7786 上构造 40a0615 已选 Bot 的缺目录行、缺 local_history 两种旧库状态，先清空再选普通 B，携带线程 A 均复现发送和核销各 1 次。修复后 sh app/cargo.sh test --locked --offline -p records --lib b3_c03 5 项通过。records 库 689 项及 chat_model_switch 4、conversation_journey 20、continuity_journey 16、manual_retry 11 项通过。python3 -EsB tools/git_guard/bot_project.py --line B3、npm run lint、git work backend、git work backend evolution、git work quality 通过。只用合成端口和临时库。",
-  "risks": "本轮模拟旧目录形态，未用真实用户库。清空时以当时已选目标为准，不回填升级前已经清空且未留标记的历史。存量缺少版本绑定的 Bot 目录仍须重选。未运行真实客户端、账号、模型、UI 或 IPC。B1/B2 及 B4/B5/B8 的组合验证与本人验收另核。",
-  "next": "独立审查方按原旧库两种形态复验。由 #252 对本提交重验 b8_c03_normal、b8_c03_reject 及 relay 252-247-zero-version。组合方核对可用性、授权、旧回复和停用，unknown 只核对原尝试。",
+  "evidence": "59045fc 加回归复现升级前已清空（有目录及无目录）、已选普通目标、只剩选用回执或消息关联五种情况，旧线程发送和核销各 1。单拦线程时，纠正旧消息后仍可经 B 线程发出，补查原路由后阻断。修复后 python3 -EsB tools/git_guard/bot_project.py --line B3 具名 2 项及 clear.rs 8 项通过。sh app/cargo.sh test --locked --offline -p records --lib --test chat_model_switch --test conversation_journey --test continuity_journey --test manual_retry 通过 694+4+20+16+11 项。npm run lint、git work backend、git work backend evolution、git work quality 通过。",
+  "risks": "仅临时库构造旧版状态与合成端口，未使用真实用户数据、客户端、账号、模型、UI 或 IPC。若没有已选 Bot、限制标记、同对话成功选用回执或关联消息，不能把历史预览当作选用。未测大库查询开销。B1/B2 和 B4/B5/B8 组合、实际旧库独立复验及本人验收另核。",
+  "next": "请原独立审查方用 40a0615 生成的隔离旧库复验，覆盖升级前后清空、已选普通目标直接发送和纠正旧消息。由 #252 对本提交重验 b8_c03_normal、b8_c03_reject 及 relay 252-247-zero-version。组合方继续核对可用性、授权、旧回复和停用，unknown 只核对原尝试。",
   "boundary": [
-    "chat=保留 SelectChatTarget 单写，清空已选 Bot 在原事务内为新序号记录历史限制，不需要旧环境在线。清空记录不能发送，重选仍需有效目录和许可。授权、写权和运行记录仍由原组合与派发层核对。"
+    "chat=保留 选择仍由 SelectChatTarget 单写，清空在原事务内记录限制。改选和发送时只查本对话的目标、消息关联和成功选择回执，旧消息纠正后仍校验初始路由。无新表或契约，许可和写权仍由原入口核对。"
   ],
-  "feature_check": "BOT-002=core/src/chat/bot_selection_tests.rs | python3 -EsB tools/git_guard/bot_project.py --line B3 通过 b3_c03_normal、b3_c03_reject 和 clear.rs 三项。重开固定旧版，主动升级只接收新原话，unknown 重放无新增。无 Bot 保留消息和草稿。两种旧库清空后携带旧线程均拒绝，零尝试、零发送、零核销。重选 B 新原话可发一次，单纯预览 Bot 不限制普通线程。",
+  "feature_check": "BOT-002=core/src/chat/bot_selection_tests.rs | python3 -EsB tools/git_guard/bot_project.py --line B3 通过 b3_c03_normal、b3_c03_reject 和 clear.rs 8 项。重开固定旧版，主动升级仅接收新原话，unknown 重放无新增。无 Bot 保留历史和草稿。旧库升级前后清空或已选普通 B 时，旧线程和改指 B 的旧原话均零尝试、零发送、零核销。B 新原话发送一次，其他对话选用和本对话仅预览不限制普通线程。",
   "feature_impact": {
     "features": [
       "BOT-002",
@@ -48,6 +48,6 @@
       "SESSION-004",
       "SESSION-005"
     ],
-    "digest": "a53951e2d782d9543a2e19c27d34f4c12eee34e8c1b6c848a3945124e88154a1"
+    "digest": "3e4d169cd14be493cad3ad509c865cd3e3859cd68fbfcf70b5282d5d2d6574d3"
   }
 }

@@ -135,15 +135,16 @@ impl Models {
 
     pub fn keeps_history_local(db: &Connection, chat: &str) -> ChatResult<bool> {
         // 清除记录与完整目录共用这个标记。重复清除不覆盖前一条限制。
-        db.query_row(
-            "SELECT COALESCE(json_extract(model_ids,'$.local_history'),0)
-             FROM chat_catalog WHERE chat_id=? ORDER BY selection DESC LIMIT 1",
-            [chat],
-            |row| row.get(0),
-        )
-        .optional()
-        .map(|flag| flag.unwrap_or(false))
-        .map_err(persist_err)
+        let marked = db
+            .query_row(
+                "SELECT COALESCE(json_extract(model_ids,'$.local_history'),0)
+                 FROM chat_catalog WHERE chat_id=? ORDER BY selection DESC LIMIT 1",
+                [chat],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .map_err(persist_err)?;
+        Ok(marked.unwrap_or(false) || has_bot_history(db, chat)?)
     }
 
     pub fn available(&self) -> bool {
@@ -187,6 +188,25 @@ impl Models {
     }
 }
 
+// 旧版清空或切回普通目标时没有留下目录标记。候选也可能只是预览，
+// 必须有同一对话的实际消息关联或成功选用回执。只查引用，不读取正文。
+fn has_bot_history(db: &Connection, chat: &str) -> ChatResult<bool> {
+    db.query_row(
+        "WITH bots AS (SELECT id FROM chat_targets WHERE chat_id=?1 AND bot_id IS NOT NULL)
+         SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM bots) THEN 0 ELSE EXISTS (
+             SELECT 1 FROM chat_messages
+              WHERE chat_id=?1 AND target_id IN bots
+             UNION ALL
+             SELECT 1 FROM chat_requests
+              WHERE action='SelectChatTarget' AND json_extract(result,'$.chat.id')=?1
+                AND json_extract(result,'$.chat.targetId') IN bots
+         ) END",
+        [chat],
+        |row| row.get(0),
+    )
+    .map_err(persist_err)
+}
+
 pub(super) fn permits(
     db: &Connection,
     auth: &ChatAuth,
@@ -194,9 +214,9 @@ pub(super) fn permits(
     bot: Option<&BotPin>,
     now: i64,
 ) -> ChatResult<bool> {
-    let row: Option<(String, i64, String)> = db
+    let row: Option<(String, i64, String, bool)> = db
         .query_row(
-            "SELECT c.model_ids,m.sequence,m.source FROM chat_catalog c
+            "SELECT c.model_ids,m.sequence,m.source,m.route_id IS c.route_id FROM chat_catalog c
          JOIN chat_chats h ON h.id=c.chat_id
          JOIN chat_messages m ON m.chat_id=h.id AND m.target_id=h.target_id
          WHERE c.chat_id=? AND c.selection=? AND c.route_id=? AND c.generation=?
@@ -210,11 +230,11 @@ pub(super) fn permits(
                 send.message_id,
                 send.message_revision
             ],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
         .map_err(persist_err)?;
-    let Some((json, sequence, source)) = row else {
+    let Some((json, sequence, source, original_route)) = row else {
         return Ok(false);
     };
     // 旧版模型名数组没有身份依据，重选或刷新后再发。
@@ -225,9 +245,18 @@ pub(super) fn permits(
     if models.bot.is_some() && models.bot.as_ref() != bot {
         return Err(persist_err("目标和所选 Bot 版本的记录冲突，请重新选择"));
     }
-    if (models.local_history || bot.is_some())
-        && (source != "user" || send.thread != send.route_id || !send.reference_ids.is_empty())
+    // 升级时可能已选普通目标，直接发送不会再经过选择入口。
+    let carries_history = !original_route
+        || source != "user"
+        || send.thread != send.route_id
+        || !send.reference_ids.is_empty();
+    if carries_history
+        && (models.local_history || bot.is_some() || has_bot_history(db, &send.chat_id)?)
     {
+        // 旧目录没有切换时的消息序号。纠正目标不会改写消息最初的路由。
+        if !original_route {
+            return Ok(false);
+        }
         return Err(super::err(
             code::NOT_PERMITTED,
             "切换 Bot 不授权交接历史、引用或原生线程。",

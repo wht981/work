@@ -334,5 +334,6 @@ fn pin_model_switch(
     {
         return Err(mismatch());
     }
-    Models::pin_switch(tx, route, current + 1, next, None, prior.local_history)
+    let local_history = prior.local_history || Models::keeps_history_local(tx, &chat.id)?;
+    Models::pin_switch(tx, route, current + 1, next, None, local_history)
 }
