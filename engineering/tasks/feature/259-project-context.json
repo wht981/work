@@ -1,7 +1,7 @@
 {
   "branch": "feature/259-project-context",
   "issue": 259,
-  "status": "active",
+  "status": "ready",
   "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
   "owner": "bp-259",
   "goal": "P2-CV · 项目上下文预览与跨环境确认 #259",
@@ -14,5 +14,21 @@
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
-  "feature_plan": "SESSION-005:1bd171d2b7f40431af1c73d019c6626a4b7ba32e0df36bca5d179d43a0655367"
+  "feature_plan": "SESSION-005:1bd171d2b7f40431af1c73d019c6626a4b7ba32e0df36bca5d179d43a0655367",
+  "evidence": "实现 b17bb4b，基线 40a0615。基线 P7 缺两项，新增后具名 2/2。sh core/src/compose/context/check.sh 临时注册 pub mod context，compose 71/71，公开入口项目交接 7/7。records --test chat_model_switch --test project_context --test session_preview 共 13/13。临时库及计数端口验证无执行、读原生历史或复制授权，未知重开累计交付一次。P8 1f39ebe 与本线 b17bb4b 双向隔离复验 combined_p7 4/4，见 relay 259-260-context-registration、260-259-context-entry。git work backend、quality、npm run lint 通过，Rust 警告无本次路径。",
+  "risks": "基线 compose/mod.rs 未注册 context，父入口不在本单权限内。具名检查直接加载实际模块，公开入口只在临时副本注册。一次确认对应一个引用，宿主须提供实时选定版本、读权代次、目的地许可和稳定请求号。P2/P4/P5/P6 同版组合、真实 Bot 选择、客户端与本人试用未测。无真实账号、模型请求或外部披露。",
+  "next": "由集成方登记 compose 父入口 pub mod context 后用 P8 同版核对 P2/P4/P5/P6、Bot 版本切换与撤权换序。复跑 sh core/src/compose/context/check.sh 和 P7 具名检查，确认历史及草稿不变、旧确认零交付、unknown 不重发。最终 SHA 复核 relay，独立审查及本人验收另行。",
+  "boundary": [
+    "compose=保留 组合层只核对项目关联、来源与目标环境、Bot 固定版本、选段和确认。Materials 独占披露登记与去重，Chat 保留本地历史。授权期间撤权交付零次，未知重开仍只有一次。"
+  ],
+  "feature_check": "SESSION-005=core/tests/project_context/cases.rs | python3 -EsB tools/git_guard/bot_project.py --line P7 2/2，sh app/cargo.sh test --offline --locked -p records --test project_context 7/7。临时库跨账号只交接选中多字节片段一次，取消、换版、撤权、同名改选拒绝旧确认，历史与草稿可读。",
+  "feature_impact": {
+    "features": [
+      "CHAT-010",
+      "CHAT-014",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "12b027c706fc4a307063fc23561fa02cedd3669dc795c2c844414346e62a63ca"
+  }
 }
