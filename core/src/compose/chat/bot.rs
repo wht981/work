@@ -90,8 +90,7 @@ impl<P, W> crate::Core<P, W> {
                    AND json_extract(change.result_json,'$.bot.id')=b.id
                    AND json_extract(change.result_json,'$.bot.revision')>json_extract(q.outcome,'$.chatBot.botRevision'))
                AND cfg.version BETWEEN 1 AND b.config_version AND trim(cfg.duty)<>''
-               AND (cfg.harness_id IS NULL OR cfg.harness_id=r.harness_id)
-               AND (cfg.model_ref IS NULL OR cfg.model_ref=r.model_id)
+               AND cfg.harness_id=r.harness_id AND cfg.model_ref=r.model_id
                AND r.mode='new' AND r.session_id IS NULL AND r.source_session_id IS NULL
                AND r.cutoff_id IS NULL AND json(r.material_ids)='[]' AND json(m.reference_ids)='[]'
                AND m.route_id=r.id

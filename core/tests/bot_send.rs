@@ -37,7 +37,7 @@ fn save_bot(db: &Scratch, s: &SessionPrincipal, old: Option<&Bot>, model: &str) 
             skill_refs: vec![],
             tools: vec![],
             harness_id: Some(s.profile_id().into()),
-            model_ref: Some(model.into()),
+            model_ref: (!model.is_empty()).then(|| model.into()),
         },
     );
     let facts = CoordFactsAdapter::for_core(&core, s, &inputs);
@@ -344,6 +344,8 @@ fn b4_c04_reject() {
         &t,
         code::TEMPORARILY_UNAVAILABLE,
     );
+    // Same owner, source, account and profile, different Harness scope.
+    zero(&ex, &user("b4"), &t, code::TEMPORARILY_UNAVAILABLE);
     let paused = state(&ex.db, &ex.s, &ex.bot, "disabled");
     zero(&ex, &ex.s, &t, code::TEMPORARILY_UNAVAILABLE);
     state(&ex.db, &ex.s, &paused, "enabled");
@@ -461,4 +463,13 @@ fn saved_reference_needs_separate_disclosure() {
         page(&core, &ex.s, &t.req.chat_id, 10, None).messages.len(),
         2
     );
+}
+
+#[test]
+fn route_cannot_supply_a_missing_configured_model() {
+    let mut ex = Example::new();
+    ex.bot = save_bot(&ex.db, &ex.s, Some(&ex.bot), "");
+    let t = ex.turn(ex.bot.config_version, "A");
+    ex.grant(&t);
+    zero(&ex, &ex.s, &t, handoff::api::code::TEMPORARILY_UNAVAILABLE);
 }

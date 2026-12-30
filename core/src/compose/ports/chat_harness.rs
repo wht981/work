@@ -171,15 +171,16 @@ impl ChatHarnessPort for ChatHarnessAdapter<'_> {
         // request dedup row. Never pick a historical attempt by model or time.
         let current = tx
             .query_row(
-                "SELECT a.frozen, EXISTS(
-                SELECT 1 FROM chat_messages m
+                "SELECT a.frozen, (
+                SELECT r.scope_id FROM chat_messages m
                 JOIN chat_targets t ON t.id=m.target_id AND t.chat_id=m.chat_id
+                JOIN harness_route r ON r.id=t.route_id AND r.chat_id=t.chat_id
                 WHERE m.id=a.message_id AND m.chat_id=a.chat_id AND t.bot_id IS NOT NULL)
              FROM chat_attempts a WHERE a.rowid=last_insert_rowid()
              AND a.state='unknown' AND a.writer=1 AND a.revision=0
              AND NOT EXISTS(SELECT 1 FROM chat_requests q WHERE q.request_id=a.request_id)",
                 [],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
             )
             .optional();
         match current {
@@ -188,8 +189,10 @@ impl ChatHarnessPort for ChatHarnessAdapter<'_> {
             Ok(None) => true,
             // A Bot acting under the same textual id is not the user who
             // approved this turn. Never turn a reply into another delegation.
-            Ok(Some((_, true)))
-                if self.session.actor_kind != "user"
+            Ok(Some((_, Some(scope))))
+                if self.session.scope != scope
+                    || self.session.grant_revision < 1
+                    || self.session.actor_kind != "user"
                     || self.session.actor_id != self.session.user_id =>
             {
                 false
