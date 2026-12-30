@@ -1,19 +1,12 @@
 //! P8. Only Core writes. Observe committed rows through a separate read-only
 //! connection, and actual boundary calls through per-test in-memory ports.
 //!
-//! The common baseline predates P7. In an isolated copy containing P7 and P8,
-//! run the additional four tests against P7's actual chooser (no stub). For
-//! the registered facade use the following commands in that copy only:
-//!
-//!     echo 'use records::compose::context::project as p7;' >> core/tests/project_journey.rs
-//!     echo '#[path="project_journey/combined.rs"] mod combined;' >> core/tests/project_journey.rs
-//!     sh app/cargo.sh test --offline --locked -p records --test project_journey combined_p7
-//!
-//! Until the integration owner registers context, replace only the first echo
-//! with the two lines below. This checks module behavior, not registration.
-//!
-//!     echo 'pub use records::{chat,compose,events,materials,Core};' >> core/tests/project_journey.rs
-//!     echo '#[path="../src/compose/context/project.rs"] mod p7;' >> core/tests/project_journey.rs
+//! Run `sh core/tests/project_journey/check.sh` in a trusted, committed
+//! combination to test the registered P7 chooser. Add --bot when the tree
+//! includes B1 and Bot selection, to exercise the actual Chat target as well.
+//! On the older baseline, supply the reviewed P7 full SHA to exercise its
+//! module in an isolated copy.
+//! Module checks alone cannot establish that the facade is registered.
 #[path = "project_journey/disclosure.rs"]
 mod disclosure;
 #[path = "project_journey/fixture.rs"]

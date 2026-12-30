@@ -1,0 +1,218 @@
+//! B1 + Chat + P7. Keep the live target in Chat, the configs in Coordination,
+//! and the one disclosure in Materials. No execution port is installed.
+use super::{recipient, HostChoice, Journey, ProjectContext, NOW};
+use handoff::api::{
+    chat::{ReadChat, SelectChatTarget},
+    coordination::{Bot, SaveBot},
+    harness::{PreviewSessionRoute, RefreshHarnessCapabilities},
+};
+use records::{
+    chat::{iso8601, ReadChatResult},
+    compose::{CoordHostInputs, SessionPrincipal},
+    coordination::BotConfigDraft,
+    harness::*,
+};
+
+struct Catalog(usize);
+impl HarnessPort for Catalog {
+    fn read_catalog(&mut self, q: &CatalogRequest) -> Option<CatalogPage> {
+        self.0 += 1;
+        assert_eq!(q.account_id, "other");
+        Some(CatalogPage {
+            scope_key: q.scope_key.clone(),
+            generation: q.generation,
+            revision: 1,
+            observed_at: iso8601(NOW),
+            expires_at: iso8601(NOW + 200),
+            complete: true,
+            missing: None,
+            model_ids: vec!["offline".into()],
+            actions: vec!["new".into(), "send".into()],
+            evidence_id: "catalog".into(),
+        })
+    }
+    fn inspect(&mut self, _: &InspectRequest) -> Option<NativeObservation> {
+        panic!("unexpected native inspection")
+    }
+    fn subscribe(&mut self, _: &SubscribeRequest) -> Option<String> {
+        panic!("unexpected subscription")
+    }
+    fn unsubscribe(&mut self, _: &str) {
+        panic!("unexpected unsubscribe")
+    }
+}
+fn route(j: &mut Journey) -> String {
+    let core = &mut j.f.core;
+    let scope = core
+        .harness_select_scope(
+            &j.chat.id,
+            "env-remote",
+            None,
+            ScopeFacts {
+                host_id: "host".into(),
+                root_id: "root".into(),
+                directory_id: "notes".into(),
+                online: true,
+                compatible: true,
+                bounded: true,
+                can_create_independent: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut catalog = Catalog(0);
+    core.harness_refresh_capabilities(
+        &mut catalog,
+        &iso8601(NOW),
+        &RefreshHarnessCapabilities {
+            request_id: "lookup".into(),
+            harness_id: "env-remote".into(),
+            scope_id: scope.scope_id.clone(),
+            selection: scope.selection,
+        },
+    )
+    .unwrap();
+    assert_eq!(catalog.0, 1);
+    core.harness_preview_route(
+        &iso8601(NOW),
+        &PreviewSessionRoute {
+            chat_id: j.chat.id.clone(),
+            harness_id: "env-remote".into(),
+            selection: scope.selection,
+            mode: MODE_NEW.into(),
+            scope_id: scope.scope_id,
+            model_id: Some("offline".into()),
+            session_id: None,
+            source_session_id: None,
+            cutoff_id: None,
+            material_ids: vec![],
+        },
+    )
+    .unwrap()
+    .route
+    .unwrap()
+    .id
+}
+
+fn save(j: &Journey, old: Option<&Bot>, duty: &str) -> Bot {
+    let mut inputs = CoordHostInputs::default();
+    inputs.config_drafts.insert(
+        duty.into(),
+        BotConfigDraft {
+            duty: duty.into(),
+            skill_refs: vec![],
+            tools: vec![],
+            harness_id: Some("env-remote".into()),
+            model_ref: Some("offline".into()),
+        },
+    );
+    j.f.core
+        .compose_save_bot(
+            &j.f.user,
+            &inputs,
+            &iso8601(NOW),
+            &SaveBot {
+                request_id: format!("save-{duty}"),
+                bot_id: old.map(|b| b.id.clone()),
+                expected_revision: old.map_or(0, |b| b.revision),
+                name: "核对".into(),
+                config_ref: duty.into(),
+            },
+        )
+        .unwrap()
+        .bot
+}
+
+fn choose(j: &mut Journey, route: &str, b: &Bot) -> i64 {
+    let remote = SessionPrincipal::for_user(
+        "owner",
+        "remote",
+        "other",
+        "profile",
+        "archive",
+        "local",
+        &["read", "write", "external_read"],
+    );
+    let auth = remote.chat_auth();
+    let chosen = j.f.core.with_chat(&remote, NOW, None, None, |c| {
+        let ReadChatResult::Targets(v) = c
+            .read_chat(
+                &auth,
+                &ReadChat {
+                    view: "targets".into(),
+                    chat_id: Some(j.chat.id.clone()),
+                    message_id: None,
+                    checkpoint_id: None,
+                    cursor_id: None,
+                    limit: None,
+                    route_id: Some(route.into()),
+                    options_id: None,
+                    bot_id: Some(b.id.clone()),
+                    bot_config_version: Some(b.config_version),
+                    location_id: None,
+                },
+            )
+            .unwrap()
+        else {
+            panic!("missing target")
+        };
+        c.select_chat_target(
+            &auth,
+            &SelectChatTarget {
+                request_id: format!("choose-{}", b.config_version),
+                chat_id: j.chat.id.clone(),
+                expected_revision: j.chat.revision,
+                target_id: Some(v.target.unwrap().id),
+                location_id: None,
+            },
+        )
+        .unwrap()
+    });
+    j.chat = chosen.chat;
+    chosen.selection
+}
+
+fn pin(j: &Journey) -> (String, i64) {
+    j.f.observer()
+        .query_row(
+            "SELECT t.bot_id,t.bot_config_version FROM chat_chats c
+         JOIN chat_targets t ON c.target_id=t.id AND t.chat_id=c.id WHERE c.id=?1",
+            [&j.chat.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn combined_p7_selected_bot_receives_one_excerpt() {
+    let mut j = Journey::new();
+    let route = route(&mut j);
+    let v1 = save(&j, None, "initial");
+    let mut host = HostChoice::new(&j);
+    host.current.selection = choose(&mut j, &route, &v1);
+    let v2 = save(&j, Some(&v1), "edited");
+    assert_eq!(v1.id, v2.id);
+    assert_eq!(v2.config_version, 2);
+    assert_eq!(pin(&j), (v1.id.clone(), 1));
+    host.current.bot = Some(pin(&j));
+    let mut slot = ProjectContext::default();
+    let old = slot.preview(&host.live(&j)).unwrap();
+    assert_eq!(old.scope().bot, Some((v1.id, 1)));
+    host.allowed = Some(old.scope().clone());
+    slot.confirm(&host.live(&j), &old, old.scope()).unwrap();
+    host.current.selection = choose(&mut j, &route, &v2);
+    host.current.bot = Some(pin(&j));
+    let sink = recipient(&j);
+    assert!(slot.handoff(&host.live(&j), &old, &sink).is_err());
+    assert_eq!(sink.checks.get(), 0);
+    assert!(sink.seen.borrow().is_empty());
+    let new = slot.preview(&host.live(&j)).unwrap();
+    assert_eq!(new.scope().bot, Some((v2.id.clone(), 2)));
+    host.allowed = Some(new.scope().clone());
+    slot.confirm(&host.live(&j), &new, new.scope()).unwrap();
+    slot.handoff(&host.live(&j), &new, &sink).unwrap();
+    j.f = j.f.reopen();
+    assert_eq!(pin(&j), (v2.id, 2));
+    sink.once(&j.f, &j.a, &j.to, "delivered");
+    j.local();
+}
