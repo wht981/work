@@ -1,5 +1,5 @@
 use super::{SendRequest, ACTION};
-use crate::chat::{err, store, ChatResult, FrozenSend, RouteSnapshot};
+use crate::chat::{catalog::BotPin, err, store, ChatResult, FrozenSend, RouteSnapshot};
 use handoff::api::code;
 use rusqlite::Connection;
 
@@ -8,7 +8,7 @@ pub(super) fn resolve(
     db: &Connection,
     req: &SendRequest,
     resolve_route: impl FnOnce(&str) -> Option<RouteSnapshot>,
-) -> ChatResult<FrozenSend> {
+) -> ChatResult<(FrozenSend, Option<BotPin>)> {
     let chat = store::get_chat(db, &req.chat_id)?
         .ok_or_else(|| crate::chat::actions::missing_target(ACTION, "chatId"))?;
     let message = store::get_message(db, &req.message_id)?
@@ -48,9 +48,9 @@ pub(super) fn resolve(
         ),
         None => None,
     };
-    let route_id = match (&target, &message.route_id) {
-        (Some(target), _) => target.route_id.clone(),
-        (None, Some(route)) => route.clone(),
+    let (route_id, bot) = match (&target, &message.route_id) {
+        (Some(target), _) => (target.route_id.clone(), BotPin::from_target(target)?),
+        (None, Some(route)) => (route.clone(), None),
         (None, None) => {
             return Err(err(
                 code::TARGET_MISSING,
@@ -79,7 +79,7 @@ pub(super) fn resolve(
         ));
     }
     // 冻结输入：消息修订、原路由身份、正文、引用、选择序号、代次与线程。
-    Ok(FrozenSend {
+    let frozen = FrozenSend {
         request_id: req.request_id.clone(),
         chat_id: chat.id,
         message_id: message.id,
@@ -95,5 +95,6 @@ pub(super) fn resolve(
         selection,
         generation: route.generation,
         thread: req.thread.clone(),
-    })
+    };
+    Ok((frozen, bot))
 }

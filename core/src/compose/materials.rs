@@ -71,7 +71,22 @@ impl<P, W> crate::Core<P, W> {
         now: i64,
         req: &handoff::api::files::RevokeSource,
     ) -> crate::materials::PortResult<crate::materials::RevokeOutcome> {
-        self.with_materials(session, now, |domain| domain.revoke_source(req))
+        // Replaying the same authorized request returns the committed withdrawal.
+        // Retry only the idempotent projection cleanup, even after a restart.
+        let mut outcome = self.with_materials(session, now, |domain| domain.revoke_source(req))?;
+        if self
+            .compose_invalidate_bot_memory_source(
+                session,
+                &super::CoordHostInputs::default(),
+                &crate::chat::iso8601(now),
+                &outcome.source.id,
+            )
+            .is_err()
+        {
+            // Do not hide a committed withdrawal or claim that cleanup succeeded.
+            outcome.pending_cleanup.push("bot-memory".into());
+        }
+        Ok(outcome)
     }
 
     pub fn compose_materials_read_git(

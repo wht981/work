@@ -62,7 +62,12 @@ impl<P, W> crate::Core<P, W> {
         events: Vec<IncomingEvent>,
     ) -> Result<Vec<IngestOutcome>, EventsFailure> {
         self.with_events(session, now, |d| {
-            if events.iter().any(|e| e.kind == "MessageSaved") {
+            if events.iter().any(|e| {
+                matches!(
+                    e.kind.as_str(),
+                    "MessageSaved" | "RunChanged" | "ReceiptRecorded"
+                )
+            }) {
                 d.precheck_reader(&session.reader())?;
             }
             d.ingest_events(events)
@@ -384,5 +389,61 @@ impl<P, W> crate::Core<P, W> {
         self.db
             .query_row("PRAGMA data_version", [], |row| row.get(0))
             .map_err(|e| d_err(e.to_string()))
+    }
+}
+
+impl<P, W> crate::Core<P, W> {
+    /// Trusted adapter only. One retained fragment per already recorded progress
+    /// or terminal receipt. Chat owns message sequencing, conflicts and replay.
+    /// The caller delivers its MessageSaved notification through the usual stream.
+    pub fn compose_register_bot_reply(
+        &self,
+        session: &SessionPrincipal,
+        now: i64,
+        observation: &crate::dispatch::ReceiptObservation,
+        text: &str,
+    ) -> Result<crate::chat::SaveMessageResult, ApiError> {
+        session.require("read")?;
+        session.require("write")?;
+        session.require("external_read")?;
+        if !session.online || now >= session.grant_expires_at {
+            return Err(ApiError::new(
+                code::NOT_PERMITTED,
+                "当前会话不可接收回复。",
+                None,
+                &[],
+            ));
+        }
+        let mismatch = || {
+            ApiError::new(
+                code::TARGET_MISMATCH,
+                "无法核对原 Bot 运行、读权和回执。",
+                None,
+                &[],
+            )
+        };
+        let (request, inbound) = EventsSnapshotsAdapter::for_core(self, session)
+            .bot_inbound(observation, text, now)
+            .ok_or_else(mismatch)?;
+        let run = self
+            .execution_read_run(
+                &session.dispatch_caller(&session.source_id),
+                &handoff::api::execution::ReadRun {
+                    run_id: Some(observation.run_id.clone()),
+                    message_id: None,
+                    request_id: None,
+                },
+            )?
+            .runs
+            .into_iter()
+            .find(|r| r.id == observation.run_id && r.bot_id == inbound.author_id)
+            .ok_or_else(mismatch)?;
+        self.with_chat(session, now, None, None, |chat| {
+            chat.register_inbound_with_origin(
+                &session.chat_auth(),
+                &inbound,
+                Some((&request, &run)),
+            )
+        })
     }
 }

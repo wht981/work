@@ -1,0 +1,28 @@
+{
+  "branch": "feature/274-opencode-handshake",
+  "issue": 274,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-274",
+  "goal": "OpenCode ACP 握手与版本兼容",
+  "acceptance": "按 #274 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "adapters/acp/src/opencode/",
+    "adapters/acp/tests/opencode/",
+    "adapters/acp/tests/opencode_handshake.rs"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "HARNESS-001:df1c8bc3439e87cf7c469a8686ae846fb22038d070dbe79c27d648a211d3d021",
+  "evidence": "实现 a34b4a6e9dc063e69127a479fd6e1ce946fc761a，基线 73876a8ffb295c1d5d2f44232718261c0058afff。先跑新增反例，基线无握手模块。初版先见 EOF 后得退出码及旧时钟撤权两例失败，调整后通过。合成帧 adapters/acp/tests/opencode/initialize.jsonl。Unix 无窗口子进程清空环境，仅管道读一帧 initialize、无响应退出 1、已 wait 回收。模拟连接核对 initialize 1，建会话、加载、登录、模型请求、自动重发均 0。未使用真实客户端。CARGO_BUILD_JOBS=1，sh app/cargo.sh test --locked --offline -p mock-acp 全包 107/107，含握手 11、原 OpenCode 24、协议 34、Kimi 30、历史 4、连续性 4。sh app/cargo.sh clippy --locked --offline -p mock-acp --all-targets -- -D warnings、npm run lint、git work backend、git work quality、git diff --cached --check 通过。\n返工基准 0c64cc6c4de6abe8d53114b7c85c11529b86c77e。先在该实现运行新增反例，未取 initialize 和错 profile 取出失败均误报 Ready，同来源另一连接取出后本连接提前片段被缓存，3 项失败。改为每次 Handshake 单独记录公共 Outbound 成功取出的事实，进入解析前拒绝提前片段，失败关闭连接。CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test opencode_handshake 14/14，通过同来源双连接隔离与正常逐位置分片。该包全量 110/110，严格 Clippy 与 npm run lint 通过。此前 H2 回执仅覆盖旧产品 SHA。",
+  "risks": "仅核对本地取帧，不能证明真实写入或对端接收。Handshake::start 第二项改为模块内 Initialize，沿用 into_bytes 调用方式，显式标注公共 Outbound 的代码需调整。仅覆盖 1.19.6 acp 合成帧。真实退出 1 根因、账号、模型、进程池与整套组合均未测。",
+  "next": "按新 HEAD 复验审查反例与 #280 H2，保留旧版证据。联调失败暂停该配置，原尝试只读核对，不重试。待独立审查及集成授权。",
+  "feature_check": "HARNESS-001=adapters/acp/tests/opencode_handshake.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test opencode_handshake 14/14。错档案取出失败、未取和跨连接提前分片均 Failed(Negotiation)，迟到不复活。按原来源成功取出后全分片边界正常就绪，初始化仅编码 1 次，零会话、零重发，参数拒绝零注入。",
+  "feature_impact": {
+    "features": [
+      "HARNESS-001"
+    ],
+    "digest": "e1546cd3e261249b59b237a4e95fa314ac9685101901d16b621d265303f3a9a0"
+  }
+}

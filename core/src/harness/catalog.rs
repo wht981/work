@@ -1,12 +1,14 @@
 //! A catalog is evidence for one frozen selection, never a grant. Keep
 //! failed/pending refreshes in the existing read journal so a restart
 //! cannot silently make a previous snapshot actionable again.
-use super::access::{expired, invalid, offline, passed, stale, unsupported};
+use super::access::{ambiguous, expired, invalid, offline, parse_now, passed, stale, unsupported};
+use super::discovery::Discovery;
 use super::store::registry::{self, CapsRow, EnvRow, ScopeRow};
 use super::time::parse_rfc3339_millis;
-use super::{CatalogPage, ScopeFacts};
+use super::{CatalogPage, ClientObservation, EnvironmentSnapshot, ScopeFacts, ScopeSnapshot};
 use handoff::api::{code, ApiError};
 use rusqlite::Connection;
+use std::path::Path;
 
 /// Adapter inputs are opaque references. No raw diagnostics, connection
 /// strings, paths to credentials or free-form headers cross this boundary.
@@ -132,4 +134,75 @@ pub(super) fn fresh(caps: &CapsRow, now_ms: i64) -> Result<i64, ApiError> {
         return Err(stale("目录核实时间尚未到达。"));
     }
     Ok(start)
+}
+
+impl<P, W> crate::Core<P, W> {
+    /// Strict local evidence for one explicit model in the current scope.
+    /// Use harness_model_catalog to browse historical profiles. Neither
+    /// query selects a model, reserves a route or confers permission.
+    pub fn harness_catalog_evidence(
+        &self,
+        now: &str,
+        choice: &ScopeSnapshot,
+        model_id: &str,
+        allowed: &[(&str, &Path)],
+        client: &ClientObservation<'_>,
+    ) -> Result<EnvironmentSnapshot, ApiError> {
+        let now_ms = parse_now(now)?;
+        let tx = self
+            .db
+            .unchecked_transaction()
+            .map_err(|e| invalid(e.to_string()))?;
+        let context = Discovery::current(
+            &tx,
+            now_ms,
+            &choice.chat_id,
+            &choice.harness_id,
+            &choice.scope_id,
+        )?;
+        let snapshot = context.observe(&tx, now_ms, allowed, client, None)?;
+        if snapshot.scope != *choice {
+            return Err(stale("环境选择或位置已变化。"));
+        }
+        if now_ms < parse_now(client.verified_at)? {
+            return Err(stale("客户端观测尚未生效。"));
+        }
+        if passed(now_ms, parse_now(client.expires_at)?) {
+            return Err(expired("客户端观测已过期。"));
+        }
+        if !snapshot.installed || !snapshot.authenticated {
+            return Err(ambiguous("未核实当前客户端、账号、档案或实例。"));
+        }
+        if !snapshot.readable {
+            return Err(offline());
+        }
+        let model = client
+            .model
+            .as_ref()
+            .ok_or_else(|| unsupported("缺少逐模型观测。"))?;
+        if model.model_id != model_id {
+            return Err(ambiguous("观测与指定模型不一致。"));
+        }
+        if snapshot.model_id.is_none() {
+            // Passive discovery deliberately suppresses catalog errors.
+            // Explain a missing model against the same SQLite snapshot.
+            let scope = registry::scope(&tx, &choice.scope_id)
+                .map_err(|e| invalid(e.to_string()))?
+                .ok_or_else(|| stale("选择已失效。"))?;
+            let caps = current_catalog(&tx, &scope)?;
+            fresh(&caps, now_ms)?;
+            if model.capabilities_id != caps.id || model.revision != caps.revision {
+                return Err(stale("模型观测与当前目录标识或来源修订不一致。"));
+            }
+            if !caps.model_ids.iter().any(|id| id == model_id) {
+                return Err(unsupported("当前目录中没有指定模型。"));
+            }
+            return Err(unsupported("须通过目录绑定的安装位置核实指定模型。"));
+        }
+        if snapshot.actions.is_empty() {
+            return Err(unsupported("当前模型没有已核实的可用能力。"));
+        }
+        tx.commit().map_err(|e| invalid(e.to_string()))?;
+        Ok(snapshot)
+    }
 }

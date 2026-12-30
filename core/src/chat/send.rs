@@ -193,11 +193,11 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
         if let Some(state) = replay(&tx, &principal, req, retry.as_ref())? {
             return Ok(SendVerdict::Attempt(state));
         }
-        let frozen = freeze::resolve(&tx, req, |id| self.harness.route(id))?;
+        let (frozen, bot) = freeze::resolve(&tx, req, |id| self.harness.route(id))?;
         if let Some(origin) = &retry {
             origin.check(&tx, &principal, &frozen)?;
         }
-        let input = AttemptInput { frozen, retry };
+        let input = AttemptInput { frozen, bot, retry };
         let registered =
             match registration::register(tx, &self.harness, auth, &principal, &input, link)? {
                 Registration::Blocked(reason) => {
