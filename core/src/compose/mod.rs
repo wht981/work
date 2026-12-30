@@ -9,6 +9,7 @@
 //! affecting the other domains or desktop IPC v1.
 
 mod chat;
+pub mod context;
 mod coordination_api;
 mod delivery;
 mod events;

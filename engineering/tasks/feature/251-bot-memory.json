@@ -1,0 +1,52 @@
+{
+  "branch": "feature/251-bot-memory",
+  "issue": 251,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-251",
+  "goal": "P2-CN · Bot 记忆与来源撤权 #251",
+  "acceptance": "按 Bot、身份和来源版本读取最小授权记忆，重开后撤权仍生效。预览后撤权、过期、改选 Bot，缓存和待发内容都不得再次披露。",
+  "scope": [
+    "core/src/coordination/domain/memory.rs",
+    "core/src/coordination/domain/memory/",
+    "core/src/coordination/store/memory.rs",
+    "core/src/compose/ports/coordination.rs",
+    "core/src/compose/ports/coordination/memory.rs",
+    "core/tests/bot_memory.rs",
+    "core/tests/bot_memory/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-004:7b3a63aa1ce58ba66d3d4e03693fded78e0a858cd0d58b7b0e1ab63df0ed40aa",
+  "evidence": "56b8be0 复现同一 Bot 切换有效账号后原缓存从 1 到 0，两个档案交替刷新只剩一条。改为按记忆刷新后 sh app/cargo.sh test --locked --offline -p records --test bot_memory 20/20、B7 具名 2/2、git work backend、backend evolution、quality、npm run lint、rustfmt --check 和 git diff --cached --check 通过。合成临时库，单线程。",
+  "risks": "缓存只保留间接索引，不授予读取权限。授权无效时统一拒绝，旧记录缺少主体或来源修订时仍拒绝。撤源立即阻读，持久引用须由 #289 使用有效主体接续清理。未做完整组合、真实客户端、账户、模型或外发验证。新提交待各提出方独立复验及 CI。",
+  "next": "请 #292 复验 292-251-cache-owner，B8 复验 252-251-memory-grant 和 252-251-withdrawn-cache。#289 接续 compose_invalidate_bot_memory_source，失败只重试清理。本人验收另核。",
+  "boundary": [
+    "coordination=保留 记忆域单写，沿用原主体绑定，仅刷新当前身份的可读索引，其他档案的有效索引和派生时间不变。两个档案共用来源撤回后均失效。",
+    "compose=保留 复用 #246 主体及请求时间授权，过期或换版不消费待发内容。清理限有效且有读写权的本人及所属账号，重复清理不增加版本。"
+  ],
+  "feature_check": "BOT-004=core/tests/bot_memory/grant.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。sh app/cargo.sh test --locked --offline -p records --test bot_memory 20/20，含账号及档案切换不误清除、双档案分别刷新、撤源全范围失效、临界、零修订、代理、重放及清理幂等。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "bcc0cd733556f1a4f263b3b40b7a2c0ef68811232a80112f4254592c3c7d9555"
+  }
+}

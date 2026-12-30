@@ -10,46 +10,29 @@ pub(super) fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// 校验选区端点：0..=UTF-16 长度、不切开代理对。
-fn valid_offset(text: &str, offset: i64) -> bool {
-    if offset < 0 {
-        return false;
-    }
-    let offset = offset as usize;
-    let mut n = 0usize;
-    for ch in text.chars() {
-        if n == offset {
-            return true;
+/// 将码元偏移换成 UTF-8 边界。落在代理对中间或超出正文时拒绝。
+fn byte_offset(text: &str, units: i64) -> Option<usize> {
+    let mut remaining = usize::try_from(units).ok()?;
+    for (index, ch) in text.char_indices() {
+        if remaining == 0 {
+            return Some(index);
         }
-        n += ch.len_utf16();
-        if n > offset {
-            return false;
-        }
+        remaining = remaining.checked_sub(ch.len_utf16())?;
     }
-    n == offset
+    (remaining == 0).then_some(text.len())
 }
 
-/// 按 UTF-16 半开区间 [start, end) 截取。端点必须先经 valid_offset 校验。
+/// 持久化范围必须已经规范化。仅选择入口接受反向端点。
+fn selected_text(text: &str, start: i64, end: i64) -> Option<&str> {
+    if start < 0 || end <= start {
+        return None;
+    }
+    let suffix = &text[byte_offset(text, start)?..];
+    Some(&suffix[..byte_offset(suffix, end - start)?])
+}
+
 pub(super) fn slice_utf16(text: &str, start: i64, end: i64) -> Option<String> {
-    if start < 0 || end < start {
-        return None;
-    }
-    let (start, end) = (start as usize, end as usize);
-    if !valid_offset(text, start as i64) || !valid_offset(text, end as i64) {
-        return None;
-    }
-    let mut out = String::new();
-    let mut n = 0usize;
-    for ch in text.chars() {
-        if n >= end {
-            break;
-        }
-        if n >= start {
-            out.push(ch);
-        }
-        n += ch.len_utf16();
-    }
-    Some(out)
+    selected_text(text, start, end).map(str::to_owned)
 }
 
 pub(super) struct Selection {
@@ -71,7 +54,7 @@ pub(super) fn normalize_selection(
                     .content
                     .as_deref()
                     .ok_or_else(|| Failure::Missing("内容未留存，无法确定整件范围".into()))?;
-                if utf16_len(content) == 0 {
+                if content.is_empty() {
                     return Err(Failure::Range("空内容不能作为非空选段".into()));
                 }
                 (None, None, DIRECTION_FORWARD.to_string())
@@ -85,11 +68,8 @@ pub(super) fn normalize_selection(
                 .content
                 .as_deref()
                 .ok_or_else(|| Failure::Missing("内容未留存".into()))?;
-            if !valid_offset(content, a) || !valid_offset(content, b) {
-                return Err(Failure::Range("偏移越界或切开代理对".into()));
-            }
-            if a == b {
-                return Err(Failure::Range("空选区".into()));
+            if selected_text(content, a.min(b), a.max(b)).is_none() {
+                return Err(Failure::Range("选区为空、越界或切开代理对".into()));
             }
             if a < b {
                 (Some(a), Some(b), DIRECTION_FORWARD.to_string())
