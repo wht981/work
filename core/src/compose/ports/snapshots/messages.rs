@@ -20,6 +20,12 @@ const MESSAGES: &str = "
           WHERE r.id=m.source_run_id AND r.chat_id=m.chat_id AND r.state<>'not_sent'
             AND r.source_id=?3 AND r.actor_id=?4 AND r.account_id=?5 AND r.profile_id=?6
             AND a.principal=?2 AND a.state<>'not_sent'
+            AND (r.bot_id IS NULL OR (m.source='native' AND m.author_id=r.bot_id
+              AND EXISTS(SELECT 1 FROM dispatch_receipt p WHERE p.run_id=r.id
+                AND m.source_ref='bot-reply:'||p.id AND p.run_revision<=r.revision
+                AND p.kind IN ('progress','succeeded','failed','interrupted')
+                AND p.source_id=r.source_id AND p.account_id=r.account_id
+                AND p.profile_id=r.profile_id AND p.target_version=r.target_version)))
             AND json_extract(a.frozen,'$.requestId')=l.chat_request_id
             AND json_extract(a.frozen,'$.sourceId')=r.source_id
             AND json_extract(a.frozen,'$.accountId')=r.account_id
@@ -51,6 +57,7 @@ impl EventsSnapshotsAdapter<'_> {
             )
             .is_ok_and(|current| {
                 current.provenance == fact.provenance
+                    && current.version == fact.version
                     && current.row_id == fact.row_id
                     && current.revision >= fact.revision
             })
@@ -80,6 +87,16 @@ impl EventsSnapshotsAdapter<'_> {
         for (column, kind) in [(5, "route"), (6, "run")] {
             if let Some(value) = row.get::<_, Option<String>>(column)? {
                 fact.provenance.push(format!("{kind}:{value}"));
+            }
+        }
+        // A bare Bot label is not proof. Bound native replies were checked
+        // against the original receipt and author in MESSAGES above.
+        if source == "bot" {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        if let Some(run) = row.get::<_, Option<String>>(6)? {
+            if self.is_bot_run(&run)? {
+                self.origin(&run)?.stamp(&mut fact);
             }
         }
         Ok(fact)
@@ -148,6 +165,7 @@ impl EventsSnapshotsAdapter<'_> {
         if saved != facts.len() as i64 {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
+        facts.extend(self.bot_history(chat)?);
         Ok(facts)
     }
 }

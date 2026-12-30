@@ -114,6 +114,10 @@ pub type BotDeletionFacts = (Vec<String>, Vec<String>, Vec<String>, Vec<String>)
 /// disclosure, execute, external reconcile and approval are distinct checks.
 pub trait CoordinationFactsPort {
     fn verified_user(&self, user_id: &str) -> Option<User>;
+    /// Current human session only. Ownership and operation permissions still apply.
+    fn bot_management_grant_valid(&self, _actor: &ActorContext, _now_ms: i64) -> bool {
+        false
+    }
     fn can_create_bot(&self, actor: &ActorContext) -> bool;
     fn can_manage_bot(&self, actor: &ActorContext, owner_id: &str) -> bool;
     fn can_enable_bot(&self, actor: &ActorContext, bot_id: &str) -> bool;

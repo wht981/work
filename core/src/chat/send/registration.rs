@@ -109,7 +109,7 @@ pub(super) fn register<'a>(
         return Ok(Registration::Blocked("offline"));
     }
     let now = harness.now();
-    if !catalog::permits(&tx, auth, frozen, now)? {
+    if !catalog::permits(&tx, auth, frozen, input.bot.as_ref(), now)? {
         return Ok(Registration::Blocked("catalog"));
     }
     let key = frozen.grant_key();

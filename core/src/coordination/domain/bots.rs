@@ -66,6 +66,9 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<BotSaveResult> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "write")?;
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
         let name = trimmed(&req.name, "name")?;
         check_id(&req.config_ref, "configRef")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
@@ -158,6 +161,9 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<BotSaveResult> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "write")?;
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
         self.require_actor(actor, "read")?;
         check_id(scope, "scopeRef")?;
         check_id(bot_id, "botId")?;

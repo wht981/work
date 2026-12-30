@@ -1,0 +1,49 @@
+{
+  "branch": "feature/249-bot-replies",
+  "issue": 249,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-249",
+  "goal": "P2-CL · Bot 流式回复与历史归属 #249",
+  "acceptance": "切换 Bot 后，增量、终态和重开历史均按原 Run 与版本归属，重复帧幂等。旧账号或未知来源的事件不得落到当前对话，撤权后不继续披露。",
+  "scope": [
+    "core/src/events/",
+    "core/src/compose/events.rs",
+    "core/src/compose/incoming.rs",
+    "core/src/compose/ports/events_access.rs",
+    "core/src/compose/ports/snapshots.rs",
+    "core/src/compose/ports/snapshots/",
+    "core/tests/bot_replies.rs",
+    "core/tests/bot_replies/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-002:6f24a4ed11aa42ba9dcf0e0f7e2bebb3cf40694bf377dc083ec6c44d69b6d678",
+  "evidence": "40a0615 基线实测回执无对话行且伪事件号可摄入，da0e3a5 修复；追加同一终态事件换用旧序号的反例，修前被当作重放，修后 Reset。隔离临时 SQLite，复用普通对话计数端口；1 次模拟发送，3 条回执，2 个回复片段，重放不增写，同帧异文拒绝。撤权后拒收及拒读缓存，本地原文仍在。各测试临时目录自动清理。npm ci --offline、npm run lint、git work backend、git work quality 通过；sh app/cargo.sh test --locked --offline -p records 全部 786 项通过。B4 673abf5 独立 c04 正反例 2/2。",
+  "risks": "未合并 B3/B4，B5 独立样例仅模拟上游目标与尝试冻结字段。B8 503cf90 的 c05/c08 四例单独对照本线 da0e3a5，未含 B4，全部停在 delivery.rs:11，零发送，不能证明组合。仅可信适配器可提交已入账的进展或终态片段，沿用 Core 单写假设，未测多进程并发、真实客户端、账号、模型、UI 或本人试用。",
+  "next": "组合方按计划在固定版本副本重跑 B8 c05、c08 和无 Bot 对照，确认切换升级及暂停后旧回复版本不变，撤权无新披露，unknown 不重发。独立审查与本人验收另核。",
+  "boundary": [
+    "compose=保留 受信会话按已入账回执与原尝试核对 Bot 归属，Chat 独占消息登记，Dispatch 独占运行与回执，Events 仅存投影。篡改冻结版本后缓存不可见且重建拒绝，旧账号零消息。",
+    "events=保留 序号属于消息流，不在 MessageSaved 信封内。重放查当前投影和行权限，不外调；将已投递终态帧换到前一序号会 Reset，正确重复帧不增写。"
+  ],
+  "feature_check": "BOT-002=core/tests/bot_replies.rs | python3 -EsB tools/git_guard/bot_project.py --line B5 2/2；sh app/cargo.sh test --locked --offline -p records --test bot_replies 3/3。合成上游冻结字段后从 alpha 7 升到 8 并切 beta，乱序重复片段、终态和重开重建仍属原 Run 和 alpha 7，模拟发送一次。旧账号、同账号异范围、无效授权修订、伪帧、错序号重放、撤权及冻结冲突被拒。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-005",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-010",
+      "CHAT-014",
+      "CHAT-016",
+      "EVENTS-001",
+      "EVENTS-002",
+      "EVENTS-003",
+      "SESSION-003",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "e47b29f66876d4e0a949825829a178ed0cb4a63852afb919354727176c2d1c01"
+  }
+}

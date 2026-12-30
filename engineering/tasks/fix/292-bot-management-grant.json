@@ -1,0 +1,29 @@
+{
+  "branch": "fix/292-bot-management-grant",
+  "issue": 292,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "main-bot-grant",
+  "goal": "管理 Bot 前独立复核可信时间和当前主体授权",
+  "acceptance": "保存与复制在有效边界放行，失效会话不能新建、重放或写入，提供 #250 使用的内部事实并组合复验。",
+  "scope": [
+    "core/src/coordination/port.rs",
+    "core/src/coordination/domain/bots.rs",
+    "core/src/coordination/domain/bots/tests/facts.rs",
+    "core/src/coordination/tests.rs",
+    "core/src/compose/ports/coordination/facts.rs",
+    "core/tests/bot_config.rs",
+    "core/src/coordination/domain/proposal/tests/facts.rs"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "authorization": "本人授权解决单 Bot 的管理与删除安全、建立必要配套工单、同步最小登记及独立复验后按序合入。",
+  "evidence": "主线 73876a8。sh app/cargo.sh test --locked --offline -p records --lib --test bot_config 715+6 项通过。与 #250 09d0477 及作者待接入管理补丁、#251 2e7265a 在隔离副本复跑配置、状态、记忆，包括到期拒绝预览、暂停、恢复、删除和同号重放。git work backend、quality、npm run lint 通过。",
+  "risks": "无真实账号、模型、UI 或本人试用。#250 补丁仅在隔离副本合验，须按原会话最终 SHA 复验。未改公共契约或数据库。 分工表须由维护分支独立登记，本单仅交付代码和测试。",
+  "next": "独立复核 Bot 授权、原请求重放及邻域，#250 按真实端口接入。回退前暂停管理写入并保留回执。",
+  "boundary": [
+    "coordination=保留 保存和复制先按可信时间判断独立管理授权，再查输入与旧回执。current_management_grant_is_required_before_save_copy_or_replay 通过，过期旧请求和新写入均拒绝。",
+    "compose=保留 既有适配器按主体、档案、授权修订及到期时间提供事实。管理和记忆入口各自判断；授权截止前一毫秒成功，到期时与非正修订均零新增写入。"
+  ]
+}

@@ -175,6 +175,13 @@ impl<'a> EventsAccessAdapter<'a> {
         if !self.anchor_permitted(anchor, self.session.user_id.as_str()) {
             return false;
         }
+        if row.source_kind == "Run" {
+            return super::EventsSnapshotsAdapter {
+                db: self.db,
+                session: self.session,
+            }
+            .permits_run(anchor, row);
+        }
         if row.source_kind == "Message" {
             return super::EventsSnapshotsAdapter {
                 db: self.db,

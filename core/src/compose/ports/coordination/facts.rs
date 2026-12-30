@@ -18,6 +18,12 @@ impl CoordFactsAdapter<'_> {
             && !actor.profile_id.trim().is_empty()
     }
 
+    fn current_session(&self, actor: &ActorContext, now_ms: i64) -> bool {
+        self.session_actor(actor)
+            && self.session.grant_revision > 0
+            && now_ms.div_euclid(1000) < self.session.grant_expires_at
+    }
+
     fn run_ids(&self, bot_id: &str) -> Option<(Vec<String>, Vec<String>)> {
         use crate::dispatch::{
             RUN_ACCEPTED, RUN_FAILED, RUN_INTERRUPTED, RUN_NOT_SENT, RUN_SUCCEEDED, RUN_UNKNOWN,
@@ -66,16 +72,18 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
             .find(|u| u.id == user_id)
             .cloned()
             .or_else(|| {
-                if user_id == self.session.user_id && self.session.actor_kind == "user" {
-                    Some(handoff::api::coordination::User {
+                (user_id == self.session.user_id && self.session.actor_kind == "user").then(|| {
+                    handoff::api::coordination::User {
                         id: user_id.to_string(),
                         name: user_id.to_string(),
                         revision: 1,
-                    })
-                } else {
-                    None
-                }
+                    }
+                })
             })
+    }
+
+    fn bot_management_grant_valid(&self, actor: &ActorContext, now_ms: i64) -> bool {
+        actor.actor_kind == "user" && self.current_session(actor, now_ms)
     }
 
     fn can_create_bot(&self, actor: &ActorContext) -> bool {
@@ -280,9 +288,7 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     }
 
     fn memory_grant_valid(&self, actor: &ActorContext, now_ms: i64) -> bool {
-        self.session_actor(actor)
-            && self.session.grant_revision > 0
-            && now_ms.div_euclid(1000) < self.session.grant_expires_at
+        self.current_session(actor, now_ms)
     }
 
     fn memory_draft(&self, draft_ref: &str) -> Option<crate::coordination::MemoryDraft> {
