@@ -1,0 +1,21 @@
+{
+  "branch": "feature/278-session-reconcile",
+  "issue": 278,
+  "status": "active",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-278",
+  "goal": "原生会话恢复与跨端订阅核对",
+  "acceptance": "按 #278 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "core/src/harness/subscriptions.rs",
+    "core/src/harness/subscriptions/",
+    "core/src/harness/session.rs",
+    "core/src/harness/session/",
+    "core/src/harness/tests/observation.rs",
+    "core/src/harness/tests/observation/"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "SESSION-003:00414849635747febecc2b445086c33915abe63c238fbaaf602da18a272c9da1"
+}
