@@ -1,7 +1,7 @@
 {
   "branch": "feature/278-session-reconcile",
   "issue": 278,
-  "status": "active",
+  "status": "ready",
   "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
   "owner": "harness-278",
   "goal": "原生会话恢复与跨端订阅核对",
@@ -17,5 +17,27 @@
   "depends": [
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
-  "feature_plan": "SESSION-003:00414849635747febecc2b445086c33915abe63c238fbaaf602da18a272c9da1"
+  "feature_plan": "SESSION-003:00414849635747febecc2b445086c33915abe63c238fbaaf602da18a272c9da1",
+  "evidence": "基线 73876a8，修复 cd5c154515f9b252c27489a77d4b924358a9f743。先复现失联后旧句柄、空白句柄仍 active 和写入者被替换，另复现轮询间重授仍 active。合成端口、固定时钟与独立临时 SQLite，退出清理。CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 sh app/cargo.sh test --locked --offline -p records --lib --test session_subscription --test session_preview --test continuity_journey --quiet 通过 723+8+2+16。npm run lint、git work backend evolution、lifecycle check backend 和 quality 通过。#280 在 0e36eddee655ed6f382bf4d182f66a8597b1670d 独立对修复提交复验 H6 4/4，交接新 SHA 待重验。",
+  "risks": "限定可信宿主及合成端口。显式恢复只更新本地可用性，不唤醒客户端。沿用旧底层可信信号接口。正式 compose 订阅在打开游标前必轮询并记录依据。未轮询的裸订阅及旧版本缺依据的行无法回溯首次轮询前撤权重授，inspection.rs 建行不在本单范围。无真实账号、外部模型、UI、真实进程及 CI 验证。",
+  "next": "H8 按最终 SHA 复跑 H6 并在原树签回 280-278-regrant-poll。核实 harness_reconcile_session 只读、harness_recover_session 仅显式确认和 compose_subscribe_native_session 首轮固定依据。集成方若需支持裸订阅在首次轮询前跨重开，另行授权在订阅建行事务保存依据。回退时停用新恢复入口并取消旧订阅，保留原记录。",
+  "boundary": [
+    "harness=保留 会话与订阅共享原身份、授权版本及代次核对。状态与旧订阅同事务变更，游标和执行仍归原域。重开后错档案、换线程及旧授权拒绝，不接管已有写入者。"
+  ],
+  "feature_check": "SESSION-003=core/src/harness/tests/observation/reopen.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib harness::tests::observation 通过 15 项。两端同线程异档案各查一次，重开重放零新增，显式确认仅原会话从修订 2 到 3。取消一窗后另一窗继续，撤权立即重授后旧句柄两次 stopped、只释放一次，旧游标及错端拒绝，重新订阅去重，零发送、审批和写权。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "fbaf68f3908f788739fe0183f71555a2dcc6e130a6ca47cf30e07e74693807db"
+  }
 }
