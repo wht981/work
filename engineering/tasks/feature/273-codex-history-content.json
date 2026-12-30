@@ -1,0 +1,20 @@
+{
+  "branch": "feature/273-codex-history-content",
+  "issue": 273,
+  "status": "active",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-273",
+  "goal": "Codex 原生历史内容与只读分页",
+  "acceptance": "按 #273 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "adapters/codex/src/native/history.rs",
+    "adapters/codex/src/native/history/",
+    "adapters/codex/src/native.rs",
+    "adapters/codex/tests/history_content.rs",
+    "adapters/codex/tests/history_content/"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "SESSION-002:3b453e1586ff08d05ddd87ea0455ee7bfba364a2b624877546ce1d9cfef69d28"
+}
