@@ -200,8 +200,47 @@ fn has_bot_history(db: &Connection, chat: &str) -> ChatResult<bool> {
              SELECT 1 FROM chat_requests
               WHERE action='SelectChatTarget' AND json_extract(result,'$.chat.id')=?1
                 AND json_extract(result,'$.chat.targetId') IN bots
+             UNION ALL
+             SELECT 1 FROM chat_requests
+              WHERE action='SaveMessage' AND json_extract(result,'$.message.chatId')=?1
+                AND json_extract(result,'$.message.targetId') IN bots
          ) END",
         [chat],
+        |row| row.get(0),
+    )
+    .map_err(persist_err)
+}
+
+// 旧普通目录没有切换时的消息序号。目标可以重选，消息也可以纠正归属，
+// 只有唯一的原始保存回执和当前选择回执能证明原话属于本次选择。
+fn saved_after_selection(db: &Connection, send: &FrozenSend, sequence: i64) -> ChatResult<bool> {
+    db.query_row(
+        "WITH chosen AS (
+             SELECT result FROM chat_requests WHERE action='SelectChatTarget'
+               AND json_extract(result,'$.chat.id')=?1 AND json_extract(result,'$.selection')=?2
+         ), saved AS (
+             SELECT result FROM chat_requests WHERE action='SaveMessage'
+               AND json_extract(result,'$.message.id')=?3
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM chat_chats h, chosen c, saved s
+             WHERE h.id=?1 AND (SELECT COUNT(*) FROM chosen)=1 AND (SELECT COUNT(*) FROM saved)=1
+               AND json_type(c.result,'$.selection')='integer'
+               AND json_extract(c.result,'$.chat.targetId')=h.target_id
+               AND json_type(c.result,'$.chat.targetRevision')='integer'
+               AND json_type(c.result,'$.chat.revision')='integer'
+               AND json_extract(c.result,'$.chat.targetRevision')=h.target_revision
+               AND json_extract(c.result,'$.chat.revision')=h.target_revision
+               AND json_extract(s.result,'$.message.chatId')=h.id
+               AND json_extract(s.result,'$.message.targetId')=h.target_id
+               AND json_extract(s.result,'$.message.routeId')=?4
+               AND json_type(s.result,'$.message.sequence')='integer'
+               AND json_extract(s.result,'$.message.sequence')=?5
+               AND json_extract(s.result,'$.message.source')='user'
+               AND json_type(s.result,'$.chat_revision')='integer'
+               AND json_extract(s.result,'$.chat_revision') BETWEEN h.target_revision+1 AND h.revision
+         )",
+        params![send.chat_id, send.selection, send.message_id, send.route_id, sequence],
         |row| row.get(0),
     )
     .map_err(persist_err)
@@ -246,23 +285,26 @@ pub(super) fn permits(
         return Err(persist_err("目标和所选 Bot 版本的记录冲突，请重新选择"));
     }
     // 升级时可能已选普通目标，直接发送不会再经过选择入口。
-    let carries_history = !original_route
-        || source != "user"
-        || send.thread != send.route_id
-        || !send.reference_ids.is_empty();
-    if carries_history
-        && (models.local_history || bot.is_some() || has_bot_history(db, &send.chat_id)?)
+    let carries_history =
+        source != "user" || send.thread != send.route_id || !send.reference_ids.is_empty();
+    let needs_evidence = models.after_sequence.is_none() || !original_route || carries_history;
+    if models.local_history
+        || bot.is_some()
+        || (needs_evidence && has_bot_history(db, &send.chat_id)?)
     {
-        // 旧目录没有切换时的消息序号。纠正目标不会改写消息最初的路由。
-        if !original_route {
+        if !original_route
+            || (models.after_sequence.is_none() && !saved_after_selection(db, send, sequence)?)
+        {
             return Ok(false);
         }
-        return Err(super::err(
-            code::NOT_PERMITTED,
-            "切换 Bot 不授权交接历史、引用或原生线程。",
-            Some("SendMessage".into()),
-            &["仅发送新原话", "另行确认交接范围"],
-        ));
+        if carries_history {
+            return Err(super::err(
+                code::NOT_PERMITTED,
+                "切换 Bot 不授权交接历史、引用或原生线程。",
+                Some("SendMessage".into()),
+                &["仅发送新原话", "另行确认交接范围"],
+            ));
+        }
     }
     Ok(models.bot.as_ref() == bot
         && models.available()

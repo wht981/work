@@ -1,5 +1,6 @@
 //! 用真实选择、草稿、消息及尝试账本检验选择边界。目录和执行仅用合成端口。
 mod clear;
+mod legacy;
 
 use super::tests::{
     auth, checkpoint_req, create, observe, read_req, rig, route, save_msg, TestChat,
