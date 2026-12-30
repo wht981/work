@@ -21,6 +21,9 @@ impl CoordinationFactsPort for Facts {
             revision: 1,
         })
     }
+    fn bot_management_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.actor_kind == "user"
+    }
     fn can_create_bot(&self, actor: &ActorContext) -> bool {
         actor.user_id == "owner"
     }
