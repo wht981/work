@@ -28,7 +28,7 @@ pub struct Journey {
     pub from: String,
     pub to: String,
 }
-fn bind(f: &mut Case, chat: &Chat, source: &str, account: &str) -> String {
+fn bind(f: &mut Case, chat: &Chat, source: &str, account: &str, now: i64) -> String {
     let env = f
         .core
         .harness_register(
@@ -51,7 +51,7 @@ fn bind(f: &mut Case, chat: &Chat, source: &str, account: &str) -> String {
             source_id: source.into(),
             account_id: account.into(),
             profile_id: "profile".into(),
-            expires_at: iso8601(NOW + 300),
+            expires_at: iso8601(now + 300),
         })
         .unwrap();
     let intent = f
@@ -66,7 +66,7 @@ fn bind(f: &mut Case, chat: &Chat, source: &str, account: &str) -> String {
     let view = f
         .core
         .harness_read(
-            &iso8601(NOW),
+            &iso8601(now),
             &ReadHarness {
                 chat_id: chat.id.clone(),
                 session_id: Some(id.clone()),
@@ -81,13 +81,16 @@ fn bind(f: &mut Case, chat: &Chat, source: &str, account: &str) -> String {
 }
 impl Journey {
     pub fn new() -> Self {
+        Self::with_harness_time(NOW)
+    }
+    pub fn with_harness_time(now: i64) -> Self {
         let mut f = Case::new();
         let (mut first, r, a) = linked(&f);
         let mut other = f.create("second");
         let (chat, msg) = f.history();
         assert_eq!(msg.text.as_deref(), Some(PRIVATE));
-        let from = bind(&mut f, &chat, "origin", "acct");
-        let to = bind(&mut f, &chat, "remote", "other");
+        let from = bind(&mut f, &chat, "origin", "acct", now);
+        let to = bind(&mut f, &chat, "remote", "other", now);
         assert_ne!(from, to);
         f.link(&mut first, "a-chat", "Chat", &chat.id, chat.revision, true);
         f.link(&mut other, "b-chat", "Chat", &chat.id, chat.revision, true);

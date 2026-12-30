@@ -13,17 +13,22 @@ use records::{
     harness::*,
 };
 
-struct Catalog(usize);
+struct Catalog {
+    now: i64,
+    reads: usize,
+}
 impl HarnessPort for Catalog {
     fn read_catalog(&mut self, q: &CatalogRequest) -> Option<CatalogPage> {
-        self.0 += 1;
+        self.reads += 1;
+        assert_eq!(q.source_id, "remote");
+        assert_eq!(q.profile_id, "profile");
         assert_eq!(q.account_id, "other");
         Some(CatalogPage {
             scope_key: q.scope_key.clone(),
             generation: q.generation,
             revision: 1,
-            observed_at: iso8601(NOW),
-            expires_at: iso8601(NOW + 200),
+            observed_at: iso8601(self.now),
+            expires_at: iso8601(self.now + 200),
             complete: true,
             missing: None,
             model_ids: vec!["offline".into()],
@@ -41,7 +46,14 @@ impl HarnessPort for Catalog {
         panic!("unexpected unsubscribe")
     }
 }
-fn route(j: &mut Journey) -> String {
+
+struct Target {
+    user: SessionPrincipal,
+    route_id: String,
+    now: i64,
+}
+
+fn route(j: &mut Journey, now: i64) -> Target {
     let core = &mut j.f.core;
     let scope = core
         .harness_select_scope(
@@ -60,10 +72,19 @@ fn route(j: &mut Journey) -> String {
             },
         )
         .unwrap();
-    let mut catalog = Catalog(0);
+    let user = SessionPrincipal::for_user(
+        j.f.user.actor_id(),
+        "remote",
+        "other",
+        "profile",
+        "archive",
+        &scope.scope_id,
+        &["read", "write", "external_read"],
+    );
+    let mut catalog = Catalog { now, reads: 0 };
     core.harness_refresh_capabilities(
         &mut catalog,
-        &iso8601(NOW),
+        &iso8601(now),
         &RefreshHarnessCapabilities {
             request_id: "lookup".into(),
             harness_id: "env-remote".into(),
@@ -72,29 +93,35 @@ fn route(j: &mut Journey) -> String {
         },
     )
     .unwrap();
-    assert_eq!(catalog.0, 1);
-    core.harness_preview_route(
-        &iso8601(NOW),
-        &PreviewSessionRoute {
-            chat_id: j.chat.id.clone(),
-            harness_id: "env-remote".into(),
-            selection: scope.selection,
-            mode: MODE_NEW.into(),
-            scope_id: scope.scope_id,
-            model_id: Some("offline".into()),
-            session_id: None,
-            source_session_id: None,
-            cutoff_id: None,
-            material_ids: vec![],
-        },
-    )
-    .unwrap()
-    .route
-    .unwrap()
-    .id
+    assert_eq!(catalog.reads, 1);
+    let route_id = core
+        .harness_preview_route(
+            &iso8601(now),
+            &PreviewSessionRoute {
+                chat_id: j.chat.id.clone(),
+                harness_id: "env-remote".into(),
+                selection: scope.selection,
+                mode: MODE_NEW.into(),
+                scope_id: scope.scope_id,
+                model_id: Some("offline".into()),
+                session_id: None,
+                source_session_id: None,
+                cutoff_id: None,
+                material_ids: vec![],
+            },
+        )
+        .unwrap()
+        .route
+        .unwrap()
+        .id;
+    Target {
+        user,
+        route_id,
+        now,
+    }
 }
 
-fn save(j: &Journey, old: Option<&Bot>, duty: &str) -> Bot {
+fn save(j: &Journey, target: &Target, old: Option<&Bot>, duty: &str) -> Bot {
     let mut inputs = CoordHostInputs::default();
     inputs.config_drafts.insert(
         duty.into(),
@@ -106,11 +133,12 @@ fn save(j: &Journey, old: Option<&Bot>, duty: &str) -> Bot {
             model_ref: Some("offline".into()),
         },
     );
-    j.f.core
+    let core = &j.f.core;
+    let saved = core
         .compose_save_bot(
-            &j.f.user,
+            &target.user,
             &inputs,
-            &iso8601(NOW),
+            &iso8601(target.now),
             &SaveBot {
                 request_id: format!("save-{duty}"),
                 bot_id: old.map(|b| b.id.clone()),
@@ -119,22 +147,20 @@ fn save(j: &Journey, old: Option<&Bot>, duty: &str) -> Bot {
                 config_ref: duty.into(),
             },
         )
-        .unwrap()
-        .bot
+        .unwrap();
+    assert_eq!(saved.config.harness_id.as_deref(), Some("env-remote"));
+    assert_eq!(saved.config.model_ref.as_deref(), Some("offline"));
+    saved.bot
 }
 
-fn choose(j: &mut Journey, route: &str, b: &Bot) -> i64 {
-    let remote = SessionPrincipal::for_user(
-        "owner",
-        "remote",
-        "other",
-        "profile",
-        "archive",
-        "local",
-        &["read", "write", "external_read"],
-    );
-    let auth = remote.chat_auth();
-    let chosen = j.f.core.with_chat(&remote, NOW, None, None, |c| {
+fn choose(j: &mut Journey, target: &Target, b: &Bot) -> i64 {
+    let Target {
+        user,
+        route_id,
+        now,
+    } = target;
+    let auth = user.chat_auth();
+    let chosen = j.f.core.with_chat(user, *now, None, None, |c| {
         let ReadChatResult::Targets(v) = c
             .read_chat(
                 &auth,
@@ -145,7 +171,7 @@ fn choose(j: &mut Journey, route: &str, b: &Bot) -> i64 {
                     checkpoint_id: None,
                     cursor_id: None,
                     limit: None,
-                    route_id: Some(route.into()),
+                    route_id: Some(route_id.clone()),
                     options_id: None,
                     bot_id: Some(b.id.clone()),
                     bot_config_version: Some(b.config_version),
@@ -200,12 +226,18 @@ fn pin(j: &Journey) -> (String, i64) {
 
 #[test]
 fn combined_p7_selected_bot_receives_one_excerpt() {
-    let mut j = Journey::new();
-    let route = route(&mut j);
-    let v1 = save(&j, None, "initial");
+    // SaveBot checks the catalog against the host clock. Start the short
+    // synthetic grant and catalog lifetimes at the same UTC instant.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut j = Journey::with_harness_time(now);
+    let target = route(&mut j, now);
+    let v1 = save(&j, &target, None, "initial");
     let mut host = HostChoice::new(&j);
-    host.current.selection = choose(&mut j, &route, &v1);
-    let v2 = save(&j, Some(&v1), "edited");
+    host.current.selection = choose(&mut j, &target, &v1);
+    let v2 = save(&j, &target, Some(&v1), "edited");
     assert_eq!(v1.id, v2.id);
     assert_eq!(v2.config_version, 2);
     assert_eq!(pin(&j), (v1.id.clone(), 1));
@@ -215,7 +247,7 @@ fn combined_p7_selected_bot_receives_one_excerpt() {
     assert_eq!(old.scope().bot, Some((v1.id, 1)));
     host.allowed = Some(old.scope().clone());
     slot.confirm(&host.live(&j), &old, old.scope()).unwrap();
-    host.current.selection = choose(&mut j, &route, &v2);
+    host.current.selection = choose(&mut j, &target, &v2);
     host.current.bot = Some(pin(&j));
     let sink = recipient(&j);
     assert!(slot.handoff(&host.live(&j), &old, &sink).is_err());
