@@ -45,3 +45,50 @@ fn stale_edit_with_retired_draft_conflicts_and_non_manager_writes_nothing() {
     assert_eq!(err.code, code::REVISION_MISMATCH);
     assert_eq!(db.total_changes(), before);
 }
+
+#[test]
+fn copy_checks_scope_and_both_config_read_rights_before_replay() {
+    let db = &Connection::open_in_memory().unwrap();
+    let facts = Facts::default();
+    let domain = CoordinationDomain::new(&facts);
+    let actor = ActorContext::user("owner");
+    let original = domain
+        .save_bot(db, &actor, NOW, &save("new", None, "review"))
+        .unwrap();
+    let copy = |scope: &str, key: &str| {
+        domain.copy_bot(db, &actor, NOW, (scope, &original.bot.id, 1), key, "副本")
+    };
+    let saved = copy("scope", "copy").unwrap();
+    let before = db.total_changes();
+    assert_eq!(
+        copy("unreadable", "other").unwrap_err().code,
+        code::NOT_PERMITTED
+    );
+    facts.hidden_config.replace(Some(original.bot.id.clone()));
+    for key in ["copy", "fresh"] {
+        assert_eq!(copy("scope", key).unwrap_err().code, code::NOT_PERMITTED);
+    }
+    facts.hidden_config.replace(Some(saved.bot.id));
+    assert_eq!(copy("scope", "copy").unwrap_err().code, code::NOT_PERMITTED);
+    assert_eq!(db.total_changes(), before);
+}
+
+#[test]
+fn rename_returns_the_saved_version_even_on_replay() {
+    let db = &Connection::open_in_memory().unwrap();
+    let facts = Facts::default();
+    let domain = CoordinationDomain::new(&facts);
+    let actor = ActorContext::user("owner");
+    let first = domain
+        .save_bot(db, &actor, NOW, &save("new", None, "review"))
+        .unwrap();
+    let mut req = save("rename", Some(&first.bot), "review");
+    req.name = "新名字".into();
+    for replay in [false, true] {
+        let result = domain.save_bot(db, &actor, NOW, &req).unwrap();
+        assert_eq!(result.replayed, replay);
+        assert_eq!(result.bot.revision, 2);
+        assert_eq!(result.config, first.config);
+        assert_eq!(result.config.version, result.bot.config_version);
+    }
+}

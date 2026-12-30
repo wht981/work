@@ -1,0 +1,52 @@
+{
+  "branch": "feature/245-bot-config",
+  "issue": 245,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-245",
+  "goal": "P2-CH · Bot 配置创建、编辑与复制 #245",
+  "acceptance": "创建、改职责后重开，复制出独立身份与首版，只复制可读配置。旧修订并发编辑失败，复制不得继承记忆、授权、运行或凭据。",
+  "scope": [
+    "core/src/coordination/domain/bots.rs",
+    "core/src/coordination/domain/bots/",
+    "core/src/coordination/store/bots.rs",
+    "core/src/compose/coordination_api.rs",
+    "core/src/compose/coordination_api/",
+    "core/tests/bot_config.rs",
+    "core/tests/bot_config/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-001:7d3f7ea8bc45dbb6aa8da8bd0d9ab09a70e6261add483d7c495a1deb17f5d160",
+  "evidence": "基线 40a0615b 上 B1 缺失 2 项。python3 -EsB tools/git_guard/bot_project.py --line B1 两项通过。sh app/cargo.sh test --locked --offline -p records 共 789 项通过（库 686，集成 103）。独立临时库重开后 v1/v2 可读，显式复制另建首版，同号重放无新增。两连接竞争仅一笔成功，另一笔 revision_mismatch，拒绝用例额外复跑 12 次。原记忆、已耗许可、unknown 运行与写锁仍属源，副本回执不带合成凭据标记，池与通信端口均 0 调用。已验证改名回执版本、撤读、删除和代理管理被拒。静默临时目录已清理。git work backend、npm run lint、git diff --cached --check 通过。",
+  "risks": "仅本地合成数据，未启动客户端、访问真实账号或请求模型。配置引用沿用宿主核实的可读草案，模型归属与可用性待 B2 同版核验。245-246-bot-manager-actor 为 note，新增管理入口已拒代理，其他入口是否统一收紧共享适配器待规划方定归属。未做独立审查、组合或本人验收。",
+  "next": "从 core/tests/bot_config.rs 复跑 B1。请 #246、#250 按交付 SHA 复核 relay，B8 组合验证固定版本、主动升级和生命周期。模型、跨环境披露或授权另核，不由配置保存触发。",
+  "boundary": [
+    "coordination=保留 SaveBot 的配置与事件仍共用原请求账本和写事务。copy_checks_scope_and_both_config_read_rights_before_replay 验证源或副本撤权后不能重放，b1_c01_reject 验证并发旧写失败且未知运行未动。",
+    "compose=保留 Core 按宿主身份接入配置和状态入口，状态裁决仍归 B6。bot_actor_does_not_inherit_its_users_management_rights 验证代理不得代管，端口零调用，派发与历史不变。"
+  ],
+  "feature_check": "BOT-001=core/tests/bot_config.rs | python3 -EsB tools/git_guard/bot_project.py --line B1 复跑 b1_c01_normal 与 b1_c01_reject 各通过一次。创建、修改、重开后按指定版本复制出独立首版，旧修订和无读权被拒，原记忆、许可、运行和合成凭据标记未转移。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "0b2099dbf353b0f8f1688b796ba7df80d64570a68bec9af5ff0d7e17f3ec28de"
+  }
+}

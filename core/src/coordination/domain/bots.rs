@@ -5,13 +5,20 @@ use super::{
 use crate::coordination::store::bots;
 use crate::coordination::time::parse_rfc3339_millis;
 use crate::coordination::{
-    clarify, db_err, hidden, invalid, not_permitted, stale, store, ActorContext, BotSaveResult,
-    CoordResult, CoordinationDomain, BOT_DELETED, BOT_ENABLED,
+    clarify, db_err, hidden, invalid, not_permitted, stale, store, ActorContext, BotConfigDraft,
+    BotSaveResult, CoordResult, CoordinationDomain, BOT_DELETED, BOT_ENABLED,
 };
 use handoff::api::coordination::{Bot, BotConfig, SaveBot};
 use handoff::api::harness::{HarnessCapabilities, SessionRoute};
 use handoff::api::{code, ApiError};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+// Take the writer slot before reading the revision or the request journal.
+// A racing editor must see the winner's revision, not upgrade an old snapshot.
+fn begin_save(db: &Connection) -> CoordResult<Transaction<'_>> {
+    crate::coordination::init(db).map_err(db_err)?;
+    Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(db_err)
+}
 
 impl CoordinationDomain<'_> {
     fn config_template(&self, config_ref: &str) -> CoordResult<BotConfig> {
@@ -19,6 +26,10 @@ impl CoordinationDomain<'_> {
             .facts
             .bot_config_draft(config_ref)
             .ok_or_else(|| clarify("configRef 指向无效或未核实的配置草案。"))?;
+        self.checked_config(draft)
+    }
+
+    fn checked_config(&self, draft: BotConfigDraft) -> CoordResult<BotConfig> {
         let duty = trimmed(&draft.duty, "duty")?;
         let skill_refs = dedup_ids(&draft.skill_refs, "skillRefs")?;
         let tools = dedup_ids(&draft.tools, "tools")?;
@@ -59,50 +70,42 @@ impl CoordinationDomain<'_> {
         check_id(&req.config_ref, "configRef")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
 
-        if let Some(bot_id) = req.bot_id.as_deref() {
+        let tx = begin_save(db)?;
+        let current = if let Some(bot_id) = req.bot_id.as_deref() {
             check_id(bot_id, "botId")?;
-            let existing = self.live_bot(db, bot_id)?;
+            let existing = self.live_bot(&tx, bot_id)?;
             if !self.facts.can_manage_bot(actor, &existing.bot.owner_id) {
                 return Err(hidden());
             }
-        } else if !self.facts.can_create_bot(actor) {
-            return Err(hidden());
-        }
-
-        let params = fingerprint(req)?;
-        let tx = self.begin_tx(db)?;
-        match dedup_check::<BotSaveResult>(&tx, actor, "SaveBot", &req.request_id, &params)? {
-            Dedup::Replay(mut r) => {
-                r.replayed = true;
-                tx.commit().map_err(db_err)?;
-                return Ok(r);
-            }
-            Dedup::None => {}
-        }
-
-        if let Some(bot_id) = req.bot_id.as_deref() {
-            let current = bots::bot(&tx, bot_id).map_err(db_err)?.ok_or_else(hidden)?;
-            if !self.facts.can_manage_bot(actor, &current.bot.owner_id) {
+            Some(existing.bot)
+        } else {
+            if !self.facts.can_create_bot(actor) {
                 return Err(hidden());
             }
-            if current.bot.state == BOT_DELETED {
+            None
+        };
+
+        let params = fingerprint(req)?;
+        if let Some(result) = self.saved_result(&tx, actor, &req.request_id, &params)? {
+            return Ok(result);
+        }
+        let result = if let Some(current) = current {
+            let bot_id = &current.id;
+            if current.state == BOT_DELETED {
                 return Err(invalid("已删除 Bot 不可修改或复活。"));
             }
-            if current.bot.revision != req.expected_revision {
+            if current.revision != req.expected_revision {
                 return Err(stale("Bot expectedRevision 已过期。"));
             }
             let mut cfg_template = self.config_template(&req.config_ref)?;
-            let old_cfg = bots::config(&tx, bot_id, current.bot.config_version)
+            let old_cfg = bots::config(&tx, bot_id, current.config_version)
                 .map_err(db_err)?
                 .ok_or_else(|| invalid("当前配置版本缺失。"))?;
-            cfg_template.bot_id = bot_id.to_string();
-            let config_changed = old_cfg.duty != cfg_template.duty
-                || old_cfg.skill_refs != cfg_template.skill_refs
-                || old_cfg.tools != cfg_template.tools
-                || old_cfg.harness_id != cfg_template.harness_id
-                || old_cfg.model_ref != cfg_template.model_ref;
-            let name_changed = current.bot.name != name;
-            let mut bot = current.bot.clone();
+            cfg_template.bot_id = bot_id.clone();
+            cfg_template.version = current.config_version;
+            let config_changed = old_cfg != cfg_template;
+            let name_changed = current.name != name;
+            let mut bot = current.clone();
             if name_changed || config_changed {
                 bot.name = name;
                 bot.revision += 1;
@@ -123,75 +126,143 @@ impl CoordinationDomain<'_> {
                 )
                 .map_err(db_err)?;
                 emit_participant(&tx, "bot", &bot.id, bot.revision, now)?;
-            } else {
-                cfg_template.version = old_cfg.version;
             }
             if config_changed {
                 self.stale_bot_proposals(&tx, bot_id, Some(bot.config_version), now, now_ms)?;
             }
-            let result = BotSaveResult {
+            BotSaveResult {
                 bot,
                 config: cfg_template,
                 replayed: false,
-            };
-            dedup_put(
-                &tx,
-                actor,
-                "SaveBot",
-                &req.request_id,
-                &params,
-                &result,
-                now,
-            )?;
-            tx.commit().map_err(db_err)?;
+            }
+        } else {
+            if req.expected_revision != 0 {
+                return Err(stale("创建 Bot 的 expectedRevision 必须为 0。"));
+            }
+            let template = self.config_template(&req.config_ref)?;
+            create_bot(&tx, actor, now, now_ms, name, template)?
+        };
+        commit_save(tx, actor, now, &req.request_id, &params, result)
+    }
+
+    /// Copy is a SaveBot creation from a readable immutable version. Resolve
+    /// the source locally, never from a caller-supplied draft or Bot snapshot.
+    pub(crate) fn copy_bot(
+        &self,
+        db: &Connection,
+        actor: &ActorContext,
+        now: &str,
+        (scope, bot_id, version): (&str, &str, i64),
+        request_id: &str,
+        name: &str,
+    ) -> CoordResult<BotSaveResult> {
+        let now_ms = now_millis(now)?;
+        self.require_actor(actor, "write")?;
+        self.require_actor(actor, "read")?;
+        check_id(scope, "scopeRef")?;
+        check_id(bot_id, "botId")?;
+        check_nonnegative(version, "configVersion")?;
+        let tx = begin_save(db)?;
+        if !self.facts.can_create_bot(actor)
+            || !self.facts.can_read_scope(actor, scope)
+            || !self.facts.can_read_bot_config(actor, bot_id)
+            || self.live_bot(&tx, bot_id)?.bot.state == BOT_DELETED
+        {
+            return Err(hidden());
+        }
+        // The tuple cannot collide with the serialized SaveBot draft object.
+        let params = fingerprint(&("copy", scope, bot_id, version, name))?;
+        if let Some(result) = self.saved_result(&tx, actor, request_id, &params)? {
             return Ok(result);
         }
-
-        if req.expected_revision != 0 {
-            return Err(stale("创建 Bot 的 expectedRevision 必须为 0。"));
-        }
-        let mut cfg_template = self.config_template(&req.config_ref)?;
-        let bot_id = store::next_id(&tx, "bot").map_err(db_err)?;
-        cfg_template.bot_id = bot_id.clone();
-        cfg_template.version = 1;
-        bots::config_insert(&tx, &cfg_template, now).map_err(db_err)?;
-        let bot = Bot {
-            id: bot_id,
-            owner_id: actor.user_id.clone(),
-            name,
-            revision: 1,
-            config_version: 1,
-            state: BOT_ENABLED.to_string(),
-        };
-        let seq = store::bump_seq(&tx).map_err(db_err)?;
-        bots::bot_insert(
-            &tx,
-            &bots::BotRow {
-                bot: bot.clone(),
-                updated_ms: now_ms,
-                updated_seq: seq,
-            },
-            now,
-        )
-        .map_err(db_err)?;
-        emit_participant(&tx, "bot", &bot.id, bot.revision, now)?;
-        let result = BotSaveResult {
-            bot,
-            config: cfg_template,
-            replayed: false,
-        };
-        dedup_put(
-            &tx,
-            actor,
-            "SaveBot",
-            &req.request_id,
-            &params,
-            &result,
-            now,
-        )?;
-        tx.commit().map_err(db_err)?;
-        Ok(result)
+        let name = trimmed(name, "name")?;
+        let source = bots::config(&tx, bot_id, version)
+            .map_err(db_err)?
+            .ok_or_else(|| stale("所选 Bot 配置版本不可用，请重新选择。"))?;
+        let template = self.checked_config(BotConfigDraft {
+            duty: source.duty,
+            skill_refs: source.skill_refs,
+            tools: source.tools,
+            harness_id: source.harness_id,
+            model_ref: source.model_ref,
+        })?;
+        let result = create_bot(&tx, actor, now, now_ms, name, template)?;
+        commit_save(tx, actor, now, request_id, &params, result)
     }
+
+    fn saved_result(
+        &self,
+        tx: &Transaction<'_>,
+        actor: &ActorContext,
+        request_id: &str,
+        params: &str,
+    ) -> CoordResult<Option<BotSaveResult>> {
+        let Dedup::Replay(mut result) =
+            dedup_check::<BotSaveResult>(tx, actor, "SaveBot", request_id, params)?
+        else {
+            return Ok(None);
+        };
+        // A receipt must not reveal a deleted or newly hidden configuration.
+        if !self.facts.can_read_bot_config(actor, &result.bot.id)
+            || self.live_bot(tx, &result.bot.id)?.bot.state == BOT_DELETED
+        {
+            return Err(hidden());
+        }
+        result.replayed = true;
+        Ok(Some(result))
+    }
+}
+
+fn create_bot(
+    tx: &Transaction<'_>,
+    actor: &ActorContext,
+    now: &str,
+    now_ms: i64,
+    name: String,
+    mut cfg_template: BotConfig,
+) -> CoordResult<BotSaveResult> {
+    let bot_id = store::next_id(tx, "bot").map_err(db_err)?;
+    cfg_template.bot_id = bot_id.clone();
+    cfg_template.version = 1;
+    bots::config_insert(tx, &cfg_template, now).map_err(db_err)?;
+    let bot = Bot {
+        id: bot_id,
+        owner_id: actor.user_id.clone(),
+        name,
+        revision: 1,
+        config_version: 1,
+        state: BOT_ENABLED.to_string(),
+    };
+    let seq = store::bump_seq(tx).map_err(db_err)?;
+    bots::bot_insert(
+        tx,
+        &bots::BotRow {
+            bot: bot.clone(),
+            updated_ms: now_ms,
+            updated_seq: seq,
+        },
+        now,
+    )
+    .map_err(db_err)?;
+    emit_participant(tx, "bot", &bot.id, bot.revision, now)?;
+    Ok(BotSaveResult {
+        bot,
+        config: cfg_template,
+        replayed: false,
+    })
+}
+
+fn commit_save(
+    tx: Transaction<'_>,
+    actor: &ActorContext,
+    now: &str,
+    request_id: &str,
+    params: &str,
+    result: BotSaveResult,
+) -> CoordResult<BotSaveResult> {
+    dedup_put(&tx, actor, "SaveBot", request_id, params, &result, now)?;
+    tx.commit().map_err(db_err)?;
+    Ok(result)
 }
 
 /// Local view for a single choice. No part of it is a grant or a Run.
