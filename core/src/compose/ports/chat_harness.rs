@@ -171,25 +171,36 @@ impl ChatHarnessPort for ChatHarnessAdapter<'_> {
         // request dedup row. Never pick a historical attempt by model or time.
         let current = tx
             .query_row(
-                "SELECT frozen FROM chat_attempts a WHERE a.rowid=last_insert_rowid()
+                "SELECT a.frozen, EXISTS(
+                SELECT 1 FROM chat_messages m
+                JOIN chat_targets t ON t.id=m.target_id AND t.chat_id=m.chat_id
+                WHERE m.id=a.message_id AND m.chat_id=a.chat_id AND t.bot_id IS NOT NULL)
+             FROM chat_attempts a WHERE a.rowid=last_insert_rowid()
              AND a.state='unknown' AND a.writer=1 AND a.revision=0
              AND NOT EXISTS(SELECT 1 FROM chat_requests q WHERE q.request_id=a.request_id)",
                 [],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
             )
             .optional();
         match current {
             // Earlier Chat versions check permission before inserting. Their
             // post-commit submit still validates the full frozen references.
             Ok(None) => true,
-            Ok(Some(json)) => {
-                serde_json::from_str::<crate::chat::FrozenSend>(&json).is_ok_and(|f| {
+            // A Bot acting under the same textual id is not the user who
+            // approved this turn. Never turn a reply into another delegation.
+            Ok(Some((_, true)))
+                if self.session.actor_kind != "user"
+                    || self.session.actor_id != self.session.user_id =>
+            {
+                false
+            }
+            Ok(Some((json, _))) => serde_json::from_str::<crate::chat::FrozenSend>(&json)
+                .is_ok_and(|f| {
                     f.harness_id == key.harness_id
                         && f.model_id == key.model_id
                         && f.generation == key.generation
                         && self.db.register(tx, self.session, self.now, f)
-                })
-            }
+                }),
             Err(_) => false,
         }
     }

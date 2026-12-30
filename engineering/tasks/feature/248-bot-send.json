@@ -1,0 +1,23 @@
+{
+  "branch": "feature/248-bot-send",
+  "issue": 248,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-248",
+  "goal": "P2-CK · 单 Bot 授权与单次发送 #248",
+  "acceptance": "通过普通对话入口将 Bot、版本、目标和消息冻结到同一尝试，按许可恰好出站一次，保留无 Bot 路径。版本错配、暂停、无权限均零出站，重复点击不重发，未知不重试。",
+  "scope": [
+    "core/src/compose/chat.rs",
+    "core/src/compose/chat/",
+    "core/src/compose/ports/chat_harness.rs",
+    "core/src/compose/ports/chat_harness/",
+    "core/src/dispatch/",
+    "core/src/compose/tests/chat_flow.rs",
+    "core/tests/bot_send.rs",
+    "core/tests/bot_send/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-002:c98b41520dac5a742a569c499035f5193a2759f884e58138d5d994a911270c6f"
+}
