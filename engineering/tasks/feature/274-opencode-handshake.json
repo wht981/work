@@ -1,0 +1,18 @@
+{
+  "branch": "feature/274-opencode-handshake",
+  "issue": 274,
+  "status": "active",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-274",
+  "goal": "OpenCode ACP 握手与版本兼容",
+  "acceptance": "按 #274 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "adapters/acp/src/opencode/",
+    "adapters/acp/tests/opencode/",
+    "adapters/acp/tests/opencode_handshake.rs"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "HARNESS-001:df1c8bc3439e87cf7c469a8686ae846fb22038d070dbe79c27d648a211d3d021"
+}
