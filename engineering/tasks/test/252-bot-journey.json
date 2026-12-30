@@ -1,0 +1,16 @@
+{
+  "branch": "test/252-bot-journey",
+  "issue": 252,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-252",
+  "goal": "P2-CO · 单 Bot 跨域验收 #252",
+  "acceptance": "从公开入口串联创建、选择、授权、切换、回复、重开，复测无 Bot 对照。升级与旧回复交错，暂停或撤权后不越权，不重复出站，不把旧结果归给新版。",
+  "scope": [
+    "core/tests/bot_journey.rs",
+    "core/tests/bot_journey/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ]
+}
