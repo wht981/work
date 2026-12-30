@@ -87,3 +87,21 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.direct()
         self.assertEqual(self.export.call_count, 1)
+
+    def test_only_nested_owner_fails_without_changing_handshakes(self):
+        def red(root, package, names):
+            return {n: "FAILED" if n == "h1_nested_owner" else "ok" for n in names}
+        self.check.side_effect = red
+        report = self.direct()
+        combined = report["combined"]
+        self.assertEqual((report["offline"], combined["offline"]), ("fail", "fail"))
+        self.assertEqual((combined["tests"], combined["failed"]), (36, 1))
+        rows = [name for group in combined["results"].values() for name in group]
+        self.assertEqual(len(set(rows)), 36)
+        self.assertEqual(combined["results"]["mock-codex"]["h1_nested_owner"], "FAILED")
+        for client in report["clients"].values():
+            self.assertEqual(client["handshake"], "pass")
+        codex = report["clients"]["Codex"]
+        self.assertEqual(codex["history_content"], "pass")
+        self.assertEqual(codex["content_ownership"], "fail")
+        self.assertEqual(codex["execution"], "pass")

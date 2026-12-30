@@ -67,3 +67,18 @@ class Evidence(unittest.TestCase):
         for partial in ({}, {"H6": rows["H6"]}, {**rows, "first_poll": {"previous": "ignored"}}):
             with self.assertRaises(ValueError):
                 summarize(partial, 2)
+
+    def test_content_failure_does_not_change_the_codex_handshake(self):
+        cases = dict(h1_normal="ok", h1_reject="ok", h1_content="FAILED")
+        report = run.report("a" * 40, "b" * 40, {"H1": cases})
+        codex = report["clients"]["Codex"]
+        self.assertEqual(codex["handshake"], "pass")
+        self.assertEqual(codex["history_content"], "fail")
+        self.assertEqual(codex["content_ownership"], "untested")
+        self.assertEqual(report["packages"]["H1"]["status"], "fail")
+        self.assertEqual(report["offline"], "fail")
+
+    def test_duplicate_across_groups_cannot_replace_a_unique_case(self):
+        from cross_version import summarize
+        with self.assertRaises(ValueError):
+            summarize({"H1": {"h1_content": "ok"}, "mock-codex": {"h1_content": "ok"}}, 2)

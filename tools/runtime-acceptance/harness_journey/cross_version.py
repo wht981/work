@@ -99,8 +99,9 @@ def sample(root, suite, heads, combined, *, candidate=None):
 
 
 def summarize(results, expected):
-    states = [state for cases in results.values() for state in cases.values()]
-    if len(states) != expected or set(states) - {"ok", "FAILED"}:
+    rows = [(name, state) for cases in results.values() for name, state in cases.items()]
+    states = [state for _, state in rows]
+    if len(rows) != expected or len(dict(rows)) != expected or set(states) - {"ok", "FAILED"}:
         raise ValueError("missing or unexpected cross-version results")
     failed = states.count("FAILED")
     return dict(tests=len(states), failed=failed, results=results,
@@ -110,12 +111,11 @@ def summarize(results, expected):
 def client_matrix(suite, product, results):
     controls = {line: results[line] for line in run.CASES}
     clients = run.report(suite, product, controls)["clients"]
-    for client, (line, _) in run.CLIENTS.items():
-        package = run.CASES[line][0]
-        extras = ADAPTERS[package][1]
-        for name in extras:
-            if name.startswith(line.lower() + "_") and results[package][name] != "ok":
-                clients[client]["handshake"] = "fail"
+    owner = results["mock-codex"]["h1_nested_owner"]
+    clients["Codex"]["content_ownership"] = "pass" if owner == "ok" else "fail"
+    for client, case in (("OpenCode", "h2_initialize_handoff"), ("Kimi Code", "h3_legacy_is_not_strict")):
+        if results["mock-acp"][case] != "ok":
+            clients[client]["handshake"] = "fail"
     return clients
 
 

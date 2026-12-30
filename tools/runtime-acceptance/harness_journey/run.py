@@ -145,8 +145,13 @@ def report(suite, candidate, results):
 
     clients = {}
     for client, (line, name) in CLIENTS.items():
-        clients[client] = dict(discovery=status("H4"), handshake=status(line), catalog=status("H5"),
+        handshake = status(line, CASES[line][1]) if line == "H1" else status(line)
+        clients[client] = dict(discovery=status("H4"), handshake=handshake, catalog=status("H5"),
                                execution=status("H8", pair("switch::" + name)), real="untested")
+    clients["Codex"]["history_content"] = (
+        status("H1", ("h1_content",)) if candidate != BASE else "untested"
+    )
+    clients["Codex"]["content_ownership"] = "untested"
     packages = {line: dict(package=CASES[line][0], command=command(line, candidate), tests=len(rows),
                            status=status(line), cases=rows) for line, rows in results.items()}
     return dict(baseline=BASE, candidate=candidate, suite=suite, clients=clients,
