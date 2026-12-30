@@ -173,14 +173,29 @@ fn choose(j: &mut Journey, route: &str, b: &Bot) -> i64 {
 }
 
 fn pin(j: &Journey) -> (String, i64) {
-    j.f.observer()
-        .query_row(
-            "SELECT t.bot_id,t.bot_config_version FROM chat_chats c
+    let selected = j.f.core.with_chat(&j.f.user, NOW, None, None, |chat| {
+        chat.selected_target(&j.f.user.chat_auth(), &j.chat.id)
+            .unwrap()
+            .unwrap()
+    });
+    assert_eq!(selected.chat_id, j.chat.id);
+    let stored: (String, i64) =
+        j.f.observer()
+            .query_row(
+                "SELECT t.bot_id,t.bot_config_version FROM chat_chats c
          JOIN chat_targets t ON c.target_id=t.id AND t.chat_id=c.id WHERE c.id=?1",
-            [&j.chat.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+                [&j.chat.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!(
+        stored,
+        (
+            selected.bot_id.unwrap(),
+            selected.bot_config_version.unwrap()
         )
-        .unwrap()
+    );
+    stored
 }
 
 #[test]
