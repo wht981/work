@@ -1,0 +1,46 @@
+{
+  "branch": "feature/258-material-revocation",
+  "issue": 258,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-258",
+  "goal": "P2-CU · 材料披露、撤回与留存核对 #258",
+  "acceptance": "仅对确认的目的地披露指定片段，撤权清理缓存并列出已留存副本。回执未知后撤权再重开，不补发、不声称已删除对端副本。",
+  "scope": [
+    "core/src/materials/domain/disclose.rs",
+    "core/src/materials/domain/source.rs",
+    "core/src/materials/tests/disclose.rs",
+    "core/src/materials/tests/source.rs",
+    "core/src/compose/materials.rs",
+    "core/tests/material_revocation.rs",
+    "core/tests/material_revocation/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-004:b9419bbd4509b5912b2420e47f6a8eb609a17ab0045ed73467bb63260f5e2a53",
+  "evidence": "基线 40a0615。先复现残缺选区到达许可端口和未知结果换号再发。修后 python3 -EsB tools/git_guard/bot_project.py --line P6 正反 2/2。sh app/cargo.sh test --locked --offline -p records --lib materials:: 55/55，改用 --test material_revocation --test materials_facade 为 4/4 和 2/2。临时 SQLite、合成输入、计数端口，重开后核对原尝试、撤回事件和正文清空，临时库按用例清理。git work backend、npm run lint、git diff --cached --check 通过。lint:rust -- --report 在本次文件仅提示原有长测试 disclose_approval_idempotency_unknown_and_errors，已核对用例顺序。",
+  "risks": "P4、P5、P7/P8 同版组合及本人试用未做。未启动真实客户端、未外发。撤回清单是撤回时快照，不能代删对端副本。未核清前同一引用保留占用，本单未新增核对端口或迁移旧记录。#251 记忆缓存独立清理按 relay 延至 #150 组合。",
+  "next": "由 #256 在交付 SHA 独立复验 damaged_selection_never_reaches_disclosure_approval。#150 组合 P4/P5 后复跑 P6 和 P8，接 #251 时在材料撤回提交后单独清理记忆，失败仅复试清理。核对跨环境确认失效且无补送。独立审查及本人验收另核。",
+  "boundary": [
+    "materials=保留 披露与撤权继续由材料域在现有 SQLite 账本单写，异常选区在许可前拒绝，在途撤权保留副本风险，迟到回执仅写原尝试，聊天与执行入口不变。"
+  ],
+  "feature_check": "FILES-004=core/tests/material_revocation.rs | sh app/cargo.sh test --locked --offline -p records --test material_revocation 4/4。反向 UTF-16 选区只交付 😀 一次，换接收者、用途或 Run 零交付，未知换号拒绝，撤权重开清空正文、保留可能副本及原未知状态，迟到回执不复权。",
+  "feature_impact": {
+    "features": [
+      "BOT-004",
+      "CHAT-007",
+      "DELIVERY-003",
+      "FILES-001",
+      "FILES-002",
+      "FILES-003",
+      "FILES-004",
+      "FILES-005",
+      "FILES-006",
+      "PROJECT-003",
+      "PROJECT-008",
+      "SESSION-005"
+    ],
+    "digest": "5921be350611f49b4e963ef1978953227e940d4c545254c10b490a77a860b684"
+  }
+}
