@@ -1,5 +1,7 @@
 //! B6 uses the coordination API directly and the same synthetic wire and
 //! temporary Core as the ordinary chat journey. Only dispatch owns the Run.
+#[path = "bot_lifecycle/attempt.rs"]
+mod attempt;
 #[path = "conversation_journey/baseline.rs"]
 mod baseline;
 #[path = "conversation_journey/fixture.rs"]
@@ -7,7 +9,7 @@ mod fixture;
 #[path = "conversation_journey/ports.rs"]
 mod ports;
 
-use fixture::{ready, run, send, user, Scratch, EXP, NOW};
+use fixture::{user, Scratch, EXP, NOW};
 use handoff::api::{
     code,
     coordination::{
@@ -22,7 +24,6 @@ use records::{
         BotConfigDraft, CoordinationDomain, ImpactView, LimitFact, ProposalDraft, StepDraft,
         TargetRefFact, BOT_DELETED, BOT_DISABLED, BOT_ENABLED, PROP_STALE,
     },
-    dispatch::RunContext,
 };
 use rusqlite::Connection;
 
@@ -73,21 +74,25 @@ fn view(kind: &str, target: &str) -> ReadCoordination {
 #[test]
 fn b6_c06_reject() {
     let scratch = Scratch::new();
-    let mut core = scratch.open();
+    let core = scratch.open();
     let session = user("b6");
     let actor = session.actor_context();
     let mut wire = Wire::default();
-    let turn = ready(&mut core, &session, &mut wire);
     let db = Connection::open(&scratch.0).unwrap();
     let inputs = inputs();
     let facts = CoordFactsAdapter::for_core(&core, &session, &inputs);
     let domain = CoordinationDomain::new(&facts);
     let bot = domain.save_bot(&db, &actor, NOW, &save()).unwrap().bot;
 
-    // A registered attempt loses the receipt. Verified provenance reaches
-    // the local ledger only after the owner has previewed deletion.
-    send(&core, &session, &mut wire, &turn.req).unwrap();
-    let original = run(&core, &session, &turn);
+    // Preview while the runtime reader is still at the last snapshot.
+    // The actual dispatch precedes pause. No send or attribution follows it.
+    let prior = Scratch::new();
+    db.execute("VACUUM INTO ?1", [prior.0.to_str().unwrap()])
+        .unwrap();
+    let prior_core = prior.open();
+    let prior_facts = CoordFactsAdapter::for_core(&prior_core, &session, &inputs);
+    let prior_domain = CoordinationDomain::new(&prior_facts);
+    let original = attempt::submit(&core, &session, &bot, &mut wire);
     assert_eq!(original.state, "unknown");
     let change = |req: &ChangeBotState| domain.change_bot_state(&db, &actor, NOW, req);
     let pause = state(&bot, "pause", BOT_DISABLED, None);
@@ -101,24 +106,20 @@ fn b6_c06_reject() {
         };
         impact
     };
-    let empty = preview();
+    let delayed_preview = || {
+        prior_domain
+            .preview_bot_impact(&db, &actor, NOW, &bot.id)
+            .unwrap()
+    };
+    let empty = delayed_preview();
     assert!(empty.can_delete);
     let old = state(&paused, "delete", BOT_DELETED, Some(empty.impact_ref));
     let sibling = state(
         &paused,
         "other-window",
         BOT_DELETED,
-        Some(preview().impact_ref),
+        Some(delayed_preview().impact_ref),
     );
-    let bound = core
-        .execution_bind_run_context(
-            &original.id,
-            &RunContext {
-                bot_id: Some(bot.id.clone()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
     let events = domain.events(&db).unwrap();
     assert_eq!(change(&old).unwrap_err().code, code::REVISION_MISMATCH);
     let busy = preview();
@@ -131,7 +132,7 @@ fn b6_c06_reject() {
         code::WRITE_LOCK_HELD
     );
     assert_eq!(domain.events(&db).unwrap(), events);
-    assert_eq!(run(&core, &session, &turn), bound);
+    assert_eq!(attempt::read(&core, &session, &original.id), original);
 
     let late = core
         .execution_observe_receipt(NOW, &wire.receipt(0, "succeeded"))
@@ -161,7 +162,7 @@ fn b6_c06_reject() {
     drop(db);
     drop(core);
     let reopened = scratch.open();
-    assert_eq!(run(&reopened, &session, &turn), late);
+    assert_eq!(attempt::read(&reopened, &session, &late.id), late);
     assert_eq!(scratch.count("SELECT count(*) FROM dispatch_run"), 1);
     assert_eq!(wire.counts(), [1; 4]);
     assert!(wire.stops.is_empty() && wire.answers.is_empty());
@@ -218,14 +219,13 @@ fn add_proposal(inputs: &mut CoordHostInputs, bot: &Bot) {
 #[test]
 fn b6_c06_normal() {
     let scratch = Scratch::new();
-    let mut core = scratch.open();
+    let core = scratch.open();
     let session = user("b6");
     let actor = session.actor_context();
     let mut wire = Wire {
         acknowledge: true,
         ..Default::default()
     };
-    let turn = ready(&mut core, &session, &mut wire);
     let db = Connection::open(&scratch.0).unwrap();
     let mut inputs = inputs();
     let facts = CoordFactsAdapter::for_core(&core, &session, &inputs);
@@ -279,16 +279,7 @@ fn b6_c06_normal() {
         assert_eq!(error.code, code::TARGET_MISMATCH);
     };
     let change = |req: &ChangeBotState| domain.change_bot_state(&db, &actor, NOW, req);
-    send(&core, &session, &mut wire, &turn.req).unwrap();
-    let accepted = core
-        .execution_bind_run_context(
-            &run(&core, &session, &turn).id,
-            &RunContext {
-                bot_id: Some(bot.id.clone()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+    let accepted = attempt::submit(&core, &session, &bot, &mut wire);
     assert_eq!(accepted.state, "accepted");
     let pause = state(&bot, "pause", BOT_DISABLED, None);
     let paused = change(&pause).unwrap();
@@ -323,7 +314,7 @@ fn b6_c06_normal() {
     assert_eq!(proposals.len(), 1);
     assert_eq!(proposals[0].state, PROP_STALE);
     assert_eq!(proposals[0].revision, original.revision + 1);
-    assert_eq!(run(&core, &session, &turn), accepted);
+    assert_eq!(attempt::read(&core, &session, &accepted.id), accepted);
     assert_eq!(wire.counts(), [1; 4]);
     assert!(wire.stops.is_empty() && wire.answers.is_empty());
     assert_eq!(scratch.count("SELECT count(*) FROM dispatch_run"), 1);

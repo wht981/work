@@ -18,13 +18,13 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-003:2cc99e383cd12e9051bb150d5da3c8329ee5932daf06cdd6646854f2265ef408",
-  "evidence": "基线 40a0615：实测旧预览在 unknown 归属补齐时被拒，迟到回执后却可再次删除。修复后 sh app/cargo.sh test --locked --offline -p records --test bot_lifecycle 5/5，--lib 684/684。python3 -EsB tools/git_guard/bot_project.py --line B6 2/2。git work backend、npm run lint 通过，保留既有非阻断提示。临时 SQLite 与计数端口按例隔离清理，重开后仍为原尝试。独立导出 B1 c2c6fe2 复跑 bot_config 4/4。",
-  "risks": "仅协调域单线。用既有普通消息和执行端口构造原尝试，再通过 execution_bind_run_context 注入可信归属。B1、B4、B8 同版组合及本人试用未验证，未启动客户端或模型。250-246-lifecycle-facts 待定：现有事实端口不能区分查询失败和空列表，也不提供两次核对之间已结束运行的水位，不能证明未观测到的瞬时变化。旧格式删除预览须重读。",
-  "next": "按 B6 入口复跑，检查已失效的两个窗口引用在迟到回执后仍被拒、重开仍见原 Run。规划方确认可失败的影响查询归属后复核故障路径。B8 组合 B1 的状态入口及 B4 的真实发送守卫，复验暂停、恢复后旧许可和切换版本时零误发。独立审查、CI 和本人验收另核。",
+  "evidence": "基线 40a0615，#250 原提交 c60e2f6 与 #248 eeb00a4 隔离组合重现 target_mismatch 2 项。改夹具后 sh app/cargo.sh test --locked --offline -p records --test bot_lifecycle 5/5，隔离叠加 #248 同命令加 --test bot_send 共 12/12。python3 -EsB tools/git_guard/bot_project.py --line B6 2/2。git work backend、git work quality、npm run lint 通过，有非阻断提示。",
+  "risks": "删除仍阻塞。隔离探针实测预览为空后新增尝试已结清再首次确认，或 unknown 在途时查询失败，均误删。250-246-lifecycle-facts 与 250-246-lifecycle-finished-run 待协调共享端口和预检范围，当前接口只返回在途 ID 并将错误视为空。夹具为专用非聊天执行，未替代 B4 真实 Bot 聊天集成。未测十六线同版、真实客户端、模型、CI 或本人试用。",
+  "next": "请 #248 对新提交复验 B4/B6。规划方协调 core/src/coordination/port.rs、core/src/compose/ports/coordination/facts.rs 的可失败查询及单调尝试依据，重测两项删除阻塞后再做组合审查及本人验收。",
   "boundary": [
-    "coordination=保留 状态和删除确认由 ChangeBotState 在同一写事务核对，派发域继续独占许可、Run 与发送。b6_c06_reject 验证迟到回执不能复活已失效预览，b6_c06_normal 验证暂停和恢复后已选提案不能再关联新运行。"
+    "coordination=保留 ChangeBotState 仍是状态和删除确认的唯一写入者，许可与尝试由派发域持有。b6_c06_reject 复验未知运行在途和迟到回执，b6_c06_normal 复验恢复后旧提案仍失效。"
   ],
-  "feature_check": "BOT-003=core/tests/bot_lifecycle.rs | python3 -EsB tools/git_guard/bot_project.py --line B6 通过 b6_c06_normal 和 b6_c06_reject。accepted 与 unknown 各一次模拟出站，无重发、终止或改派。陈旧确认返回 revision_mismatch，仍有运行的新预览返回 write_lock_held，迟到回执结清后须重新预览。",
+  "feature_check": "BOT-003=core/tests/bot_lifecycle.rs | python3 -EsB tools/git_guard/bot_project.py --line B6 通过 b6_c06_normal、b6_c06_reject。Bot 及版本在许可前冻结，专用执行在获取租约前核实归属，accepted 与 unknown 各一次模拟出站。旧快照模拟迟到可见，先遇在途的预览在结清后仍失效。另两项首次确认误删见风险。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -41,6 +41,6 @@
       "PROJECT-005",
       "PROJECT-007"
     ],
-    "digest": "77f8059a566ace97deba8bcc3c240439dacdf5d76bb5a82b0741d811d2cb1b82"
+    "digest": "1248b6db385a1710eb5a3d6b1c3e0eca2a979f778a253e95a11c0e47bdc4ca35"
   }
 }
