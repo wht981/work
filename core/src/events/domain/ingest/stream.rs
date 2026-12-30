@@ -1,8 +1,8 @@
 //! 单条已归属消息流。只暂存契约内的失效通知，不存消息正文或派发凭据。
 //! 单个 Run 按可信端给定的顺序投递。跨 Run 的 Chat 历史流按本地消息序号复核。
 use super::super::{
-    db_err, invalid, normalize_event, query::load_query, reset, store, DResult, EventsDomain,
-    Failure, IncomingEvent, IngestOutcome, Reader,
+    db_err, invalid, load_current, normalize_event, query::load_query, reset, store, DResult,
+    EventsDomain, Failure, IncomingEvent, IngestOutcome, Reader,
 };
 use super::{snapshot, Batch, Decision, NormalizedEnvelope};
 use handoff::api::{chat::MessageSaved, events::ViewQuery};
@@ -206,8 +206,27 @@ impl MessageStream {
     ) -> DResult<Vec<IngestOutcome>> {
         let mut batch = Batch::default();
         match batch.ledger.check(domain.db, &normalized)? {
-            Decision::Skip(IngestOutcome::Replayed) if sequence >= self.next => {
-                return Err(reset("事件号已用于其它序号"));
+            Decision::Skip(IngestOutcome::Replayed) => {
+                // 序号在 MessageSaved 信封之外。即使游标已越过两个位置，
+                // 也不能把同一 Run 的终态片段当作先前增量的重放。
+                let id = normalized.payload["messageId"]
+                    .as_str()
+                    .ok_or_else(|| invalid("消息标识缺失"))?;
+                let key = format!("Message:{id}");
+                let row = load_current(domain.db, &self.reader.archive, &key)?
+                    .ok_or_else(|| reset("重放消息已无归属依据"))?;
+                if sequence >= self.next
+                    || row.row_id != key
+                    || row.source_id != id
+                    || row.source_kind != "Message"
+                    || row.message_sequence().is_some_and(|seq| seq != sequence)
+                {
+                    return Err(reset("事件号已用于其它序号"));
+                }
+                if !domain.view_visible(&self.reader, &self.reader.archive, &self.query, &row) {
+                    return Err(Failure::Denied);
+                }
+                return Ok(vec![IngestOutcome::Replayed]);
             }
             Decision::Skip(result) => {
                 batch.outcomes.push(result);

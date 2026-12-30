@@ -50,6 +50,7 @@ struct Port {
     inspected: usize,
     opened: Vec<SubscribeRequest>,
     released: Vec<String>,
+    on_open: Option<Box<dyn FnOnce()>>,
 }
 
 impl HarnessPort for Port {
@@ -80,6 +81,9 @@ impl HarnessPort for Port {
 
     fn subscribe(&mut self, q: &SubscribeRequest) -> Option<String> {
         self.opened.push(q.clone());
+        if let Some(action) = self.on_open.take() {
+            action();
+        }
         Some(format!("wire-{}", self.opened.len()))
     }
 
@@ -722,4 +726,70 @@ fn same_actor_label_does_not_let_a_bot_cancel_the_user() {
         .as_deref(),
         Some("message-ref")
     );
+}
+
+#[test]
+fn subscription_seals_the_original_grant_before_the_first_poll() {
+    let db = Scratch::new();
+    let mut core = db.open();
+    let mut port = Port::default();
+    let (mut req, _) = setup(&mut core, &mut port);
+    let sub = core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    drop(core);
+    let mut core = db.open();
+    let replay = core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.subscription_id, sub.subscription_id);
+    assert_eq!(replay.until, sub.until);
+    core.harness_revoke_read_grant("first").unwrap();
+    grant(&mut core, "replacement");
+    let old = core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    assert!(old.replayed);
+    assert_eq!(old.subscription_id, sub.subscription_id);
+    let log = rusqlite::Connection::open(db.0.join("events.db")).unwrap();
+    let original: String = log
+        .query_row(
+            "SELECT outcome FROM harness_read_log WHERE request_id='listen'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let original: serde_json::Value = serde_json::from_str(&original).unwrap();
+    assert_eq!(original["observationBasis"]["grant_id"], "first");
+    assert_eq!(port.opened.len(), 1);
+    req.request_id = "explicit-new".into();
+    let new = core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .unwrap();
+    assert_ne!(sub.subscription_id, new.subscription_id);
+    assert_eq!(port.opened.len(), 2);
+}
+
+#[test]
+fn grant_changed_while_subscribing_releases_the_wire_without_reregistering() {
+    let db = Scratch::new();
+    let mut core = db.open();
+    let mut port = Port::default();
+    let (req, _) = setup(&mut core, &mut port);
+    let mut other = db.open();
+    port.on_open = Some(Box::new(move || {
+        other.harness_revoke_read_grant("first").unwrap();
+        grant(&mut other, "replacement");
+    }));
+    assert!(core
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .is_err());
+    drop(core);
+    assert!(db
+        .open()
+        .harness_subscribe_session(&mut port, NOW, &req)
+        .is_err());
+    assert_eq!(port.opened.len(), 1);
+    assert_eq!(port.released, ["wire-1"]);
 }

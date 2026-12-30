@@ -388,3 +388,47 @@ fn bot_actor_does_not_inherit_its_users_management_rights() {
     );
     db.check(&[(id, 1)]);
 }
+
+#[test]
+fn current_management_grant_is_required_before_save_copy_or_replay() {
+    const LAST: &str = "2026-12-29T23:59:59.999Z";
+    let cutoff = 1_798_588_800; // 2026-12-30T00:00:00Z
+    let db = Fixture::new("management-grant");
+    let inputs = drafts();
+    let core = db.open();
+    let live = owner().with_grant_expiry(1, cutoff);
+    let save = request("review", None);
+    let source = core.compose_save_bot(&live, &inputs, LAST, &save).unwrap();
+    let id = &source.bot.id;
+    let copy = |session: &SessionPrincipal, time: &str, key: &str| {
+        core.compose_copy_bot(session, &inputs, time, (id, 1), key, "副本")
+    };
+    let copied = copy(&live, LAST, "copy").unwrap();
+    for session in [
+        live,
+        owner().with_grant_expiry(1, cutoff - 1),
+        owner().with_grant_expiry(0, cutoff + 1),
+        owner().with_grant_expiry(-1, cutoff + 1),
+    ] {
+        for req in [
+            &save,
+            &request("edit", Some(&source.bot)),
+            &request("other", None),
+        ] {
+            assert_eq!(
+                core.compose_save_bot(&session, &inputs, NOW, req)
+                    .unwrap_err()
+                    .code,
+                code::NOT_PERMITTED
+            );
+        }
+        for key in ["copy", "new-copy"] {
+            assert_eq!(
+                copy(&session, NOW, key).unwrap_err().code,
+                code::NOT_PERMITTED
+            );
+        }
+    }
+    assert_eq!(copy(&owner(), NOW, "copy").unwrap().bot.id, copied.bot.id);
+    db.check(&[(id, 1), (&copied.bot.id, 1)]);
+}

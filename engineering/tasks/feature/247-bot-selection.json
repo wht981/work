@@ -1,0 +1,53 @@
+{
+  "branch": "feature/247-bot-selection",
+  "issue": 247,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-247",
+  "goal": "P2-CJ · 对话固定 Bot 版本与主动升级 #247",
+  "acceptance": "对话固定所选版本，新版只在主动升级后对下一条生效，切回无 Bot 保留历史和草稿。旧窗口选择失效，未确认跨环境披露时不得携带原历史、许可或线程。",
+  "scope": [
+    "core/src/chat/",
+    "core/tests/bot_selection.rs",
+    "core/tests/bot_selection/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-002:d57de272e74caeae1fb0ee33e063a58bc19397d042e933246eaf4dc0e980e67e",
+  "evidence": "035aec1 上复现旧普通目录缺切换序号，同路由纠正旧消息及缺保存回执仍各发送、核销 1。修复后在 40a0615 生成的 7 份合成旧库副本自跑审查探针，4 项覆盖 7 库均通过。python3 -EsB tools/git_guard/bot_project.py --line B3 具名 2 项及 clear.rs 8 项、legacy.rs 2 项通过。sh app/cargo.sh test --locked --offline -p records --lib --test chat_model_switch --test conversation_journey --test continuity_journey --test manual_retry 通过 696+4+20+16+11 项。npm run lint、git work backend、git work backend evolution、git work quality 通过。",
+  "risks": "只用临时库、隔离旧库副本和合成端口。用过 Bot 且无切换序号的旧目录须有唯一可核对的回执，否则停止发送，须重选后发新原话。没有 Bot 选用依据时不以预览推定历史。未测大库查询开销，未用真实用户数据、客户端、账号、模型、UI 或 IPC。组合、独立复验及本人验收另核。",
+  "next": "请原审查方按新 SHA 独立重验 7 份旧库、同目标重选、回执缺失及冲突。#252 重验 b8_c03_normal、b8_c03_reject 及 relay 252-247-zero-version。组合方核对 B1/B2 可用性及 B4/B5 历史与授权。unknown 只核对原尝试。",
+  "boundary": [
+    "chat=保留 SelectChatTarget 单写。旧目录在原发送登记事务内核对历史选择、原始保存回执及目标修订。纠正旧消息或复用同一目标不取得交接权。无新表或契约，许可和写权仍由原入口核对。"
+  ],
+  "feature_check": "BOT-002=core/src/chat/bot_selection_tests.rs | python3 -EsB tools/git_guard/bot_project.py --line B3 通过 b3_c03_normal、b3_c03_reject 和 10 项回归。重开固定旧版，主动升级仅接收新原话，unknown 重放无新增。无 Bot 保留历史和草稿。旧库升级前后清空、已选普通目标、同路由改指、复用目标、缺失或冲突回执均阻止转交，零尝试、零发送、零核销。新原话发送一次，预览不限制普通线程。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-005",
+      "CHAT-001",
+      "CHAT-002",
+      "CHAT-003",
+      "CHAT-004",
+      "CHAT-005",
+      "CHAT-006",
+      "CHAT-007",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-011",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EVENTS-002",
+      "FILES-002",
+      "SESSION-001",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "aca2b177c54f40d2ae89a07596481658cf0ecd4a4b3567cbcf3618f01958003d"
+  }
+}

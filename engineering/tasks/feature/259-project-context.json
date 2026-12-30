@@ -1,0 +1,35 @@
+{
+  "branch": "feature/259-project-context",
+  "issue": 259,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-259",
+  "goal": "P2-CV · 项目上下文预览与跨环境确认 #259",
+  "acceptance": "Work 本地保留可读历史，切换环境后仅预览选定项目引用，明确确认范围和目标后才允许交接。取消、换账号、换版本或撤权后不得使用旧确认，不复制原生线程、许可或全量历史。",
+  "scope": [
+    "core/src/compose/context/",
+    "core/tests/project_context.rs",
+    "core/tests/project_context/",
+    "core/src/compose/mod.rs"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "SESSION-005:f6c4f4329c366602d58522b403391e941bc1e29a0ac5da5c99dfbf618b5d0a6e",
+  "evidence": "按 #288 用 rework_scope 仅增 core/src/compose/mod.rs 并更新回执，保留原归属和开工基线。6b97f9b 合入 b1aea46。移除测试源码引入和基线替身，公开入口先复现 E0432，正式注册后 11/11。脚本直接测试工作树，无拼装或重写。临时 SQLite、合成材料和计数端口核对同名项目隔离、撤权、版本、同号冲突、原用途、只读回放和草稿历史不变。records --test chat_model_switch --test session_preview --test material_revocation -- --include-ignored 共 13/13。backend、quality、npm run lint 通过。",
+  "risks": "注册后 Rust 对旧内部 ContextReader 及辅助代码有 15 项 dead_code 提示，旧实现仅在单元测试中调用，未更改其可见性。宿主须提供稳定请求号、实时读权和选定 Bot 版本。#260 需按正式入口复验最新组合。未调用真实客户端、账号、模型，未做本人验收。",
+  "next": "由 #260 对本次最终 SHA 经 records::compose::context::project 独立复验跨项目、改选、撤权和未知回执。集成方核对当前版审查、CI 与本人授权。",
+  "boundary": [
+    "compose=保留 父模块仅增加 pub mod context，公开 records::compose::context::project。Chat 保留本地历史，Materials 独占披露事务。取消、改选、撤权或换版本后旧确认零交付，未知重开不重发。"
+  ],
+  "feature_check": "SESSION-005=core/tests/project_context/cases.rs | python3 -EsB tools/git_guard/bot_project.py --line P7 具名 2/2。sh core/src/compose/context/check.sh 在当前工作树执行，compose 71/71，外部 project_context 11/11。公开入口仅交付确认片段，原号换项目、Bot、版本均冲突，来源撤权拒绝，unknown 重开累计一次交付。",
+  "feature_impact": {
+    "features": [
+      "CHAT-010",
+      "CHAT-014",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "8063ce053a5b5396b6ea27ca3ff62099bba993b02e9aa439d508b33af5e17f2b"
+  }
+}
