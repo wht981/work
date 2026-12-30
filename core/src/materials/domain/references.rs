@@ -6,12 +6,12 @@ use super::requests::{
     decode_result, encode_result, frozen_value, load_request, peek_request_actor,
     request_identity_check,
 };
-use super::selection::{normalize_selection, slice_utf16, utf16_len, Selection};
+use super::selection::{normalize_selection, slice_utf16, Selection};
 use super::{begin, check_id, check_revision, db_err};
 use crate::materials::{
     conflict, invalid, stale, store, Excerpt, Failure, MaterialsDomain, PortResult, PreviewOutcome,
-    ReferenceView, StaleNotice, KIND_BINARY, STATE_REMOVED, STATE_REVOKED, STATE_SELECTED,
-    STATE_UNAVAILABLE,
+    ReferenceView, StaleNotice, DIRECTION_BACKWARD, DIRECTION_FORWARD, KIND_BINARY, KIND_TEXT,
+    STATE_AVAILABLE, STATE_REMOVED, STATE_REVOKED, STATE_SELECTED,
 };
 use handoff::api::files::{PreviewReference, Reference, RemoveReference, SelectReference};
 use rusqlite::params;
@@ -57,21 +57,10 @@ impl MaterialsDomain<'_> {
         if source.state == STATE_REVOKED {
             return Err(Failure::Revoked);
         }
-        if let Some(json) = load_request(
-            &tx,
-            &self.actor,
-            &account_id,
-            &request_id,
-            "SelectReference",
-            &frozen,
-        )? {
-            let view: ReferenceView = decode_result(&json)?;
-            return Ok(view);
-        }
         if material.revision != req.expected_revision {
             return stale("材料修订已变化");
         }
-        if source.state == STATE_UNAVAILABLE {
+        if source.state != STATE_AVAILABLE {
             return Err(Failure::Unavailable("来源当前不可核实".into()));
         }
         if material.version_id.as_deref() != Some(version_id.as_str()) {
@@ -87,6 +76,32 @@ impl MaterialsDomain<'_> {
             end,
             direction,
         } = normalize_selection(req, &row)?;
+        // 旧回执只证明曾选过。当前版本、范围和引用仍然一致时才能复用。
+        if let Some(json) = load_request(
+            &tx,
+            &self.actor,
+            &account_id,
+            &request_id,
+            "SelectReference",
+            &frozen,
+        )? {
+            let view: ReferenceView = decode_result(&json)?;
+            let Some((current, saved_direction)) = fetch_reference(&tx, &view.reference.id)? else {
+                return stale("引用已失效");
+            };
+            if current != view.reference
+                || current.state != STATE_SELECTED
+                || current.source_id != material.source_id
+                || current.material_id != material_id
+                || current.version_id != version_id
+                || (current.start, current.end) != (start, end)
+                || saved_direction != direction
+                || view.direction != direction
+            {
+                return stale("引用已移除或选区已变化");
+            }
+            return Ok(view);
+        }
         let ref_id = store::next_id(&tx, "reference").map_err(db_err)?;
         tx.execute(
             "INSERT INTO files_references(id,source_id,material_id,version_id,start,end,
@@ -244,15 +259,17 @@ impl MaterialsDomain<'_> {
 
     pub fn preview_reference(&self, req: &PreviewReference) -> PortResult<PreviewOutcome> {
         let reference_id = check_id(&req.reference_id, "referenceId")?;
-        if let Some(dest) = &req.destination_id {
-            check_id(dest, "destinationId")?;
-        }
+        let destination_id = req
+            .destination_id
+            .as_deref()
+            .map(|dest| check_id(dest, "destinationId"))
+            .transpose()?;
         let account_id = self.authorize(
             "PreviewReference",
             "read",
             AccessTarget {
                 object_id: Some(&reference_id),
-                destination_id: req.destination_id.as_deref(),
+                destination_id: destination_id.as_deref(),
                 ..Default::default()
             },
         )?;
@@ -268,15 +285,18 @@ impl MaterialsDomain<'_> {
                 "来源已撤回，仅保留出处与撤回原因".into(),
             ));
         }
+        if source.state != STATE_AVAILABLE {
+            return Err(Failure::Unavailable("来源当前不可核实".into()));
+        }
         let Some(material) = fetch_material(self.db, &reference.material_id)? else {
             return Ok(PreviewOutcome::Missing("材料不存在".into()));
         };
+        if material.source_id != source.id {
+            return Err(Failure::Denied);
+        }
         if reference.state != STATE_SELECTED {
             return Ok(PreviewOutcome::Missing("引用已移除".into()));
         }
-        let Some(row) = fetch_version_row(self.db, &reference.version_id)? else {
-            return Ok(PreviewOutcome::Missing("版本不存在".into()));
-        };
         if material.version_id.as_deref() != Some(reference.version_id.as_str()) {
             return Ok(PreviewOutcome::Stale(StaleNotice {
                 reference,
@@ -285,34 +305,39 @@ impl MaterialsDomain<'_> {
                 reason: "材料已换版，请重新定位".into(),
             }));
         }
-        let view = ReferenceView {
-            reference: reference.clone(),
-            direction,
+        let Some(row) = fetch_version_row(self.db, &reference.version_id)? else {
+            return Ok(PreviewOutcome::Missing("版本不存在".into()));
         };
-        let (text, start, end, withheld) = match row.kind.as_str() {
-            KIND_BINARY => (None, None, None, vec!["binary".to_string()]),
-            _ => {
-                let Some(content) = row.content.as_deref() else {
-                    return Ok(PreviewOutcome::Missing("内容未留存".into()));
+        if row.version.material_id != material.id {
+            return Err(Failure::Denied);
+        }
+        // 只有明确的整件选择能展示全文。缺一端、损坏的方向或范围都要重选。
+        let (start, end) = (reference.start, reference.end);
+        let content = row.content.filter(|text| !text.is_empty());
+        let (text, withheld) = match (row.kind.as_str(), content, start, end, direction.as_str()) {
+            (KIND_BINARY, None, None, None, DIRECTION_FORWARD) => (None, vec!["binary".into()]),
+            (KIND_TEXT, None, ..) => return Ok(PreviewOutcome::Missing("内容未留存".into())),
+            (KIND_TEXT, Some(body), None, None, DIRECTION_FORWARD) => (Some(body), vec![]),
+            (KIND_TEXT, Some(body), Some(a), Some(b), DIRECTION_FORWARD | DIRECTION_BACKWARD) => {
+                let Some(text) = slice_utf16(&body, a, b) else {
+                    return Ok(PreviewOutcome::Missing("片段范围无效".into()));
                 };
-                let (text, full_len) = match (reference.start, reference.end) {
-                    (Some(a), Some(b)) => match slice_utf16(content, a, b) {
-                        Some(text) => (text, utf16_len(content)),
-                        None => return Ok(PreviewOutcome::Missing("片段范围无效".into())),
-                    },
-                    _ => (content.to_string(), utf16_len(content)),
+                let withheld = if text.len() < body.len() {
+                    vec!["outside_selection".into()]
+                } else {
+                    vec![]
                 };
-                let mut withheld = Vec::new();
-                if reference.start.is_some() && text.encode_utf16().count() < full_len {
-                    withheld.push("outside_selection".to_string());
-                }
-                (Some(text), reference.start, reference.end, withheld)
+                (Some(text), withheld)
             }
+            _ => return Ok(PreviewOutcome::Missing("材料类型或选区无效".into())),
         };
         Ok(PreviewOutcome::Excerpt(Excerpt {
-            reference: view,
-            destination_id: req.destination_id.clone(),
-            version_id: reference.version_id,
+            version_id: reference.version_id.clone(),
+            reference: ReferenceView {
+                reference,
+                direction,
+            },
+            destination_id,
             content_id: row.version.content_id,
             text,
             start,

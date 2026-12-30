@@ -1,0 +1,21 @@
+{
+  "branch": "feature/256-material-references",
+  "issue": 256,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-256",
+  "goal": "P2-CS · 材料片段引用、预览与移除 #256",
+  "acceptance": "多字节和反向选区可复原，预览明确版本、片段及去向，移除后不再进入新引用。预览后来源变化或越界时拒绝旧选择，选整份不等于允许外发。",
+  "scope": [
+    "core/src/materials/domain/references.rs",
+    "core/src/materials/domain/selection.rs",
+    "core/src/materials/tests/references.rs",
+    "core/src/materials/views.rs",
+    "core/tests/material_references.rs",
+    "core/tests/material_references/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-002:ffc6f28987940314d5770284799dde2cbcae554c93ef07d80ae0d9533ff6f091"
+}
