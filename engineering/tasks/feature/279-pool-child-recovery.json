@@ -19,10 +19,10 @@
     "73876a8ffb295c1d5d2f44232718261c0058afff"
   ],
   "feature_plan": "SESSION-006:c83daa3f4410d0f00d89750614f9a8828d5a507ee3d1a1472997bc39cdc26ee3",
-  "evidence": "macOS arm64，基线 73876a8ffb295c1d5d2f44232718261c0058afff。将本次 tests/child_recovery.rs 放到基线 runtime/process-pool/tests 下复跑 disconnected_child_is_not_shared_before_the_reader_observes_eof，原实现关闭输出后新租约仍取同代次，修复后退役且无虚假退出。另验断写、负载阻止回收、空闲重置、未登记零启动、进程回收与外部对照。统一 export CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true。sh app/cargo.sh test --locked --offline -p mock-pool 55 项，-p mock-codex --lib 80 项，-p records --lib -- dispatch::tests::faults dispatch::tests::reconnect scenario_denied_no_grant_zero_external_calls scenario_not_sent_releases_writer_and_grant_stays_spent stop_run_targeted_once_and_rejections 16 项均通过。git work backend、git work quality、npm run lint 通过，调整嵌套后专项 Clippy 仅有原 stub.rs 提示。",
-  "risks": "仅本机 Unix 无窗口合成子进程与离线模拟，未测其他平台、真实客户端、账号、模型或整链路。复用前最多预读 1 字节并保留给唯一读者，有排队字节时无法预判后续 EOF。输入单边关闭以实际写入错误为准，不能用管道状态推断业务结果。未改公共契约、依赖和相邻模块。",
-  "next": "H8 #280 按交付完整 SHA 复跑 child_recovery 及 SESSION-006 邻近用例，核对子进程记录、故障归属与未明结果零重发。独立审查与本人验收另行进行。如需回退，停止新分配并排空本池自建实例，按授权撤销本单改动，原尝试只读核对。",
-  "feature_check": "SESSION-006=runtime/process-pool/tests/child_recovery.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-pool --test child_recovery，6 项通过，连续 20 轮通过。8 方同键只启动 1 次，释放 7 份后原读者仍可用。另加同代租约并隔离另一协议版本，退出只通知在册 2 份各一次、汇总 1 次。原读者排空尾字节，主动申请后才换代。进程日志共 3 次启动、5 行输入，无重发。重建池的同号旧租约不能领取新通道。",
+  "evidence": "macOS arm64，基线 73876a8ffb295c1d5d2f44232718261c0058afff。将 940d551 版 tests/child_recovery.rs 放到基线 runtime/process-pool/tests 下复跑 disconnected_child_is_not_shared_before_the_reader_observes_eof，原实现关闭输出后新租约仍取同代次，修复后退役且无虚假退出。另验断写、负载阻止回收、空闲重置、未登记零启动、进程回收与外部对照。统一 export CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true。sh app/cargo.sh test --locked --offline -p mock-pool 55 项，-p mock-codex --lib 80 项，-p records --lib -- dispatch::tests::faults dispatch::tests::reconnect scenario_denied_no_grant_zero_external_calls scenario_not_sent_releases_writer_and_grant_stays_spent stop_run_targeted_once_and_rejections 16 项均通过。git work backend、git work quality、npm run lint 通过，调整嵌套后专项 Clippy 仅有原 stub.rs 提示。 合并主线 65cb9f2 后的 20ff1a26ce9d2d26549b99ec6e584fcee3eb36e9 仍有反例。将本版 child_recovery.rs 和 child_recovery/tail.rs 放入该版 tests，按下述命令追加 tail:: 复跑，关闭 stdout 后未读 ending 时八方仍取原代，原租约写入 new-request 也被旧进程收到，开放输出对照正常。初修仅暂存输出时并发仍偶发旧输入写入 5 字节、尾字节后漏判关闭，单跑原断输入用例 150 轮正常。再将两种 Unix 工厂创建子端至释放本地副本的窗口互斥，未削弱并发或拒写断言。最终进程池 59 项、模拟协议 80 项、核心相邻 16 项均通过。",
+  "risks": "本机 macOS arm64 仅离线合成子进程，未测其他平台、真实客户端、账号、模型或整链路。每代最多暂存 256 KiB，每次探测最多 64 次非阻塞读，预算耗尽申请返回 StartFailed，写入返回 WouldBlock，原读者排空后再核对。两种内置工厂串行创建子端和启动，不约束外部派生。探测与对端后续关闭不能原子化，实际写入不代表受理。既有 service_reopen 在 RUST_TEST_THREADS=1 下解析子测试输出失败，单线程用命令行 --test-threads=1。",
+  "next": "请 #280 按新 SHA 在原树重验 H7 和带尾字节的并发换代、直接拒写、开放输出复用，签回 280-279-closed-output。独立审查、本人验收另行核对。回退前停止分配、排空自有实例，未决尝试只读核对，禁止重发。",
+  "feature_check": "SESSION-006=runtime/process-pool/tests/child_recovery/tail.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-pool --test child_recovery -- --test-threads=10，专项 10/10，同一测试二进制十线程连续 200 轮通过。关闭输出留 ending，8 方换代只增 1 次启动，新请求仅新代收到 1 次，旧读者分段排空后连续 EOF。无新申请时旧写也拒绝。相同排队字节未关闭则仍共用，满 256 KiB 拒绝申请和写入，排空后恢复。8 方同键只启动 1 次，释放 7 份后原读者仍可用。另加同代租约并隔离另一协议版本，退出只通知在册 2 份各一次、汇总 1 次。原读者排空尾字节，主动申请后才换代。进程日志共 3 次启动、5 行输入，无重发。重建池的同号旧租约不能领取新通道。",
   "feature_impact": {
     "features": [
       "CHAT-012",
@@ -31,6 +31,6 @@
       "SESSION-006",
       "SESSION-007"
     ],
-    "digest": "63b82a03fc30d070664dde182bf87b3d88bfbfa443e5e18bbdf77f5155f0e310"
+    "digest": "2405767fd318736079c6881f32647b320b903f25a8430c870577ac742c67c37a"
   }
 }

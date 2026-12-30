@@ -15,11 +15,17 @@ use std::sync::Barrier;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "child_recovery/tail.rs"]
+mod tail;
+
 const CHILD: &str = r#"
 printf '%s\n' "$$" >> starts
 while IFS= read -r line; do
     printf '%s %s\n' "$$" "$line" >> writes
     case "$line" in
+        ending) printf ending; exec 1>&-; : > closed ;;
+        queued) printf ending; : > queued ;;
+        chunk) printf '%4096s' x; printf x >> chunks ;;
         disconnect) exec 1>&-; : > closed ;;
         pending) printf unread; : > pending ;;
         broken) exec 0<&-; printf closed; exec /bin/sleep 30 ;;

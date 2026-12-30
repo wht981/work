@@ -3,7 +3,7 @@
 use super::monitor::{destroy, take_recycled};
 use super::{idle_decision, Clock, Inner, Instance, Lease, ProcessFactory, ProcessPool, Slot};
 use crate::{ChildPipes, PoolError, ProcessHandle};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::sync::{Arc, Mutex, Weak};
 
 /// 仅在可信进程内移动，不可复制。连接代次、授权及消息边界由上层管理。
@@ -86,11 +86,13 @@ impl DuplexLease {
         operation(&mut inner)
     }
 
-    /// 单次非阻塞写，返回本次接收的字节数。短写和 WouldBlock 不会触发补写。
+    /// 检查输出后只尝试一次非阻塞写。预读已满时返回 WouldBlock，先排空输出。
+    /// 短写和 WouldBlock 不会触发补写。
     pub fn try_write(&mut self, lease: &Lease, bytes: &[u8]) -> io::Result<usize> {
         self.access(lease, |inner| {
             let stream = pipes(live(inner, lease)?)?;
-            if stream.disconnected {
+            if stream.input.is_none() || stream.output_closed()? {
+                inner.drain(lease.instance);
                 return Err(ErrorKind::BrokenPipe.into());
             }
             let input = stream.input.as_mut().ok_or(ErrorKind::BrokenPipe)?;
@@ -108,7 +110,7 @@ impl DuplexLease {
         self.access(lease, |inner| {
             let inst = inner.holder(lease).map_err(|_| denied())?;
             let stream = pipes(inst)?;
-            let result = stream.output.read(buf);
+            let result = stream.read_output(buf);
             if (matches!(result, Ok(0)) && !buf.is_empty()) || fatal(&result) {
                 stream.disconnected = true;
                 inner.drain(lease.instance);
