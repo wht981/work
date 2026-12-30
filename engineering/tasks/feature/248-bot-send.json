@@ -1,7 +1,7 @@
 {
   "branch": "feature/248-bot-send",
   "issue": 248,
-  "status": "active",
+  "status": "ready",
   "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
   "owner": "bp-248",
   "goal": "P2-CK · 单 Bot 授权与单次发送 #248",
@@ -19,5 +19,41 @@
   "depends": [
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
-  "feature_plan": "BOT-002:c98b41520dac5a742a569c499035f5193a2759f884e58138d5d994a911270c6f"
+  "feature_plan": "BOT-002:c98b41520dac5a742a569c499035f5193a2759f884e58138d5d994a911270c6f",
+  "evidence": "基线 40a0615 获批 Bot 登记失败，673abf5 反例复现空模型或同主体异 scope 误放行，baf956a 修复后 B4 两项、bot_send 七项、sh app/cargo.sh test --locked --offline -p records 全量 790 项、npm run lint、git work backend、git diff --cached --check 通过。临时 SQLite 自动清理，合成端口双连接同号申请、启动、发送、释放各一次。版本错配、暂停及恢复沿用旧许可、无权与未确认引用均零发送。租约后暂停为 not_sent，启动后暂停持有 unknown，均释放租约。另隔离导出 B2 2c17dbf、B4 baf956a 与 B8 503cf90，B2 两例、bot_send 七例及 B8 C04 含对照五例均通过。",
+  "risks": "仅验证合成端口与本地库。Bot 仅允许本人所有的已启用配置与 new 路由的当前文本，不发送记忆、材料、旧线程和历史。登记布尔端口拒绝时沿用 temporarily_unavailable。252-248-approved-send 在实现 baf956a 已由 #252 签回，交接提交需重核。未启动真实客户端，未测账号、模型请求、UI、IPC 实机或完整七线组合。",
+  "next": "请 #252 在此提交独立复跑 b8_c04_normal/reject 并签回，按 B2/B3/B6/B7 同版组合核对环境、固定目标、状态和撤权，B5 核对迟到回复。未清阻塞不得放行，产品待本人试用。",
+  "boundary": [
+    "compose=保留 chat.rs 506 行复核后保持接线和手动重试入口。普通消息仍经 with_chat 与当前会话门控。chat/bot 子模块只核对消息固定选择、许可与有效版本，拒绝同一路由版本漂移和未确认引用，既有无 Bot 路径与只读核对保持。",
+    "dispatch=保留 现有单次许可和单写事务负责核销、Run 与关联。暂停后旧批准及追加 Bot 归属均被拒，双连接同号只发送一次，启动后暂停保留未知写权。"
+  ],
+  "feature_check": "BOT-002=core/tests/bot_send.rs | python3 -EsB tools/git_guard/bot_project.py --line B4 正反 2/2。records --test bot_send 7/7，编辑后仍按原版本，主动升级待原写权释放后发送新版，重开按原尝试核对，无 Bot 对照通过。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-005",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "a2453866359dcbcc668859d9eed904ed2f3855a2922ed7630f62fe9c45e94ec2"
+  }
 }
