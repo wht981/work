@@ -1,7 +1,7 @@
 {
   "branch": "test/280-harness-journey",
   "issue": 280,
-  "status": "active",
+  "status": "ready",
   "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
   "owner": "harness-280",
   "goal": "多 Harness 跨客户端离线验收",
@@ -16,5 +16,8 @@
   ],
   "depends": [
     "73876a8ffb295c1d5d2f44232718261c0058afff"
-  ]
+  ],
+  "evidence": "原始基线 73876a8ffb295c1d5d2f44232718261c0058afff，测试提交 0e36eddee655ed6f382bf4d182f66a8597b1670d。python3 -EsB tools/runtime-acceptance/harness_journey/run.py --sha 原始基线完整值，24 项通过 21，失败 H5 同修订冲突后又建第二路由、H6 撤权重授后原订阅 active、H7 输出关闭仍复用同代。按同目录 README 的各线完整 SHA 加 --only H1 至 H7 分别复跑，H1–H5 各 3/3、H6 4/4、H7 3/3 且 --verify 复跑一致。H5 2678a7b57a45e29de6525115c64a616f31516ecc、H6 d5be294bfa028ba2263c13f540f31738e5d7773f、H7 940d55138585b9839d1b6c602fa11d34d0fa8a5e 已按原树 relay 独立签回。H8 三端 7/7，显式跨端、撤权重开换代与迟到回执交错只发一次，撤权后查询和重发零。CARGO_BUILD_JOBS=1 sh app/cargo.sh test --offline --locked --test harness_journey -p records -p mock-codex -p mock-acp -p mock-pool 21/21，records 的 continuity_journey 与 conversation_journey 36/36。npm run lint 无阻断，既有规模与警告保留。cba88bf775545c9ed55bb9c1c61034439e0d7c8a 新增逐模型入口，H5 4/4，H2 3/3，python3 -EsB -m unittest discover -s tools/runtime-acceptance/harness_journey 5/5。backend、quality 已通过。临时库、临时源码和合成子进程隔离清理，未启动界面。",
+  "risks": "分包与共同版本分开。未获准七线组合 SHA，30 项共同环境未测。执行证据仅为真实核心加合成计数端口，未启动真实客户端、账号或模型，#252 退出根因未知。H6 未验证未首轮轮询的裸订阅。独立审查、本人验收与 CI 未测，不作产品功能回执。",
+  "next": "集成方提供获准的共同完整提交后在本树按 README 全量复跑，30 项逐名计数、三端四类合成证据及零越权零重发同时核实，失败停止相关接线，按原树 relay 签回。"
 }
