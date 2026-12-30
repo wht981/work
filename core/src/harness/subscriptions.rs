@@ -1,9 +1,80 @@
-use super::access::{ambiguous, hidden, invalid, parse_now, passed};
-use super::store::{grants, reads, registry, sessions};
-use super::{catalog, store, HarnessPort, SESSION_BOUND};
+use super::access::{ambiguous, invalid, parse_now, passed};
+use super::store::{reads, registry, sessions};
+use super::{session::Basis, store, HarnessPort, SubscriptionView, SESSION_BOUND};
 use handoff::api::harness::HarnessCapabilitiesChanged;
 use handoff::api::ApiError;
 use rusqlite::TransactionBehavior;
+
+pub(super) fn stop_session(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+) -> Result<(), ApiError> {
+    tx.execute(
+        "UPDATE harness_subscription SET state='stopped' WHERE session_id=? AND state='active'",
+        [session_id],
+    )
+    .map_err(|e| invalid(e.to_string()))?;
+    Ok(())
+}
+
+fn usable(handle: &str) -> bool {
+    !handle.trim().is_empty()
+}
+
+// compose_subscribe_native_session calls this before opening a cursor.
+// Direct Harness users must poll before treating a returned wire as live.
+fn validate(
+    tx: &rusqlite::Transaction<'_>,
+    row: &reads::SubscriptionRow,
+    now_ms: i64,
+) -> Result<bool, ApiError> {
+    if !row.handle.as_deref().is_some_and(usable) || passed(now_ms, row.until_ms) {
+        return Ok(false);
+    }
+    let Some(session) =
+        sessions::session(tx, &row.session_id).map_err(|e| invalid(e.to_string()))?
+    else {
+        return Ok(false);
+    };
+    if session.state != SESSION_BOUND {
+        return Ok(false);
+    }
+    let basis = match Basis::current(tx, &session, &row.scope_id, now_ms, "subscribe") {
+        Ok(basis) if basis.generation == row.generation => basis,
+        Err(e) if e.code == handoff::api::code::INVALID => return Err(e),
+        _ => return Ok(false),
+    };
+    let Some(log) = reads::read_log(tx, &row.request_id).map_err(|e| invalid(e.to_string()))?
+    else {
+        return Ok(false);
+    };
+    if log.action != "SubscribeNativeSession" {
+        return Ok(false);
+    }
+    let Ok(req) =
+        serde_json::from_str::<handoff::api::harness::SubscribeNativeSession>(&log.params)
+    else {
+        return Ok(false);
+    };
+    let Ok(view) = super::journal::replay_as::<SubscriptionView, _>(&log.outcome, |v| v) else {
+        return Ok(false);
+    };
+    if req.request_id != row.request_id
+        || req.session_id != row.session_id
+        || req.scope_id != row.scope_id
+        || view.subscription_id != row.id
+        || view.session_id != row.session_id
+        || view.until != row.until
+        || parse_now(&row.until)? != row.until_ms
+    {
+        return Ok(false);
+    }
+    match basis.verify(tx, &row.request_id, &log.outcome, false) {
+        Ok(()) => Ok(true),
+        Err(e) if e.code == handoff::api::code::REVISION_MISMATCH => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 impl<P, W> crate::Core<P, W> {
     /// Cancel a subscription: local delivery stops immediately and the
@@ -27,7 +98,7 @@ impl<P, W> crate::Core<P, W> {
             let handle = if row.state == "active" {
                 reads::subscription_set_state_clear_handle(&tx, &row.id, "cancelled")
                     .map_err(|e| invalid(e.to_string()))?;
-                row.handle.clone()
+                row.handle.filter(|h| usable(h))
             } else {
                 None
             };
@@ -40,6 +111,7 @@ impl<P, W> crate::Core<P, W> {
         Ok(handle.is_some())
     }
 
+    /// Never infer creation-time authority from a later poll, even for legacy rows.
     /// Revalidate a subscription before each delivery: identity,
     /// generation, read grant and deadline. Any failure stops the
     /// subscription without auto-resubscribing. Old-generation or closed
@@ -65,45 +137,19 @@ impl<P, W> crate::Core<P, W> {
             if row.state != "active" {
                 return Ok(row.state.clone());
             }
-            let session = sessions::session(&tx, &row.session_id)
-                .map_err(|e| invalid(e.to_string()))?
-                .ok_or_else(|| invalid("Session 丢失。"))?;
-            let env = registry::env(&tx, &session.harness_id)
-                .map_err(|e| invalid(e.to_string()))?
-                .ok_or_else(hidden)?;
-            let live = session.state == SESSION_BOUND
-                && row.generation == env.generation
-                && !passed(now_ms, row.until_ms)
-                && catalog::current_scope(&tx, &env, &session.chat_id, &row.scope_id)
-                    .and_then(|scope| catalog::current_catalog(&tx, &scope))
-                    .is_ok_and(|caps| {
-                        catalog::fresh(&caps, now_ms).is_ok()
-                            && caps.actions.iter().any(|action| action == "subscribe")
-                    })
-                && grants::grant_for(
-                    &tx,
-                    &env.source_id,
-                    &env.account_id,
-                    &env.profile_id,
-                    now_ms,
-                )
-                .map_err(|e| invalid(e.to_string()))?
-                .is_some();
-            let release = if live {
-                None
-            } else {
-                reads::subscription_set_state_clear_handle(&tx, &row.id, "stopped")
-                    .map_err(|e| invalid(e.to_string()))?;
-                row.handle.clone()
-            };
+            if validate(&tx, &row, now_ms)? {
+                tx.commit().map_err(|e| invalid(e.to_string()))?;
+                return Ok("active".into());
+            }
+            reads::subscription_set_state_clear_handle(&tx, &row.id, "stopped")
+                .map_err(|e| invalid(e.to_string()))?;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
-            release
+            row.handle.filter(|h| usable(h))
         };
-        if let Some(handle) = &release {
-            port.unsubscribe(handle);
-            return Ok("stopped".to_string());
+        if let Some(handle) = release {
+            port.unsubscribe(&handle);
         }
-        Ok("active".to_string())
+        Ok("stopped".into())
     }
 
     /// Emit expiry events for accepted catalogs whose deadline passed and
@@ -216,7 +262,7 @@ impl<P, W> crate::Core<P, W> {
             count
         };
         if let Some(port) = port {
-            for handle in released {
+            for handle in released.into_iter().filter(|h| usable(h)) {
                 port.unsubscribe(&handle);
             }
         }
