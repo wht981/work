@@ -24,8 +24,8 @@ pub struct ProjectAccessAdapter<'a> {
 }
 
 impl ProjectAccessAdapter<'_> {
-    pub(crate) fn require_current_read(&self) -> Result<(), Failure> {
-        if !self.session.has("read") || self.session.grant_revision <= 0 {
+    pub(crate) fn require_current_grant(&self) -> Result<(), Failure> {
+        if self.session.grant_revision <= 0 {
             return Err(Failure::Denied);
         }
         let now: i64 = self
@@ -39,8 +39,7 @@ impl ProjectAccessAdapter<'_> {
     }
 
     pub(crate) fn require_project(&self, id: &str, write: bool) -> Result<(), Failure> {
-        self.require_current_read()?;
-        if !self.project_permitted(id.trim(), write) {
+        if !self.session.has("read") || !self.project_permitted(id.trim(), write) {
             return Err(Failure::Denied);
         }
         Ok(())

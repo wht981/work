@@ -44,7 +44,10 @@ impl<P, W> crate::Core<P, W> {
         if !session.has(permission) {
             return Err(crate::project::Failure::Denied);
         }
+        // A domain write may return a cached receipt without entering its
+        // mutation closure. Validate the current grant before either path.
         let access = self.project_access(session);
+        access.require_current_grant()?;
         let catalog = TargetCatalogAdapter {
             db: &self.db,
             session,
@@ -66,7 +69,6 @@ impl<P, W> crate::Core<P, W> {
     ) -> Result<Vec<crate::project::ProjectView>, crate::project::Failure> {
         self.with_project(session, "read", |domain, _| {
             let access = self.project_access(session);
-            access.require_current_read()?;
             let mut views = match domain.read_project(req) {
                 Err(Failure::Ambiguous(mut choices)) => {
                     choices.retain(|p| access.project_permitted(&p.id, false));
@@ -101,7 +103,6 @@ impl<P, W> crate::Core<P, W> {
     ) -> Result<handoff::api::project::Project, crate::project::Failure> {
         self.with_project(session, "write", |domain, actor| {
             if let Some(source) = &req.source_id {
-                self.project_access(session).require_current_read()?;
                 domain.check_source_link(source.trim())?;
             }
             domain.create_project(actor, req)
@@ -114,6 +115,8 @@ impl<P, W> crate::Core<P, W> {
         req: &ChangeProject,
     ) -> Result<handoff::api::project::Project, crate::project::Failure> {
         self.with_project(session, "write", |domain, actor| {
+            self.project_access(session)
+                .require_project(&req.project_id, true)?;
             domain.change_project(actor, req)
         })
     }
@@ -236,6 +239,13 @@ impl<P, W> crate::Core<P, W> {
         project_id: &str,
     ) -> coordination::CoordResult<Vec<Participation>> {
         session.require("read")?;
+        self.project_access(session)
+            .require_current_grant()
+            .map_err(|failure| {
+                failure
+                    .api_error("ReadProject")
+                    .unwrap_or_else(|| super::err_invalid("无法核实项目成员读取许可。"))
+            })?;
         let facts = CoordFactsAdapter {
             db: &self.db,
             session,

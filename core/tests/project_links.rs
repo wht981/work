@@ -1,3 +1,5 @@
+#[path = "project_links/authorization.rs"]
+mod authorization;
 #[path = "project_links/fixture.rs"]
 mod fixture;
 
