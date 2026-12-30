@@ -1,0 +1,23 @@
+{
+  "branch": "feature/249-bot-replies",
+  "issue": 249,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-249",
+  "goal": "P2-CL · Bot 流式回复与历史归属 #249",
+  "acceptance": "切换 Bot 后，增量、终态和重开历史均按原 Run 与版本归属，重复帧幂等。旧账号或未知来源的事件不得落到当前对话，撤权后不继续披露。",
+  "scope": [
+    "core/src/events/",
+    "core/src/compose/events.rs",
+    "core/src/compose/incoming.rs",
+    "core/src/compose/ports/events_access.rs",
+    "core/src/compose/ports/snapshots.rs",
+    "core/src/compose/ports/snapshots/",
+    "core/tests/bot_replies.rs",
+    "core/tests/bot_replies/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-002:6f24a4ed11aa42ba9dcf0e0f7e2bebb3cf40694bf377dc083ec6c44d69b6d678"
+}
