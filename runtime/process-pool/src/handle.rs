@@ -119,6 +119,8 @@ impl ProcessFactory for SystemFactory {
         for (name, value) in &key.env {
             command.env(name, value);
         }
+        #[cfg(unix)]
+        let _launch = crate::pipes::launch_guard();
         match command.spawn() {
             Ok(child) => Ok(Box::new(SystemProcess::new(child))),
             Err(error) => Err(LaunchError::new(format!(

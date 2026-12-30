@@ -49,15 +49,24 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
                     }
                     return Err(failure);
                 }
-                Some(Slot::Running(inst)) if inst.state == Live::Active => {
-                    // 两次维护之间也可能退出。一次探测失败不能当作确认退出。
-                    if inner.check_running(id)? {
-                        return Ok(inner.add_lease(id));
-                    }
-                }
+                Some(Slot::Running(inst)) if inst.state == Live::Active => {}
                 // 唤醒前原实例已被退役或回收，重新查兼容索引。
-                _ => {}
+                _ => continue,
             }
+            // 两次维护之间也可能退出。一次探测失败不能当作确认退出。
+            if !inner.check_running(id)? {
+                continue;
+            }
+            #[cfg(unix)]
+            if inner.output_closed(id)? {
+                if let Some(handle) = inner.disconnect(id) {
+                    drop(inner);
+                    destroy(handle);
+                    inner = self.lock();
+                }
+                continue;
+            }
+            return Ok(inner.add_lease(id));
         }
         if inner.live_instances() >= self.policy.max_instances {
             return Err(PoolError::Capacity {
