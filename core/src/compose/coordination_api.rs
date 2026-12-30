@@ -9,11 +9,72 @@ use crate::coordination::StepReturnView;
 use crate::coordination::StepRunLinkView;
 use crate::dispatch::ExecutionPort;
 use crate::dispatch::ReconcilePort;
-use handoff::api::coordination::SetParticipation;
+use handoff::api::coordination::{ChangeBotState, SaveBot, SetParticipation};
 use handoff::api::execution::ReturnToolResult;
 use std::cell::RefCell;
 
+// A delegated Bot session retains the user's id but is not the owner acting.
+fn management_actor(
+    session: &SessionPrincipal,
+) -> coordination::CoordResult<coordination::ActorContext> {
+    let actor = session.actor_context();
+    if actor.actor_kind != "user" || session.actor_id() != actor.user_id {
+        return Err(coordination::hidden());
+    }
+    Ok(actor)
+}
+
 impl<P, W> crate::Core<P, W> {
+    /// Resolve a host-verified draft. Saving never provisions a runtime or grant.
+    pub fn compose_save_bot(
+        &self,
+        session: &SessionPrincipal,
+        inputs: &CoordHostInputs,
+        now: &str,
+        req: &SaveBot,
+    ) -> coordination::CoordResult<coordination::BotSaveResult> {
+        let facts = CoordFactsAdapter::for_core(self, session, inputs);
+        CoordinationDomain::new(&facts).save_bot(&self.db, &management_actor(session)?, now, req)
+    }
+
+    /// Copy exactly (bot_id, config_version) from the config view, including
+    /// an explicitly selected older version. The new identity belongs to the caller.
+    pub fn compose_copy_bot(
+        &self,
+        session: &SessionPrincipal,
+        inputs: &CoordHostInputs,
+        now: &str,
+        (bot_id, version): (&str, i64),
+        request_id: &str,
+        name: &str,
+    ) -> coordination::CoordResult<coordination::BotSaveResult> {
+        let facts = CoordFactsAdapter::for_core(self, session, inputs);
+        CoordinationDomain::new(&facts).copy_bot(
+            &self.db,
+            &management_actor(session)?,
+            now,
+            (session.scope(), bot_id, version),
+            request_id,
+            name,
+        )
+    }
+
+    pub fn compose_change_bot_state(
+        &self,
+        session: &SessionPrincipal,
+        inputs: &CoordHostInputs,
+        now: &str,
+        req: &ChangeBotState,
+    ) -> coordination::CoordResult<coordination::ChangeBotStateResult> {
+        let facts = CoordFactsAdapter::for_core(self, session, inputs);
+        CoordinationDomain::new(&facts).change_bot_state(
+            &self.db,
+            &management_actor(session)?,
+            now,
+            req,
+        )
+    }
+
     pub fn compose_set_participation(
         &self,
         session: &SessionPrincipal,
