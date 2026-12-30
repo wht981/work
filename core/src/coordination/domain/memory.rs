@@ -373,15 +373,31 @@ impl CoordinationDomain<'_> {
         if !self.facts.can_manage_bot(actor, &bot.bot.owner_id) {
             return Err(hidden());
         }
-        memory::cache_clear_for_bot(&tx, bot_id).map_err(db_err)?;
         let rows = memory::memories_for_bot(&tx, bot_id).map_err(db_err)?;
         let mut count = 0usize;
         for row in &rows {
-            if row.mem.content_ref.is_some()
-                && self.memory_readable(&tx, actor, row, &row.mem.scope_ref, now_ms)
+            let mem = &row.mem;
+            if mem.content_ref.is_some()
+                && self
+                    .check_memory(&tx, actor, row, &mem.scope_ref, now_ms)
+                    .is_ok()
             {
-                memory::cache_put(&tx, &row.mem, now).map_err(db_err)?;
+                memory::cache_put(&tx, mem, now).map_err(db_err)?;
                 count += 1;
+            } else if row.deleted
+                || row.source_revoked
+                || now_ms >= row.expires_ms
+                || memory::bound_source(&tx, &mem.id, actor)
+                    .map_err(db_err)?
+                    .is_some()
+                || self
+                    .facts
+                    .source_access(actor, &mem.source_ref, &mem.scope_ref)
+                    .revoked
+            {
+                // A different profile's live entry survives refresh. Withdrawal
+                // applies to every profile even before explicit source cleanup.
+                memory::cache_clear(&tx, &mem.id).map_err(db_err)?;
             }
         }
         tx.commit().map_err(db_err)?;

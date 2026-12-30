@@ -19,14 +19,14 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-004:7b3a63aa1ce58ba66d3d4e03693fded78e0a858cd0d58b7b0e1ab63df0ed40aa",
-  "evidence": "同步 origin/main 73876a8 后在 7b77481 复现会话到期、修订为零时旧视图返回引用、回填成功、同号重放成功，清理也误放行。修复后 sh app/cargo.sh test --locked --offline -p records --test bot_memory 17/17、B7 具名 2/2、git work backend、backend evolution、quality、npm run lint、rustfmt --check 和 git diff --cached --check 通过。使用合成临时库和单线程。",
-  "risks": "会话授权无效统一拒绝，不区分过期或修订无效。旧记录缺少主体或来源修订时仍拒绝。材料撤回立即阻读，持久引用须由 #289 使用有效主体接续清理。未做完整组合、真实客户端、账户、模型或外发验证。新提交待 B8 独立复验和 CI。",
-  "next": "B8 对本版独立复验 252-251-memory-grant 与 252-251-withdrawn-cache。#289 接续 compose_invalidate_bot_memory_source，清理失败只重试清理，撤回结果不变。本人验收另核。",
+  "evidence": "56b8be0 复现同一 Bot 切换有效账号后原缓存从 1 到 0，两个档案交替刷新只剩一条。改为按记忆刷新后 sh app/cargo.sh test --locked --offline -p records --test bot_memory 20/20、B7 具名 2/2、git work backend、backend evolution、quality、npm run lint、rustfmt --check 和 git diff --cached --check 通过。合成临时库，单线程。",
+  "risks": "缓存只保留间接索引，不授予读取权限。授权无效时统一拒绝，旧记录缺少主体或来源修订时仍拒绝。撤源立即阻读，持久引用须由 #289 使用有效主体接续清理。未做完整组合、真实客户端、账户、模型或外发验证。新提交待各提出方独立复验及 CI。",
+  "next": "请 #292 复验 292-251-cache-owner，B8 复验 252-251-memory-grant 和 252-251-withdrawn-cache。#289 接续 compose_invalidate_bot_memory_source，失败只重试清理。本人验收另核。",
   "boundary": [
-    "coordination=保留 记忆域单写，使用 #246 许可事实及可信请求毫秒，回填前先核权，过期时不替换缓存，同号重放不返回引用。",
-    "compose=保留 从同一会话取主体，预览和消费复用协调域校验，换版需重预览。撤源清理仅限有效且有读写权的本人及所属账号，重复清理不增加版本。"
+    "coordination=保留 记忆域单写，沿用原主体绑定，仅刷新当前身份的可读索引，其他档案的有效索引和派生时间不变。两个档案共用来源撤回后均失效。",
+    "compose=保留 复用 #246 主体及请求时间授权，过期或换版不消费待发内容。清理限有效且有读写权的本人及所属账号，重复清理不增加版本。"
   ],
-  "feature_check": "BOT-004=core/tests/bot_memory/grant.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。sh app/cargo.sh test --locked --offline -p records --test bot_memory 17/17，覆盖到期前 1 毫秒、临界、过期、零修订、跨档案、代理、重放、重开撤源和清理幂等。",
+  "feature_check": "BOT-004=core/tests/bot_memory/grant.rs | python3 -EsB tools/git_guard/bot_project.py --line B7 通过 b7_c07_normal、b7_c07_reject。sh app/cargo.sh test --locked --offline -p records --test bot_memory 20/20，含账号及档案切换不误清除、双档案分别刷新、撤源全范围失效、临界、零修订、代理、重放及清理幂等。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -47,6 +47,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "35b51a8041ea7bd8bf74080550224cd8d6a8a74c8f5f17b56367ec0d7b33918b"
+    "digest": "bcc0cd733556f1a4f263b3b40b7a2c0ef68811232a80112f4254592c3c7d9555"
   }
 }

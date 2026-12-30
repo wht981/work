@@ -236,6 +236,105 @@ fn another_profile_cannot_fill_cache_using_the_saving_actor() {
     case.assert_no_attempts();
 }
 
+fn other_session(account: &str, profile: &str) -> SessionPrincipal {
+    SessionPrincipal::for_user(
+        "u",
+        "env",
+        account,
+        profile,
+        "archive",
+        "scope",
+        &["read", "write"],
+    )
+}
+
+fn refresh(case: &Case, user: &SessionPrincipal, now: &str) -> usize {
+    let core = case.core();
+    let facts = CoordFactsAdapter::for_core(&core, user, &case.inputs);
+    CoordinationDomain::new(&facts)
+        .populate_memory_cache(&case.db(), &user.actor_context(), now, &case.bot.id)
+        .unwrap()
+}
+
+fn cache_entries(case: &Case) -> Vec<(String, String)> {
+    case.db()
+        .prepare("SELECT memory_id, derived_at FROM coordination_memory_cache ORDER BY derived_at")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn switching_account_or_profile_preserves_the_original_cache_without_exposing_it() {
+    let (case, id) = saved_case();
+    assert_eq!(refresh(&case, &owner(), NOW), 1);
+    for user in [
+        other_session("other", "profile"),
+        other_session("acct", "other"),
+    ] {
+        assert_eq!(refresh(&case, &user, BEFORE), 0);
+        let view = case
+            .core()
+            .compose_read_coordination(&user, &case.inputs, BEFORE, &request(&case))
+            .unwrap();
+        assert!(view.memories.is_empty() && view.sources.is_empty());
+        assert_eq!(cache_entries(&case), [(id.clone(), NOW.into())]);
+    }
+    case.assert_no_attempts();
+}
+
+#[test]
+fn refresh_is_per_profile_but_source_withdrawal_clears_both_profiles() {
+    let (case, first) = saved_case();
+    let other = other_session("acct", "other");
+    let mut save = case.save.clone();
+    save.request_id = "second-profile".into();
+    let second = case
+        .core()
+        .compose_change_bot_memory(&other, &case.inputs, NOW, &save, Some(7))
+        .unwrap()
+        .memory
+        .id;
+    assert_ne!(first, second);
+    assert_eq!(refresh(&case, &owner(), NOW), 1);
+    assert_eq!(refresh(&case, &other, BEFORE), 1);
+    assert_eq!(refresh(&case, &owner(), AT), 1);
+    assert_eq!(
+        cache_entries(&case),
+        [(second, BEFORE.into()), (first, AT.into())]
+    );
+
+    let core = case.core();
+    case.revoke(&core);
+    assert_eq!(
+        core.compose_invalidate_bot_memory_source(&owner(), &case.inputs, AFTER, "src")
+            .unwrap(),
+        2
+    );
+    assert!(cache_entries(&case).is_empty());
+    for user in [owner(), other] {
+        assert_eq!(refresh(&case, &user, AFTER), 0);
+        let view = core
+            .compose_read_coordination(&user, &case.inputs, AFTER, &request(&case))
+            .unwrap();
+        assert!(view.memories.is_empty() && view.sources.is_empty());
+    }
+    case.assert_no_attempts();
+}
+
+#[test]
+fn refresh_after_material_withdrawal_drops_even_another_profiles_index() {
+    let (case, _) = saved_case();
+    assert_eq!(refresh(&case, &owner(), NOW), 1);
+    case.revoke(&case.core());
+    // Simulate reopening before the explicit cleanup has run.
+    assert_eq!(refresh(&case, &other_session("acct", "other"), BEFORE), 0);
+    assert!(cache_entries(&case).is_empty());
+    case.assert_no_attempts();
+}
+
 #[test]
 fn cleanup_requires_a_live_human_grant_and_ownership_of_the_revoked_source() {
     let (case, _) = saved_case();
