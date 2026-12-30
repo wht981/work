@@ -18,10 +18,14 @@ fn leader() -> SessionPrincipal {
 }
 
 fn membership(core: &Core, id: &str, revision: i64, prior: i64, present: bool) {
+    set_member(core, id, revision, "alice", prior, present);
+}
+
+fn set_member(core: &Core, id: &str, revision: i64, user: &str, prior: i64, present: bool) {
     let mut inputs = CoordHostInputs::default();
     inputs.manageable_containers.insert(id.into());
     inputs.users.push(User {
-        id: "alice".into(),
+        id: user.into(),
         name: "成员".into(),
         revision: 1,
     });
@@ -30,9 +34,9 @@ fn membership(core: &Core, id: &str, revision: i64, prior: i64, present: bool) {
         &inputs,
         "2026-12-25T00:00:00Z",
         &SetParticipation {
-            request_id: format!("membership-{prior}"),
+            request_id: format!("membership-{id}-{user}-{prior}"),
             subject_kind: "User".into(),
-            subject_id: "alice".into(),
+            subject_id: user.into(),
             container_kind: "Project".into(),
             container_id: id.into(),
             container_revision: revision,
@@ -229,4 +233,193 @@ fn owned_source_without_project_still_allows_scoped_reads() {
         );
     }
     assert_eq!((files.inspections.get(), files.reads.get()), (1, 2));
+}
+
+fn cycle(core: &Core, selected: &Selection) {
+    selected.change_member(core, 1, false);
+    selected.change_member(core, 2, true);
+    let project = selected.location.project_id.as_deref().unwrap();
+    let rows = core
+        .compose_project_members(&owner(), &CoordHostInputs::default(), project)
+        .unwrap();
+    assert!(rows
+        .iter()
+        .any(|p| p.subject_id == "alice" && p.revision == 3));
+}
+
+#[test]
+fn membership_cycle_during_read_leaves_only_an_unknown_attempt() {
+    let db = Database::new("cycle-read");
+    let core = db.open();
+    let mut files = Files::default();
+    let selected = as_member(&core, &files);
+    let change = || cycle(&core, &selected);
+    files.during_read = Some(&change);
+    let result = selected.read(&core, "interrupted", &files);
+    assert_eq!(files.reads.get(), 1);
+    drop(core);
+    let core = db.open();
+    let files = Files::default();
+    let replay = selected.read(&core, "interrupted", &files);
+    assert_eq!(
+        (result, replay),
+        (Err(Failure::Denied), Err(Failure::Unknown))
+    );
+    assert_eq!(files.reads.get(), 0);
+    assert!(
+        matches!(selected.read(&core, "new", &files), Ok(ReadOutcome::Content(c)) if c.text == "😀")
+    );
+    assert_eq!(files.reads.get(), 1);
+}
+
+#[test]
+fn membership_cycle_during_inspection_leaves_only_an_unknown_attempt() {
+    let db = Database::new("cycle-inspect");
+    let core = db.open();
+    let mut files = Files::default();
+    let selected = as_member(&core, &files);
+    let change = || cycle(&core, &selected);
+    files.during_inspect = Some(&change);
+    let result = selected.inspect(&core, "interrupted", &files);
+    assert_eq!(files.inspections.get(), 2);
+    drop(core);
+    let core = db.open();
+    let files = Files::default();
+    let replay = selected.inspect(&core, "interrupted", &files);
+    assert_eq!(
+        (result, replay),
+        (Err(Failure::Denied), Err(Failure::Unknown))
+    );
+    assert_eq!(files.inspections.get(), 0);
+    assert!(matches!(
+        selected.inspect(&core, "new", &files),
+        Ok(LocationOutcome::Verified(_))
+    ));
+    assert_eq!(files.inspections.get(), 1);
+}
+
+#[test]
+fn membership_cycle_invalidates_completed_read_and_inspection_after_reopen() {
+    let db = Database::new("cycle-cache");
+    let core = db.open();
+    let files = Files::default();
+    let selected = as_member(&core, &files);
+    let saved = selected.read(&core, "saved", &files).unwrap();
+    assert_eq!(selected.read(&core, "saved", &files), Ok(saved.clone()));
+    assert_eq!(
+        selected.inspect(&core, "inspect", &files),
+        Ok(LocationOutcome::Verified(selected.location.clone()))
+    );
+    cycle(&core, &selected);
+    drop(core);
+    let core = db.open();
+    let read = selected.read(&core, "saved", &files);
+    let inspect = selected.inspect(&core, "inspect", &files);
+    assert_eq!(
+        (read, inspect),
+        (Err(Failure::Denied), Err(Failure::Denied))
+    );
+    assert_eq!((files.inspections.get(), files.reads.get()), (1, 1));
+    assert_eq!(selected.read(&core, "fresh", &files), Ok(saved));
+    assert!(matches!(
+        selected.inspect(&core, "check", &files),
+        Ok(LocationOutcome::Verified(_))
+    ));
+    assert_eq!((files.inspections.get(), files.reads.get()), (2, 2));
+}
+
+#[test]
+fn unrelated_membership_changes_do_not_affect_reads_or_inspections() {
+    let db = Database::new("cycle-other");
+    let core = db.open();
+    let mut files = Files::default();
+    let selected = as_member(&core, &files);
+    let project = selected.location.project_id.as_deref().unwrap();
+    let other = |prior, present| {
+        set_member(
+            &core,
+            project,
+            selected.location.project_revision.unwrap(),
+            "other",
+            prior,
+            present,
+        )
+    };
+    let add = || other(0, true);
+    let remove = || other(1, false);
+    files.during_read = Some(&add);
+    files.during_inspect = Some(&remove);
+    let saved = selected.read(&core, "saved", &files).unwrap();
+    let inspected = selected.inspect(&core, "refresh", &files).unwrap();
+    assert_eq!(selected.read(&core, "saved", &files), Ok(saved));
+    assert_eq!(selected.inspect(&core, "refresh", &files), Ok(inspected));
+    assert_eq!((files.inspections.get(), files.reads.get()), (2, 1));
+}
+
+#[test]
+fn legacy_project_receipts_without_revision_never_replay() {
+    let db = Database::new("legacy-cycle");
+    let core = db.open();
+    let files = Files::default();
+    let selected = as_member(&core, &files);
+    let saved = selected.read(&core, "saved", &files).unwrap();
+    drop(core);
+    // 模拟旧版 F3 的成功记录，缺少本次修复开始保存的项目读权修订。
+    let conn = Connection::open(&db.0).unwrap();
+    for (key, value) in [
+        ("saved", serde_json::json!({"Ok":saved})),
+        (
+            "inspect",
+            serde_json::json!({"Ok":LocationOutcome::Verified(selected.location.clone())}),
+        ),
+    ] {
+        assert_eq!(
+            conn.execute(
+                "UPDATE files_lookups SET result=?1 WHERE request_key=?2",
+                rusqlite::params![value.to_string(), key],
+            )
+            .unwrap(),
+            1
+        );
+    }
+    drop(conn);
+    let core = db.open();
+    assert_eq!(selected.read(&core, "saved", &files), Err(Failure::Denied));
+    assert_eq!(
+        selected.inspect(&core, "inspect", &files),
+        Err(Failure::Denied)
+    );
+    assert_eq!((files.inspections.get(), files.reads.get()), (1, 1));
+}
+
+#[test]
+fn same_member_in_another_project_does_not_change_the_read_revision() {
+    let db = Database::new("cycle-project");
+    let core = db.open();
+    let mut files = Files::default();
+    let selected = as_member(&core, &files);
+    let other = core
+        .compose_create_project(
+            &leader(),
+            &CreateProject {
+                request_id: "other-project".into(),
+                name: "其他项目".into(),
+                source_id: None,
+                source_revision: None,
+            },
+        )
+        .unwrap();
+    membership(&core, &other.id, other.revision, 0, true);
+    let change = || {
+        membership(&core, &other.id, other.revision, 1, false);
+        membership(&core, &other.id, other.revision, 2, true);
+    };
+    files.during_read = Some(&change);
+    let saved = selected.read(&core, "saved", &files).unwrap();
+    assert_eq!(selected.read(&core, "saved", &files), Ok(saved));
+    assert!(matches!(
+        selected.inspect(&core, "inspect", &files),
+        Ok(LocationOutcome::Verified(_))
+    ));
+    assert_eq!((files.inspections.get(), files.reads.get()), (1, 1));
 }

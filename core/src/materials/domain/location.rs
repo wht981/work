@@ -1,16 +1,19 @@
 //! 主机解析前拒绝越界候选，返回后复核真实范围。位置、检出、事件与结果原子登记。
-use super::access::{require_repository_active, require_source_owner, scope_verdict, AccessTarget};
+use super::access::{
+    project_binding, require_repository_active, require_source_owner, scope_verdict, AccessTarget,
+    ProjectRead,
+};
 use super::catalog::{fetch_location, fetch_source, require_verified_location};
 use super::checkout::{ensure_repository, upsert_worktree_from_fact};
 use super::events::emit_event;
 use super::git_read::{fetch_repository, fetch_worktree};
 use super::lookup::{request_key_check, Lookup};
-use super::requests::{decode_result, frozen_value};
+use super::requests::frozen_value;
 use super::{begin, check_id, check_revision, db_err};
 use crate::materials::{
     invalid, stale, store, DirFact, Failure, InspectReply, InspectRequest, LocationOutcome,
-    MaterialsDomain, PortResult, ProjectFactPort, ProjectVerdict, ScopeAccessPort, ScopeQuery,
-    SourceReadPort, STATE_AVAILABLE, STATE_REVOKED, STATE_VERIFIED,
+    MaterialsDomain, PortResult, ProjectFactPort, ScopeAccessPort, ScopeQuery, SourceReadPort,
+    STATE_AVAILABLE, STATE_REVOKED, STATE_VERIFIED,
 };
 use handoff::api::files::{InspectLocation, Source, WorkLocation};
 use rusqlite::{params, OptionalExtension};
@@ -23,6 +26,7 @@ struct LocationBinding<'a> {
     query: &'a ScopeQuery,
     project_id: Option<String>,
     project_revision: Option<i64>,
+    project_read: Option<&'a ProjectRead>,
     access_revision: i64,
 }
 
@@ -77,34 +81,6 @@ pub(super) fn contained_absolute(root_path: &str, resolved_path: &str) -> Option
     } else {
         None
     }
-}
-
-fn project_binding(
-    actor: &str,
-    req: &InspectLocation,
-    source: &Source,
-    project_port: Option<&dyn ProjectFactPort>,
-) -> PortResult<(Option<String>, Option<i64>)> {
-    Ok(match &req.project_id {
-        Some(pid) => {
-            let port =
-                project_port.ok_or_else(|| Failure::Unavailable("缺少项目事实端口".into()))?;
-            match port.check_source(actor, pid, &source.id) {
-                ProjectVerdict::Linked { revision } => {
-                    check_revision(revision, "projectRevision")?;
-                    (Some(pid.clone()), Some(revision))
-                }
-                ProjectVerdict::NotLinked => {
-                    return Err(Failure::Range("项目与该来源无关联".into()))
-                }
-                ProjectVerdict::Unknown => return Err(Failure::Denied),
-                ProjectVerdict::Unavailable => {
-                    return Err(Failure::Unavailable("项目事实不可核实".into()))
-                }
-            }
-        }
-        None => (None, None),
-    })
 }
 
 // 位置证据可以失效，旧的成功回执不能代替当前登记和范围。
@@ -220,6 +196,7 @@ impl MaterialsDomain<'_> {
             .unwrap_or_else(|| "local".to_string());
         let (project_id, project_revision) =
             project_binding(&self.actor, req, &source, project_port)?;
+        let project_read = self.project_read(&account_id, project_id.as_deref())?;
         let pre_query = ScopeQuery {
             actor: self.actor.clone(),
             scope_id: scope_id.clone(),
@@ -231,7 +208,7 @@ impl MaterialsDomain<'_> {
         // B1：先完成主体/权限/来源状态/范围复核，再查 F3 台账；失效权限
         // 不能从旧缓存拿回位置事实。
         if let Some(json) = lookup.cached()? {
-            let result = decode_result::<LocationOutcome>(&json);
+            let result = ProjectRead::replay::<LocationOutcome>(project_read.as_ref(), &json);
             match &result {
                 Ok(LocationOutcome::Verified(location)) => {
                     if location.project_id != project_id
@@ -268,6 +245,9 @@ impl MaterialsDomain<'_> {
         if project_binding(&self.actor, req, &source, project_port)?.1 != project_revision {
             return stale("项目关联在核实期间已变化");
         }
+        if self.project_read(&account_id, project_id.as_deref())? != project_read {
+            return Err(Failure::Denied);
+        }
         if scope_verdict(scope, &pre_query)? != scope_revision {
             return Err(Failure::Denied);
         }
@@ -287,6 +267,7 @@ impl MaterialsDomain<'_> {
                     req,
                     project_id,
                     project_revision,
+                    project_read: project_read.as_ref(),
                     access_revision,
                     query: &pre_query,
                     lookup: &lookup,
@@ -297,7 +278,13 @@ impl MaterialsDomain<'_> {
                 }
             }
         };
-        lookup.finish_checked(&source.id, &candidate_id, scope, &pre_query, &outcome)?;
+        lookup.finish_checked(
+            &source.id,
+            &candidate_id,
+            scope,
+            &pre_query,
+            &ProjectRead::cache(project_read.as_ref(), &outcome),
+        )?;
         outcome
     }
 
@@ -314,6 +301,7 @@ impl MaterialsDomain<'_> {
             query,
             project_id,
             project_revision,
+            project_read,
             access_revision,
         } = binding;
         let account_id = lookup.account_id;
@@ -572,7 +560,7 @@ impl MaterialsDomain<'_> {
             }
         };
         let outcome = LocationOutcome::Verified(location);
-        lookup.finish_tx(&tx, &Ok(outcome.clone()))?;
+        lookup.finish_tx(&tx, &ProjectRead::cache(project_read, &Ok(&outcome)))?;
         tx.commit().map_err(db_err)?;
         Ok(outcome)
     }

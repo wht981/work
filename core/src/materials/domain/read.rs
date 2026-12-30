@@ -1,11 +1,13 @@
 //! 读取已选片段。返回时重查引用、版本、位置和账户，失效内容不写回。
-use super::access::{location_scope_query, require_source_owner, scope_verdict, AccessTarget};
+use super::access::{
+    location_scope_query, require_source_owner, scope_verdict, AccessTarget, ProjectRead,
+};
 use super::catalog::{
     fetch_location, fetch_material, fetch_reference, fetch_source, fetch_version_row, VersionRow,
 };
 use super::location::{check_location, valid_relative_candidate};
 use super::lookup::{request_key_check, Lookup};
-use super::requests::{decode_result, frozen_value};
+use super::requests::frozen_value;
 use super::selection::slice_utf16;
 use super::{begin, check_id, check_revision, db_err};
 use crate::materials::{
@@ -36,6 +38,7 @@ struct ReadPermit {
     access_revision: i64,
     scope_revision: i64,
     project_access_revision: Option<i64>,
+    project_read: Option<ProjectRead>,
 }
 
 struct BoundRead<'a> {
@@ -50,7 +53,7 @@ struct BoundRead<'a> {
 
 impl BoundRead<'_> {
     fn replay(&self, json: &str) -> PortResult<ReadOutcome> {
-        let result = decode_result::<ReadOutcome>(json)?;
+        let result = ProjectRead::replay::<ReadOutcome>(self.permit.project_read.as_ref(), json)?;
         if let ReadOutcome::Content(content) = &result {
             if &content.reference.reference != self.reference
                 || content.reference.direction != self.direction
@@ -101,6 +104,7 @@ impl MaterialsDomain<'_> {
             access_revision,
             scope_revision,
             project_access_revision,
+            project_read: self.project_read(account, location.project_id.as_deref())?,
         })
     }
 
@@ -260,8 +264,9 @@ impl MaterialsDomain<'_> {
             return stale("位置在读取期间已变化");
         }
         check_location(&tx, location, source)?;
+        let project_read = binding.permit.project_read.clone();
         let outcome = self.validate_reply(binding, reply);
-        lookup.finish_tx(&tx, &outcome)?;
+        lookup.finish_tx(&tx, &ProjectRead::cache(project_read.as_ref(), &outcome))?;
         tx.commit().map_err(db_err)?;
         outcome
     }

@@ -1,5 +1,6 @@
-use super::{now_ms_of, ProjectAccessAdapter};
+use super::{now_ms_of, CoordFactsAdapter, CoordHostInputs, ProjectAccessAdapter};
 use crate::compose::SessionPrincipal;
+use crate::coordination::{CoordinationDomain, CoordinationFactsPort, KIND_BOT, KIND_USER};
 use crate::materials::AccessRequest;
 use crate::materials::AccessVerdict;
 use crate::materials::ScopeAccessPort;
@@ -17,6 +18,47 @@ pub struct MaterialsAccessAdapter<'a> {
 }
 
 impl<'a> MaterialsAccessAdapter<'a> {
+    // 只查询当前主体在该项目下的读权修订，不代替来源或目录许可。
+    fn project_read_revision(&self, project: &str) -> Option<i64> {
+        let access = ProjectAccessAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        access.require_project(project, false).ok()?;
+        let facts = CoordFactsAdapter {
+            db: self.db,
+            session: self.session,
+            inputs: &CoordHostInputs::default(),
+        };
+        let actor = self.session.actor_context();
+        let kind = if actor.actor_kind == "bot" {
+            KIND_BOT
+        } else {
+            KIND_USER
+        };
+        if !facts.can_read_scope(&actor, project) {
+            // 项目创建者无需参与记录。范围未绑定该项目时，只有创建者能
+            // 通过项目域的编辑资格判断。此处仅识别独立读权，不授予写权。
+            return (self.session.scope() != project && access.project_permitted(project, true))
+                .then_some(self.session.grant_revision);
+        }
+        let members = CoordinationDomain::new(&facts)
+            .project_participation_projection(self.db, &actor, project)
+            .ok()?;
+        match members.iter().find(|row| {
+            row.subject_kind == kind
+                && row.subject_id == self.session.actor_id()
+                && row.container_kind == "Project"
+                && row.container_id == project
+        }) {
+            Some(row) => (row.present && row.revision > 0).then_some(row.revision),
+            // 已核实项目读权且没有对应参与关系，读权限来自项目创建者。
+            None => access
+                .project_permitted(project, false)
+                .then_some(self.session.grant_revision),
+        }
+    }
+
     fn project_location_current(&self, request: &AccessRequest) -> bool {
         let binding = self.db.query_row(
             "SELECT project_id,project_revision FROM files_locations
@@ -60,6 +102,22 @@ impl AccessPort for MaterialsAccessAdapter<'_> {
         }
         if self.now >= self.session.grant_expires_at {
             return AccessVerdict::Expired;
+        }
+        if request.action == "ReadProjectParticipation" {
+            if request.permission != "read" {
+                return AccessVerdict::Denied;
+            }
+            return match request
+                .object_id
+                .as_deref()
+                .and_then(|id| self.project_read_revision(id))
+            {
+                Some(revision) => AccessVerdict::Granted {
+                    account_id: self.session.account_id.clone(),
+                    revision,
+                },
+                None => AccessVerdict::Denied,
+            };
         }
         // ReadMaterial 的本地 read 目标是已绑定项目的位置。外读目标仍是引用。
         if request.action == "ReadMaterial"

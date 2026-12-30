@@ -2,11 +2,97 @@
 use super::catalog::fetch_source;
 use super::{check_revision, db_err};
 use crate::materials::{
-    AccessRequest, AccessVerdict, Failure, MaterialsDomain, PortResult, ScopeAccessPort,
-    ScopeQuery, ScopeVerdict, STATE_REVOKED, STATE_UNAVAILABLE,
+    AccessRequest, AccessVerdict, Failure, MaterialsDomain, PortResult, ProjectFactPort,
+    ProjectVerdict, ScopeAccessPort, ScopeQuery, ScopeVerdict, STATE_REVOKED, STATE_UNAVAILABLE,
 };
-use handoff::api::files::WorkLocation;
+use handoff::api::files::{InspectLocation, Source, WorkLocation};
 use rusqlite::{Connection, OptionalExtension};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+pub(super) fn project_binding(
+    actor: &str,
+    req: &InspectLocation,
+    source: &Source,
+    project_port: Option<&dyn ProjectFactPort>,
+) -> PortResult<(Option<String>, Option<i64>)> {
+    Ok(match &req.project_id {
+        Some(pid) => {
+            let port =
+                project_port.ok_or_else(|| Failure::Unavailable("缺少项目事实端口".into()))?;
+            match port.check_source(actor, pid, &source.id) {
+                ProjectVerdict::Linked { revision } => {
+                    check_revision(revision, "projectRevision")?;
+                    (Some(pid.clone()), Some(revision))
+                }
+                ProjectVerdict::NotLinked => {
+                    return Err(Failure::Range("项目与该来源无关联".into()))
+                }
+                ProjectVerdict::Unknown => return Err(Failure::Denied),
+                ProjectVerdict::Unavailable => {
+                    return Err(Failure::Unavailable("项目事实不可核实".into()))
+                }
+            }
+        }
+        None => (None, None),
+    })
+}
+
+// 项目修订未必随参与关系变化。此证据独立于来源、目录和会话的许可，
+// 仅随本地回执保存，不改变请求身份或外调未完成时的 Unknown。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct ProjectRead {
+    id: String,
+    revision: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Cached<T> {
+    Project {
+        grant: ProjectRead,
+        value: T,
+    },
+    Candidates {
+        grant: ProjectRead,
+        candidates: Vec<crate::materials::Candidate>,
+    },
+    Plain(T),
+}
+
+impl ProjectRead {
+    pub(super) fn cache<'a, T>(
+        grant: Option<&Self>,
+        result: &'a PortResult<T>,
+    ) -> PortResult<Cached<&'a T>> {
+        match (grant, result) {
+            (Some(grant), Ok(value)) => Ok(Cached::Project {
+                grant: grant.clone(),
+                value,
+            }),
+            (Some(grant), Err(Failure::Clarify(candidates))) => Ok(Cached::Candidates {
+                grant: grant.clone(),
+                candidates: candidates.clone(),
+            }),
+            (None, Ok(value)) => Ok(Cached::Plain(value)),
+            (_, Err(error)) => Err(error.clone()),
+        }
+    }
+
+    pub(super) fn replay<T: DeserializeOwned>(grant: Option<&Self>, json: &str) -> PortResult<T> {
+        use super::requests::decode_result;
+        match (grant, decode_result::<Cached<T>>(json)) {
+            (Some(now), Ok(Cached::Project { grant, value })) if now == &grant => Ok(value),
+            (Some(now), Ok(Cached::Candidates { grant, candidates })) if now == &grant => {
+                Err(Failure::Clarify(candidates))
+            }
+            (None, Ok(Cached::Plain(value))) => Ok(value),
+            // 旧版项目回执缺少参与版本，不能证明授权连续。
+            (Some(_), Err(Failure::Clarify(_))) => Err(Failure::Denied),
+            (_, Err(error)) => Err(error),
+            _ => Err(Failure::Denied),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct AccessTarget<'a> {
@@ -18,6 +104,29 @@ pub(super) struct AccessTarget<'a> {
 }
 
 impl MaterialsDomain<'_> {
+    pub(super) fn project_read(
+        &self,
+        account: &str,
+        project: Option<&str>,
+    ) -> PortResult<Option<ProjectRead>> {
+        let Some(id) = project else { return Ok(None) };
+        let (current, revision) = self.authorize_revision(
+            "ReadProjectParticipation",
+            "read",
+            AccessTarget {
+                object_id: Some(id),
+                ..Default::default()
+            },
+        )?;
+        if current != account || revision <= 0 {
+            return Err(Failure::Denied);
+        }
+        Ok(Some(ProjectRead {
+            id: id.to_owned(),
+            revision,
+        }))
+    }
+
     pub(super) fn authorize(
         &self,
         action: &str,

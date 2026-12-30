@@ -22,14 +22,14 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "FILES-003:fee8d3f778387cd4a2845683b269aac39e6021a417eb4264fbae17762ebd18eb",
-  "evidence": "同步 5b60b45 后的 65dd602 复现 3 项撤权失败，自有来源对照通过。修复后重开时项目、已缓存与新请求均拒绝，核实和读取次数保持各 1，在途撤权返回 Denied，恢复后原在途键 Unknown 不重发，新键可读。sh app/cargo.sh test --offline --locked -p records --lib --test project_links --test project_identity --test material_location --test materials_facade --no-fail-fast 通过 724 项。隔离组合 #255 5fe1977、#256 79dc7aa、#258 a99f89a，增加 material_versions 和 material_revocation（含 --include-ignored）通过 742 项，含 P3 至 P6 具名 8 项。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
-  "risks": "仅用临时 SQLite 和合成端口，未测 P7/P8、真实目录打开、客户端或跨环境披露。宿主提供当前时间和有效范围，实际打开时的目录及链接仍由 SourceReadPort 核实。未做 CI 或本人验收。",
-  "next": "原提出方按新 SHA 复验浏览、预览、异常选区和披露回放。独立审查复验项目参与权撤销和恢复，集成方核对 CI 与授权。",
+  "evidence": "ab8b7c1 新增反例 3 项失败。修复后参与权在读取或核实期间撤销并恢复，首次 Denied，重开原键 Unknown 不重发，新键可用。已完成旧键和缺修订的旧项目缓存拒绝回放，非项目自有来源仍可读。sh app/cargo.sh test --offline --locked -p records --lib --test project_links --test project_identity --test material_location --test materials_facade --no-fail-fast 通过 730 项。隔离组合 #255 5fe1977、#256 79dc7aa、#258 a99f89a，增加 material_versions 及 material_revocation（含 --include-ignored）通过 748 项，含 P3 至 P6 具名 8 项。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
+  "risks": "项目回执仅在本地保存读权修订，旧版无证据的项目成功回执拒绝回放，需新键。仅临时 SQLite 和合成端口，未测真实目录、客户端、Bot 参与者实机路径及 P7/P8。宿主提供时刻和有效范围。未做 CI 或本人验收。",
+  "next": "原提出方按新 SHA 复验浏览、预览、异常选区和披露回放。独立审查复验位置核实和读取中的撤权恢复、同键重放及重开后旧缓存，集成方核对 CI 和授权。",
   "boundary": [
-    "materials=保留 材料域的 project_binding 和 read_permit 仍统一复核项目、位置与片段，读取或核实中撤销参与权时结果不得进入缓存。loss_of_membership_during_read_discards_the_fragment_even_after_restoration 覆盖在途丢弃和恢复后未知不重发。",
-    "compose=保留 ProjectFactAdapter 在核对来源关联前调用 ProjectAccessAdapter.require_project(project_id, false)，读取项目域既有权限判定。revoked_member_cannot_replay_or_refresh_project_location_after_reopen 核对关联未变但撤销参与权时拒绝旧键、新键和重新核实。参与关系仍由协调域维护。"
+    "materials=保留 project_binding 归入现有授权模块，ProjectRead 关联项目与读权修订，read_permit 和 inspect_location 比较外调前后及回放的证据。membership_cycle_during_read_leaves_only_an_unknown_attempt 覆盖撤销恢复后的旧键不重发，来源和项目依旧各自单写。",
+    "compose=保留 MaterialsAccessAdapter 经内部 AccessPort 取指定项目的读权修订，复用项目权限及协调域的成员投影，精确匹配主体类型、主体和项目。unrelated_membership_changes_do_not_affect_reads_or_inspections 验证无关参与者不影响核实和读取，未增加跨域表查询或写入。"
   ],
-  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目、主机和目录后仅取 UTF-16 [1,3)，无写权。p5_c05_reject 覆盖越界、切换主机、到期、在途撤回与解除关联。sh app/cargo.sh test --offline --locked -p records --test material_location 通过 11/11，含会话修订、到期及参与权回归。",
+  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目、主机和目录后仅取 UTF-16 [1,3)，无写权。p5_c05_reject 覆盖越界、切换主机、到期、在途撤回与解除关联。sh app/cargo.sh test --offline --locked -p records --test material_location 通过 17/17，含同次外调内参与修订 1→3、旧缓存、恢复及无关项目对照。",
   "feature_impact": {
     "features": [
       "BOT-004",
@@ -48,6 +48,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "3dcc82ce2642a2c25e47223f41fd7e921ae1bd17779c2bf862b51a580b3f655d"
+    "digest": "afd8a5d4437e51dca9a46ef5d3160ab1a9665d7a33c6f2da0ec0271fba9ce8e6"
   }
 }
