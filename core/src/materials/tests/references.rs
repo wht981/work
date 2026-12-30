@@ -4,7 +4,7 @@ use super::{
 };
 use crate::materials::{
     DisclosePort, DiscloseReply, DiscloseRequest, DiscloseVerdict, Excerpt, Failure,
-    MaterialsDomain, ObserveVerdict, PortResult, PreviewOutcome, VersionObservation,
+    MaterialsDomain, ObserveVerdict, PortResult, PreviewOutcome, ReferenceView, VersionObservation,
     DIRECTION_BACKWARD, DIRECTION_FORWARD, KIND_TEXT, STATE_REMOVED, STATE_SELECTED,
     STATE_UNAVAILABLE,
 };
@@ -265,18 +265,15 @@ impl DisclosePort for RefuseDisclosure {
     }
 }
 
-#[test]
-fn p4_c04_normal() {
-    let db = open_db();
-    let access = TestAccess::allow_all();
-    let domain = MaterialsDomain::with_access(&db, "local", &access);
-    let selection = reverse_request(&db);
-    let original = domain.select_reference(&selection).unwrap();
+fn assert_preview_matches_disclosure(
+    domain: &MaterialsDomain<'_>,
+    selection: &SelectReference,
+    original: &ReferenceView,
+    part: &Excerpt,
+    port: &RefuseDisclosure,
+) {
     let id = &original.reference.id;
-    let before = count_events(&db);
-    let port = RefuseDisclosure::default();
-    let part = excerpt(&domain, id);
-    assert_eq!(part.reference, original);
+    assert_eq!(&part.reference, original);
     assert_eq!(part.reference.direction, DIRECTION_BACKWARD);
     assert_eq!((part.end, part.start), (selection.start, selection.end));
     assert_eq!(part.text.as_deref(), Some("🧭中e\u{301}"));
@@ -284,10 +281,8 @@ fn p4_c04_normal() {
     assert_eq!(part.version_id, selection.version_id);
     assert_eq!(part.content_id, "content-1");
     assert_eq!(part.destination_id.as_deref(), Some("destination"));
-    assert_eq!(domain.select_reference(&selection).unwrap(), original);
-    assert_eq!(count_events(&db), before);
     assert_eq!(
-        domain.disclose_reference(&disclose(id), &port),
+        domain.disclose_reference(&disclose(id), port),
         Err(Failure::Denied)
     );
     let checks = port.checks.borrow();
@@ -300,7 +295,22 @@ fn p4_c04_normal() {
         part.destination_id.as_ref()
     );
     assert_eq!(Some(&checks[0].text), part.text.as_ref());
-    drop(checks);
+}
+
+#[test]
+fn p4_c04_normal() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let selection = reverse_request(&db);
+    let original = domain.select_reference(&selection).unwrap();
+    let id = &original.reference.id;
+    let before = count_events(&db);
+    let port = RefuseDisclosure::default();
+    let part = excerpt(&domain, id);
+    assert_eq!(domain.select_reference(&selection).unwrap(), original);
+    assert_eq!(count_events(&db), before);
+    assert_preview_matches_disclosure(&domain, &selection, &original, &part, &port);
 
     let remove = RemoveReference {
         request_id: "remove".into(),
