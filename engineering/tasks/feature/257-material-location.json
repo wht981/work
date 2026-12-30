@@ -22,14 +22,14 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "FILES-003:fee8d3f778387cd4a2845683b269aac39e6021a417eb4264fbae17762ebd18eb",
-  "evidence": "4e1ad43 新增反例 5 项均复现。修复后会话修订 0 或负值拒读，命中许可修订 0 拒绝，正值 7 和 11 原样保留。到期及以后无差异或预览，到期披露与回放的模拟许可、交付增量均 0。sh app/cargo.sh test --offline --locked -p records --lib --test material_location --test materials_facade --no-fail-fast 通过 689+7+2 项。隔离副本组合 #255 5fe1977、#256 79dc7aa、#258 c9283b9，加 --test material_versions --test material_revocation 通过 698+7+2+2+4 项，含 P3 到 P6 具名 8 项。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
-  "risks": "仅临时 SQLite 和合成端口，未组合 P1、P7、P8，未启动真实客户端或读取实际用户文件。宿主提供当前时刻和范围，SourceReadPort 仍须核实实际打开时的目录与链接身份。未做 CI 或本人验收。",
-  "next": "请 #255、#256、#258 按新 SHA 分别复验浏览、反选预览、披露与重放，#256 同步复验异常选区零外读。组合方复测 P1/P8，未知结果不重发，披露仍需独立确认。",
+  "evidence": "同步 5b60b45 后的 65dd602 复现 3 项撤权失败，自有来源对照通过。修复后重开时项目、已缓存与新请求均拒绝，核实和读取次数保持各 1，在途撤权返回 Denied，恢复后原在途键 Unknown 不重发，新键可读。sh app/cargo.sh test --offline --locked -p records --lib --test project_links --test project_identity --test material_location --test materials_facade --no-fail-fast 通过 724 项。隔离组合 #255 5fe1977、#256 79dc7aa、#258 a99f89a，增加 material_versions 和 material_revocation（含 --include-ignored）通过 742 项，含 P3 至 P6 具名 8 项。npm run lint、git work backend、git work quality、git diff --cached --check 通过。",
+  "risks": "仅用临时 SQLite 和合成端口，未测 P7/P8、真实目录打开、客户端或跨环境披露。宿主提供当前时间和有效范围，实际打开时的目录及链接仍由 SourceReadPort 核实。未做 CI 或本人验收。",
+  "next": "原提出方按新 SHA 复验浏览、预览、异常选区和披露回放。独立审查复验项目参与权撤销和恢复，集成方核对 CI 与授权。",
   "boundary": [
-    "materials=保留 位置与片段仍由材料域统一核实，read_permit 和 check_location 复用在外读与回放路径。position_or_grant_changes_while_reading_leave_no_cached_result 覆盖换主机、位置失效、来源或授权换代，未改执行或聊天。",
-    "compose=保留 MaterialsAccessAdapter 统一核对会话权限、有效期和原修订，项目关联仍由 ProjectFactAdapter 复核。expiry_precedes_recipient_permission_and_cached_disclosure 证明过期时许可和交付均无增量，续期后可按独立确认交付。"
+    "materials=保留 材料域的 project_binding 和 read_permit 仍统一复核项目、位置与片段，读取或核实中撤销参与权时结果不得进入缓存。loss_of_membership_during_read_discards_the_fragment_even_after_restoration 覆盖在途丢弃和恢复后未知不重发。",
+    "compose=保留 ProjectFactAdapter 在核对来源关联前调用 ProjectAccessAdapter.require_project(project_id, false)，读取项目域既有权限判定。revoked_member_cannot_replay_or_refresh_project_location_after_reopen 核对关联未变但撤销参与权时拒绝旧键、新键和重新核实。参与关系仍由协调域维护。"
   ],
-  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目和目录后仅取 UTF-16 [1,3)，重开同键零增读、新键一次，无写权和披露。p5_c05_reject 覆盖越界、主机切换、到期、在途撤回与解除关联。sh app/cargo.sh test --offline --locked -p records --test material_location 通过 7/7，含 grants.rs 的 5 项授权回归。",
+  "feature_check": "FILES-003=core/tests/material_location.rs | python3 -EsB tools/git_guard/bot_project.py --line P5 通过 2/2。p5_c05_normal 核实项目、主机和目录后仅取 UTF-16 [1,3)，无写权。p5_c05_reject 覆盖越界、切换主机、到期、在途撤回与解除关联。sh app/cargo.sh test --offline --locked -p records --test material_location 通过 11/11，含会话修订、到期及参与权回归。",
   "feature_impact": {
     "features": [
       "BOT-004",
@@ -48,6 +48,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "8db132420b5f53dbe4c1e02025d86d51603ea617d10536dc8b2969a56119f40b"
+    "digest": "3dcc82ce2642a2c25e47223f41fd7e921ae1bd17779c2bf862b51a580b3f655d"
   }
 }

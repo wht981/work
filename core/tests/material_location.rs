@@ -15,6 +15,8 @@ use std::path::PathBuf;
 
 #[path = "material_location/grants.rs"]
 mod grant_tests;
+#[path = "material_location/participation.rs"]
+mod participation;
 
 const NOW: i64 = 1_798_156_800;
 
@@ -40,6 +42,7 @@ impl Drop for Database {
 struct Files<'a> {
     inspections: Cell<usize>,
     reads: Cell<usize>,
+    during_inspect: Option<&'a dyn Fn()>,
     during_read: Option<&'a dyn Fn()>,
 }
 
@@ -70,6 +73,9 @@ impl SourceReadPort for Files<'_> {
         assert_eq!(req.root_id, "root");
         assert_eq!(req.candidate_id, "docs");
         assert_eq!(req.scope_id, "scope");
+        if let Some(change) = self.during_inspect {
+            change();
+        }
         Ok(InspectReply::Resolved(DirFact {
             host_id: req.host_id.clone(),
             root_id: req.root_id.clone(),
@@ -133,6 +139,27 @@ struct Selection {
 }
 
 fn select(core: &Core, files: &Files<'_>) -> Selection {
+    select_with_project(core, files, |source, revision| {
+        let project = core
+            .compose_create_project(
+                &owner(),
+                &CreateProject {
+                    request_id: "create".into(),
+                    name: "项目".into(),
+                    source_id: Some(source.into()),
+                    source_revision: Some(revision),
+                },
+            )
+            .unwrap();
+        Some((project.id, project.revision))
+    })
+}
+
+fn select_with_project(
+    core: &Core,
+    files: &Files<'_>,
+    bind: impl FnOnce(&str, i64) -> Option<(String, i64)>,
+) -> Selection {
     let writer = owner();
     let reg = core
         .compose_materials_register_material(
@@ -147,17 +174,7 @@ fn select(core: &Core, files: &Files<'_>) -> Selection {
             files,
         )
         .unwrap();
-    let project = core
-        .compose_create_project(
-            &writer,
-            &CreateProject {
-                request_id: "create".into(),
-                name: "项目".into(),
-                source_id: Some(reg.source.id.clone()),
-                source_revision: Some(reg.source.revision),
-            },
-        )
-        .unwrap();
+    let (project_id, project_revision) = bind(&reg.source.id, reg.source.revision).unzip();
     let selected = core
         .compose_materials_select_reference(
             &writer,
@@ -177,7 +194,7 @@ fn select(core: &Core, files: &Files<'_>) -> Selection {
         source_revision: reg.source.revision,
         candidate_id: "docs".into(),
         scope_id: "scope".into(),
-        project_id: Some(project.id),
+        project_id,
         harness_id: None,
     };
     let reader = writer.without_permission("write");
@@ -195,7 +212,7 @@ fn select(core: &Core, files: &Files<'_>) -> Selection {
         panic!("未核实位置")
     };
     assert_eq!(location.project_id, inspect.project_id);
-    assert_eq!(location.project_revision, Some(project.revision));
+    assert_eq!(location.project_revision, project_revision);
     let read = ReadMaterial {
         location_id: location.id.clone(),
         location_revision: location.revision,

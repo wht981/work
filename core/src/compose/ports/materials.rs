@@ -1,4 +1,4 @@
-use super::now_ms_of;
+use super::{now_ms_of, ProjectAccessAdapter};
 use crate::compose::SessionPrincipal;
 use crate::materials::AccessRequest;
 use crate::materials::AccessVerdict;
@@ -223,7 +223,12 @@ impl crate::materials::ProjectFactPort for ProjectFactAdapter<'_> {
         source_id: &str,
     ) -> crate::materials::ProjectVerdict {
         use crate::materials::ProjectVerdict;
-        if actor != self.session.actor_id || !self.session.has("read") {
+        // 来源关联可以比参与权存续更久。核实、回放和外读返回均按当前项目读权判断。
+        let access = ProjectAccessAdapter {
+            db: self.db,
+            session: self.session,
+        };
+        if actor != self.session.actor_id || access.require_project(project_id, false).is_err() {
             return ProjectVerdict::Unknown;
         }
         let proj: Option<i64> = self
