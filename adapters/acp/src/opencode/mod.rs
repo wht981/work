@@ -1,6 +1,7 @@
 //! Offline OpenCode dialect. A single client consumes a single admitted mock connection.
 //! No process launch, model calls, grants, retries or cancellation writes.
 mod extensions;
+pub mod handshake;
 pub mod timing;
 
 use crate::{rpc, Admission, Error, Event, MockPipe, Models, Open, Permission, Protocol, Scope};
@@ -36,6 +37,27 @@ pub struct Client {
     protocol: Protocol,
 }
 
+fn check_admission<'a>(
+    admission: &'a Admission,
+    configured_cwd: &str,
+) -> Result<(&'a Scope, &'a Open), Error> {
+    let Admission::Granted {
+        scope,
+        cwd,
+        operation,
+    } = admission
+    else {
+        return Err(Error::Unauthorized);
+    };
+    if !matches!(scope.client.as_str(), "opencode" | "opencode2") {
+        return Err(Error::Origin);
+    }
+    if configured_cwd != cwd || cwd.split('/').any(|p| matches!(p, "." | "..")) {
+        return Err(Error::Mismatch);
+    }
+    Ok((scope, operation))
+}
+
 impl Client {
     /// Compare the admitted working directory to the trusted, configured one
     /// before requesting a transport. Worktree equivalence is not inferred.
@@ -44,14 +66,7 @@ impl Client {
         configured_cwd: &str,
         inject: impl FnOnce() -> MockPipe,
     ) -> Result<Self, Error> {
-        if let Admission::Granted { scope, cwd, .. } = &admission {
-            if !matches!(scope.client.as_str(), "opencode" | "opencode2") {
-                return Err(Error::Origin);
-            }
-            if configured_cwd != cwd || cwd.split('/').any(|p| matches!(p, "." | "..")) {
-                return Err(Error::Mismatch);
-            }
-        }
+        check_admission(&admission, configured_cwd)?;
         Ok(Self {
             protocol: Protocol::start(admission, inject)?,
         })

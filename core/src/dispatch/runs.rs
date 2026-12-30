@@ -175,6 +175,9 @@ impl<P, W> crate::Core<P, W> {
         let session_id = merge("sessionId", &run.session_id, &context.session_id)?;
         let harness_id = merge("harnessId", &run.harness_id, &context.harness_id)?;
         let bot_id = merge("botId", &run.bot_id, &context.bot_id)?;
+        if run.action == "chat.send" && bot_id != run.bot_id {
+            return Err(target_mismatch("已登记的普通对话不能追加 Bot 归属。"));
+        }
         let delivery_ids = match (&run.delivery_ids, &context.delivery_ids) {
             (Some(old), Some(new)) if old != new => {
                 return Err(target_mismatch(

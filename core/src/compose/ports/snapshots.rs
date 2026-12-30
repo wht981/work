@@ -12,6 +12,7 @@ use rusqlite::params;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 
+mod bot;
 mod incoming;
 mod messages;
 

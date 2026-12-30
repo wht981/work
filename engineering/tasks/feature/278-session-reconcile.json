@@ -1,0 +1,43 @@
+{
+  "branch": "feature/278-session-reconcile",
+  "issue": 278,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-278",
+  "goal": "原生会话恢复与跨端订阅核对",
+  "acceptance": "按 #278 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "core/src/harness/subscriptions.rs",
+    "core/src/harness/subscriptions/",
+    "core/src/harness/session.rs",
+    "core/src/harness/session/",
+    "core/src/harness/tests/observation.rs",
+    "core/src/harness/tests/observation/"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "SESSION-003:00414849635747febecc2b445086c33915abe63c238fbaaf602da18a272c9da1",
+  "evidence": "基线 73876a8，修复 cd5c154515f9b252c27489a77d4b924358a9f743。先复现失联后旧句柄、空白句柄仍 active 和写入者被替换，另复现轮询间重授仍 active。合成端口、固定时钟与独立临时 SQLite，退出清理。CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 sh app/cargo.sh test --locked --offline -p records --lib --test session_subscription --test session_preview --test continuity_journey --quiet 通过 723+8+2+16。npm run lint、git work backend evolution、lifecycle check backend 和 quality 通过。#280 在 0e36eddee655ed6f382bf4d182f66a8597b1670d 独立对修复提交复验 H6 4/4，交接新 SHA 待重验。 返工前 d5be294 在 #280 扩展 H6 仅通过 4/7。原树合入含 #295 的 7cda2473f4642713877d81b76c2f91d73fcad26a，复用创建事务写入的 observationBasis，轮询禁止补写。相同离线命令复跑通过 725+10+2+16，npm run lint 和 git work backend evolution 完成。跨版在隔离临时目录按 #280 937f28bb7c5a0293fe27dcc39926346445adf8bb 的 harness_journey 脚本组合，73876a8 配 a19c2f3 和 seed.rs 建旧库 1/1，本单产品树 50421881b693d4d5141e3e450488e8688042b1b2 加 reopen.rs、poll.rs、recovery.rs 读取旧库并验证同版首次轮询前重授等 H6 通过 7/7。",
+  "risks": "仅离线合成端口及独立临时 SQLite。缺创建依据的旧订阅即使当前有读权也会停用，需显式新订阅。恢复只更新本地可用性，沿用底层可信信号。未运行真实客户端、账号、模型、桌面和远程 CI。",
+  "next": "请 #295 和 #280 在各自原树对交付 SHA 独立复验创建依据、跨版和撤权重授，逐项签回 relay。回退时停用新恢复入口并取消旧订阅，保留历史回执。",
+  "boundary": [
+    "harness=保留 复用 #295 创建时固定的身份、授权版本及代次，订阅轮询只比对。缺证明和授权变化均停止，仅释放一次。游标与执行仍归原域，恢复不接管外部写入者。"
+  ],
+  "feature_check": "SESSION-003=core/src/harness/tests/observation/reopen.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib harness::tests::observation 通过 17 项。两端同线程异档案各查一次，重开重放零新增，显式确认仅原会话从修订 2 到 3。取消一窗后另一窗继续，撤权立即重授后旧句柄两次 stopped、只释放一次，旧游标及错端拒绝，重新订阅去重，零发送、审批和写权。 reconcile.rs 补验旧行缺证明和首次轮询前撤权重授，重放两次均保留原期限和原回执，旧句柄仅释放一次，显式新订阅 active。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "1791d6a3257e0b177a3c47c9e6d0133ad52bca29644f845b9fa346af9439aa9f"
+  }
+}

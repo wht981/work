@@ -133,6 +133,9 @@ impl EventsSnapshotsAdapter<'_> {
             }
             ("execution", "RunChanged") | ("execution", "ReceiptRecorded") => {
                 let rid = str_field("runId")?;
+                if self.is_bot_run(rid).ok()? {
+                    return Some(vec![self.bot_event(rid, req)?]);
+                }
                 let (state, rev, gen): (String, i64, i64) = self
                     .db
                     .query_row(

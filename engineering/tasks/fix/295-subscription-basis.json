@@ -1,0 +1,21 @@
+{
+  "branch": "fix/295-subscription-basis",
+  "issue": 295,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "main-subscription-basis",
+  "goal": "创建订阅前固定授权依据并与成功回执一同保存",
+  "acceptance": "核对同一订阅的重开和重授、端口期间变动、重放与缺历史依据的组合反例，保留原授权归属",
+  "scope": [
+    "core/src/harness/inspection.rs",
+    "core/tests/session_subscription.rs"
+  ],
+  "depends": [],
+  "authorization": "本人同意单独建单，和 #278 原作者联验、复核与 CI 后依次合入。",
+  "evidence": "73876a8 旧入口两个反例失败。sh app/cargo.sh test --locked --offline -p records --lib --test session_subscription --test session_preview --test continuity_journey，715+10+2+16 通过。临时组合 #278 d5be294 改为复用 inspection::Basis 并拒绝首次补写，723+10+2+16 通过。重授不改变旧回执的原授权标识。npm run lint、backend evolution、quality 通过。",
+  "risks": "旧订阅轮询拒绝缺失依据由 #278 单独接入。组合同步仅仓外演练，未接真实客户端或模型。保留历史回执，重放不重新订阅。",
+  "next": "由 #278 原会话联验创建和跨版本旧库，独立复核后送审，先合入本单。",
+  "boundary": [
+    "harness=保留 inspection.rs 在订阅前固定原身份和授权，提交回执时再核对，变更时释放一次；session_subscription 两项失败测试转绿，轮询仍归 #278。"
+  ]
+}

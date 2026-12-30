@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"opencode","version":"1.19.6"},"agentCapabilities":{"loadSession":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"agentInfo":{"name":"opencode","version":"1.19.6"},"agentCapabilities":{"loadSession":true}}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"synthetic private details"}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"invalid arguments: synthetic private details"}}

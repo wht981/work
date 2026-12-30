@@ -2,6 +2,22 @@
 
 [#143](https://github.com/wht981/work/issues/143) 在 [ACP 公共层](../../README.md) 的 `6f4f48a` 上验证合成消息。测试中的 `0.0.0-fixture` 仅用于精确比对，不代表已支持某个真实发行版。工作区只有一个 mock-acp 包。这里不读取用户目录，不连接账号，也不涉及仓库开发聊天使用的 Kimi 工具。
 
+## #275 启动与握手
+
+[探测入口](negotiation.rs)只接收调用方注入的合成记录。外层固定来源、实例、连接代次、目标版本和打开动作。旧调用方仍可使用 `Kimi::start` 和 `receive`。需要核对命令时走以下路径。
+
+1. `Kimi::probe` 在拒绝、手选报告或来源无效时跳过记录和连接。记录缺席返回 `Missing`。来源不一致返回 `Protocol(Origin)`。产品名须精确为 `Kimi Code CLI`，版本须与外层指定值相同。只认[子命令](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp) `acp` 和[旧参数](https://github.com/MoonshotAI/kimi-cli/blob/main/docs/en/reference/kimi-command.md) `--acp` 两种独立记录，不试另一条命令。身份、版本或命令不符返回 `Incompatible`。明确需要登录返回 `LoginRequired`。这些路径均不取模拟连接。
+2. 记录匹配后只发送一次合成 `initialize`。`Pending::negotiate` 消费当前连接的一个应答。公共层核对来源、请求号、帧结构和 ACP v1。匹配的 [ACP 认证错误](https://agentclientprotocol.com/protocol/v1/authentication)（-32000）返回 `LoginRequired`，不解析错误文案，不登录。失败时丢弃本次连接，无回退或重发。
+3. 成功后 `Kimi::negotiated` 只提供当前来源、版本和加载能力。合成握手仅接受身份、协议版本、可选的能力表与认证方法列表。能力表只识别布尔 `loadSession`，缺省为假。额外权限声明或未知能力直接拒绝。这一范围可能拒绝带扩展的真实版本。认证方法不能证明已登录，模型仍未知。调用方显式 `open` 才会新建或加载，未协商加载时零加载帧。断线后握手信息失效，原尝试由核心只读核对。
+
+只有通过 `probe` 和 `Pending::negotiate` 的连接能从 `negotiated()` 取得握手证据。旧入口 `start` 与 `receive` 沿用原有 ACP 事件，可能对带有额外字段的响应返回 `Initialized`。这些字段不授予权限。旧入口即使已打开会话，`negotiated()` 也始终返回 `None`，已有的会话级 `compatibility()` 仍可使用。
+
+复跑[启动反例与调用计数](../../tests/kimi_negotiation.rs)。其中 `neither_entry_proves_a_handshake` 两项对照同一响应里的错误权限与未知能力，`only_the_probed_connection_exposes_evidence_even_after_open` 覆盖打开前后和断线。`0.0.0-fixture.1`、`0.0.0-fixture.2` 为合成版本。未执行程序、读写账号、操作真实模型或写业务记录。安装来源鉴别、实际权限与跨进程恢复仍由外层独立验证。
+
+```sh
+CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p mock-acp --test kimi_negotiation
+```
+
 ## 只读历史核对
 
 在已协商的合成连接上调用 `check_history`，由核心按当前来源和会话提供 `HistoryGrant`。无读权、撤权或过期时传 `None`。来源、会话和读权均匹配仍返回 `Error::Unsupported`。本版没有已验证的无副作用读页方法，不能从加载能力或重放消息推断可读。检查不调用 `open`，不新建、不加载、不订阅。见[跨账号与非请求页反例](../../tests/native_history.rs)。
@@ -12,6 +28,7 @@
 - 当前实现　[接收入口](mod.rs)核对版本，区分会话级更新和带原请求号的响应。[工具判断](tools.rs)核对先前的待审工具和请求内容。每次观察只处理一个带外绑定的来源、连接代次与会话。两条连接各持一个 `Kimi`，由调用方交错送帧。
 - 演化条件　新版本改变审批结构、允许多个并发提示或提供更细的归属证据时，先取脱敏反例。跨客户端共用的校验回到公共层。真实接入另需评审传输、持久防重和授权。
 - 入口 `mod.rs#receive`
+- 启动入口 `negotiation.rs#probe` 和 `negotiation.rs#negotiate`，反例 `../../tests/kimi_negotiation.rs#stale_probe_pipe_and_late_handshake_never_transfer_between_connections`
 - 文本入口 `mod.rs#receive_with_text`，反例 `../../tests/kimi_code/replay.rs#conflicting_session_in_message_cannot_expose_foreign_text`
 - 反例 `../../tests/kimi_code/interactions.rs#same_id_but_different_bash_action_invalidates_the_first_ticket`
 
