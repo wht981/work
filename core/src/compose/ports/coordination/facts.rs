@@ -5,6 +5,59 @@ use handoff::api::{code, coordination::ReadCoordination, ApiError};
 use rusqlite::OptionalExtension;
 use std::path::Path;
 
+impl CoordFactsAdapter<'_> {
+    fn session_actor(&self, actor: &ActorContext) -> bool {
+        self.actor_ok(actor)
+            && actor.actor_kind == self.session.actor_kind
+            && actor.source_id == self.session.source_id
+            && actor.account_id == self.session.account_id
+            && actor.profile_id == self.session.profile_id
+            && !actor.user_id.trim().is_empty()
+            && !actor.source_id.trim().is_empty()
+            && !actor.account_id.trim().is_empty()
+            && !actor.profile_id.trim().is_empty()
+    }
+
+    fn run_ids(&self, bot_id: &str) -> Option<(Vec<String>, Vec<String>)> {
+        use crate::dispatch::{
+            RUN_ACCEPTED, RUN_FAILED, RUN_INTERRUPTED, RUN_NOT_SENT, RUN_SUCCEEDED, RUN_UNKNOWN,
+        };
+        let mut query = self
+            .db
+            .prepare("SELECT id,state FROM dispatch_run WHERE bot_id=?1 ORDER BY id")
+            .ok()?;
+        let mut rows = query.query([bot_id]).ok()?;
+        let (mut inflight, mut retained) = (vec![], vec![]);
+        while let Some(row) = rows.next().ok()? {
+            let id: String = row.get(0).ok()?;
+            let state: String = row.get(1).ok()?;
+            match state.as_str() {
+                RUN_UNKNOWN | RUN_ACCEPTED => inflight.push(id.clone()),
+                RUN_NOT_SENT | RUN_SUCCEEDED | RUN_FAILED | RUN_INTERRUPTED => {}
+                _ => return None,
+            }
+            retained.push(id);
+        }
+        Some((inflight, retained))
+    }
+
+    fn assigned_tasks(&self, bot_id: &str) -> Option<Vec<String>> {
+        let mut stmt = self
+            .db
+            .prepare(
+                // An orphan assignment yields NULL, failing the whole read.
+                "SELECT t.id FROM project_task_links l
+                 LEFT JOIN project_tasks t ON t.id=l.task_id
+                 WHERE l.target_kind='Bot' AND l.target_id=?1 AND l.mark='assigned'
+                   AND (t.id IS NULL OR (t.removed=0 AND t.phase NOT IN ('completed','cancelled')))
+                 ORDER BY l.task_id",
+            )
+            .ok()?;
+        let rows = stmt.query_map([bot_id], |r| r.get(0)).ok()?;
+        rows.collect::<rusqlite::Result<_>>().ok()
+    }
+}
+
 impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     fn verified_user(&self, user_id: &str) -> Option<handoff::api::coordination::User> {
         self.inputs
@@ -30,7 +83,12 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
     }
 
     fn can_manage_bot(&self, actor: &ActorContext, owner_id: &str) -> bool {
-        self.has_perm(actor, "write") && actor.user_id == owner_id
+        self.session_actor(actor)
+            && actor.actor_kind == "user"
+            && self.session.actor_id == owner_id
+            && actor.user_id == owner_id
+            && actor.has("write")
+            && self.session.has("write")
     }
 
     fn can_enable_bot(&self, actor: &ActorContext, _bot_id: &str) -> bool {
@@ -219,6 +277,12 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
                 model_ref,
             )
             .unwrap_or(false)
+    }
+
+    fn memory_grant_valid(&self, actor: &ActorContext, now_ms: i64) -> bool {
+        self.session_actor(actor)
+            && self.session.grant_revision > 0
+            && now_ms.div_euclid(1000) < self.session.grant_expires_at
     }
 
     fn memory_draft(&self, draft_ref: &str) -> Option<crate::coordination::MemoryDraft> {
@@ -476,35 +540,36 @@ impl crate::coordination::CoordinationFactsPort for CoordFactsAdapter<'_> {
         ))
     }
 
-    fn bot_inflight_runs(&self, bot_id: &str) -> Vec<String> {
-        let mut stmt = match self.db.prepare(
-            "SELECT id FROM dispatch_run WHERE bot_id=?1 AND state IN ('unknown','accepted') ORDER BY id",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
+    fn bot_deletion_facts(
+        &self,
+        bot_id: &str,
+    ) -> Option<(Vec<String>, Vec<String>, Vec<String>, Vec<String>)> {
+        // Join the lifecycle writer's transaction. Standalone reads also need
+        // one snapshot across both tables and immutable host inputs.
+        let snapshot = if self.db.is_autocommit() {
+            Some(self.db.unchecked_transaction().ok()?)
+        } else {
+            None
         };
-        let m = stmt.query_map([bot_id], |r| r.get::<_, String>(0));
-        match m {
-            Ok(it) => it.filter_map(|x| x.ok()).collect(),
-            Err(_) => Vec::new(),
+        let (inflight, retained) = self.run_ids(bot_id)?;
+        let tasks = self.assigned_tasks(bot_id)?;
+        let automations = self.bot_automations(bot_id);
+        let mut ids = retained.iter().chain(&tasks).chain(&automations);
+        if bot_id.trim().is_empty() || ids.any(|id| id.trim().is_empty()) {
+            return None;
         }
+        if let Some(tx) = snapshot {
+            tx.commit().ok()?;
+        }
+        Some((inflight, tasks, automations, retained))
+    }
+
+    fn bot_inflight_runs(&self, bot_id: &str) -> Vec<String> {
+        self.run_ids(bot_id).map(|(ids, _)| ids).unwrap_or_default()
     }
 
     fn bot_unhandled_tasks(&self, bot_id: &str) -> Vec<String> {
-        let mut stmt = match self.db.prepare(
-            "SELECT l.task_id FROM project_task_links l
-             JOIN project_tasks t ON t.id=l.task_id
-             WHERE l.target_kind='Bot' AND l.target_id=?1 AND l.mark='assigned'
-               AND t.removed=0 AND t.phase NOT IN ('completed','cancelled') ORDER BY l.task_id",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        let m = stmt.query_map([bot_id], |r| r.get::<_, String>(0));
-        match m {
-            Ok(it) => it.filter_map(|x| x.ok()).collect(),
-            Err(_) => Vec::new(),
-        }
+        self.assigned_tasks(bot_id).unwrap_or_default()
     }
 
     fn bot_automations(&self, bot_id: &str) -> Vec<String> {
@@ -592,5 +657,138 @@ impl<P, W> crate::Core<P, W> {
             })?;
         let basis = self.harness_check_model(now, selection, allowed, client, None)?;
         BotEnvironment::checked(config, selection, basis, &deadline)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compose::CoordHostInputs;
+    use crate::coordination::CoordinationFactsPort;
+
+    fn owner() -> SessionPrincipal {
+        SessionPrincipal::for_user("u", "s", "a", "p", "arc", "scope", &["read", "write"])
+    }
+
+    #[test]
+    fn bot_management_is_bound_to_the_human_session() {
+        let core = crate::Core::memory().unwrap();
+        let inputs = CoordHostInputs::default();
+        let user = owner();
+        let bot = owner().as_bot_actor("agent");
+        let user_facts = CoordFactsAdapter::for_core(&core, &user, &inputs);
+        let bot_facts = CoordFactsAdapter::for_core(&core, &bot, &inputs);
+        assert!(user_facts.can_manage_bot(&user.actor_context(), "u"));
+        assert!(!user_facts.can_manage_bot(&user.actor_context(), "other"));
+        assert!(!user_facts.can_manage_bot(&bot.actor_context(), "u"));
+        assert!(!bot_facts.can_manage_bot(&bot.actor_context(), "u"));
+        assert!(!bot_facts.can_manage_bot(&user.actor_context(), "u"));
+    }
+
+    #[test]
+    fn memory_grant_checks_session_identity_read_revision_and_exact_expiry() {
+        let core = crate::Core::memory().unwrap();
+        let inputs = CoordHostInputs::default();
+        let user = owner().with_grant_expiry(1, 3);
+        let facts = CoordFactsAdapter::for_core(&core, &user, &inputs);
+        let actor = user.actor_context();
+        assert!(facts.memory_grant_valid(&actor, 2999));
+        assert!(!facts.memory_grant_valid(&actor, 3000));
+        assert!(!facts.memory_grant_valid(&actor, 3001));
+        for invalid in [
+            owner().with_grant_expiry(0, 3),
+            owner().with_grant_expiry(-1, 3),
+            owner().without_permission("read"),
+        ] {
+            assert!(!CoordFactsAdapter::for_core(&core, &invalid, &inputs)
+                .memory_grant_valid(&actor, 2999));
+        }
+        for change in [
+            (|a: &mut ActorContext| a.verified = false) as fn(&mut ActorContext),
+            |a| a.user_id.push('x'),
+            |a| a.source_id.push('x'),
+            |a| a.account_id.push('x'),
+            |a| a.profile_id.push('x'),
+            |a| a.actor_kind = "bot".into(),
+            |a| a.permissions.clear(),
+        ] {
+            let mut other = actor.clone();
+            change(&mut other);
+            assert!(!facts.memory_grant_valid(&other, 2999));
+        }
+    }
+
+    #[test]
+    fn deletion_snapshot_keeps_terminal_attempt_identity_and_current_blockers() {
+        let path = std::env::temp_dir().join(format!("bot-facts-{}.db", std::process::id()));
+        std::fs::File::create_new(&path).unwrap();
+        let core = crate::Core::open(&path).unwrap();
+        let user = owner();
+        let mut inputs = CoordHostInputs::default();
+        let autos = vec!["auto".to_owned()];
+        inputs.automations.insert("b".into(), autos.clone());
+        let facts = CoordFactsAdapter::for_core(&core, &user, &inputs);
+        let read = || facts.bot_deletion_facts("b").unwrap();
+        assert_eq!(read(), (vec![], vec![], autos.clone(), vec![]));
+        let tx = core.db.unchecked_transaction().unwrap();
+        tx.execute_batch(
+            "INSERT INTO dispatch_run(id,request_id,revision,state,actor_id,scope_id,grant_id,
+                target_version,origin_id,bot_id,source_id,account_id,profile_id,route_ref,
+                generation,action,created_at,writer_held)
+             VALUES ('r1','q',1,'unknown','u','s','g','v','o','b','s','a','p','r',1,'send','t',1),
+                    ('r2','q2',1,'accepted','u','s','g','v','o','other','s','a','p','r2',1,'send','t',1);
+             INSERT INTO project_tasks(id,title,revision,phase,criteria,review_required)
+             VALUES ('t','task',1,'active','',0);
+             INSERT INTO project_task_links VALUES ('t','Bot','b','assigned',1);"
+        ).unwrap();
+        assert_eq!(read().0, ["r1"]);
+        assert_eq!(read().1, ["t"]);
+        assert_eq!(facts.bot_deletion_facts("other").unwrap().0, ["r2"]);
+        tx.execute_batch(
+            "UPDATE dispatch_run SET state='succeeded',writer_held=0 WHERE id='r1';
+             UPDATE project_tasks SET phase='completed';",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        drop(core);
+        let core = crate::Core::open(&path).unwrap();
+        let facts = CoordFactsAdapter::for_core(&core, &user, &inputs);
+        let read = || facts.bot_deletion_facts("b").unwrap();
+        assert_eq!(read(), (vec![], vec![], autos, vec!["r1".into()]));
+        core.db
+            .execute("UPDATE dispatch_run SET id='replacement' WHERE id='r1'", [])
+            .unwrap();
+        assert_eq!(read().3, ["replacement"]);
+        core.db
+            .execute("UPDATE dispatch_run SET id=x'ff' WHERE bot_id='b'", [])
+            .unwrap();
+        assert!(facts.bot_deletion_facts("b").is_none());
+        drop(core);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn deletion_snapshot_rejects_unreadable_rows_and_missing_tables() {
+        let core = crate::Core::memory().unwrap();
+        let user = owner();
+        let inputs = CoordHostInputs::default();
+        let facts = CoordFactsAdapter::for_core(&core, &user, &inputs);
+        let read = || facts.bot_deletion_facts("b");
+        assert_eq!(read(), Some(Default::default()));
+        for sql in [
+            "DROP TABLE dispatch_run",
+            "DROP TABLE project_tasks",
+            "DROP TABLE project_task_links",
+            "INSERT INTO project_task_links VALUES ('missing','Bot','b','assigned',1)",
+            "INSERT INTO project_tasks(id,title,revision,phase,criteria,review_required)
+             VALUES (x'ff','task',1,'active','',0);
+             INSERT INTO project_task_links VALUES (x'ff','Bot','b','assigned',1);",
+        ] {
+            let tx = core.db.unchecked_transaction().unwrap();
+            tx.execute_batch(sql).unwrap();
+            assert_eq!(read(), None);
+            tx.rollback().unwrap();
+            assert_eq!(read(), Some(Default::default()));
+        }
     }
 }

@@ -19,23 +19,36 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-001:8227141e01eab74b16a75ec6c80a1d9e9555982253a8a2a56055dc1731d1fcd2",
-  "evidence": "基线 40a0615 的 bot_catalog_never_borrows_another_account 断言失败，修复后通过。sh app/cargo.sh test --locked --offline -p records --lib 689 项通过。python3 -EsB tools/git_guard/bot_project.py --line B2 具名正反例 2 项通过。内存 SQLite 同库 SaveBot 两版，旧版按原环境返回，缺工具、同名跨账号、同修订重刷、到期及撤权均拒绝。每次核对 total_changes 不变，模拟池和传输端口零调用。独立导出 B1 c2c6fe2 复跑 bot_config 4 项通过，非组合验收。git work backend、git work quality、npm run lint 通过。",
-  "risks": "旧 model_in_harness 无时钟入参，用本机 UTC，显式模型需会话 scope 为当前 Harness scope_id。运行时仅核已明确环境和模型的配置，返回只读证据。未接邻线、真实客户端或外发。B8 复验 252-246-model-membership 前不放行。管理主体及删除影响读取失败另见 relay 245-246-bot-manager-actor、250-246-lifecycle-facts。",
-  "next": "B8 按提交复跑 b8_c02_reject 的跨账号与撤权。B1、B3、B4 同版联调时以固定的 Bot ID 和配置版本调用 Core::compose_bot_environment，核对来源、账号、档案、路由、能力修订和截止时间。披露与执行另核，不可用要求重选，未知不重发。",
+  "evidence": "基于 2c17dbf 仓外新增四例，默认端口时四例失败，接入后四例通过。合入 b1aea46 后 sh app/cargo.sh test --locked --offline -p records --lib 715 项通过。覆盖代理管理拒绝、会话角色与身份错配、撤读权、零和负授权版本、到期前一毫秒与等于边界、删除事实同事务读取、缺表及坏行拒绝、保留运行从在途到终态后关库重开和等量替换。python3 -EsB tools/git_guard/bot_project.py --line B2 两项通过。git work backend、git work quality、npm run lint 通过。",
+  "risks": "自动化依赖宿主随请求提供完整快照。原模型端口用本机 UTC 和当前 Harness scope_id。旧列表只适合展示，删除与记忆的实际调用仍由 B6、B7 接入复验。未调用真实客户端、模型或账号，未做整批组合或本人验收。",
+  "next": "B6 预览与首次确认用同事务 bot_deletion_facts，None 拒绝，保留 ID 只入指纹。B7 旧视图和缓存校验 memory_grant_valid，另核范围与撤源。请 B1、B4、B6、B8 按新 SHA 复验对应 relay。继续保持固定版本、披露前确认和 unknown 不重发。",
   "boundary": [
-    "harness=保留 复用当前选择、目录、读权与逐模型证据，重刷同修订后拒绝旧路由，不创建进程或授权。",
-    "compose=保留 可信会话只装配协调域配置历史和 Harness 事实，跨账号及读权撤回后不能借同名模型，派发和选择仍由原入口负责。"
+    "harness=保留 复用目录、当前选择和逐模型能力证据，跨账号同名或同修订重刷均拒绝。",
+    "compose=保留 仅核对会话及可信输入，在原连接上投影运行与任务。代理无管理权，缺表、坏行不能证明影响为空。",
+    "coordination=保留 只扩内部事实端口，默认无删除事实且无记忆许可。替身明确提供授权和保留尝试，删除决策与来源撤权仍归各自领域。"
   ],
-  "feature_check": "BOT-001=core/src/harness/tests/discovery/bot.rs | python3 -EsB tools/git_guard/bot_project.py --line B2 通过 b2_c02_normal 和 b2_c02_reject。固定版本、目录与逐模型工具核对，跨账号或撤权后拒绝且零出站。",
+  "feature_check": "BOT-001=core/src/harness/tests/discovery/bot.rs | python3 -EsB tools/git_guard/bot_project.py --line B2 通过 b2_c02_normal 和 b2_c02_reject，固定版本与逐模型能力核对，跨账号或撤权后拒绝且零出站。records --lib 的 compose::ports::coordination::facts::tests 四项均通过。",
   "feature_impact": {
     "features": [
       "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
       "CHAT-006",
       "CHAT-010",
       "CHAT-011",
       "CHAT-014",
       "CHAT-021",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
       "HARNESS-001",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007",
       "SESSION-001",
       "SESSION-002",
       "SESSION-003",
@@ -43,6 +56,6 @@
       "SESSION-005",
       "SESSION-006"
     ],
-    "digest": "021c4cbb0b496f8ac1a8c22fa7396e316b4c14dad4fd9aeb95e23e835f901efa"
+    "digest": "0fb4ff67db0b0eb64a9e26677ce7620a993e2eb33adcc7e2e914382c790a5cc4"
   }
 }
