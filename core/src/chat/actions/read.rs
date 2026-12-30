@@ -133,7 +133,7 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             .route_id
             .as_deref()
             .ok_or_else(|| missing_target(ACTION, "routeId"))?;
-        self.chat_or_missing(ACTION, chat_id)?;
+        let chat = self.chat_or_missing(ACTION, chat_id)?;
         let mut missing = Vec::new();
         let Some(route) = self.harness.route(route_id) else {
             missing.push("routeId".to_string());
@@ -151,10 +151,13 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             ));
         }
         // Bot 两字段成对。
-        if req.bot_id.is_some() != req.bot_config_version.is_some() {
+        if req.bot_id.is_some() != req.bot_config_version.is_some()
+            || req.bot_id.as_ref().is_some_and(|id| id.trim().is_empty())
+            || req.bot_config_version.is_some_and(|version| version <= 0)
+        {
             return Err(err(
                 code::INVALID,
-                "botId 与 botConfigVersion 须成对出现。",
+                "Bot 身份须非空，且与正整数配置版本成对出现。",
                 Some(ACTION.to_string()),
                 &["按描述符修正报文"],
             ));
@@ -193,7 +196,11 @@ impl<H: ChatHarnessPort, E: ChatExecutionPort> Chat<'_, H, E> {
             )
             .and_then(|mut s| s.exists(params![chat_id, selection, route_id, route.generation, self.now()]))
             .map_err(persist_err)?;
-        if !ready
+        // 同一路由的其他版本不能借用当前选择的就绪状态。
+        let current = super::targets::current_target(self.db, &chat)?;
+        if current.as_ref().and_then(|t| t.bot_id.as_ref()) != req.bot_id.as_ref()
+            || current.and_then(|t| t.bot_config_version) != req.bot_config_version
+            || !ready
             || !Models::load(self.db, chat_id, selection)?.is_some_and(|models| {
                 models.available() && Some(models.identity) == Identity::for_route(&route, auth)
             })

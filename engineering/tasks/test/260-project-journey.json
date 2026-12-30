@@ -1,0 +1,19 @@
+{
+  "branch": "test/260-project-journey",
+  "issue": 260,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-260",
+  "goal": "P2-CW · 项目与材料跨域验收 #260",
+  "acceptance": "公开入口贯穿同名项目、关联、选择、披露、撤回与重开，组合复测 Bot 仅见授权片段。项目切换、版本漂移、撤权或丢回执后，隔离历史、无多发、无越权。",
+  "scope": [
+    "core/tests/project_journey.rs",
+    "core/tests/project_journey/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "evidence": "#288 正式入口返工。35394e4fdc280d336e6d4ceeda06da6276dc2e8a 在早期隔离组合删除父模块注册后 16 项仍误通过，旧脚本还允许按 SHA 引入源码。正常合并主线 9edf3a7091f96e5548d0aa5ffd028e0b60b1ddbe（合并提交 7b1cb6d03a86b2736c42bdd6ff607272995d68cb），保留原任务基线。应用测试补丁 5efb5bb1fbefac37af59615edb0da03c84775859cc270aedb02b1ad2346c3ddf。C07 正反例和 C08 同名项目撤权反例静态导入 records::compose::context::project，保留原材料反例。sh app/cargo.sh test --locked --offline -p records --test project_journey 21/21，逐项核对 P8 具名 16 项。sh core/tests/project_journey/check.sh 4/4，加 --bot 5/5。核对确认时目标被改写、确认后撤权、改版及切换项目拦截，选段只交接一次，unknown 重开不重发。本次在仓外副本只删 pub mod context 后，project_journey 过滤 p8_c 仍因 combined.rs:12 的 E0433 编译失败，旧 SHA 单传及配合 --bot 均以 2 拒绝。rustfmt、sh -n、backend、quality 与暂存差异检查通过。\n\n此前版本与反例记录。P8 dfcb87d29a9f802df0c53d9b226df1b9dadcea17。Core 独占写入，每例临时 SQLite 与独立只读观测、合成端口。原树 python3 -EsB tools/git_guard/bot_project.py --line P8 15/16，p8_c02_reject 跨账号误连 1 行。relay 260-254-source-account 在 6e03b54ee19c8015b02fd1b48e83ae3e210368ec 叠加 P8 测试后 16/16 已签回。隔离归档按 P1–P7 d9a3eaac40402cd11912ee41e3a34894cc143f45、6e03b54ee19c8015b02fd1b48e83ae3e210368ec、3925388faf64884330d44cb96fa6d4c61ca02827、69658a72799d0f6d031558d19199892692dde0cc、4e1ad43d3bb420eaa90f1740f3ec4cea703e4f4c、c9283b9d6090c8aabe3b5f0e6dac521ed444e329、b17bb4bca2ef344b59e519f219b4d2d2444af50d 加 B1 c2c6fe267f0e697aeb7f46ac164efa3fd7260367、B3 0ca778681c7853290f547c96ea3a623dfa7d10de 的 core/src 变化，按 check.sh 的模块路径装入 P7 与 --bot 附加测试，cargo test --offline --locked -p records --test project_journey 21/21，bot_project.py --line P8 16/16。编辑保留旧版，主动改选废止旧确认，重确认 1 次且仅选段，历史草稿不变，unknown 重开不多发。sh core/tests/project_journey/check.sh b17bb4bca2ef344b59e519f219b4d2d2444af50d 4/4，P7 3bf20dba0c8f55b7ccc0174c508fe280b217c042 另按模块复验 4/4 已签回。lint、quality、backend 通过。 返工 246-260-remote-model-scope。16 线重建原树 7beaccb42dd9545e35893e71d7d60e1896dbe5f0（P8 fcc961ef2e2b5893230fb8d849bdf35b67532cb7，B2 2c17dbf40b9d8d1044f9819f62b8726cc127e202），仅隔离副本注册 pub mod context 后 bot.rs:122 报模型无归属，4/5。替换本单 bot.rs、journey.rs 后隔离树 4f65e92b40f6e583a3ece0ef49fac23c65d30365，创建、编辑与改选共用 remote/other/profile 及所选 scope，读权和目录从同一 UTC 时刻起算。本地材料主体不变。sh core/tests/project_journey/check.sh --bot 5/5，python3 -EsB tools/git_guard/bot_project.py --line P8 16/16。副本分别错置账号、scope 或回拨夹具 600 秒，三次均拒绝模型归属，恢复后 project_journey 21/21。原分支重跑 P8 仍为 15/16，缺 #254 的 p8_c02_reject 仍失败。",
+  "risks": "本次正式主线已含 #254、#247、#259 和 #289。旧基线失败与临时装配仅作历史证据。Bot 终点为合成披露端口，无真实执行。仅复用 B8 脱敏结论，Codex 0.180.0 握手可用但未返回模型能力，OpenCode 1.19.6 ACP 退出 1，Kimi CLI 未见，未测真实账户和模型。无 UI、IPC、迁移、契约或依赖变更，未代表本人验收。",
+  "next": "按提交 SHA 刷新离线检查并请 #246、#252、#259 分别复验。集成方核对独立审查、同版全批组合、CI 和本人验收。"
+}

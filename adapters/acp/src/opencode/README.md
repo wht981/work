@@ -14,6 +14,26 @@
 - 入口　[Client::receive](mod.rs)
 - 反例　[子会话模型覆盖](../../tests/opencode/main.rs)、[审批错号与重放](../../tests/opencode/routing.rs)、[首帧迟到与错源终态](../../tests/opencode/timing.rs)
 
+## #274 只核对启动与握手
+
+同为 OpenCode 1.19.6，[#261 的记录](../../../../engineering/tasks/chore/261-bot-project-plan.json)有 ACP v1 握手成功，#252 在 `40a0615` 的隔离探测则无响应退出 1。两次环境和原始帧未在本单复验。退出码不能定位参数、账号或权限问题。[离线测试](../../tests/opencode_handshake.rs)用无继承环境的 Unix 子进程读一行后退出 1，只复现可观察现象。
+
+从 [Handshake::start](handshake.rs) 注入已授权的 MockPipe，沿用 Client 的来源和目录校验及公共 [Stream](../transport/README.md)。传入可信端核实的版本、工作目录、参数、单调时钟起点及正的毫秒预算。只覆盖 `1.19.6` 和参数列表 `["acp"]`，其他组合注入前拒绝。`opencode2` 仅是来源别名。既有单帧 Client 入口不变，不能把同一次握手再送入 Client。
+
+`Handshake::start` 返回的第二项为本模块的 `Initialize`，内部持有公共 Outbound。调用方沿用 `wire.into_bytes(&scope)`，显式标注 Outbound 类型的代码需改用 Initialize。只有本次握手按绑定来源成功取出初始化帧后，才能接收回复。`sent()` 只记录编码次数，成功取出也不能证明已写入对端。未取、丢弃或错档案取出失败时，本来源首个非空片段即触发 Negotiation，关闭连接并作废尚未取出的帧。即使来源相同，另一条连接的取帧结果也无效。
+
+按同一来源调用 `observe`，传入字节片段、时钟、撤权、EOF 或退出事件。等待期间即使无字节也须由调用方推进时钟。每行[合成样例](../../tests/opencode/initialize.jsonl)独立使用一条新连接。
+
+| 输入 | 可保留的诊断 |
+| --- | --- |
+| 第 1 行 | 数字响应号 1、ACP v1、agentInfo 的 opencode 和版本均相符，且明确给出能力对象。Ready 只证明握手。加载另须 loadSession 为真，缺失时不改为新建 |
+| 第 2 行或第 4 行 | 错协议或普通远端拒绝记 Negotiation，不猜测报错文字 |
+| 第 3 行 | 核对响应归属后，结构化错误 -32602 记 InvalidParams。启动参数本地不匹配记 Arguments |
+| 无响应退出 1 | Exited(Some(1))。先见完整行边界上的 EOF 可再补退出码。仅有 EOF 不能断言退出码 |
+| 坏帧、截断、超时 | 非法格式记 Format，未收 LF 就断流记 Truncated。仍待握手时，到达预算的时钟或响应记 Timeout |
+
+错来源不能推进时钟或拼接片段。撤权、断流、提前退出后就绪失效，迟到回复不能恢复。只记录失败类别和可用的退出码，不保留输入、路径、账号或 stderr。失败时停止该配置的接线，原尝试交核心只读核对。换代须重新授权，探测不创建或加载会话，不推断模型能力，不切换账号，不重发。
+
 ## #153 怎样定位首个更新
 
 在 `Client::start` 时记下虚拟时钟起点，收到第一帧前调用 `Timing::new`，显式给出正的首更新预算。每次输入相同单调时钟的读数，倒退的读数不改记录。每个观察器只跟踪一个已绑定连接上的一次父会话尝试。
@@ -55,6 +75,8 @@
 ## 在任务树根目录复跑
 
 ```sh
+export CARGO_BUILD_JOBS=1
+sh app/cargo.sh test --locked --offline -p mock-acp --test opencode_handshake
 sh app/cargo.sh test --locked --offline -p mock-acp --test opencode timing::
 sh app/cargo.sh test --locked --offline -p mock-acp
 sh app/cargo.sh clippy --locked --offline -p mock-acp --all-targets -- -D warnings

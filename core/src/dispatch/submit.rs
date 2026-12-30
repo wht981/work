@@ -147,7 +147,12 @@ impl<P, W> crate::Core<P, W> {
             chat_id: chat_meta.map(|m| m.chat_id.to_string()),
             session_id: spend.session_id,
             harness_id: chat_meta.map(|m| m.harness_id.to_string()),
-            bot_id: None,
+            bot_id: match chat_meta {
+                Some(meta) if scope.action == "chat.send" => self
+                    .compose_freeze_chat_bot(tx, meta.chat_request_id)
+                    .map_err(db_err)?,
+                _ => None,
+            },
             parent_run_id: None,
             retry_of: None,
             delivery_ids: None,
