@@ -1,0 +1,25 @@
+{
+  "branch": "feature/255-material-versions",
+  "issue": 255,
+  "status": "active",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "bp-255",
+  "goal": "P2-CR · 材料登记、版本差异与缺失 #255",
+  "acceptance": "手选材料后按版本比较，重开保留来源和缺失原因，相同请求去重。缺失、二进制、超限或不可读时安全返回，不扫目录、不伪造正文。",
+  "scope": [
+    "core/src/materials/domain/register.rs",
+    "core/src/materials/domain/browse.rs",
+    "core/src/materials/domain/versions.rs",
+    "core/src/materials/domain/catalog.rs",
+    "core/src/materials/store.rs",
+    "core/src/materials/tests/register.rs",
+    "core/src/materials/tests/browse.rs",
+    "core/src/materials/tests/versions.rs",
+    "core/tests/material_versions.rs",
+    "core/tests/material_versions/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "FILES-001:88423a8b5f52a96b469017d4dfd08cd4a9213777c0dceabdb9cc78565810b0f5"
+}
