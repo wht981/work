@@ -12,7 +12,9 @@ use handoff::api::execution::{ExecutionGrant, ExecutionScope};
 use handoff::api::harness::Harness;
 use handoff::api::ApiError;
 use rusqlite::Transaction;
-use std::path::{Component, Path};
+use std::path::Path;
+
+mod locations;
 
 /// Local, non-deserializable adapter evidence for a single trusted source.
 /// The host must resolve the actual executable (including symlinks) before
@@ -58,18 +60,6 @@ pub struct EnvironmentSnapshot {
     pub actions: Vec<String>,
 }
 
-fn installation_matches(allowed: &[(&str, &Path)], observation: &ClientObservation<'_>) -> bool {
-    let Some(path) = observation.executable else {
-        return false;
-    };
-    path.is_absolute()
-        && path.file_name().is_some()
-        && !path.components().any(|c| c == Component::ParentDir)
-        && allowed.iter().any(|(source, executable)| {
-            *source == observation.source_id && executable.as_os_str() == path.as_os_str()
-        })
-}
-
 fn live(deadline: &str, now_ms: i64) -> bool {
     parse_rfc3339_millis(deadline).is_some_and(|t| now_ms < t)
 }
@@ -86,6 +76,18 @@ impl<P, W> crate::Core<P, W> {
         observation: &ClientObservation<'_>,
         authority: Option<(&ExecutionScope, &ExecutionGrant)>,
     ) -> Result<EnvironmentSnapshot, ApiError> {
+        self.with_discovery(now, choice, |context, tx, now_ms| {
+            let legacy = authority.filter(|(scope, _)| scope.action == "execute-chat");
+            context.observe(tx, now_ms, allowed, observation, legacy)
+        })
+    }
+
+    fn with_discovery<T>(
+        &self,
+        now: &str,
+        choice: &ScopeSnapshot,
+        read: impl FnOnce(Discovery, &Transaction<'_>, i64) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
         let now_ms = parse_now(now)?;
         let tx = self
             .db
@@ -101,8 +103,7 @@ impl<P, W> crate::Core<P, W> {
         if choice != &context.snapshot() {
             return Err(hidden());
         }
-        let legacy = authority.filter(|(scope, _)| scope.action == "execute-chat");
-        let snapshot = context.observe(&tx, now_ms, allowed, observation, legacy)?;
+        let snapshot = read(context, &tx, now_ms)?;
         tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(snapshot)
     }
@@ -114,6 +115,7 @@ pub(super) struct Discovery {
     env: registry::EnvRow,
     scope: registry::ScopeRow,
     pub(super) grant: GrantRow,
+    installation_evidence: Option<String>,
 }
 
 impl Discovery {
@@ -132,7 +134,12 @@ impl Discovery {
         if !catalog::canonical(tx, &env)? {
             return Err(hidden());
         }
-        Ok(Self { env, scope, grant })
+        Ok(Self {
+            env,
+            scope,
+            grant,
+            installation_evidence: None,
+        })
     }
 
     fn snapshot(&self) -> ScopeSnapshot {
@@ -154,14 +161,16 @@ impl Discovery {
         observation: &ClientObservation<'_>,
         authority: Option<(&ExecutionScope, &ExecutionGrant)>,
     ) -> Result<EnvironmentSnapshot, ApiError> {
-        let Self { env, scope, grant } = self;
+        let Self {
+            env, scope, grant, ..
+        } = self;
         let start = parse_now(observation.verified_at)?;
         let end = parse_now(observation.expires_at)?;
         if start >= end {
             return Err(invalid("客户端核实时间必须早于截止时间。"));
         }
         let installed = observation.source_id == env.source_id
-            && installation_matches(allowed, observation)
+            && locations::installation_matches(allowed, observation)
             && observation.client_version == env.client_version
             && observation.protocol_version == env.protocol_version;
         let authenticated = installed
@@ -197,6 +206,15 @@ impl Discovery {
                     && caps.model_ids.iter().any(|id| id == model.model_id)
             });
             if let Some(caps) = current {
+                // A host using installation-bound evidence must present the
+                // original pin. A bare path cannot consume that catalog.
+                match &self.installation_evidence {
+                    Some(id) if id != &caps.evidence_id => {
+                        return Err(super::access::stale("目录依据来自另一份安装核实。"));
+                    }
+                    None if locations::is_pinned(&caps.evidence_id) => return Ok(snapshot),
+                    _ => {}
+                }
                 snapshot.apply_model(&caps, model, &facts)?;
                 if let Some(pair) = authority {
                     snapshot.executable =
@@ -337,7 +355,12 @@ impl<P, W> crate::Core<P, W> {
             else {
                 continue;
             };
-            let context = Discovery { env, scope, grant };
+            let context = Discovery {
+                env,
+                scope,
+                grant,
+                installation_evidence: None,
+            };
             entries.push(context.observe(&tx, now_ms, allowed, observation, None)?);
         }
         tx.commit().map_err(|e| invalid(e.to_string()))?;
