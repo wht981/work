@@ -150,3 +150,73 @@ fn browse_diff_budget_boundary() {
         );
     }
 }
+
+#[test]
+fn unavailable_source_suppresses_comparison_until_verified() {
+    use crate::materials::{STATE_AVAILABLE, STATE_UNAVAILABLE};
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "a", snapshot("one", "obj", "C", Some("甲")));
+    let mut next = snapshot("two", "obj", "D", Some("乙"));
+    next.seq = 2;
+    let second = register_one(&db, "b", next);
+    let req = BrowseMaterials {
+        source_id: reg.source.id.clone(),
+        material_id: None,
+        version_ids: Some(vec![reg.version.id, second.version.id]),
+    };
+    let offline = domain
+        .observe_source_state(&req.source_id, 1, STATE_UNAVAILABLE)
+        .unwrap();
+    let view = domain.browse_materials(&req).unwrap();
+    assert_eq!(view.source, offline);
+    assert!(view.diff.is_none());
+    assert_eq!(view.missing.len(), 2);
+    assert!(view.missing.iter().all(|m| m.contains("来源不可用")));
+    domain
+        .observe_source_state(&req.source_id, offline.revision, STATE_AVAILABLE)
+        .unwrap();
+    assert!(domain.browse_materials(&req).unwrap().diff.is_some());
+}
+
+#[test]
+fn byte_budget_and_unreadable_legacy_versions_never_compare_as_empty() {
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let at_limit = "😀".repeat(262_144);
+    let reg = register_one(
+        &db,
+        "at-limit",
+        snapshot("pick", "obj", "a", Some(&at_limit)),
+    );
+    let mut next = snapshot("pick-next", "obj", "b", Some(""));
+    next.seq = 2;
+    let current = register_one(&db, "empty", next);
+    let req = BrowseMaterials {
+        source_id: reg.source.id,
+        material_id: Some(reg.material.id),
+        version_ids: Some(vec![reg.version.id, current.version.id.clone()]),
+    };
+    let view = domain.browse_materials(&req).unwrap();
+    assert!(view.missing.is_empty() && view.materials[0].retained);
+    assert_eq!(view.diff.unwrap().removed, 262_144);
+
+    for (value, reason) in [
+        ("NULL", "未留存"),
+        ("x'FF'", "不可读"),
+        ("CAST(x'FF' AS TEXT)", "不可读"),
+        ("CAST(zeroblob(1048577) AS TEXT)", "超限"),
+    ] {
+        db.execute(
+            &format!("UPDATE files_versions SET content={value} WHERE id=?1"),
+            [&current.version.id],
+        )
+        .unwrap();
+        let view = domain.browse_materials(&req).unwrap();
+        assert!(view.diff.is_none() && !view.materials[0].retained);
+        assert_eq!(view.missing.len(), 1);
+        assert!(view.missing[0].contains(reason));
+    }
+}

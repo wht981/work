@@ -24,6 +24,9 @@ mod tests;
 mod time;
 
 mod access;
+mod bot;
+pub(crate) use bot::bot_model_in_catalog;
+pub use bot::BotEnvironment;
 mod catalog;
 mod claim;
 mod discovery;

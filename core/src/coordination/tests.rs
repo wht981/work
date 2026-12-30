@@ -49,6 +49,7 @@ struct FactsState {
     deliveries: HashMap<String, String>,
     rules: HashSet<(String, String, String)>,
     inflight_runs: HashMap<String, Vec<String>>,
+    finished_runs: HashMap<String, Vec<String>>,
     unhandled_tasks: HashMap<String, Vec<String>>,
     automations: HashMap<String, Vec<String>>,
     reminder_blocks: HashMap<String, String>,
@@ -146,6 +147,7 @@ impl MockFacts {
                 deliveries: HashMap::new(),
                 rules: HashSet::new(),
                 inflight_runs: HashMap::new(),
+                finished_runs: HashMap::new(),
                 unhandled_tasks: HashMap::new(),
                 automations: HashMap::new(),
                 reminder_blocks: HashMap::new(),
@@ -266,6 +268,10 @@ impl MockFacts {
         s.proposal_drafts
             .insert("pd-tool".into(), base_tool_draft());
     }
+}
+
+fn bot_ids(map: &HashMap<String, Vec<String>>, id: &str) -> Vec<String> {
+    map.get(id).cloned().unwrap_or_default()
 }
 
 impl CoordinationFactsPort for MockFacts {
@@ -449,29 +455,26 @@ impl CoordinationFactsPort for MockFacts {
             version.to_string(),
         ))
     }
-    fn bot_inflight_runs(&self, bot_id: &str) -> Vec<String> {
-        self.s
-            .borrow()
-            .inflight_runs
-            .get(bot_id)
-            .cloned()
-            .unwrap_or_default()
+    fn memory_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.has("read")
     }
-    fn bot_unhandled_tasks(&self, bot_id: &str) -> Vec<String> {
-        self.s
-            .borrow()
-            .unhandled_tasks
-            .get(bot_id)
-            .cloned()
-            .unwrap_or_default()
+    fn bot_deletion_facts(&self, id: &str) -> Option<super::port::BotDeletionFacts> {
+        let runs = self.bot_inflight_runs(id);
+        let mut retained = runs.clone();
+        retained.extend(bot_ids(&self.s.borrow().finished_runs, id));
+        retained.sort_unstable();
+        let tasks = self.bot_unhandled_tasks(id);
+        let automations = self.bot_automations(id);
+        Some((runs, tasks, automations, retained))
     }
-    fn bot_automations(&self, bot_id: &str) -> Vec<String> {
-        self.s
-            .borrow()
-            .automations
-            .get(bot_id)
-            .cloned()
-            .unwrap_or_default()
+    fn bot_inflight_runs(&self, id: &str) -> Vec<String> {
+        bot_ids(&self.s.borrow().inflight_runs, id)
+    }
+    fn bot_unhandled_tasks(&self, id: &str) -> Vec<String> {
+        bot_ids(&self.s.borrow().unhandled_tasks, id)
+    }
+    fn bot_automations(&self, id: &str) -> Vec<String> {
+        bot_ids(&self.s.borrow().automations, id)
     }
     fn proposal_reminder_blocked(
         &self,
@@ -1583,16 +1586,13 @@ fn t09_bot_disable_enable_pauses_director_stales_proposals_keeps_runs() {
     assert_eq!(prop.proposal.state, PROP_OPEN);
 
     // 在途 Run 与待办记录
-    env.facts
-        .s
-        .borrow_mut()
-        .inflight_runs
-        .insert(bot.id.clone(), vec!["run-inflight-1".into()]);
-    env.facts
-        .s
-        .borrow_mut()
-        .unhandled_tasks
-        .insert(bot.id.clone(), vec!["task-unassigned-1".into()]);
+    {
+        let mut s = env.facts.s.borrow_mut();
+        s.inflight_runs
+            .insert(bot.id.clone(), vec!["run-inflight-1".into()]);
+        s.unhandled_tasks
+            .insert(bot.id.clone(), vec!["task-unassigned-1".into()]);
+    }
 
     let dis = d
         .change_bot_state(
@@ -6421,11 +6421,11 @@ fn t43_f5_bot_delete_rejects_inflight_runs_until_finished_and_repreview() {
     );
 
     // 在途结束后重新预览方可删除
-    env.facts
-        .s
-        .borrow_mut()
-        .inflight_runs
-        .insert(b.id.clone(), vec![]);
+    {
+        let mut s = env.facts.s.borrow_mut();
+        let runs = s.inflight_runs.remove(&b.id).unwrap();
+        s.finished_runs.insert(b.id.clone(), runs);
+    }
     assert_eq!(
         d.change_bot_state(
             &a,
