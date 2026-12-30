@@ -58,6 +58,7 @@ ADDITIONS = {
     "H2": ("opencode", "h2_launch"),
     "H3": ("kimi", "h3_launch"),
     "H4": ("locations", "catalog::h4_locations"),
+    "H5": ("evidence", "catalog::h5_catalog_evidence"),
     "H6": ("recovery", "windows::h6_recovery"),
 }
 
@@ -122,6 +123,7 @@ def parse(line, stdout, code, candidate=BASE):
     summary = re.findall(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; "
                          r"0 ignored; 0 measured; \d+ filtered out; finished in [0-9.]+s$", stdout, re.M)
     if (Counter(n for n, _ in results) != Counter(names)
+            or len(re.findall(r"^test (?!result:)", stdout, re.M)) != len(names)
             or re.findall(r"^running (\d+) tests?$", stdout, re.M) != [str(len(names))]
             or len(re.findall(r"^test result:", stdout, re.M)) != 1
             or summary != [("FAILED" if failed else "ok", str(len(names)-failed), str(failed))]
@@ -143,7 +145,8 @@ def report(suite, candidate, results):
     packages = {line: dict(package=CASES[line][0], command=command(line, candidate), tests=len(rows),
                            status=status(line), cases=rows) for line, rows in results.items()}
     return dict(baseline=BASE, candidate=candidate, suite=suite, clients=clients,
-                scope="combined" if set(results) == set(CASES) else "partial",
+                scope="partial" if set(results) != set(CASES) else (
+                    "baseline" if candidate == BASE else "combined"),
                 source="synthetic", packages=packages, tests=sum(map(len, results.values())),
                 offline="pass" if results and all(status(k) == "pass" for k in results) else "fail")
 

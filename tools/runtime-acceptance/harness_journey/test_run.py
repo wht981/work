@@ -17,6 +17,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(run.parse("H1", GOOD, 0), {"h1_normal": "ok", "h1_reject": "ok"})
         for text in (GOOD * 2, "", GOOD.replace("h1_reject", "h1_normal"),
                      GOOD.replace("h1", "h2"), GOOD.replace("2 passed", "0 passed"),
+                     GOOD + "test extra ... ignored\n",
                      GOOD.replace("0 ignored", "1 ignored"), GOOD.split("test result")[0]):
             with self.assertRaises(ValueError):
                 run.parse("H1", text, 0)
@@ -41,6 +42,14 @@ class Evidence(unittest.TestCase):
                 run.compare(expected, run.encode(changed))
         with self.assertRaises(ValueError):
             run.compare(expected, '{"tests": 2,' + run.encode(expected)[1:])
+
+    def test_candidate_must_supply_the_feature_cases(self):
+        with self.assertRaises(ValueError):
+            run.parse("H1", GOOD, 0, "c"*40)
+        for sha, count in [(run.BASE, 24), ("c"*40, 30)]:
+            names = [n for line in run.CASES for n in run.names_for(line, sha)]
+            self.assertEqual(len(names), count)
+            self.assertEqual(len(set(names)), count)
 
     def test_partial_matrix_does_not_count_as_execution(self):
         report = run.report("a"*40, run.BASE, {"H1": run.parse("H1", GOOD, 0)})
