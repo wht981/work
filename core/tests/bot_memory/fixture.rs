@@ -154,16 +154,16 @@ impl Case {
             .id
     }
     pub fn revoke(&self, core: &Core) {
-        core.compose_materials_revoke_source(
-            &owner(),
-            1798192800,
-            &handoff::api::files::RevokeSource {
+        // Simulate interruption after the materials commit, before Core propagates it.
+        let actor = owner();
+        let access = records::compose::MaterialsAccessAdapter::for_core(core, &actor, 1798192800);
+        records::materials::MaterialsDomain::with_access(&self.db(), actor.actor_id(), &access)
+            .revoke_source(&handoff::api::files::RevokeSource {
                 request_id: "withdraw".into(),
                 source_id: "src".into(),
                 expected_revision: 7,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
     }
     pub fn assert_no_attempts(&self) {
         assert_eq!(self.db().query_row("SELECT (SELECT count(*) FROM dispatch_run)+(SELECT count(*) FROM chat_attempts)",[],|r|r.get::<_,i64>(0)).unwrap(),0);
