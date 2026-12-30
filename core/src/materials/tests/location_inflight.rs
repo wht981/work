@@ -206,3 +206,52 @@ fn r1_r4_inspect_location_inflight_revoke_access_account_unavailable() {
         assert!(lookup_result(&db, "r1u-key").is_none());
     }
 }
+
+#[test]
+fn project_unlinked_while_resolving_cannot_register_location() {
+    use crate::materials::{ProjectFactPort, ProjectVerdict};
+    use std::cell::Cell;
+    struct Project(Rc<Cell<bool>>);
+    impl ProjectFactPort for Project {
+        fn check_source(&self, _: &str, _: &str, _: &str) -> ProjectVerdict {
+            if self.0.get() {
+                ProjectVerdict::Linked { revision: 1 }
+            } else {
+                ProjectVerdict::NotLinked
+            }
+        }
+    }
+
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let reg = register_one(&db, "reg", super::snapshot("sel", "obj", "c", Some("正文")));
+    let scope = TestScope::granted("host-1", "root-1", None);
+    let files = SourceMock::new();
+    files.set_inspect(InspectReply::Resolved(dir_fact("docs", "/work/root/docs")));
+    let linked = Rc::new(Cell::new(true));
+    let project = Project(linked.clone());
+    files.set_on_inspect(Rc::new(move || linked.set(false)));
+    let req = InspectLocation {
+        source_id: reg.source.id,
+        source_revision: 1,
+        candidate_id: "docs".into(),
+        scope_id: "scope".into(),
+        project_id: Some("p".into()),
+        harness_id: None,
+    };
+    let before = super::count_events(&db);
+    let inspect = || domain.inspect_location("pending", &req, &scope, Some(&files), Some(&project));
+    assert!(matches!(inspect(), Err(Failure::Range(_))));
+    assert_eq!(super::count_events(&db), before);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM files_locations", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert!(lookup_result(&db, "pending").is_none());
+    project.0.set(true);
+    assert_eq!(inspect(), Err(Failure::Unknown));
+    assert_eq!(files.inspect_calls(), 1);
+}
