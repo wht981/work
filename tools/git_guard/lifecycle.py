@@ -61,6 +61,8 @@ def schema(data, branch, ready=False, archived=False):
     require(data.get("status") in ("active", "ready"), "任务状态无效")
     from conversation import assignment
     assignment(data)
+    from bot_project import check_rework_claim
+    check_rework_claim(data)
     if ready:
         require(data["status"] == "ready", "交付前运行 finish 补齐交接")
     if data["status"] == "ready":
@@ -84,6 +86,12 @@ def load_record(branch, rev):
     return data
 
 
+def rework_scope(data):
+    from continuity import rework_scope as continuity_paths
+    from bot_project import rework_scope as bot_paths
+    return bot_paths(continuity_paths(data))
+
+
 def active(*, inventory=False):
     for entry in git("worktree", "list", "--porcelain", "-z").split(b"\0\0"):
         info = dict(os.fsdecode(item).partition(" ")[::2] for item in entry.split(b"\0") if item)
@@ -101,14 +109,12 @@ def active(*, inventory=False):
         # Preflight and claim must see the same reserved paths during rework.
         # Only the listing shows the unchanged on-disk task. Delivery reads
         # the actual file separately and still requires its new scope and ticket.
-        from continuity import rework_scope
         reserved = rework_scope(data)
         schema(reserved, branch)
         yield data if inventory else reserved
 
 
 def no_overlap(data, items):
-    from continuity import rework_scope
     for other in items:
         other = rework_scope(other)
         if other["branch"] == data["branch"]:

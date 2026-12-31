@@ -2,8 +2,8 @@
 //! 不缓存待写数据。每次实际 I/O 与释放、退出探测共用同一把锁。
 use super::monitor::{destroy, take_recycled};
 use super::{idle_decision, Clock, Inner, Instance, Lease, ProcessFactory, ProcessPool, Slot};
-use crate::ChildPipes;
-use std::io::{self, ErrorKind, Read, Write};
+use crate::{ChildPipes, PoolError, ProcessHandle};
+use std::io::{self, ErrorKind, Write};
 use std::sync::{Arc, Mutex, Weak};
 
 /// 仅在可信进程内移动，不可复制。连接代次、授权及消息边界由上层管理。
@@ -19,6 +19,31 @@ fn denied() -> io::Error {
 
 fn pipes(inst: &mut Instance) -> io::Result<&mut ChildPipes> {
     inst.handle.pipes().ok_or(ErrorKind::Unsupported.into())
+}
+
+impl Inner {
+    pub(super) fn output_closed(&mut self, id: u64) -> Result<bool, PoolError> {
+        let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
+            return Err(PoolError::InvalidLease);
+        };
+        let Some(stream) = inst.handle.pipes() else {
+            return Ok(false); // 原工厂没有双向通道。
+        };
+        stream
+            .output_closed()
+            .map_err(|error| PoolError::StartFailed(format!("无法确认现有进程输出状态: {error}")))
+    }
+
+    /// 断开或失去读者时停止共享。仍有租约或负载的实例由原持有者排空。
+    pub(super) fn disconnect(&mut self, id: u64) -> Option<Box<dyn ProcessHandle>> {
+        self.drain(id);
+        let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
+            return None;
+        };
+        // 已退役只判断能否立即回收，不需要读取空闲时钟。
+        let cause = idle_decision(inst, 0)?;
+        take_recycled(self, id, cause)
+    }
 }
 
 fn live<'a>(inner: &'a mut Inner, lease: &Lease) -> io::Result<&'a mut Instance> {
@@ -61,11 +86,13 @@ impl DuplexLease {
         operation(&mut inner)
     }
 
-    /// 单次非阻塞写，返回本次接收的字节数。短写和 WouldBlock 不会触发补写。
+    /// 检查输出后只尝试一次非阻塞写。预读已满时返回 WouldBlock，先排空输出。
+    /// 短写和 WouldBlock 不会触发补写。
     pub fn try_write(&mut self, lease: &Lease, bytes: &[u8]) -> io::Result<usize> {
         self.access(lease, |inner| {
             let stream = pipes(live(inner, lease)?)?;
-            if stream.disconnected {
+            if stream.input.is_none() || stream.output_closed()? {
+                inner.drain(lease.instance);
                 return Err(ErrorKind::BrokenPipe.into());
             }
             let input = stream.input.as_mut().ok_or(ErrorKind::BrokenPipe)?;
@@ -83,7 +110,7 @@ impl DuplexLease {
         self.access(lease, |inner| {
             let inst = inner.holder(lease).map_err(|_| denied())?;
             let stream = pipes(inst)?;
-            let result = stream.output.read(buf);
+            let result = stream.read_output(buf);
             if (matches!(result, Ok(0)) && !buf.is_empty()) || fatal(&result) {
                 stream.disconnected = true;
                 inner.drain(lease.instance);
@@ -119,16 +146,9 @@ impl Drop for DuplexLease {
             return;
         };
         let mut inner = pool.lock().unwrap_or_else(|e| e.into_inner());
-        inner.drain(self.instance);
-        let Some(Slot::Running(inst)) = inner.slots.get_mut(&self.instance) else {
-            return;
-        };
-        // 已退役只判断能否立即回收，不需要读取空闲时钟。
-        if let Some(cause) = idle_decision(inst, 0) {
-            if let Some(handle) = take_recycled(&mut inner, self.instance, cause) {
-                drop(inner);
-                destroy(handle);
-            }
+        if let Some(handle) = inner.disconnect(self.instance) {
+            drop(inner);
+            destroy(handle);
         }
     }
 }

@@ -1,0 +1,46 @@
+{
+  "branch": "feature/250-bot-lifecycle",
+  "issue": 250,
+  "status": "ready",
+  "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
+  "owner": "project-material-review",
+  "goal": "P2-CM · Bot 暂停、恢复与删除 #250",
+  "acceptance": "暂停后拒绝新派发，恢复需重新核对，删除前预览影响，保留原尝试归属。删除预览后新增运行导致确认失效，不自动终止、改派或复活旧提案。",
+  "scope": [
+    "core/src/coordination/domain/bot_state.rs",
+    "core/src/coordination/domain/bot_state/",
+    "core/src/coordination/domain/cleanup.rs",
+    "core/src/coordination/store/previews.rs",
+    "core/tests/bot_lifecycle.rs",
+    "core/tests/bot_lifecycle/"
+  ],
+  "depends": [
+    "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
+  ],
+  "feature_plan": "BOT-003:2cc99e383cd12e9051bb150d5da3c8329ee5932daf06cdd6646854f2265ef408",
+  "evidence": "经本人批准，project-material-review 在 bp-250 的 09d0477 上接手，保留开工 40a0615、原试验与删除保护。合入 6784b30 后原补丁逐字节一致。复核前任管理补丁，合成离线修前复现 5 项管理失败、1 项恢复失败，修后隔离副本 bot_lifecycle 17/17、#252 候选 bot_journey 24/24、material_memory_cleanup 5/5。本树 sh app/cargo.sh test --locked --offline -p records --test bot_lifecycle --test bot_send --test bot_config --test material_memory_cleanup 35/35，--lib coordination:: 144/144。git work backend、git work quality、npm run lint 通过，存量规模及复杂度提示另核。",
+  "risks": "旧删除预览须重读。授权核对沿用 #292 的同会话、正修订和严格到期边界，未引入外部撤权查询。#252 补充用例仅在仓外对照。未测真实客户端、账户、模型、最新十六线全集、CI 或本人试用。",
+  "next": "请 #292 核实两处管理入口和同号重放，#252 复跑恢复后重开，#248 组合 B4/B6 复验暂停、旧批准与运行归属。独立审查、集成预演和 CI 另核。",
+  "boundary": [
+    "coordination=保留 预览与 ChangeBotState 共用 #292 的管理授权判断，事务内沿用 #246 删除事实，执行域仍独占 Run、派发和许可。management_grant_expires_before_same_request_replay 拒绝截止时重放，rejected_delete_does_not_consume_the_preview 拒绝无效许可且不消费预览，finished_before_first_confirmation_invalidates_preview 阻止新增又结清后误删。"
+  ],
+  "feature_check": "BOT-003=core/tests/bot_lifecycle.rs | python3 -EsB tools/git_guard/bot_project.py --line B6 通过 b6_c06_normal 与 b6_c06_reject。--test bot_lifecycle 17/17，删除影响绑定保留尝试，无效授权预览、暂停、恢复、删除和同号重放均拒绝且观察连接未见提交，合法请求和重放正常，暂停不终止运行，恢复不复活旧提案。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007"
+    ],
+    "digest": "5bb813dac80fff61c699acec471af02e52be02ba3c5dc0da1a7bb9ae4e31aff5"
+  }
+}

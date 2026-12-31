@@ -119,16 +119,14 @@ pub fn cache_clear(db: &Connection, memory_id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn cache_put(
-    db: &Connection,
-    memory_id: &str,
-    content_ref: &str,
-    derived_at: &str,
-) -> Result<()> {
+pub fn cache_put(db: &Connection, memory: &BotMemory, derived_at: &str) -> Result<()> {
+    // An indirect reference requires a fresh lookup. Never duplicate the
+    // source content handle into an index with no identity or expiry column.
+    let reference = format!("{}@{}", memory.id, memory.revision);
     db.execute(
         "INSERT INTO coordination_memory_cache(memory_id,content_ref,derived_at) VALUES(?1,?2,?3) \
          ON CONFLICT(memory_id) DO UPDATE SET content_ref=excluded.content_ref,derived_at=excluded.derived_at",
-        params![memory_id, content_ref, derived_at],
+        params![memory.id, reference, derived_at],
     )?;
     Ok(())
 }
@@ -164,4 +162,47 @@ pub fn is_source_revoked(db: &Connection, source_ref: &str) -> Result<bool> {
         .optional()?
         .unwrap_or(0)
         == 1)
+}
+
+// As with the source tombstone, only a revision is stored in coordination_meta.
+// A structured key keeps account/profile separators unambiguous. Missing pins
+// (including legacy rows) are never inferred from the current reader.
+fn binding_key(id: &str, actor: &crate::coordination::ActorContext) -> Result<String> {
+    let key = serde_json::to_string(&(
+        id,
+        &actor.user_id,
+        &actor.actor_kind,
+        &actor.source_id,
+        &actor.account_id,
+        &actor.profile_id,
+    ))?;
+    Ok(format!("memory-source:{key}"))
+}
+
+pub fn bind_source(
+    db: &Connection,
+    id: &str,
+    actor: &crate::coordination::ActorContext,
+    revision: i64,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO coordination_meta(key,value) VALUES(?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![binding_key(id, actor)?, revision],
+    )?;
+    Ok(())
+}
+
+pub fn bound_source(
+    db: &Connection,
+    id: &str,
+    actor: &crate::coordination::ActorContext,
+) -> Result<Option<i64>> {
+    Ok(db
+        .query_row(
+            "SELECT value FROM coordination_meta WHERE key=?1",
+            [binding_key(id, actor)?],
+            |r| r.get(0),
+        )
+        .optional()?)
 }

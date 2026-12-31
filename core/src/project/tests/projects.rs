@@ -259,3 +259,180 @@ fn change_project_intents_and_noop() {
     );
     assert_eq!(rig.dump(), before);
 }
+
+#[test]
+fn blank_filter_never_falls_back_to_another_project_or_the_list() {
+    let rig = Rig::new();
+    let project = rig.create_project("first", "候选");
+    for (id, name) in [
+        (Some("  "), None),
+        (Some("\t"), Some("候选")),
+        (None, Some(" ")),
+        (Some(project.id.as_str()), Some(" ")),
+    ] {
+        expect_failure(
+            rig.domain().read_project(&ReadProject {
+                project_id: id.map(str::to_owned),
+                name: name.map(str::to_owned),
+                include_archived: true,
+            }),
+            "invalid",
+        );
+    }
+}
+
+#[test]
+fn ambiguous_name_does_not_probe_chat_links_until_selection() {
+    use super::super::{EndpointAccessPort, ProjectDomain};
+    use handoff::api::project::SetProjectLink;
+    use std::cell::Cell;
+
+    struct Probe(Cell<usize>);
+    impl EndpointAccessPort for Probe {
+        fn visible(&self, kind: &str, id: &str) -> bool {
+            assert_eq!((kind, id), ("Chat", "chat"));
+            self.0.set(self.0.get() + 1);
+            true
+        }
+        fn writable(&self, _: &str, _: &str) -> bool {
+            panic!("read only")
+        }
+    }
+    let mut rig = Rig::new();
+    rig.catalog = rig.catalog.with("Chat", "chat", 1, "active");
+    let first = rig.create_project("first", "设计");
+    rig.create_project("second", "设计");
+    rig.domain()
+        .set_project_link(
+            ACTOR,
+            &SetProjectLink {
+                request_id: "link".into(),
+                project_id: first.id.clone(),
+                expected_revision: first.revision,
+                target_kind: "Chat".into(),
+                target_id: "chat".into(),
+                target_revision: 1,
+                linked: true,
+            },
+        )
+        .unwrap();
+
+    let probe = Probe(Cell::new(0));
+    let domain = ProjectDomain::new(&rig.db, &probe, &rig.catalog, &rig.delivery);
+    let mut query = ReadProject {
+        project_id: None,
+        name: Some(" 设计 ".into()),
+        include_archived: false,
+    };
+    expect_failure(domain.read_project(&query), "ambiguous");
+    assert_eq!(probe.0.get(), 0);
+    query.project_id = Some(first.id);
+    assert_eq!(domain.read_project(&query).unwrap()[0].links.len(), 1);
+    assert_eq!(probe.0.get(), 1);
+}
+
+#[test]
+fn skipped_archive_update_cannot_publish_a_revision_or_receipt() {
+    let rig = Rig::new();
+    let project = rig.create_project("first", "设计");
+    let req = ChangeProject {
+        request_id: "archive".into(),
+        project_id: project.id,
+        expected_revision: project.revision,
+        intent: "archive".into(),
+        name: None,
+    };
+    rig.db
+        .execute_batch(
+            "CREATE TEMP TRIGGER skip_archive BEFORE UPDATE ON project_projects
+         BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+    let before = rig.dump();
+    expect_failure(rig.domain().change_project(ACTOR, &req), "conflict");
+    assert_eq!(rig.dump(), before);
+}
+
+#[test]
+fn unavailable_source_is_hidden_without_destroying_its_link() {
+    use handoff::api::project::SetProjectLink;
+
+    let mut rig = Rig::new();
+    rig.catalog = rig.catalog.with("Source", "s", 2, "available");
+    let project = rig
+        .domain()
+        .create_project(
+            ACTOR,
+            &CreateProject {
+                request_id: "create".into(),
+                name: "项目".into(),
+                source_id: Some("s".into()),
+                source_revision: Some(2),
+            },
+        )
+        .unwrap();
+    let query = ReadProject {
+        project_id: Some(project.id.clone()),
+        name: None,
+        include_archived: true,
+    };
+    let original = rig.domain().read_project(&query).unwrap().remove(0);
+    assert_eq!(original.links.len(), 1);
+    let before = rig.dump();
+    rig.catalog = Default::default();
+    assert!(rig.domain().read_project(&query).unwrap()[0]
+        .links
+        .is_empty());
+    rig.catalog = rig.catalog.with("Source", "s", 2, "available");
+    assert_eq!(
+        rig.domain().read_project(&query).unwrap()[0].links,
+        original.links
+    );
+    rig.catalog = rig.catalog.with("Source", "s", 3, "revoked");
+    assert!(rig.domain().read_project(&query).unwrap()[0]
+        .links
+        .is_empty());
+    assert_eq!(rig.dump(), before);
+    let unlink = SetProjectLink {
+        request_id: "unlink".into(),
+        project_id: project.id,
+        expected_revision: project.revision,
+        target_kind: "Source".into(),
+        target_id: "s".into(),
+        target_revision: 3,
+        linked: false,
+    };
+    assert!(
+        rig.domain()
+            .set_project_link(ACTOR, &unlink)
+            .unwrap()
+            .changed
+    );
+    rig.catalog = rig.catalog.with("Source", "s", 4, "available");
+    assert!(rig.domain().read_project(&query).unwrap()[0]
+        .links
+        .is_empty());
+}
+
+#[test]
+fn skipped_project_or_source_insert_never_creates_a_partial_project() {
+    for table in ["project_projects", "project_links"] {
+        let mut rig = Rig::new();
+        rig.catalog = rig.catalog.with("Source", "s", 1, "available");
+        rig.db
+            .execute_batch(&format!(
+                "CREATE TEMP TRIGGER skip_insert BEFORE INSERT ON {table}
+             BEGIN SELECT RAISE(IGNORE); END;"
+            ))
+            .unwrap();
+        let before = rig.dump();
+        let request = CreateProject {
+            request_id: "create".into(),
+            name: "设计".into(),
+            source_id: Some("s".into()),
+            source_revision: Some(1),
+        };
+        expect_failure(rig.domain().create_project(ACTOR, &request), "unknown");
+        assert_eq!(rig.dump(), before);
+    }
+}

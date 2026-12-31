@@ -312,3 +312,42 @@ fn write_request_idempotency_and_conflicts() {
         Err(Failure::Revoked)
     ));
 }
+
+#[test]
+fn selection_identity_and_host_must_match_before_writing() {
+    use crate::materials::{SelectionPort, SelectionSnapshot};
+    struct WrongSelection;
+    impl SelectionPort for WrongSelection {
+        fn resolve(&self, _: &str, _: &str) -> Option<SelectionSnapshot> {
+            Some(snapshot("other", "obj", "unexpected", Some("意外")))
+        }
+    }
+    let db = open_db();
+    let access = TestAccess::allow_all();
+    let domain = MaterialsDomain::with_access(&db, "local", &access);
+    let mut req = RegisterMaterial {
+        request_id: "req".into(),
+        selection_id: "pick".into(),
+        source_id: None,
+        expected_revision: None,
+    };
+    assert!(matches!(
+        domain.register_material(&req, &WrongSelection),
+        Err(Failure::Invalid(_))
+    ));
+    assert_eq!(count_events(&db), 0);
+    let mut local = snapshot("pick", "doc", "C", Some("甲"));
+    local.host_id = None;
+    let registered = domain
+        .register_material(&req, &Selections::new(vec![local]))
+        .unwrap();
+    req.request_id = "host".into();
+    req.source_id = Some(registered.source.id);
+    req.expected_revision = Some(1);
+    let other = Selections::new(vec![snapshot("pick", "doc2", "D", Some("乙"))]);
+    assert!(matches!(
+        domain.register_material(&req, &other),
+        Err(Failure::Invalid(_))
+    ));
+    assert_eq!(count_events(&db), 2);
+}

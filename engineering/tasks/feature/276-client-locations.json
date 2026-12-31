@@ -1,0 +1,41 @@
+{
+  "branch": "feature/276-client-locations",
+  "issue": 276,
+  "status": "ready",
+  "base": "73876a8ffb295c1d5d2f44232718261c0058afff",
+  "owner": "harness-276",
+  "goal": "Harness 客户端发现与安装位置",
+  "acceptance": "按 #276 全部正反例验证调用次数、授权边界与恢复，保留复跑证据",
+  "scope": [
+    "core/src/harness/discovery.rs",
+    "core/src/harness/discovery/",
+    "core/src/harness/tests/discovery.rs",
+    "core/src/harness/tests/discovery/"
+  ],
+  "depends": [
+    "73876a8ffb295c1d5d2f44232718261c0058afff"
+  ],
+  "feature_plan": "HARNESS-001:434a33a95c831cce274073375e6875e2e83f9a0a3bd2f46ffe5732914bd0298a",
+  "evidence": "基线及本轮离线规范 73876a8ffb295c1d5d2f44232718261c0058afff，#246 已合入。先跑 an_unresolved_or_ambiguous_allowlist_cannot_reuse_a_route，原实现允许两条同源路径复用许可，断言失败。修复后 CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 sh app/cargo.sh test --locked --offline -p records --lib -- harness:: chat:: compose:: dispatch:: 通过 291 项，其中 harness:: 单跑 91 项。仅合成 c1/v1 及版本漂移样例。单次显式刷新调用 1，三轮恢复显式刷新 3，发现阶段 SQL 写入、进程申请、外发和外查均 0，撤回读权拒绝。npm ci --offline --ignore-scripts --no-audit --no-fund，npm run lint、git work backend、git work quality 通过。lint:rust -- --report 未见改动文件提示。",
+  "risks": "宿主须解析链接、核实来源及最终目标，替换后更换安装 ID，并逐次提供新观测。旧接口保留签名，单路径不能单凭版本检测同路径替换，同源多个不同目标不再放行。绑定目录不向缺少安装依据的旧入口提供动作。未接真实客户端、账号或外部模型，未测 Windows 及 H5/H8 组合与 CI。",
+  "next": "H8 在本提交复跑 locations 和联合回归。ClientObservation::at_location 后用 installation_candidates 核对，显式选范围后在首次刷新前 harness_pin_installation，把 pin.evidence_id() 作为本次 CatalogPage.evidence_id，再用最新候选 harness_discover_installation。丢失或替换后重新选择、固定、刷新、预览并另取权限。组合失败停用接线，原尝试仅只读核对。",
+  "boundary": [
+    "harness=保留 discovery.rs 复用当前选择、读权、目录和路由核对，locations.rs 只核对显式安装观测，宿主负责文件身份。相同路径换文件不得恢复旧权限，发现不写库、不分配进程、不派发。"
+  ],
+  "feature_check": "HARNESS-001=core/src/harness/tests/discovery/locations.rs | CARGO_BUILD_JOBS=1 sh app/cargo.sh test --locked --offline -p records --lib harness::tests::discovery::locations 通过 6/6。两安装和跨档案区分，别名重定向正反序均拒绝。临时符号链接失效、同版本替换后旧许可失效，显式重选、刷新和新许可恢复。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "ee7f3feadb065e697cd6c9f7e1ac712f4fe1d9baf4e90c42a7a4516dbf257258"
+  }
+}
