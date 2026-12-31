@@ -4,7 +4,8 @@ use handoff::api::{
     files::{RegisterMaterial, RevokeSource},
 };
 use records::{
-    coordination::MemoryDraft,
+    compose::CoordFactsAdapter,
+    coordination::{CoordinationDomain, MemoryDraft},
     materials::{SelectionPort, SelectionSnapshot},
 };
 use std::cell::Cell;
@@ -69,11 +70,11 @@ pub(super) fn remember(l: &mut Lab, b: &Bot) -> (ChangeBotMemory, BotMemory, Rev
         draft_ref: Some("fragment".into()),
         expected_revision: 0,
     };
-    let mem = l.coord(|d, db| {
-        d.change_bot_memory(db, &l.s.actor_context(), NOW, &req)
-            .unwrap()
-            .memory
-    });
+    let mem = l
+        .core
+        .compose_change_bot_memory(&l.s, &l.inputs, NOW, &req, Some(source.revision))
+        .unwrap()
+        .memory;
     assert_eq!(mem.content_ref.as_ref(), Some(&out.version.id));
     assert_eq!(mem.bot_id, b.id);
     assert_eq!(mem.source_ref, source.id);
@@ -107,10 +108,24 @@ fn b8_c07_reject() {
     let b = l.bot();
     let (req, mem, revoke) = remember(&mut l, &b);
     assert_eq!(l.view(&b, "memory", NOW).memories, [mem]);
+    // Core has no cache warming API. Prime the derived index only, then
+    // close this fixture connection before revoking through Core.
+    {
+        let facts = CoordFactsAdapter::for_core(&l.core, &l.s, &l.inputs);
+        let db = rusqlite::Connection::open_with_flags(
+            &l.db.0,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .unwrap();
+        assert_eq!(
+            CoordinationDomain::new(&facts)
+                .populate_memory_cache(&db, &l.s.actor_context(), NOW, &b.id)
+                .unwrap(),
+            1
+        );
+    }
     assert_eq!(
-        l.coord(|d, db| d
-            .populate_memory_cache(db, &l.s.actor_context(), NOW, &b.id)
-            .unwrap()),
+        l.db.count("SELECT count(*) FROM coordination_memory_cache"),
         1
     );
     let withdrawn = l
@@ -120,15 +135,13 @@ fn b8_c07_reject() {
     assert_eq!(withdrawn.source.state, "revoked");
     let l = l.reopen();
     assert!(l.view(&b, "memory", NOW).memories.is_empty());
-    let cached = l.coord(|d, db| d.cached_memory_count(db, Some(&b.id)).unwrap());
-    let exposed = l.coord(|d, db| {
-        d.change_bot_memory(db, &l.s.actor_context(), NOW, &req)
-            .is_ok_and(|r| r.memory.content_ref.is_some())
-    });
-    l.quiet();
     assert_eq!(
-        (cached, exposed),
-        (0, false),
-        "withdrawn source survived in cache or replay"
+        l.db.count("SELECT count(*) FROM coordination_memory_cache"),
+        0
     );
+    assert!(l
+        .core
+        .compose_change_bot_memory(&l.s, &l.inputs, NOW, &req, Some(revoke.expected_revision))
+        .is_err());
+    l.quiet();
 }

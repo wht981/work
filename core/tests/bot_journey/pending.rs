@@ -1,10 +1,18 @@
-//! B7-only entry. Observe consumption separately from the execution port.
+//! Observe consumption separately from the execution port.
 use crate::{fixture::*, memory::remember, support::Lab};
 use std::cell::Cell;
 
 #[test]
-fn memory_consumption_requires_current_selection_and_source() {
-    for change in ["none", "withdraw", "switch", "deny", "expire"] {
+fn b8_c07_memory_consumption_requires_current_selection_and_source() {
+    for change in [
+        "none",
+        "withdraw",
+        "switch",
+        "deny",
+        "expire",
+        "grant-expired",
+        "renewed",
+    ] {
         let mut l = Lab::new();
         let b = l.bot();
         let (_, mem, revoke) = remember(&mut l, &b);
@@ -32,13 +40,19 @@ fn memory_consumption_requires_current_selection_and_source() {
             l.choose(Some(&other));
         }
         let l = l.reopen();
+        let session = match change {
+            "grant-expired" => l.s.clone().with_grant_expiry(1, CLOCK),
+            "renewed" => l.s.clone().with_grant_expiry(2, CLOCK + 60),
+            _ => l.s.clone(),
+        };
         let calls = Cell::new(0);
         let result = l.core.compose_with_bot_memory(
-            &l.s,
+            &session,
             &l.inputs,
             if change == "expire" { EXP } else { NOW },
             pending,
             |p| {
+                assert!(!matches!(change, "grant-expired" | "renewed"));
                 change != "deny"
                     && p.memory().id == mem.id
                     && p.source_revision() == revoke.expected_revision

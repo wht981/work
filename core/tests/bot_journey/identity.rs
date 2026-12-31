@@ -1,5 +1,6 @@
 use crate::{fixture::*, support::Lab};
-use records::coordination::CoordinationEvent;
+use handoff::api::coordination::ParticipantChanged;
+use rusqlite::{Connection, OpenFlags};
 
 #[test]
 fn b8_c01_normal() {
@@ -21,16 +22,21 @@ fn b8_c01_normal() {
         assert_eq!(c.duty, duty);
         assert_eq!(c.bot_id, b.id);
     }
-    let events = l.coord(|d, db| d.events(db).unwrap());
-    assert_eq!(events.len(), 2);
-    for (row, revision) in events.iter().zip([1, 2]) {
-        let CoordinationEvent::ParticipantChanged(e) = &row.event else {
-            panic!("bot event")
-        };
+    let db = Connection::open_with_flags(&l.db.0, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut query = db
+        .prepare("SELECT kind, payload FROM coordination_event ORDER BY seq")
+        .unwrap();
+    let mut rows = query.query([]).unwrap();
+    for revision in [1, 2] {
+        let row = rows.next().unwrap().unwrap();
+        assert_eq!(row.get::<_, String>(0).unwrap(), "ParticipantChanged");
+        let e: ParticipantChanged =
+            serde_json::from_str(&row.get::<_, String>(1).unwrap()).unwrap();
         assert_eq!(e.kind, "bot");
         assert_eq!(e.target_ref, b.id);
         assert_eq!(e.revision, revision);
     }
+    assert!(rows.next().unwrap().is_none());
     l.quiet();
 }
 
@@ -42,7 +48,7 @@ fn b8_c01_reject() {
     assert!(l.config("stale", Some(&b), "review").is_err());
     assert!(l.config("edit", Some(&b), "explain").unwrap().replayed);
     assert_eq!(l.view(&b, "config", NOW).bots, [edited.bot]);
-    assert_eq!(l.coord(|d, db| d.events(db).unwrap().len()), 2);
+    assert_eq!(l.db.count("SELECT count(*) FROM coordination_event"), 2);
     l.quiet();
 }
 
@@ -103,10 +109,7 @@ fn b8_c06_normal() {
     let on = l.change(&off, "enabled", None).unwrap();
     assert_eq!((on.revision, on.config_version), (3, 1));
     let off = l.change(&on, "disabled", None).unwrap();
-    let impact = l.coord(|d, db| {
-        d.preview_bot_impact(db, &l.s.actor_context(), NOW, &off.id)
-            .unwrap()
-    });
+    let impact = l.impact(&off);
     assert!(impact.can_delete);
     let deleted = l.change(&off, "deleted", Some(impact.impact_ref)).unwrap();
     assert_eq!(deleted.state, "deleted");
@@ -118,10 +121,7 @@ fn b8_c06_reject() {
     let mut l = Lab::new();
     let b = l.bot();
     let off = l.change(&b, "disabled", None).unwrap();
-    let impact = l.coord(|d, db| {
-        d.preview_bot_impact(db, &l.s.actor_context(), NOW, &off.id)
-            .unwrap()
-    });
+    let impact = l.impact(&off);
     assert!(impact.can_delete);
     l.inputs
         .automations
@@ -166,4 +166,39 @@ fn changing_environment_keeps_local_history_and_draft() {
         [old.message, next.message]
     );
     l.quiet();
+}
+
+#[test]
+fn b8_c06_resume_requires_current_grant() {
+    let mut observed = Vec::new();
+    for (revision, expiry) in [(1, CLOCK + 1), (1, CLOCK - 1), (1, CLOCK), (0, CLOCK + 1)] {
+        let mut l = Lab::new();
+        // A model would also check catalog access against the host clock.
+        // This case isolates the management grant at the fixture's NOW.
+        let draft = l.inputs.config_drafts.get_mut("review").unwrap();
+        draft.harness_id = None;
+        draft.model_ref = None;
+        let b = l.bot();
+        let off = l.change(&b, "disabled", None).unwrap();
+        let owner = l.s.clone();
+        l.s = owner.clone().with_grant_expiry(revision, expiry);
+        let result = l.change(&off, "enabled", None);
+        l.s = owner;
+        let l = l.reopen();
+        let saved = l.view(&off, "config", NOW).bots;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, b.id);
+        observed.push((result.is_ok(), saved[0].state.clone(), saved[0].revision));
+        l.quiet();
+    }
+    assert_eq!(
+        observed,
+        [
+            (true, "enabled".into(), 3),
+            (false, "disabled".into(), 2),
+            (false, "disabled".into(), 2),
+            (false, "disabled".into(), 2),
+        ],
+        "valid, expired, at expiry, zero grant revision"
+    );
 }

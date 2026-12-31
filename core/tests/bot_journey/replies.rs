@@ -1,26 +1,6 @@
 use crate::{fixture::*, support::Lab};
-use handoff::api::{chat::Message, coordination::Bot, events::*, execution::Run, ApiError};
-use records::{
-    chat::SaveMessageResult,
-    compose::{chat_event_to_incoming, SessionPrincipal},
-    dispatch::ReceiptObservation,
-    Core,
-};
-
-// The planning revision has no verified Bot callback. Inherent Core methods
-// take precedence on B5. A missing entry must fail even the rejection case.
-trait MissingCallback {
-    fn compose_register_bot_reply(
-        &self,
-        _: &SessionPrincipal,
-        _: i64,
-        _: &ReceiptObservation,
-        _: &str,
-    ) -> Result<SaveMessageResult, ApiError> {
-        panic!("B5 compose_register_bot_reply unavailable on this commit")
-    }
-}
-impl MissingCallback for Core {}
+use handoff::api::{chat::Message, coordination::Bot, events::*, execution::Run};
+use records::compose::chat_event_to_incoming;
 
 fn started() -> (Lab, Bot, Turn, Run) {
     let mut l = Lab::new();
@@ -282,11 +262,8 @@ fn b8_c08_reject() {
     let next = l.prepare(Some(&new));
     l.grant(&next);
     let paused = l.change(&new, "disabled", None).unwrap();
-    let impact = l.coord(|d, db| {
-        d.preview_bot_impact(db, &l.s.actor_context(), NOW, &paused.id)
-            .unwrap()
-    });
-    assert_eq!(impact.inflight_runs, [r.id.clone()]);
+    let impact = l.impact(&paused);
+    assert_eq!(impact.inflight_runs.as_slice(), std::slice::from_ref(&r.id));
     assert!(!impact.can_delete);
     l.blocked(&next);
     let late = reply(&mut l, 0, "succeeded", "before pause");
@@ -294,6 +271,13 @@ fn b8_c08_reject() {
     stream(&l);
     let mut l = l.reopen();
     history(&l, &old, &r, &[late]);
+    // The terminal receipt changes the deletion evidence even though the
+    // paused Bot's revision is unchanged.
+    assert!(l
+        .change(&paused, "deleted", Some(impact.impact_ref))
+        .is_err());
+    let updated = l.impact(&paused);
+    assert!(updated.inflight_runs.is_empty() && updated.can_delete);
     l.frozen(&t, &old);
     l.blocked(&next);
     assert_eq!(l.ledger(), [1; 3]);

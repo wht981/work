@@ -2,11 +2,12 @@ use crate::{fixture::*, ports::Wire};
 use handoff::api::{chat::*, coordination::*, harness::*, ApiError};
 use records::{
     chat::{CatalogObservation, ReadChatResult, SendRequest},
-    compose::{CoordFactsAdapter, CoordHostInputs, SessionPrincipal},
-    coordination::{BotConfigDraft, BotSaveResult, CoordinationDomain, ReadCoordinationResult},
+    compose::{CoordHostInputs, SessionPrincipal},
+    coordination::{
+        BotConfigDraft, BotImpactView, BotSaveResult, ImpactView, ReadCoordinationResult,
+    },
     Core,
 };
-use rusqlite::{Connection, OpenFlags};
 
 pub struct Lab {
     pub core: Core,
@@ -71,35 +72,24 @@ impl Lab {
         })
     }
 
-    // Public domain commands take a connection. Core performs the migrations;
-    // pass this second handle to the commands, never seed their tables by SQL.
-    pub fn coord<T>(&self, f: impl FnOnce(&CoordinationDomain<'_>, &Connection) -> T) -> T {
-        let facts = CoordFactsAdapter::for_core(&self.core, &self.s, &self.inputs);
-        let db =
-            Connection::open_with_flags(&self.db.0, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
-        f(&CoordinationDomain::new(&facts), &db)
-    }
-
     pub fn config(
         &self,
         request: &str,
         prior: Option<&Bot>,
         duty: &str,
     ) -> Result<BotSaveResult, ApiError> {
-        self.coord(|domain, db| {
-            domain.save_bot(
-                db,
-                &self.s.actor_context(),
-                NOW,
-                &SaveBot {
-                    request_id: request.into(),
-                    bot_id: prior.map(|b| b.id.clone()),
-                    expected_revision: prior.map_or(0, |b| b.revision),
-                    name: "peer".into(),
-                    config_ref: duty.into(),
-                },
-            )
-        })
+        self.core.compose_save_bot(
+            &self.s,
+            &self.inputs,
+            NOW,
+            &SaveBot {
+                request_id: request.into(),
+                bot_id: prior.map(|b| b.id.clone()),
+                expected_revision: prior.map_or(0, |b| b.revision),
+                name: "peer".into(),
+                config_ref: duty.into(),
+            },
+        )
     }
 
     pub fn bot(&self) -> Bot {
@@ -123,22 +113,29 @@ impl Lab {
     }
 
     pub fn change(&self, b: &Bot, state: &str, impact: Option<String>) -> Result<Bot, ApiError> {
-        self.coord(|domain, db| {
-            domain
-                .change_bot_state(
-                    db,
-                    &self.s.actor_context(),
-                    NOW,
-                    &ChangeBotState {
-                        request_id: format!("{}-{}-{}", b.id, b.revision, state),
-                        bot_id: b.id.clone(),
-                        expected_revision: b.revision,
-                        state: state.into(),
-                        impact_ref: impact,
-                    },
-                )
-                .map(|r| r.bot)
-        })
+        self.core
+            .compose_change_bot_state(
+                &self.s,
+                &self.inputs,
+                NOW,
+                &ChangeBotState {
+                    request_id: format!("{}-{}-{}", b.id, b.revision, state),
+                    bot_id: b.id.clone(),
+                    expected_revision: b.revision,
+                    state: state.into(),
+                    impact_ref: impact,
+                },
+            )
+            .map(|r| r.bot)
+    }
+
+    pub fn impact(&self, b: &Bot) -> BotImpactView {
+        let Some(ImpactView::Bot(impact)) = self.view(b, "impact", NOW).impact else {
+            panic!("missing Bot deletion preview");
+        };
+        assert_eq!(impact.bot_id, b.id);
+        assert_eq!(impact.bot_revision, b.revision);
+        impact
     }
 
     pub fn route(&mut self) -> SessionRoute {
