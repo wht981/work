@@ -1,0 +1,24 @@
+{
+  "branch": "fix/289-memory-cleanup",
+  "issue": 289,
+  "status": "ready",
+  "base": "26a81e96c92b7cbaec0875112cc73579b835071f",
+  "owner": "main-memory-cleanup",
+  "goal": "材料撤回后接续清理 Bot 记忆与失败恢复",
+  "acceptance": "持久撤回事实优先，清理失败仍拒读，同请求可重试仅清理，重复不改修订，不越权，原断言保留",
+  "scope": [
+    "core/src/compose/materials.rs",
+    "core/src/compose/materials/revocation.rs",
+    "core/tests/material_memory_cleanup.rs",
+    "core/tests/material_memory_cleanup/",
+    "core/tests/bot_memory/fixture.rs"
+  ],
+  "depends": [],
+  "authorization": "本人同意 #289 接续 B7，允许修改 bot_memory/fixture.rs 的测试辅助函数并补完整入口回归。",
+  "evidence": "基线 26a81e9 原 3 个清理测试失败。sh app/cargo.sh test --locked --offline -p records --test material_memory_cleanup --test bot_memory --test material_revocation --test material_versions --test materials_facade --test project_links -- --include-ignored 48 项通过。npm run lint、git work backend evolution、quality 通过。",
+  "risks": "清理失败时在 pending_cleanup 提示 bot-memory，由同一有权请求重试。无常驻后台扫描，不保证清理外部副本。仅合成离线数据库。",
+  "next": "独立复验和 CI 后集成，保留用户试用。",
+  "boundary": [
+    "compose=保留 材料域先提交撤回，组合层仅接续 B7 受控入口，重放不重发。模拟清理回滚与重开、无权请求及重复请求均符合预期。"
+  ]
+}

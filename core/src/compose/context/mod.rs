@@ -1,11 +1,8 @@
-//! Offline, local-only context handoff. No session restore, grant consumption,
-//! delivery or dispatch. A verified selection still requires explicit submission
-//! through the owning domains with their live checks.
-//!
-//! Until registration by the integration owner, run from the task root with
-//! `sh core/src/compose/context/check.sh`. The authority is a fixture for
-//! message provenance, the current target and target-specific consent.
+//! Local context review. The legacy reader never sends. Project handoff
+//! delegates only a confirmed excerpt to Materials via [`project`].
+//! Run `sh core/src/compose/context/check.sh` to test the public entry point.
 
+pub mod project;
 mod read;
 
 #[cfg(test)]

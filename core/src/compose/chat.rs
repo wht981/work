@@ -1,3 +1,5 @@
+mod bot;
+
 use super::err_invalid;
 use super::ChatExecAdapter;
 use super::ChatHarnessAdapter;
@@ -152,7 +154,7 @@ impl<P, W> crate::Core<P, W> {
     // no dispatch to retry and stays on the original registration path.
     pub(crate) fn compose_chat_send_current(&self, run_id: &str, now_ms: i64) -> bool {
         let pins = "SELECT c.id,c.revision,c.target_revision,c.target_id,c.location_id,c.source_chat_id,
-                    c.cutoff_message_id,c.cutoff_revision,t.route_id,t.options_id,t.location_id
+                    c.cutoff_message_id,c.cutoff_revision,t.route_id,t.options_id,t.location_id,t.bot_id,t.bot_config_version
              FROM dispatch_run d JOIN compose_attempt_link l ON l.run_id=d.id
              JOIN chat_attempts a ON a.request_id=l.chat_request_id
              JOIN chat_chats c ON c.id=a.chat_id AND c.state='active'
@@ -169,7 +171,14 @@ impl<P, W> crate::Core<P, W> {
                       AND prior.id<>d.id))
                AND l.dispatch_request_id=d.request_id AND l.grant_id=d.grant_id AND l.scope_id=d.scope_id
                AND a.generation=d.generation AND m.source='user' AND m.author_id=d.actor_id
-               AND coalesce(m.target_id,c.target_id)=t.id AND t.bot_id IS NULL
+               AND coalesce(m.target_id,c.target_id)=t.id AND t.bot_id IS d.bot_id
+               AND (t.bot_id IS NOT NULL OR (t.bot_config_version IS NULL
+                 AND json_extract(a.frozen,'$.botId') IS NULL
+                 AND json_extract(a.frozen,'$.botConfigVersion') IS NULL))
+               AND json_extract(a.frozen,'$.selection')=a.selection
+               AND json_extract(a.frozen,'$.generation')=d.generation
+               AND json_extract(a.frozen,'$.harnessId')=d.harness_id
+               AND json_extract(a.frozen,'$.chatId')=d.chat_id
                AND a.principal=json_array(d.actor_id,d.account_id,d.profile_id)
                AND json_extract(a.frozen,'$.sourceId')=d.source_id
                AND json_extract(a.frozen,'$.accountId')=d.account_id
@@ -199,8 +208,8 @@ impl<P, W> crate::Core<P, W> {
                 chat_id: id,
                 route_id: r.get(8)?,
                 options_id: r.get(9)?,
-                bot_id: None,
-                bot_config_version: None,
+                bot_id: r.get(11)?,
+                bot_config_version: r.get(12)?,
                 location_id: r.get(10)?,
             };
             Ok((chat, target))
@@ -211,6 +220,7 @@ impl<P, W> crate::Core<P, W> {
             return false;
         };
         self.chat_scope_matches(run_id, &route.id, now_ms)
+            && (target.bot_id.is_none() || self.chat_bot_current(run_id))
     }
 
     // chat.send uses immutable SessionRoute -> model/catalog and

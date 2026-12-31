@@ -1,8 +1,8 @@
 //! 可信端只在装配时传入已核准的完整启动规格。子进程的两条标准流
 //! 各用一对匿名本地套接字，独立保留 EOF。只有池端非阻塞。
 use crate::{LaunchError, LeaseKey, ProcessFactory, ProcessHandle, SystemProcess};
-use std::collections::HashSet;
-use std::io;
+use std::collections::{HashSet, VecDeque};
+use std::io::{self, ErrorKind, Read};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -12,9 +12,50 @@ use std::process::{Command, Stdio};
 /// 由进程句柄保管。协议读者只拿到 DuplexLease，不能复制或取走文件描述符。
 pub struct ChildPipes {
     pub(crate) input: Option<UnixStream>,
-    pub(crate) output: UnixStream,
+    output: UnixStream,
+    pending: VecDeque<u8>,
     pub(crate) claimed: bool,
     pub(crate) disconnected: bool,
+}
+
+// 每代只暂存一段待读输出。锁内另限读取次数，防止持续短读占住整池。
+const MAX_PENDING: usize = 256 * 1024;
+const MAX_PROBES: usize = 64;
+
+impl ChildPipes {
+    /// 复用和实际写入前都检查。已排队的字节可能紧接 EOF，必须继续探测。
+    /// 预算耗尽时先让唯一读者排空，不能据此签发租约、写入或判定退出。
+    pub(crate) fn output_closed(&mut self) -> io::Result<bool> {
+        if self.disconnected {
+            return Ok(true);
+        }
+        let mut buf = [0; 8192];
+        for _ in 0..MAX_PROBES {
+            let size = buf.len().min(MAX_PENDING - self.pending.len());
+            if size == 0 {
+                break;
+            }
+            match self.output.read(&mut buf[..size]) {
+                Ok(0) => {
+                    self.disconnected = true;
+                    return Ok(true);
+                }
+                Ok(n) => self.pending.extend(&buf[..n]),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ErrorKind::WouldBlock.into())
+    }
+
+    /// 即使已观察到 EOF 或进程退出，先按原序交还探测时暂存的字节。
+    pub(crate) fn read_output(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.pending.is_empty() {
+            self.output.read(buf)
+        } else {
+            self.pending.read(buf)
+        }
+    }
 }
 
 /// #26 的可选工厂。规格来自可信装配，不能从界面或协议请求动态登记。
@@ -59,7 +100,16 @@ fn endpoint(unused: Shutdown) -> io::Result<(UnixStream, Stdio)> {
     Ok((parent, Stdio::from(OwnedFd::from(child))))
 }
 
+/// 另一工厂并发派生时可能暂持子端副本，直到 exec 才释放，延后 EOF。
+/// 两种系统工厂共用此锁，不持有池锁，不覆盖运行、读写或回收。
+pub(super) fn launch_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LAUNCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LAUNCH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn spawn_piped(key: &LeaseKey) -> io::Result<SystemProcess> {
+    // 先取得锁，让 Command 及其子端副本在解锁前析构。
+    let _launch = launch_guard();
     let (input, stdin) = endpoint(Shutdown::Read)?;
     let (output, stdout) = endpoint(Shutdown::Write)?;
     // 所有可能失败的管道设置均在 spawn 前完成。没有转发线程、待写队列或 stderr 堵塞。
@@ -79,6 +129,7 @@ fn spawn_piped(key: &LeaseKey) -> io::Result<SystemProcess> {
     process.pipes = Some(ChildPipes {
         input: Some(input),
         output,
+        pending: VecDeque::new(),
         claimed: false,
         disconnected: false,
     });
