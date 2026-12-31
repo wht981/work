@@ -3,7 +3,7 @@
   "issue": 250,
   "status": "ready",
   "base": "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e",
-  "owner": "bp-250",
+  "owner": "project-material-review",
   "goal": "P2-CM · Bot 暂停、恢复与删除 #250",
   "acceptance": "暂停后拒绝新派发，恢复需重新核对，删除前预览影响，保留原尝试归属。删除预览后新增运行导致确认失效，不自动终止、改派或复活旧提案。",
   "scope": [
@@ -18,13 +18,13 @@
     "40a0615b7f4c3780ae653ef55d69fc7c49b29c6e"
   ],
   "feature_plan": "BOT-003:2cc99e383cd12e9051bb150d5da3c8329ee5932daf06cdd6646854f2265ef408",
-  "evidence": "原始开工 40a0615，仅合入 origin/main 73876a8 的正式端口。旧消费端运行 deletion:: 7 项中 5 项失败，含新增又结清、终态等量替换及三表缺失。接入后 sh app/cargo.sh test -j 1 --locked --offline -p records --test bot_lifecycle 12/12。python3 -EsB tools/git_guard/bot_project.py --line B6 正反例 2/2。git work backend、git work quality、npm run lint 通过，有非阻断提示。",
-  "risks": "新指纹包含该 Bot 的有序保留尝试 ID，旧预览须重读。异常场景使用临时数据库、历史快照、计数端口和表名故障注入。未验证最新十六线组合、真实客户端、账号、模型、CI 或本人试用。",
-  "next": "请 #248 按新 SHA 独立复验 B4 与 B6。复跑 bot_lifecycle，核实新增后结清及等量换身份拒绝旧确认，缺表拒绝且不写入，恢复后可重新核实，未变的终态历史允许重开后删除。集成会话另核完整组合、独立审查和本人验收。",
+  "evidence": "经本人批准，project-material-review 在 bp-250 的 09d0477 上接手，保留开工 40a0615、原试验与删除保护。合入 6784b30 后原补丁逐字节一致。复核前任管理补丁，合成离线修前复现 5 项管理失败、1 项恢复失败，修后隔离副本 bot_lifecycle 17/17、#252 候选 bot_journey 24/24、material_memory_cleanup 5/5。本树 sh app/cargo.sh test --locked --offline -p records --test bot_lifecycle --test bot_send --test bot_config --test material_memory_cleanup 35/35，--lib coordination:: 144/144。git work backend、git work quality、npm run lint 通过，存量规模及复杂度提示另核。",
+  "risks": "旧删除预览须重读。授权核对沿用 #292 的同会话、正修订和严格到期边界，未引入外部撤权查询。#252 补充用例仅在仓外对照。未测真实客户端、账户、模型、最新十六线全集、CI 或本人试用。",
+  "next": "请 #292 核实两处管理入口和同号重放，#252 复跑恢复后重开，#248 组合 B4/B6 复验暂停、旧批准与运行归属。独立审查、集成预演和 CI 另核。",
   "boundary": [
-    "coordination=保留 ChangeBotState 独占状态写入，事务内调用 #246 的 bot_deletion_facts，执行域继续独占 Run、许可与发送。finished_before_first_confirmation_invalidates_preview 验证新增又结清仍须重新预览，unavailable_runs_reject_preview_and_confirmation_without_writes 验证事实不可核实时拒绝且不写入。"
+    "coordination=保留 预览与 ChangeBotState 共用 #292 的管理授权判断，事务内沿用 #246 删除事实，执行域仍独占 Run、派发和许可。management_grant_expires_before_same_request_replay 拒绝截止时重放，rejected_delete_does_not_consume_the_preview 拒绝无效许可且不消费预览，finished_before_first_confirmation_invalidates_preview 阻止新增又结清后误删。"
   ],
-  "feature_check": "BOT-003=core/tests/bot_lifecycle.rs | python3 -EsB tools/git_guard/bot_project.py --line B6 通过 b6_c06_normal 与 b6_c06_reject。单并发 --test bot_lifecycle 12/12，含 deletion.rs 七项。恢复不复活旧提案，未知不重发，首次确认比较保留尝试身份，缺失运行、任务或指派表均拒绝，未变的终态记录可跨重开删除并保留归属。",
+  "feature_check": "BOT-003=core/tests/bot_lifecycle.rs | python3 -EsB tools/git_guard/bot_project.py --line B6 通过 b6_c06_normal 与 b6_c06_reject。--test bot_lifecycle 17/17，删除影响绑定保留尝试，无效授权预览、暂停、恢复、删除和同号重放均拒绝且观察连接未见提交，合法请求和重放正常，暂停不终止运行，恢复不复活旧提案。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -41,6 +41,6 @@
       "PROJECT-005",
       "PROJECT-007"
     ],
-    "digest": "cdd04156e7f9d3826776081147aeb568334b0246452b14f517561a5b18b55338"
+    "digest": "5bb813dac80fff61c699acec471af02e52be02ba3c5dc0da1a7bb9ae4e31aff5"
   }
 }

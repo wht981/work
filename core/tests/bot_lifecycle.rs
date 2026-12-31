@@ -8,6 +8,8 @@ mod baseline;
 mod deletion;
 #[path = "conversation_journey/fixture.rs"]
 mod fixture;
+#[path = "bot_lifecycle/management.rs"]
+mod management;
 #[path = "conversation_journey/ports.rs"]
 mod ports;
 

@@ -144,6 +144,9 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<BotImpactView> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "read")?;
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
         check_id(bot_id, "botId")?;
         let tx = begin(db)?;
         let bot_row = self.live_bot(&tx, bot_id)?;
@@ -270,6 +273,9 @@ impl CoordinationDomain<'_> {
     ) -> CoordResult<ChangeBotStateResult> {
         let now_ms = now_millis(now)?;
         self.require_human(actor, "write")?;
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
         check_id(&req.bot_id, "botId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         if !matches!(req.state.as_str(), BOT_ENABLED | BOT_DISABLED | BOT_DELETED) {
