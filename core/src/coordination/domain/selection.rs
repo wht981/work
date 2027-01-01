@@ -10,6 +10,10 @@ use crate::coordination::{
 use handoff::api::coordination::{CoordinationProposal, SelectCoordination};
 use rusqlite::{Connection, Transaction};
 
+fn readable_input_version(f: &crate::coordination::InputRefFact) -> bool {
+    f.readable && !f.revoked && !f.version.trim().is_empty()
+}
+
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct StepVersions {
     pub target: String,
@@ -152,9 +156,7 @@ impl CoordinationDomain<'_> {
         let mut inputs = Vec::new();
         for ir in &row.step.input_refs {
             match self.facts.input_ref_version(actor, ir) {
-                Some(f) if f.readable && !f.revoked && !f.version.trim().is_empty() => {
-                    inputs.push((ir.clone(), f.version))
-                }
+                Some(f) if readable_input_version(&f) => inputs.push((ir.clone(), f.version)),
                 _ => return Err(clarify("步骤输入引用已撤回、不可读或缺版本，禁发。")),
             }
         }
@@ -181,7 +183,7 @@ impl CoordinationDomain<'_> {
                 let fact = self
                     .facts
                     .input_ref_version(actor, id)
-                    .filter(|f| f.readable && !f.revoked && !f.version.trim().is_empty())
+                    .filter(readable_input_version)
                     .filter(|_| self.facts.evidence_readable(actor, id))
                     .ok_or_else(hidden)?;
                 Ok((id.clone(), fact.version))
