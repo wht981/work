@@ -1,7 +1,7 @@
 {
   "branch": "test/323-client-journey",
   "issue": 323,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-323",
   "goal": "三客户端端到端验收",
@@ -13,5 +13,8 @@
   ],
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
-  ]
+  ],
+  "evidence": "实现 ef736932d54adf32b3423814dd0d56b331208f1a。CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A8 和 sh app/cargo.sh test --locked --offline -p records --test wave_a8 均 2/2，正常与反例各一次，三端共 12 个场景。安装 pin 关联目录证据，许可核销与尝试先于申请。各端正常和写后 EOF 各一次池启动、Core 合成发送和释放，撤执行或读许可均为零。正常受理、进度、成功各一条，失联 unknown 零回执，显式通知双代次，重开同号重放均零新增。临时库、子进程、隔离导出清理。相邻 harness_journey 13/13，bot_journey 24/24。python3 -EsB -m unittest discover -s tools/runtime-acceptance/client_wave 5/5，backend、quality、fmt 与 npm run lint 无阻断，保留既有警告。按该目录 README 复跑 offline.py --sha。基线合成 A8 2/2 和独立 ACP 1/1。A3 3517bad3c97d47075c56a34356f7400365607a8c 干净独享构建目录复跑 2/2 与 1/1，Codex 池流原生增量一次。A4 72ac9b44c3b56d27dcf7f3773126b083efa39b1c 与 A5 fe08fb52c219f5cb66856aa19094657d25c183c4 分别导出，A8 各 2/2、ACP 各 2/2，公开 Bridge 回放初始化和 session/new 各一次，session/prompt 实际写入零。A4 af0ee5f6adf8dbab5dca1aa2e66f3624482c597b 及 A5 ece7cf3690e3d95fd33aae1638e536276d50a4f7 各自独立目录复验原线 10/10、7/7，已签回离线诊断。临时批跑共用 target 曾使 A3 未重编而缺增量，丢弃该次结论，正式入口始终每次独享 target。手动隔离 CLI 仅 initialize，Codex 0.180.0 初始化响应，OpenCode 1.19.6 等首行 10 秒超时，PATH 无 kimi。真实账号、模型、Work 实接及本人试用均未测，各端模型调用 0，未占位。",
+  "risks": "离线部分交付。A1–A7 尚缺共同 ready 组合。发现、账号、模型、写证与 Core 回执为合成输入。两端 ACP 独立回放，自动代次通知及增量转交未测。Codex 只接受模拟证据，真实客户端隔离、工具禁用、可取消性和后台重试未获整链证明。CLI 结果不代表 Work 端到端。未动产品或依赖，未代签本人验收、独立审查或 CI。",
+  "next": "原会话按同版组合重跑 client_wave.py --line A8 和 tools/runtime-acceptance/client_wave/offline.py --sha 完整组合提交，检查三端计数、A3 增量及 A4/A5 Bridge，按新 SHA 签回 relay。保持真实请求关闭，直到能证明真实装配、工具禁用、空上下文、隔离、取消、无重试与原树私有预算安全。"
 }
