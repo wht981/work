@@ -1,0 +1,49 @@
+{
+  "branch": "feature/326-task-binding",
+  "issue": 326,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-326",
+  "goal": "任务绑定 Bot 与工作环境",
+  "acceptance": "让任务固定关联版本、可选 Bot、工作位置与会话选择，保留无 Bot 对照。更换项目、Bot 版本或环境后旧选择不得携带旧权限或材料。",
+  "scope": [
+    "core/src/project/domain/links.rs",
+    "core/src/project/domain/links/",
+    "core/src/compose/project.rs",
+    "core/src/compose/project/",
+    "core/tests/wave_b3.rs",
+    "core/tests/wave_b3/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "PROJECT-007:8e05535afd79ae4b4251c1e0b343e612a8dcce745008623b950d912534a300d8",
+  "evidence": "5f3bb6f 基线上，Chat 单独读取在 Bot 转为相关后仍返回原目标。复用 Core::compose_task_readiness 和 compose_task_choice 的 bind/verify 组合验证。CARGO_BUILD_JOBS=2，python3 -EsB tools/git_guard/client_wave.py --line B3 5/5，sh app/cargo.sh test --locked --offline -p records --lib --test wave_b3 --test bot_send --test project_links --test material_location --test session_preview --test project_context --test bot_config --test project_journey --test bot_journey 869/869。独占临时库退出清理，单例初始合成位置、目录各一次，复核零额外外读、授权、派发和披露。git work backend、git work quality、npm run lint、git diff --cached --check 通过，lint:rust -- --report 无本单文件提示。",
+  "risks": "只核对受信宿主提供的步骤范围、当前时钟和合成观测，位置需已有可复核回执。绑定只在进程内保留，不提供执行或披露许可，拒绝带材料和历史分叉的路由。跨连接写入会要求重选。未组合 B1/B2/B4/B6，未测真实客户端、账号、模型、UI、CI，未独立审查或本人验收。",
+  "next": "从 core/tests/wave_b3.rs 复跑 B3。组合版本核对 #324、#325 的步骤和图版本，#327 在派发前重新验证绑定并独立核准，#329 按新 SHA 串联复验。更换负责人后旧目标仍可作历史读取，旧绑定必须拒绝。回退停止调用新增入口，不改原账本。",
+  "boundary": [
+    "project=保留 任务关联仍由原事务单写，复用端点与关联修订核对。负责人转回后旧版本拒绝，原历史保留。",
+    "compose=保留 复用 Chat、Harness、Materials、Coordination 和项目就绪读取，不新增授权或状态表。会话失联恢复、环境换代或带材料路由拒绝，零派发。"
+  ],
+  "feature_check": "PROJECT-007=core/tests/wave_b3.rs | python3 -EsB tools/git_guard/client_wave.py --line B3 5 项通过，负责人转出后原关联降为相关，转回后修订为 3，旧绑定仍失效，无新增执行授权、尝试或材料披露。",
+  "feature_impact": {
+    "features": [
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "DELIVERY-002",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "517177fdadadef787cdf30a5cd39a9996e10b22036ffda6e1eccf0aaf85c4221"
+  }
+}

@@ -12,9 +12,22 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::path::Path;
 use std::sync::Arc;
 
+/// For single-path observations, keep the verified target with the local
+/// choice. Never serialize it or expose it via preview/selection diagnostics.
+/// Same-path file replacement still needs the host's installation pin.
+#[derive(PartialEq)]
+struct SelectedExecutable(std::path::PathBuf);
+
+impl std::fmt::Debug for SelectedExecutable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SelectedExecutable(..)")
+    }
+}
+
 #[derive(Debug)]
 pub struct ModelSelection {
     route: SessionRoute,
+    executable: SelectedExecutable,
     binding: Option<super::mode::Binding>,
     basis: EnvironmentSnapshot,
     read_grant: String,
@@ -115,6 +128,7 @@ impl SessionChoice {
 #[derive(Debug)]
 pub struct SessionPreview {
     request: PreviewSessionRoute,
+    executable: SelectedExecutable,
     candidate: route::Candidate,
     basis: EnvironmentSnapshot,
     read_grant: String,
@@ -145,9 +159,13 @@ impl SessionPreview {
         let current = Discovery::current(tx, now_ms, &req.chat_id, &req.harness_id, &req.scope_id)?;
         let basis = current.observe(tx, now_ms, allowed, client, None)?;
         require_model(&basis, req, &candidate.capabilities_id)?;
+        let executable = client
+            .executable
+            .ok_or_else(|| unsupported("未核实安装目标。"))?;
         let refresh = refresh_id(tx, &req.scope_id, &candidate.capabilities_id)?;
         Ok(Self {
             request: req.clone(),
+            executable: SelectedExecutable(executable.to_owned()),
             candidate,
             basis,
             read_grant: current.grant.id,
@@ -159,6 +177,7 @@ impl SessionPreview {
         let route = self.candidate.publish(tx, &self.request)?;
         Ok(ModelSelection {
             route,
+            executable: self.executable,
             binding: self.candidate.assessment.binding,
             basis: self.basis,
             read_grant: self.read_grant,
@@ -217,6 +236,7 @@ impl<P, W> crate::Core<P, W> {
         let mut current =
             SessionPreview::evaluate(&tx, now_ms, preview.request(), allowed, client)?;
         if current.candidate != preview.candidate
+            || current.executable != preview.executable
             || current.basis.scope != preview.basis.scope
             || current.basis.harness != preview.basis.harness
             || current.basis.capability_revision != preview.basis.capability_revision
@@ -302,7 +322,8 @@ impl<P, W> crate::Core<P, W> {
         };
         let mut checked = current.observe(&tx, now_ms, allowed, client, authority)?;
         require_model(&checked, &req, &route.capabilities_id)?;
-        if checked.scope != basis.scope
+        if client.executable != Some(selection.executable.0.as_path())
+            || checked.scope != basis.scope
             || checked.harness.source_id != basis.harness.source_id
             || checked.harness.account_id != basis.harness.account_id
             || checked.harness.profile_id != basis.harness.profile_id
