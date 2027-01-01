@@ -58,6 +58,10 @@ pub(super) fn is_open(state: &str) -> bool {
 }
 
 impl DeliveryApi {
+    pub(super) fn is_owner(&self, access: &Access) -> bool {
+        !self.owner_id.trim().is_empty() && access.actor_id == self.owner_id
+    }
+
     /// Batch decisions over decision points: every row is verified and
     /// applied inside one immediate transaction, so any rejection leaves
     /// zero partial writes. Rows pair `pointIds / expectedRevisions /
@@ -73,7 +77,7 @@ impl DeliveryApi {
     ) -> Result<RecordDecisionOutcome, ApiError> {
         access.write.require("决定")?;
         // Decisions and corrections are the owner's explicit acts only.
-        if access.actor_id != self.owner_id {
+        if !self.is_owner(access) {
             return Err(denied("判断与纠正限本人显式操作。"));
         }
         let request =

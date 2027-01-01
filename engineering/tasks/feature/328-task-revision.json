@@ -1,0 +1,55 @@
+{
+  "branch": "feature/328-task-revision",
+  "issue": 328,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-328",
+  "goal": "任务交付、退回与返工复验",
+  "acceptance": "按目标、完整任务集和版本登记交付，退回后保留原判断并核对新版证据。旧回执、部分重叠、重复退回或改版后不错误验收，不代用户批准。",
+  "scope": [
+    "core/src/delivery/decision.rs",
+    "core/src/delivery/recheck.rs",
+    "core/src/delivery/decision/",
+    "core/src/project/domain/transition.rs",
+    "core/src/compose/delivery.rs",
+    "core/tests/wave_b5.rs",
+    "core/tests/wave_b5/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "DELIVERY-005:06665d895a2ef5872c0f9a64476487a3fa7f2328547dc6b51ec0e66a493f8722",
+  "evidence": "5661789 新增四项授权反例均失败，包括到期仍能验收、历史增加 1 项并可完成。修复后 sh app/cargo.sh test --locked --offline -p records --test wave_b5 和 python3 -EsB tools/git_guard/client_wave.py --line B5 均 9/9，正反例各一次。到期拒绝、历史新增 0 项、任务保持待验收。零修订、失效重放、无效时钟拒绝；合成来源拒绝时 0 次，允许后 1 次。重开保留旧退回与新版证据，未安装执行端口，派发 0 次。临时库清理。compose、delivery、project 相邻回归 195/195，npm run lint 通过。",
+  "risks": "写入采用宿主提供的受信 Clock，读取使用系统时钟。只核对当前会话授权修订为正且未到期。手选 RegisterDelivery 不绑定 Run 或 Receipt。未测 B4/B6 同版组合、真实客户端、账号、模型、UI 及本人验收。",
+  "next": "独立复跑 grants::expiry_at_the_decision_instant_leaves_no_acceptance 和 B5 全包，核对到期拒绝、重开重放和旧退回。B4 经 execution_read_task_run 核对原请求、批准时任务修订和冻结目标，execution_receipts 取该尝试回执，B6 隔离组合复验。compose_delivery_register 后经 DeliveryApi::review_checklist 核对完整任务集和版本，再经 compose_delivery_decision 由本人明确判断。",
+  "boundary": [
+    "delivery=保留 复验与决定共用本人身份检查，复验对照已登记交付和完整任务集。旧尝试或不同报告混入快照被拒，交换任务顺序仍可复核。",
+    "project=保留 退回在 ChangeTask 原事务内核对决定和所传修订。旧修订不写任务，到期会话未写入验收决定时不能完成。",
+    "compose=保留 SessionPrincipal 持有当前授权，交付入口在领域查重前核对修订和到期时刻。过期重放拒绝，证据来源调用零次，不重写交付判断。"
+  ],
+  "feature_check": "DELIVERY-005=core/tests/wave_b5/grants.rs | python3 -EsB tools/git_guard/client_wave.py --line B5 通过 9/9。授权到期瞬间拒绝验收，历史新增 0 项，不能完成；零修订和失效重放拒绝。有效授权重试一次生效，仍保留前版返工历史。",
+  "feature_impact": {
+    "features": [
+      "BOT-007",
+      "CHAT-010",
+      "CHAT-014",
+      "COORDINATION-001",
+      "DELIVERY-001",
+      "DELIVERY-002",
+      "DELIVERY-003",
+      "DELIVERY-004",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008",
+      "SESSION-005",
+      "SESSION-006"
+    ],
+    "digest": "a3e594d4369daa7e84a26abc33baf695782d6af5db76c21124e23d8db7156c54"
+  }
+}
