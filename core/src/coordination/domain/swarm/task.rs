@@ -2,7 +2,8 @@
 //! step link as the multi-worker path. A link is never a new grant.
 use super::*;
 use crate::dispatch::{
-    DispatchCaller, ExecutionPort, GrantDecisionView, ReconcilePort, ReconcileView, SubmitView,
+    DispatchCaller, ExecutionPort, GrantDecisionView, ReceiptObservation, ReconcilePort,
+    ReconcileRequest, ReconcileView, ReturnProof, ReturnReconcileRequest, SubmitView,
 };
 use crate::project::{
     DeliveryEvidencePort, DenyAllAccess, NullTargetCatalog, ProjectDomain, PHASE_PENDING,
@@ -12,6 +13,34 @@ use handoff::api::{
     execution::{DecideExecutionGrant, ReadExecutionScope, ReconcileRun},
     ApiError,
 };
+
+// No database transaction may span the external read. Drop a reply if
+// authority changes while the port is running, even after a quick resume.
+struct TaskLookup<'a> {
+    port: &'a mut dyn ReconcilePort,
+    current: &'a dyn Fn() -> bool,
+}
+
+impl ReconcilePort for TaskLookup<'_> {
+    fn supports_reconcile(&self, req: &ReconcileRequest) -> bool {
+        self.port.supports_reconcile(req)
+    }
+
+    fn lookup(&mut self, req: &ReconcileRequest) -> Option<ReceiptObservation> {
+        if !(self.current)() {
+            return None;
+        }
+        let observation = self.port.lookup(req)?;
+        (self.current)().then_some(observation)
+    }
+
+    fn supports_return(&self, _: &ReturnReconcileRequest) -> bool {
+        false
+    }
+    fn lookup_return(&mut self, _: &ReturnReconcileRequest) -> Option<ReturnProof> {
+        None
+    }
+}
 
 fn current_task(
     db: &Connection,
@@ -49,7 +78,7 @@ impl CoordinationDomain<'_> {
         delivery: &dyn DeliveryEvidencePort,
         registered: Option<&str>,
     ) -> CoordResult<CoordinationProposal> {
-        self.require_human(actor, "write")?;
+        self.require_current_human(actor, "write", now_ms)?;
         let row = proposals::step(tx, &scope.content_ref)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
@@ -71,8 +100,7 @@ impl CoordinationDomain<'_> {
         let confirmed = self.verified_step_versions(
             tx,
             actor,
-            &p,
-            &row,
+            (&p, &row),
             &scope.origin_id,
             now_ms,
             registered.is_some(),
@@ -138,15 +166,15 @@ impl<P, W> crate::Core<P, W> {
         caller: &DispatchCaller,
         now: &str,
         scope_id: &str,
-        actor: &ActorContext,
+        (domain, actor): (&CoordinationDomain<'_>, &ActorContext),
         permission: &str,
     ) -> CoordResult<ExecutionScope> {
+        domain.require_current_human(actor, permission, now_millis(now)?)?;
         if caller.manager
             || caller.actor_id != actor.user_id
             || caller.source_id != actor.source_id
             || caller.account_id != actor.account_id
             || caller.profile_id != actor.profile_id
-            || !actor.has(permission)
             || !actor.has("disclose")
             || !caller.has("disclose")
             || !caller.has("write")
@@ -181,7 +209,7 @@ impl<P, W> crate::Core<P, W> {
             &dyn DeliveryEvidencePort,
         ),
     ) -> CoordResult<GrantDecisionView> {
-        let scope = self.task_scope(caller, now, &req.scope_id, actor, "approve")?;
+        let scope = self.task_scope(caller, now, &req.scope_id, (domain, actor), "approve")?;
         self.decide_grant(
             caller,
             now,
@@ -208,7 +236,7 @@ impl<P, W> crate::Core<P, W> {
         ),
         port: &mut dyn ExecutionPort,
     ) -> CoordResult<SubmitView> {
-        let scope = self.task_scope(caller, now, &req.scope_id, actor, "execute")?;
+        let scope = self.task_scope(caller, now, &req.scope_id, (domain, actor), "execute")?;
         self.submit_checked_task(
             caller,
             now,
@@ -254,7 +282,7 @@ impl<P, W> crate::Core<P, W> {
         ),
         port: &mut dyn ReconcilePort,
     ) -> CoordResult<ReconcileView> {
-        let (original, _) = self.execution_read_task_run(
+        let (original, scope) = self.execution_read_task_run(
             caller,
             now,
             original_request,
@@ -262,13 +290,41 @@ impl<P, W> crate::Core<P, W> {
             domain,
             actor,
         )?;
-        if original.id != req.run_id || !actor.has("external_read") {
+        if original.id != req.run_id {
             return Err(hidden());
         }
-        if current_task(&self.db, task_id, delivery)?.task.paused {
-            return Err(stale("任务已暂停，须由本人显式恢复再核对。"));
-        }
-        self.execution_reconcile_run(caller, now, req, port)
+        let now_ms = now_millis(now)?;
+        let check = |tx: &Transaction<'_>, run: &Run| {
+            domain.require_current_human(actor, "external_read", now_ms)?;
+            if run.id != original.id || run.scope_id != scope.id {
+                return Err(hidden());
+            }
+            domain.check_task_link(tx, actor, task_id, run, &scope)?;
+            let task = current_task(tx, task_id, delivery)?.task;
+            if task.paused {
+                return Err(stale("任务已暂停，须由本人显式恢复再核对。"));
+            }
+            Ok(task.revision)
+        };
+        // The base Dispatch API has no transaction callback. Fence the
+        // task port here until A7 can also call check inside both writers.
+        let revision = || {
+            let tx = self.db.unchecked_transaction().map_err(db_err)?;
+            let current = check(&tx, &original)?;
+            tx.commit().map_err(db_err)?;
+            Ok::<_, ApiError>(current)
+        };
+        let expected = revision()?;
+        let current = || revision().is_ok_and(|r| r == expected);
+        self.execution_reconcile_run(
+            caller,
+            now,
+            req,
+            &mut TaskLookup {
+                port,
+                current: &current,
+            },
+        )
     }
 
     /// Local only. Resolve the actual request, spent grant and step link
@@ -282,6 +338,7 @@ impl<P, W> crate::Core<P, W> {
         domain: &CoordinationDomain<'_>,
         actor: &ActorContext,
     ) -> Result<(handoff::api::execution::Run, ExecutionScope), ApiError> {
+        domain.require_current_human(actor, "read", now_millis(now)?)?;
         let tx = self.db.unchecked_transaction().map_err(db_err)?;
         let mut runs = self
             .execution_read_run(
@@ -302,6 +359,7 @@ impl<P, W> crate::Core<P, W> {
             },
         )?;
         if caller.manager
+            || caller.actor_id != actor.user_id
             || caller.source_id != actor.source_id
             || actor.account_id != caller.account_id
             || actor.profile_id != caller.profile_id

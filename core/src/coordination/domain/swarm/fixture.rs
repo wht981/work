@@ -134,6 +134,10 @@ pub(super) fn selection(step: &str) -> Selection {
 
 // Only the facts used by this path are available to the fixture.
 impl CoordinationFactsPort for Facts {
+    fn bot_management_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.actor_kind == "user" && actor.user_id == "user"
+    }
+
     fn verified_user(&self, id: &str) -> Option<User> {
         (id == "user").then(|| User {
             id: id.into(),

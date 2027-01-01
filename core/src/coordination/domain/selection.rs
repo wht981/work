@@ -3,6 +3,7 @@ use super::{
     Dedup,
 };
 use crate::coordination::store::{journal, proposals};
+use crate::coordination::time::iso8601_millis;
 use crate::coordination::{
     clarify, db_err, hidden, invalid, stale, store, ActorContext, CoordResult, CoordinationDomain,
     SelectCoordinationResult, PROP_OPEN, PROP_SELECTED, PROP_STALE, PROP_WITHDRAWN,
@@ -20,8 +21,8 @@ pub(super) struct StepVersions {
     pub inputs: Vec<(String, String)>,
 }
 
-// Journal-only extension. Existing replies retain the same fields. Old
-// selections can still be viewed and replayed but cannot authorize new work.
+// Old replies may still be viewed subject to current access. Consumption
+// requires the recorded step versions and an independent live grant.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SelectionReceipt {
     #[serde(flatten)]
@@ -64,6 +65,21 @@ pub(super) fn confirmed_versions(
 }
 
 impl CoordinationDomain<'_> {
+    pub(super) fn require_current_human(
+        &self,
+        actor: &ActorContext,
+        permission: &str,
+        now_ms: i64,
+    ) -> CoordResult<()> {
+        self.require_human(actor, permission)?;
+        // This host fact checks just the human session (identity, positive
+        // revision and strict expiry). Operation permissions stay separate.
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
+        Ok(())
+    }
+
     pub(super) fn stale_bot_proposals(
         &self,
         tx: &Transaction<'_>,
@@ -193,8 +209,10 @@ impl CoordinationDomain<'_> {
 
     fn check_choice_access(
         &self,
+        tx: &Transaction<'_>,
         actor: &ActorContext,
         p: &CoordinationProposal,
+        now_ms: i64,
     ) -> CoordResult<()> {
         if !actor.has("read")
             || !self.facts.can_write_scope(actor, &p.scope_ref)
@@ -210,6 +228,19 @@ impl CoordinationDomain<'_> {
         {
             return Err(hidden());
         }
+        if p.id.starts_with("prop-director-") {
+            // Only the original proposal can identify which evidence is a
+            // message and recheck its Chat membership in this transaction.
+            let config = store::bots::config(
+                tx,
+                p.bot_id.as_deref().ok_or_else(hidden)?,
+                p.config_version.ok_or_else(hidden)?,
+            )
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
+            let tools = config.tools.iter().map(String::as_str).collect::<Vec<_>>();
+            self.validate_director_selection(tx, actor, &iso8601_millis(now_ms), p, &tools)?;
+        }
         Ok(())
     }
 
@@ -219,14 +250,13 @@ impl CoordinationDomain<'_> {
         &self,
         tx: &Transaction<'_>,
         actor: &ActorContext,
-        proposal: &CoordinationProposal,
-        row: &proposals::StepRow,
+        (proposal, row): (&CoordinationProposal, &proposals::StepRow),
         confirmation: &str,
         now_ms: i64,
         registered: bool,
     ) -> CoordResult<StepVersions> {
         let confirmed = confirmed_versions(tx, actor, proposal, &row.step.id, confirmation)?;
-        self.check_selection_sources(tx, actor, proposal, confirmation)?;
+        self.check_selection_sources(tx, actor, proposal, confirmation, now_ms)?;
         let current = if registered {
             self.current_step_versions(actor, proposal, row, now_ms)?
         } else {
@@ -240,19 +270,22 @@ impl CoordinationDomain<'_> {
 
     fn check_selection_sources(
         &self,
-        db: &Connection,
+        tx: &Transaction<'_>,
         actor: &ActorContext,
         p: &CoordinationProposal,
         confirmation: &str,
+        now_ms: i64,
     ) -> CoordResult<()> {
-        self.check_choice_access(actor, p)?;
+        self.check_choice_access(tx, actor, p, now_ms)?;
         if p.id.starts_with("prop-director-") {
-            let saved = journal::request(db, confirmation)
+            let saved = journal::request(tx, confirmation)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             let receipt: SelectionReceipt =
                 serde_json::from_str(&saved.result_json).map_err(db_err)?;
-            if receipt.sources != self.selected_sources(actor, p)? {
+            if receipt.result.proposal != *p
+                || receipt.sources != self.selected_sources(actor, p)?
+            {
                 return Err(stale("提案依据已变化，请重新选择。"));
             }
         }
@@ -267,7 +300,7 @@ impl CoordinationDomain<'_> {
         req: &SelectCoordination,
     ) -> CoordResult<SelectCoordinationResult> {
         let now_ms = now_millis(now)?;
-        self.require_human(actor, "write")?;
+        self.require_current_human(actor, "write", now_ms)?;
         check_id(&req.proposal_id, "proposalId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         // A saved choice records a decision, not permission to read it later.
@@ -288,8 +321,8 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
-                if req.choice == "select" {
-                    self.check_selection_sources(&tx, actor, &row.prop, &req.request_id)?;
+                if req.choice == "select" || row.prop.id.starts_with("prop-director-") {
+                    self.check_selection_sources(&tx, actor, &row.prop, &req.request_id, now_ms)?;
                 }
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
@@ -341,22 +374,8 @@ impl CoordinationDomain<'_> {
                 if row.prop.uncertainty.is_some() {
                     return Err(clarify("提议仍待澄清。"));
                 }
-                self.check_choice_access(actor, &row.prop)?;
-                if row.prop.id.starts_with("prop-director-") {
-                    // Selection checks the configured proposal tools. The
-                    // human's read/write permissions are not tool names.
-                    // This does not grant access to an execution environment.
-                    let config = store::bots::config(
-                        &tx,
-                        row.prop.bot_id.as_deref().ok_or_else(hidden)?,
-                        row.prop.config_version.ok_or_else(hidden)?,
-                    )
-                    .map_err(db_err)?
-                    .ok_or_else(hidden)?;
-                    let tools = config.tools.iter().map(String::as_str).collect::<Vec<_>>();
-                    self.validate_director_selection(&tx, actor, now, &row.prop, &tools)?;
-                    sources = self.selected_sources(actor, &row.prop)?;
-                }
+                self.check_choice_access(&tx, actor, &row.prop, now_ms)?;
+                sources = self.selected_sources(actor, &row.prop)?;
                 for step in &steps {
                     let snapshot = self.step_versions(actor, &row.prop, step, now_ms)?;
                     versions.insert(step.step.id.clone(), snapshot);

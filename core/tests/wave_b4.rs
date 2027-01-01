@@ -282,6 +282,28 @@ impl Case {
         )
     }
 
+    fn reconcile(
+        &self,
+        req: &ReconcileRun,
+        port: &mut dyn ReconcilePort,
+    ) -> Result<ReconcileView, ApiError> {
+        let facts = CoordFactsAdapter::for_core(&self.core, &self.owner, &self.inputs);
+        let api = DeliveryApi::new(self.owner.actor_id());
+        let delivery = DeliveryEvidenceAdapter::for_core(&self.core, &api, &self.owner);
+        self.core.execution_reconcile_task(
+            &self.caller(),
+            NOW,
+            req,
+            ("send", &self.task.id, self.task.revision),
+            (
+                &CoordinationDomain::new(&facts),
+                &self.owner.actor_context(),
+                &delivery,
+            ),
+            port,
+        )
+    }
+
     fn current(&self) -> Task {
         self.core
             .compose_read_task(
@@ -360,23 +382,7 @@ fn wave_b4_normal() {
         run_id: run.id,
         expected_revision: run.revision,
     };
-    let facts = CoordFactsAdapter::for_core(&case.core, &case.owner, &case.inputs);
-    let api = DeliveryApi::new(case.owner.actor_id());
-    let delivery = DeliveryEvidenceAdapter::for_core(&case.core, &api, &case.owner);
-    let check = |port: &mut Lookup| {
-        case.core.execution_reconcile_task(
-            &case.caller(),
-            NOW,
-            &query,
-            ("send", &case.task.id, case.task.revision),
-            (
-                &CoordinationDomain::new(&facts),
-                &case.owner.actor_context(),
-                &delivery,
-            ),
-            port,
-        )
-    };
+    let check = |port: &mut Lookup| case.reconcile(&query, port);
     assert!(check(&mut lookup).is_err());
     assert!(lookup.calls.is_empty());
     assert!(!case.change("resume").paused);
@@ -464,3 +470,6 @@ fn wave_b4_reject() {
 
 #[path = "wave_b4/boundaries.rs"]
 mod boundaries;
+
+#[path = "wave_b4/authority.rs"]
+mod authority;

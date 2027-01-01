@@ -20,14 +20,14 @@
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
   "feature_plan": "BOT-007:3f18fbe4d6d9415f74fce139e90e69f1ba4b70396822cd56cd032dd36855a4fa",
-  "evidence": "基线未选即可经普通路径派发，端口四段计数 [1,1,1,1]，修后全零。python3 -EsB tools/git_guard/client_wave.py --line B4 通过 6 项无忽略。sh app/cargo.sh test --locked --offline -p records --test wave_b4 --lib --test bot_send --test bot_lifecycle --test project_links 通过 764+6+7+17+12 项。合成端口、临时库及独立连接复查，测试退出清理。git work backend、git work quality 和 npm run lint 通过，保留存量规模提示和 verified_step_versions 参数数目警告。C4 反馈已提取唯一输入版本谓词。隔离复验 B2 770c685 通过 3 项、B3 935b001 通过 5 项。",
-  "risks": "只覆盖明确关联已有 pending 任务的 local 单步骤。B1 Director 只读提案到 B2 新任务的可验证步骤映射、B2 图修订、B3 环境绑定、A7 通用核对直调和查询中暂停、B5/B6 组合尚未同版联验。未测客户端、账号、联网模型、UI、IPC、CI、独立审查与本人验收。",
-  "next": "按 relay 逐条复验。固定各线提交后，按 B1 至 B6 及 A7 组合重跑 wave_b4_normal、wave_b4_reject 与跨域用例，复核任务和原选择到实际 Run 的关联。未核实前保持禁发，不代验收。",
+  "evidence": "原版 bfeb81c 在会话整秒到期仍调用端口 [1,1,1,1]，零修订可批准，暂停期间查询回执被采纳。修复后 python3 -EsB tools/git_guard/client_wave.py --line B4 通过 12 项，无跳过。sh app/cargo.sh test --locked --offline -p records --lib --test wave_b4 --test bot_lifecycle --test bot_send --test project_links 通过 764+12+17+7+12 项。git work backend、git work quality、npm run lint 通过。保留原有核销与步骤关联，C4 输入谓词唯一。隔离复验 B1 f0c8087 767+3 项，组合单撤消息可见、单改归属、恢复再换版均通过。B2 770c685、B3 935b001 前轮分别通过 3、5 项。A7 233a929 在隔离副本试切 reconcile_checked_task，无 B1 通过 766+8+12 项，含 B1 通过 4+8+12 项。通用入口零查询、恢复仅查一次，在途暂停不采纳。均用合成端口和临时数据库。",
+  "risks": "当前基线未含 A7，通用核对直调仍有缺口。B4 专用入口在端口前后重查，尚不能代替 A7 登记和回执事务中的核验。原样叠加 A7 将拒绝恢复后查询，需先合 A7 再接线。B1 未合入前结构化已选重放从严拒绝。仅已有 pending 任务的 local 单步骤可执行。未验 Director 到新任务映射、B2 图修订、B3 环境绑定、B5/B6 整链、真实客户端、账号、联网模型、UI、IPC、CI、独立审查和本人验收。",
+  "next": "A7 合入并获准同步后，将 execution_reconcile_task 的 check 交给 self.reconcile_checked_task(caller, now, req, port, &check)，移除临时 TaskLookup，再将隔离直调拒绝断言纳入正式回归。顺序为 #322、#327、#324。切换后无 B1 先验 766+8+12 项，再叠加 B1 并复核消息可见性与归属。核对 relay 阻塞，按完整 SHA 独立复验，未清不得放行。",
   "boundary": [
-    "coordination=保留 复用原选择台账、版本核对和步骤关联。撤回选择或另一路线试图接管已登记步骤均不新增发送。",
-    "dispatch=保留 仍由 Dispatch 唯一核销并登记尝试，同事务关联步骤。独立连接在租约前可见，获取及启动阶段暂停均不发送。"
+    "coordination=保留 通过原事实端口核实本人会话修订及到期时间，复用结构化提案验证。失效拒绝选择、批准、发送及重放，旧选择不授予执行。",
+    "dispatch=保留 Dispatch 唯一核销登记。任务拥有者复查原关联及暂停修订，途中暂停后立即恢复不采纳旧回执，重放不外查。A7 事务内接线另核。"
   ],
-  "feature_check": "BOT-007=core/tests/wave_b4.rs | python3 -EsB tools/git_guard/client_wave.py --line B4 通过 6 项。仅选择发送 0 次，另批后发送 1 次，撤权、重复点击、未知结果和暂停后迟到回执均不增加发送。暂停核对 0 次，显式恢复后同请求核对 1 次。",
+  "feature_check": "BOT-007=core/tests/wave_b4.rs | python3 -EsB tools/git_guard/client_wave.py --line B4 通过 12 项。仅选择 0 发，另批 1 发。整秒到期与零修订零发送，撤权、改版、重放与迟到回执不重发。暂停零外查，恢复核对一次，中途暂停及暂停后立即恢复均保持 unknown。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -62,6 +62,6 @@
       "SESSION-006",
       "SESSION-007"
     ],
-    "digest": "b22b6946bdc480197398708ee870a7db5b28c6f482fd477c0c448e1f82336d28"
+    "digest": "cebaf46545e7e48f92c60b6fbf5ccf91373030a86fb6d308c335e96caa8b5da7"
   }
 }
