@@ -1,0 +1,32 @@
+{
+  "branch": "feature/317-client-pipes",
+  "issue": 317,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-317",
+  "goal": "统一进程池与客户端双向管道",
+  "acceptance": "由池独持已创建的子进程，向适配器提供有代次的双向通信和释放入口，兼容申请复用。进程退出、半闭或换代时旧句柄拒写，释放一个租约不误停另一个。",
+  "scope": [
+    "runtime/process-pool/src/",
+    "runtime/process-pool/tests/wave_a2.rs",
+    "runtime/process-pool/tests/wave_a2/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "SESSION-006:460aef77238a6f845092196b4535be023c01a36261be47a2141bc2e41fbb54ad",
+  "evidence": "macOS arm64，CARGO_BUILD_JOBS=2。基线 5f3bb6f 的 #279 与 duplex 共 18 项通过，但用原 try_write/try_read 关闭子进程 stdin、保留 stdout 后再 acquire，wave_a2_reject 观察到旧代被复用。修复后 sh app/cargo.sh test --locked --offline -p mock-pool 全包 63 项、-p mock-codex --lib 80 项、-p records --lib -- dispatch::tests::faults dispatch::tests::reconnect scenario_denied_no_grant_zero_external_calls scenario_not_sent_releases_writer_and_grant_stays_spent stop_run_targeted_once_and_rejections 16 项通过。git work backend、git work quality、npm run lint 通过，已有提示保留。仅离线合成，池持有自建子进程，结束后实例为零。",
+  "risks": "只在本机 Unix 流验证。复用前非阻塞零字节写只检查当时可观测的输入断开，不能保证探测后仍连接，实际写入也不证明业务受理。标准 Read + Write 固定开流租约，唯一协议所有者须保留它或显式传有效租约。max_instances 仍仅限实例。A1 安装身份、A3 至 A8 同版组合、其他平台和真实客户端、账号、模型未测。",
+  "next": "复跑 A2。用固定组合核对 A1 的可信 LeaseKey 和单代唯一 open_duplex(&lease) 到 A3/A4/A5 的非阻塞流，由 A8 验整链。请 #318、#330 按交付 SHA 复验 relay。回退先停止分配，排空自建进程，未知尝试留给 Core 只读核对。",
+  "feature_check": "SESSION-006=runtime/process-pool/tests/wave_a2.rs | sh app/cargo.sh test --locked --offline -p mock-pool --test wave_a2 和 python3 -EsB tools/git_guard/client_wave.py --line A2 各 2/2 无跳过，独立临时目录双线程重复 20 轮通过。兼容申请只启动一次，异账号、档案或参数未登记拒绝。释放同伴后标准流继续，释放开流租约后标准流拒绝读写，显式在册租约接续，子进程仅计 1:one、2:two。关闭输入但未退出时仅新申请换代，旧写拒绝仍能排空尾字节，退出后拒写且只通知对应租约一次，合计启动两次，无自动重发。",
+  "feature_impact": {
+    "features": [
+      "CHAT-012",
+      "CHAT-013",
+      "EXECUTION-003",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "06a5a4809f94e554f1deb6b16ecebc8bab86dc7bc9d010688fbbf62d6ff5fa39"
+  }
+}
