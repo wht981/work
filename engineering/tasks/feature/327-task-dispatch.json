@@ -1,0 +1,23 @@
+{
+  "branch": "feature/327-task-dispatch",
+  "issue": 327,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-327",
+  "goal": "单任务许可、派发与暂停",
+  "acceptance": "选择之后单独核准一次执行，先落尝试再派发，暂停后只允许显式恢复核对。撤权、重复点击、暂停后迟到回执及结果未知均不增加发送。",
+  "scope": [
+    "core/src/coordination/domain/selection.rs",
+    "core/src/coordination/domain/swarm.rs",
+    "core/src/coordination/domain/swarm/",
+    "core/src/dispatch/submit.rs",
+    "core/src/dispatch/send.rs",
+    "core/src/dispatch/grants.rs",
+    "core/tests/wave_b4.rs",
+    "core/tests/wave_b4/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "BOT-007:3f18fbe4d6d9415f74fce139e90e69f1ba4b70396822cd56cd032dd36855a4fa"
+}

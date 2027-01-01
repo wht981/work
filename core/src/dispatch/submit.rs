@@ -22,7 +22,37 @@ pub(super) enum Submission {
     },
 }
 
+// Provided only by the owning coordination path. No execution port can
+// reach the registration transaction, and no transaction escapes Core.
+pub(super) type TaskCheck<'a> =
+    dyn Fn(&Transaction<'_>, i64, Option<&str>) -> Result<Option<String>, ApiError> + 'a;
+
 impl<P, W> crate::Core<P, W> {
+    pub(crate) const TASK_EXECUTE: &'static str = "task.execute";
+
+    pub(crate) fn submit_checked_task(
+        &self,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &SubmitRun,
+        check: &TaskCheck<'_>,
+        link: impl FnOnce(&Transaction<'_>, &str) -> Result<(), ApiError>,
+        port: &mut dyn super::ExecutionPort,
+    ) -> Result<SubmitView, ApiError> {
+        let tx = begin(&self.db)?;
+        let submission = self.register_in_tx(&tx, caller, now, req, None, Some(check))?;
+        if let Submission::Registered { acquire, .. } = &submission {
+            link(&tx, &acquire.0.run_id)?;
+        }
+        tx.commit().map_err(db_err)?;
+        match submission {
+            Submission::Replay(view) => Ok(view),
+            Submission::Registered { now_ms, acquire } => {
+                self.send_checked(now, now_ms, acquire, port, Some(check))
+            }
+        }
+    }
+
     pub(super) fn register_attempt(
         &self,
         caller: &DispatchCaller,
@@ -31,7 +61,7 @@ impl<P, W> crate::Core<P, W> {
         chat_meta: Option<&ChatRunLinkMeta<'_>>,
     ) -> Result<Submission, ApiError> {
         let tx = begin(&self.db)?;
-        let submission = self.register_in_tx(&tx, caller, now, req, chat_meta)?;
+        let submission = self.register_in_tx(&tx, caller, now, req, chat_meta, None)?;
         tx.commit().map_err(db_err)?;
         Ok(submission)
     }
@@ -45,7 +75,7 @@ impl<P, W> crate::Core<P, W> {
         req: &SubmitRun,
         meta: &ChatRunLinkMeta<'_>,
     ) -> Result<RegisteredSend, ApiError> {
-        match self.register_in_tx(tx, caller, now, req, Some(meta))? {
+        match self.register_in_tx(tx, caller, now, req, Some(meta), None)? {
             Submission::Registered { acquire, .. } => Ok(acquire),
             Submission::Replay(_) => Err(request_mismatch()),
         }
@@ -58,6 +88,7 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &SubmitRun,
         chat_meta: Option<&ChatRunLinkMeta<'_>>,
+        task: Option<&TaskCheck<'_>>,
     ) -> Result<Submission, ApiError> {
         let now_ms = parse_now(now)?;
         if caller.manager {
@@ -93,11 +124,17 @@ impl<P, W> crate::Core<P, W> {
         if (bound && chat_meta.is_none()) || (scope.action == "chat.send" && !bound) {
             return Err(not_permitted("须通过已绑定的原对话发送。"));
         }
+        if (scope.action == Self::TASK_EXECUTE) != task.is_some() {
+            return Err(not_permitted("单任务必须核对原选择和当前任务。"));
+        }
         // Permission checks ran first; now the ledger can replay safely.
         match check_request(tx, &req.request_id, "SubmitRun", caller, &params)? {
             Dedup::None => {}
             Dedup::Pending => return Err(uncertain("上次同标识提交状态不明，不重复派发。")),
             Dedup::Replay(outcome) => {
+                if let Some(check) = task {
+                    check(tx, now_ms, Some(&replay_id(&outcome)?))?;
+                }
                 return replay_submission(tx, caller, req, chat_meta, &outcome);
             }
         }
@@ -126,6 +163,10 @@ impl<P, W> crate::Core<P, W> {
         } else {
             None
         };
+        let task_chat = task
+            .map(|check| check(tx, now_ms, None))
+            .transpose()?
+            .flatten();
         let spend = self.spend_for_attempt(
             tx,
             &scope,
@@ -144,7 +185,7 @@ impl<P, W> crate::Core<P, W> {
             target_version: scope.target_version.clone(),
             origin_id: scope.origin_id.clone(),
             message_id: chat_meta.map(|m| m.message_id.to_string()),
-            chat_id: chat_meta.map(|m| m.chat_id.to_string()),
+            chat_id: chat_meta.map(|m| m.chat_id.to_string()).or(task_chat),
             session_id: spend.session_id,
             harness_id: chat_meta.map(|m| m.harness_id.to_string()),
             bot_id: match chat_meta {
