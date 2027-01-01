@@ -1,0 +1,29 @@
+{
+  "branch": "feature/318-codex-bridge",
+  "issue": 318,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-318",
+  "goal": "Codex 原生服务协议联调",
+  "acceptance": "用池提供的流驱动初始化、只读分页和已授权轮次事件，保持线程与轮次关联。只读不恢复，旧审批重放、断线及未知帧不触发再次出站。",
+  "scope": [
+    "adapters/codex/src/",
+    "adapters/codex/tests/wave_a3.rs",
+    "adapters/codex/tests/wave_a3/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "SESSION-002:d363f8547e88071476dc05dee5897940014932cc9c123d1c11cd04f887a909fe",
+  "evidence": "实现 3517bad3c97d47075c56a34356f7400365607a8c。基线库 80 通过，首批新例 3/4 失败（启动缺线程、外层错配仍绑定或结束），另复现核对行 id 与 turnId 冲突误清未知。CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true。sh app/cargo.sh test --locked --offline -p mock-codex --test wave_a3 与 python3 -EsB tools/git_guard/client_wave.py --line A3 各 7/7，两个具名用例各一次。整包 mock-codex 105/105。records --lib -- inspect_requires_side_effect_free_and_grant answer_approval_ 5/5、--test continuity_journey 16/16。npm run lint、git work backend、backend evolution、quality 通过。隔离临时目录按提交导出 A2 cab6a0e1ae4733ea84e517ff1a15da6d49356fff 与本版源，rustc 链接同基线 handoff，临时 pooled_codex 1/1。DuplexFactory 单个合成子进程，open_duplex 原流直交 NativeSession::new，初始化、两页、拒绝未签发、一次授权启动、增量与一次拒绝、重放和未知帧拒绝、终态、释放后断线无重发，回收后 0 实例。临时探针已清理。见 relay 318-317-codex-duplex。 返工基准 201574430530a71094c414baa3dc63fbe4eb1758。新增双请求和提前冲突通知测试，旧实现 7 通过 2 失败，分别误销已有审批和抢占晚到审批号。校验外层 requestId 的 JSON 类型与值后才登记解决通知。重新执行 sh app/cargo.sh test --locked --offline -p mock-codex --test wave_a3 与 python3 -EsB tools/git_guard/client_wave.py --line A3 各 9/9，mock-codex 全包 107/107。前述池组合结果仅为旧提交观测。",
+  "risks": "仅离线合成；适配器只允许 Simulated。先于绑定的活动通知拒绝且不缓存。A3 未运行真实客户端或访问账号、真实握手和模型。工具禁用、无后台重试、无历史注入、登录及真实版本无副作用能力均未证实。两线临时探针不属于默认 CI，未测 A8 整链、独立审查与本人验收。 本次只验离线合成通知，返工版待原审查方复验。",
+  "next": "独立复跑 wave_a3 的 conflicting_resolution_keeps_both_requests_answerable 和 conflicting_early_resolution_does_not_reserve_either_typed_id，核对冲突零出站、原请求分别可拒绝一次、先到有效通知仍能防重放。按 adapters/codex/src/native/README.md 复跑 A3 和历史回归。同版 A8 从开流租约注入 Read + Write，独立核对代次、原线程与轮次、输出计数和释放后的拒写。断线保留未知，仅按新许可核对，禁止自动恢复或重发。",
+  "feature_check": "SESSION-002=adapters/codex/tests/wave_a3.rs | python3 -EsB tools/git_guard/client_wave.py --line A3 9/9。初始化 2 帧后只读两页各 1 帧，订阅、恢复、自动执行 0；撤权后旧页不可查看或续读，伪造授权 0 字节。两线程同号轮次乱序回执正确归属，拒绝审批一次，旧审批、未知帧和断线均无追加出站。 追加数字 7 与 8、数字 7 与字符串 7 的双向冲突，拒绝错配后两张原票各可按原类型拒绝一次。提前错配通知不占号，有效通知各销对应审批一次。",
+  "feature_impact": {
+    "features": [
+      "EXECUTION-002",
+      "SESSION-002"
+    ],
+    "digest": "4f2ae3d318b985b3d0d1bcffc81c45b21aa09e3f1310c8aea8556b3947d30e04"
+  }
+}

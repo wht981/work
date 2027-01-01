@@ -1,5 +1,7 @@
 //! One offline initialize exchange. Process lifetime and the monotonic clock
 //! are supplied by the caller. No session, login or second output is exposed.
+pub(super) mod bridge;
+
 use super::{check_admission, extensions};
 use crate::transport::{BoundFrame, Outbound, Stream};
 use crate::{Admission, Error, Event, MockPipe, Open, Scope};
@@ -148,7 +150,7 @@ impl Handshake {
             Input::Tick | Input::Bytes([]) => Ok(self.status),
             Input::Bytes(bytes) => self.receive(bytes),
         };
-        self.last_ms = now_ms;
+        self.last_ms = self.last_ms.max(now_ms);
         self.status = result.unwrap_or_else(|reason| {
             let eof = self.stream.eof(origin);
             if matches!(reason, Failure::Eof | Failure::Exited(_)) && eof == Error::Truncated {

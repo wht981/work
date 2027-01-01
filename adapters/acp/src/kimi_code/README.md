@@ -2,6 +2,21 @@
 
 [#143](https://github.com/wht981/work/issues/143) 在 [ACP 公共层](../../README.md) 的 `6f4f48a` 上验证合成消息。测试中的 `0.0.0-fixture` 仅用于精确比对，不代表已支持某个真实发行版。工作区只有一个 mock-acp 包。这里不读取用户目录，不连接账号，也不涉及仓库开发聊天使用的 Kimi 工具。
 
+## #320 命令行与会话隔离
+
+[Bridge](bridge.rs) 连接带外安装观测与[公共 ACP 字节流](../transport/README.md)。它使用同一条 Stream 处理初始化、打开和后续通知。没有进程句柄、登录动作、提示发送或重试。测试中的字节仅在内存传递。
+
+1. 调用方将已经核实的安装结果交给 `Bridge::start`。缺程序传 `None`，只有桌面应用传 `Candidate::Desktop`，分别得到 `Missing`、`DesktopOnly`。只有 `Candidate::Cli` 进入 #275 的命令核对。未获准不取观测。匹配后返回当前连接和一帧以 LF 结尾的初始化字节。
+2. 按原连接的 Scope 调用 `feed`，允许分片和多帧。只在公共层检查通过后核对 Kimi 身份和允许的字段。`Initialized` 只证明协议匹配。命令要求登录或握手、打开收到匹配的 -32000 时返回 `LoginRequired`，不猜测账号状态。
+3. 调用 `open` 前，由可信调用方按所选会话的来源重新解析当前 Admission。保留来源绑定，不能把旧会话号套在新档案上或直接重用缓存授权。客户端、账号、档案、实例、代次、连接、Chat、工作目录和打开动作必须与启动时完全一致。撤权或目标变化会停用原流。只有明确协商了加载能力才可发出一次加载帧。
+4. 仅在匹配的 `Opened` 后使用会话。回放与实时事件分开，回放不投递正文。外来分片不进入原流。同源协议错误使此流失效，忽略同批后续内容。断线调用 `eof`，保留未知，交还上层核对。返回字节代表本地交接，不能证明已向客户端写入。故障后须重新核对来源和许可，不自动换命令或加载。
+
+[离线验证](../../tests/wave_a5.rs) 固定 `0.0.0-fixture.2`。A1 的安装识别、A2 的池租约及真实通信由组合验收独立验证。本入口未接工具、提示或模型选择。停用时保留原会话与尝试，不回退到旧入口加载。
+
+```sh
+CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A5
+```
+
 ## #275 启动与握手
 
 [探测入口](negotiation.rs)只接收调用方注入的合成记录。外层固定来源、实例、连接代次、目标版本和打开动作。旧调用方仍可使用 `Kimi::start` 和 `receive`。需要核对命令时走以下路径。
@@ -10,7 +25,7 @@
 2. 记录匹配后只发送一次合成 `initialize`。`Pending::negotiate` 消费当前连接的一个应答。公共层核对来源、请求号、帧结构和 ACP v1。匹配的 [ACP 认证错误](https://agentclientprotocol.com/protocol/v1/authentication)（-32000）返回 `LoginRequired`，不解析错误文案，不登录。失败时丢弃本次连接，无回退或重发。
 3. 成功后 `Kimi::negotiated` 只提供当前来源、版本和加载能力。合成握手仅接受身份、协议版本、可选的能力表与认证方法列表。能力表只识别布尔 `loadSession`，缺省为假。额外权限声明或未知能力直接拒绝。这一范围可能拒绝带扩展的真实版本。认证方法不能证明已登录，模型仍未知。调用方显式 `open` 才会新建或加载，未协商加载时零加载帧。断线后握手信息失效，原尝试由核心只读核对。
 
-只有通过 `probe` 和 `Pending::negotiate` 的连接能从 `negotiated()` 取得握手证据。旧入口 `start` 与 `receive` 沿用原有 ACP 事件，可能对带有额外字段的响应返回 `Initialized`。这些字段不授予权限。旧入口即使已打开会话，`negotiated()` 也始终返回 `None`，已有的会话级 `compatibility()` 仍可使用。
+只有通过 `probe` 和 `Pending::negotiate` 的连接能从 `negotiated()` 取得握手证据。旧入口 `start` 与 `receive` 沿用原有 ACP 事件，可能对带有额外字段的响应返回 `Initialized`。这些字段不授予权限。#320 起，带未知扩展的旧握手仍返回原摘要，但 `open` 拒绝加载旧会话。旧入口即使已打开会话，`negotiated()` 也始终返回 `None`，已有的会话级 `compatibility()` 仍可使用。
 
 复跑[启动反例与调用计数](../../tests/kimi_negotiation.rs)。其中 `neither_entry_proves_a_handshake` 两项对照同一响应里的错误权限与未知能力，`only_the_probed_connection_exposes_evidence_even_after_open` 覆盖打开前后和断线。`0.0.0-fixture.1`、`0.0.0-fixture.2` 为合成版本。未执行程序、读写账号、操作真实模型或写业务记录。安装来源鉴别、实际权限与跨进程恢复仍由外层独立验证。
 
