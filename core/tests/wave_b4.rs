@@ -369,7 +369,10 @@ fn wave_b4_normal() {
     assert!(case.proof(&case.core, "other", 1).is_err());
     assert!(case.proof(&case.core, &case.task.id, 2).is_err());
     assert!(case.current().paused);
+    assert_resume_requires_task_authority(&case, run, &wire);
+}
 
+fn assert_resume_requires_task_authority(case: &Case, run: Run, wire: &Wire) {
     case.core
         .execution_register_read_grant("read", "source", "account", "profile", EXP)
         .unwrap();
@@ -383,11 +386,25 @@ fn wave_b4_normal() {
         expected_revision: run.revision,
     };
     let check = |port: &mut Lookup| case.reconcile(&query, port);
+    let direct = |port: &mut Lookup| {
+        case.core
+            .execution_reconcile_run(&case.caller(), NOW, &query, port)
+    };
     assert!(check(&mut lookup).is_err());
+    assert!(direct(&mut lookup).is_err());
     assert!(lookup.calls.is_empty());
     assert!(!case.change("resume").paused);
-    assert_eq!(check(&mut lookup).unwrap().run.state, "accepted");
-    assert!(check(&mut lookup).unwrap().replayed);
+    assert!(direct(&mut lookup).is_err());
+    assert!(lookup.calls.is_empty());
+    let result = check(&mut lookup).unwrap();
+    assert!(result.queried && !result.replayed);
+    assert_eq!(result.run.state, "accepted");
+    assert!(direct(&mut lookup).is_err());
+    let replay = check(&mut lookup).unwrap();
+    assert!(replay.replayed && !replay.queried);
+    assert_eq!(replay.run, result.run);
+    assert!(case.core.execution_revoke_read_grant("read").unwrap());
+    assert!(check(&mut lookup).is_err());
     assert_eq!(lookup.calls.len(), 1);
     assert_eq!(wire.counts(), [1; 4]);
 }

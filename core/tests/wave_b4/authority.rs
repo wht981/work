@@ -97,20 +97,38 @@ fn old_request_and_read_grant_do_not_replace_current_session() {
     assert_eq!(wire.counts(), [1; 4]);
 }
 
-struct PausingLookup<'a> {
-    case: &'a Case,
-    lookup: Lookup,
-    resume: bool,
+#[derive(Clone, Copy)]
+enum Change {
+    Pause,
+    PauseResume,
+    ReplaceReadGrant,
 }
 
-impl ReconcilePort for PausingLookup<'_> {
+struct ChangingLookup<'a> {
+    case: &'a Case,
+    lookup: Lookup,
+    change: Change,
+}
+
+impl ReconcilePort for ChangingLookup<'_> {
     fn supports_reconcile(&self, _: &ReconcileRequest) -> bool {
         true
     }
     fn lookup(&mut self, req: &ReconcileRequest) -> Option<ReceiptObservation> {
-        assert!(self.case.change("pause").paused);
-        if self.resume {
-            assert!(!self.case.change("resume").paused);
+        match self.change {
+            Change::Pause | Change::PauseResume => {
+                assert!(self.case.change("pause").paused);
+                if matches!(self.change, Change::PauseResume) {
+                    assert!(!self.case.change("resume").paused);
+                }
+            }
+            Change::ReplaceReadGrant => {
+                assert!(self.case.core.execution_revoke_read_grant("read").unwrap());
+                self.case
+                    .core
+                    .execution_register_read_grant("new-read", "source", "account", "profile", EXP)
+                    .unwrap();
+            }
         }
         self.lookup.lookup(req)
     }
@@ -124,54 +142,61 @@ impl ReconcilePort for PausingLookup<'_> {
 
 #[test]
 fn pause_during_lookup_discards_the_reply_even_if_resumed_before_return() {
-    for resume in [false, true] {
-        let case = Case::new();
-        case.select(&case.choice).unwrap();
-        case.allow().unwrap();
-        let mut wire = Wire::default();
-        let run = case.send(&submit(), &mut wire).unwrap().run;
-        case.core
-            .execution_register_read_grant("read", "source", "account", "profile", EXP)
-            .unwrap();
-        let query = ReconcileRun {
-            request_id: "in-flight".into(),
-            run_id: run.id.clone(),
-            expected_revision: run.revision,
-        };
-        let mut port = PausingLookup {
-            case: &case,
-            lookup: Lookup {
-                reply: Some(wire.receipt(0, "accepted")),
-                ..Default::default()
-            },
-            resume,
-        };
-        let observed = case.reconcile(&query, &mut port);
-        assert_eq!(port.lookup.calls.len(), 1);
-        assert_eq!(case.proof(&case.core, &case.task.id, 1).unwrap().0, run);
-        if let Ok(view) = observed {
-            assert_eq!(view.run, run);
-        }
-        if !resume {
-            assert!(case.reconcile(&query, &mut port).is_err());
-            case.change("resume");
-        }
-        let replay = case.reconcile(&query, &mut port.lookup).unwrap();
-        assert!(replay.replayed && !replay.queried);
-        assert_eq!(replay.run, run);
-        assert_eq!(port.lookup.calls.len(), 1);
-        port.lookup.reply = Some(wire.receipt(0, "accepted"));
-        let fresh = ReconcileRun {
-            request_id: "after-resume".into(),
-            ..query
-        };
-        assert_eq!(
-            case.reconcile(&fresh, &mut port.lookup).unwrap().run.state,
-            "accepted"
-        );
-        assert_eq!(port.lookup.calls.len(), 2);
-        assert_eq!(wire.counts(), [1; 4]);
+    for change in [Change::Pause, Change::PauseResume] {
+        assert_changed_authority_discards_reply(change);
     }
+}
+
+#[test]
+fn replacing_read_grant_does_not_revive_in_flight_reply() {
+    assert_changed_authority_discards_reply(Change::ReplaceReadGrant);
+}
+
+fn assert_changed_authority_discards_reply(change: Change) {
+    let case = Case::new();
+    case.select(&case.choice).unwrap();
+    case.allow().unwrap();
+    let mut wire = Wire::default();
+    let run = case.send(&submit(), &mut wire).unwrap().run;
+    case.core
+        .execution_register_read_grant("read", "source", "account", "profile", EXP)
+        .unwrap();
+    let query = ReconcileRun {
+        request_id: "in-flight".into(),
+        run_id: run.id.clone(),
+        expected_revision: run.revision,
+    };
+    let mut port = ChangingLookup {
+        case: &case,
+        lookup: Lookup {
+            reply: Some(wire.receipt(0, "accepted")),
+            ..Default::default()
+        },
+        change,
+    };
+    let observed = case.reconcile(&query, &mut port);
+    assert_eq!(port.lookup.calls.len(), 1);
+    assert_eq!(case.proof(&case.core, &case.task.id, 1).unwrap().0, run);
+    assert!(observed.is_err());
+    if matches!(change, Change::Pause) {
+        assert!(case.reconcile(&query, &mut port).is_err());
+        case.change("resume");
+    }
+    let replay = case.reconcile(&query, &mut port.lookup).unwrap();
+    assert!(replay.replayed && !replay.queried);
+    assert_eq!(replay.run, run);
+    assert_eq!(port.lookup.calls.len(), 1);
+    port.lookup.reply = Some(wire.receipt(0, "accepted"));
+    let fresh = ReconcileRun {
+        request_id: "after-resume".into(),
+        ..query
+    };
+    assert_eq!(
+        case.reconcile(&fresh, &mut port.lookup).unwrap().run.state,
+        "accepted"
+    );
+    assert_eq!(port.lookup.calls.len(), 2);
+    assert_eq!(wire.counts(), [1; 4]);
 }
 
 #[test]

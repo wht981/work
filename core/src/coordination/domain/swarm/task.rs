@@ -2,8 +2,7 @@
 //! step link as the multi-worker path. A link is never a new grant.
 use super::*;
 use crate::dispatch::{
-    DispatchCaller, ExecutionPort, GrantDecisionView, ReceiptObservation, ReconcilePort,
-    ReconcileRequest, ReconcileView, ReturnProof, ReturnReconcileRequest, SubmitView,
+    DispatchCaller, ExecutionPort, GrantDecisionView, ReconcilePort, ReconcileView, SubmitView,
 };
 use crate::project::{
     DeliveryEvidencePort, DenyAllAccess, NullTargetCatalog, ProjectDomain, PHASE_PENDING,
@@ -13,34 +12,6 @@ use handoff::api::{
     execution::{DecideExecutionGrant, ReadExecutionScope, ReconcileRun},
     ApiError,
 };
-
-// No database transaction may span the external read. Drop a reply if
-// authority changes while the port is running, even after a quick resume.
-struct TaskLookup<'a> {
-    port: &'a mut dyn ReconcilePort,
-    current: &'a dyn Fn() -> bool,
-}
-
-impl ReconcilePort for TaskLookup<'_> {
-    fn supports_reconcile(&self, req: &ReconcileRequest) -> bool {
-        self.port.supports_reconcile(req)
-    }
-
-    fn lookup(&mut self, req: &ReconcileRequest) -> Option<ReceiptObservation> {
-        if !(self.current)() {
-            return None;
-        }
-        let observation = self.port.lookup(req)?;
-        (self.current)().then_some(observation)
-    }
-
-    fn supports_return(&self, _: &ReturnReconcileRequest) -> bool {
-        false
-    }
-    fn lookup_return(&mut self, _: &ReturnReconcileRequest) -> Option<ReturnProof> {
-        None
-    }
-}
 
 fn current_task(
     db: &Connection,
@@ -306,25 +277,7 @@ impl<P, W> crate::Core<P, W> {
             }
             Ok(task.revision)
         };
-        // The base Dispatch API has no transaction callback. Fence the
-        // task port here until A7 can also call check inside both writers.
-        let revision = || {
-            let tx = self.db.unchecked_transaction().map_err(db_err)?;
-            let current = check(&tx, &original)?;
-            tx.commit().map_err(db_err)?;
-            Ok::<_, ApiError>(current)
-        };
-        let expected = revision()?;
-        let current = || revision().is_ok_and(|r| r == expected);
-        self.execution_reconcile_run(
-            caller,
-            now,
-            req,
-            &mut TaskLookup {
-                port,
-                current: &current,
-            },
-        )
+        self.reconcile_checked_task(caller, now, req, port, &check)
     }
 
     /// Local only. Resolve the actual request, spent grant and step link

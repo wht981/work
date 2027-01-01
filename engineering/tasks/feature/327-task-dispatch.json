@@ -20,14 +20,14 @@
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
   "feature_plan": "BOT-007:3f18fbe4d6d9415f74fce139e90e69f1ba4b70396822cd56cd032dd36855a4fa",
-  "evidence": "原版 bfeb81c 在会话整秒到期仍调用端口 [1,1,1,1]，零修订可批准，暂停期间查询回执被采纳。修复后 python3 -EsB tools/git_guard/client_wave.py --line B4 通过 12 项，无跳过。sh app/cargo.sh test --locked --offline -p records --lib --test wave_b4 --test bot_lifecycle --test bot_send --test project_links 通过 764+12+17+7+12 项。git work backend、git work quality、npm run lint 通过。保留原有核销与步骤关联，C4 输入谓词唯一。隔离复验 B1 f0c8087 767+3 项，组合单撤消息可见、单改归属、恢复再换版均通过。B2 770c685、B3 935b001 前轮分别通过 3、5 项。A7 233a929 在隔离副本试切 reconcile_checked_task，无 B1 通过 766+8+12 项，含 B1 通过 4+8+12 项。通用入口零查询、恢复仅查一次，在途暂停不采纳。均用合成端口和临时数据库。",
-  "risks": "当前基线未含 A7，通用核对直调仍有缺口。B4 专用入口在端口前后重查，尚不能代替 A7 登记和回执事务中的核验。原样叠加 A7 将拒绝恢复后查询，需先合 A7 再接线。B1 未合入前结构化已选重放从严拒绝。仅已有 pending 任务的 local 单步骤可执行。未验 Director 到新任务映射、B2 图修订、B3 环境绑定、B5/B6 整链、真实客户端、账号、联网模型、UI、IPC、CI、独立审查和本人验收。",
-  "next": "A7 合入并获准同步后，将 execution_reconcile_task 的 check 交给 self.reconcile_checked_task(caller, now, req, port, &check)，移除临时 TaskLookup，再将隔离直调拒绝断言纳入正式回归。顺序为 #322、#327、#324。切换后无 B1 先验 766+8+12 项，再叠加 B1 并复核消息可见性与归属。核对 relay 阻塞，按完整 SHA 独立复验，未清不得放行。",
+  "evidence": "原补丁与同步 main 334f948 后的差异逐字节等价。未接线 B4 9 过 3 败，接入 A7 reconcile_checked_task 并移除临时 TaskLookup 后，python3 -EsB tools/git_guard/client_wave.py --line B4 通过 13 项，--line A7 通过 8 项。无 B1，sh app/cargo.sh test --locked --offline -p records --lib --test wave_a7 --test wave_b4 --test bot_lifecycle --test bot_send --test project_links 通过 766+8+13+17+7+12 项。隔离叠加 B1 f0c8087，通过库 769、A7 8、B4 13、B1 3，另跑 B1 场景加消息可见性和归属单项撤销探针 4 项。再加 B2 d593722、B3 935b001、B5 429db42 与 B6 4beb217，分开构建，B2 3、B3 5、B4 13、B5 9、B6_RESUME_QUERY=1 主动恢复查询 3 项通过。git work backend、git work quality、npm run lint 通过。使用合成端口、临时导出和临时数据库，完成后清理。",
+  "risks": "仅限已有 pending 任务上独立选择、批准的 local 单步骤。B1 未合入前，结构化已选重放从严拒绝。Director 提议不直接派发。当前 B1 至 B6 组合仅为固定版本离线预演。未测真实客户端、账号、联网模型、UI、IPC 运行和远端 CI。未作独立审查或本人验收。",
+  "next": "可按 #322 后、#324 前顺序送 #327 独立复验。按本次完整 SHA 请 #322 复核核对事务，#329 以 334f948 到本版为 B4 差异执行 --controls --resume-query，禁止以被动回执代替。#324 合入前按组合复核消息可见性与归属。新版本重跑五项检查与 relay，阻塞未清不得放行。",
   "boundary": [
-    "coordination=保留 通过原事实端口核实本人会话修订及到期时间，复用结构化提案验证。失效拒绝选择、批准、发送及重放，旧选择不授予执行。",
-    "dispatch=保留 Dispatch 唯一核销登记。任务拥有者复查原关联及暂停修订，途中暂停后立即恢复不采纳旧回执，重放不外查。A7 事务内接线另核。"
+    "coordination=保留 本人选择、当前会话授权、任务与原步骤关联仍由协作域检查。核对回调在同一事务中读取当前任务并返回修订，暂停或在途暂停再恢复均拒绝旧结果。",
+    "dispatch=保留 A7 负责登记、读权、去重与回执事务，B4 仅委托 reconcile_checked_task。通用入口始终拒绝任务核对。撤读权后缓存拒绝，在途重授权丢弃旧结果，不增加发送。"
   ],
-  "feature_check": "BOT-007=core/tests/wave_b4.rs | python3 -EsB tools/git_guard/client_wave.py --line B4 通过 12 项。仅选择 0 发，另批 1 发。整秒到期与零修订零发送，撤权、改版、重放与迟到回执不重发。暂停零外查，恢复核对一次，中途暂停及暂停后立即恢复均保持 unknown。",
+  "feature_check": "BOT-007=core/tests/wave_b4.rs | python3 -EsB tools/git_guard/client_wave.py --line B4 通过 13 项，无跳过。仅选择 0 发，另批 1 发。到期、零修订、撤权、改版、重复及迟到回执均不增发。暂停零查询，恢复主动查一次，重放零查询。途中暂停、即刻恢复或撤权重授均保留 unknown，旧请求不外查。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -62,6 +62,6 @@
       "SESSION-006",
       "SESSION-007"
     ],
-    "digest": "cebaf46545e7e48f92c60b6fbf5ccf91373030a86fb6d308c335e96caa8b5da7"
+    "digest": "bba3cabcdb080c8d2c150891cd7fae3657bc774648137498ddeb4ed6261deac6"
   }
 }
