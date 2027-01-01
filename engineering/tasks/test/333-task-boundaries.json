@@ -1,0 +1,20 @@
+{
+  "branch": "test/333-task-boundaries",
+  "issue": 333,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-333",
+  "goal": "任务链模块边界与重复规则检查",
+  "acceptance": "用两类变更对照定位重复判定和越层依赖，复用现有模块索引，交付可重跑检查与定点拆分建议。构造越层调用和重复规则反例，合法复用不能误报，不越权重写其他线。",
+  "scope": [
+    "tools/runtime-acceptance/task_boundaries/",
+    "core/tests/wave_c4.rs",
+    "core/tests/wave_c4/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "evidence": "基线 5f3bb6fd。python3 -EsB tools/runtime-acceptance/task_boundaries/check.py 工作树及 --revision 完整基线核对 B1/B4/B5 各 6/6/4 个生产文件及相邻 2 个，三处输入版本判断、一处交付绑定，未见新增越层。test_check.py 6 项通过，含跨域私有访问、公开执行越层、两类复制和共用判断。sh app/cargo.sh test --locked --offline -p records --test wave_c4 与 python3 -EsB tools/git_guard/client_wave.py --line C4 均 2/2，无跳过。独立临时库退出清理。撤源后选择拒绝、视图裁剪，执行事件零。模拟申请/启动/发送/释放各 1，重开未知未重发，错版各 0。退回重放仅 1 份决定，错版快照不变。records --lib -- coordination:: delivery:: dispatch:: 共 292 项通过。git work backend、backend evolution、quality、暂存差异检查通过。",
+  "risks": "合成输入与公开入口分段验证。未验证同批组合、真实客户端、账号、模型、UI 或本人验收。静态规则仅覆盖两类字段结构与指定方法，宏、别名、动态调用或同名实现须人工核对。基线三处输入版本谓词已报非阻塞 relay 333-324-input-version，待 B1 提交复验。存量模块规模和夹具导入警告未越界改动。",
+  "next": "从 tools/runtime-acceptance/task_boundaries/README.md 两类演练复跑。用 check.py --revision 分别对照 B1/B4/B5 实际完整 SHA，复验 relay 后再在隔离同版组合运行 C4 和 B1/B4/B5/B6。保留各次重读、批准和登记原子性，拆分建议交归属方。按最终 HEAD 核对 lint、政策证据和独立审查。"
+}
