@@ -1,0 +1,20 @@
+{
+  "branch": "test/332-history-budget",
+  "issue": 332,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-332",
+  "goal": "长历史与大量材料查询基准",
+  "acceptance": "固定规模合成历史、任务、材料，观测分页完整性、峰值、耗时及增长，长测手动。相同排序值、空页和撤权不重复不漏页，稳定指标设门槛，机器耗时仅报告。",
+  "scope": [
+    "tools/runtime-acceptance/history_budget/",
+    "core/tests/wave_c3.rs",
+    "core/tests/wave_c3/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "evidence": "5f3bb6f 基线。sh app/cargo.sh test --locked --offline -p records --test wave_c3 及 python3 -EsB tools/git_guard/client_wave.py --line C3 均 3/3。每类 33、129 条各 2、5 页，空页后仍有可见行，撤权与重授后旧游标均不签新游标。python3 -EsB tools/runtime-acceptance/history_budget/run.py --long 3/3，每类 1025 条，消息与任务各 33 页，单页峰值 9197/8160 字节，材料单次 334890 字节，查询库增长 29360128 字节，进程峰值 15515648 字节。临时库自动清理，未装配外发端口。CI 拒绝长测。records 库 764、conversation_journey 20、project_journey 21、material_revocation 含组合 7 项通过。backend、quality 通过。",
+  "risks": "游标快照总量随固定页长下行数近似平方增长。材料 BrowseMaterials 无分页，仅验整批。relay report 157 和 260 均返回找不到目标任务，需由主会话追踪。耗时受并行编译影响，未测真实客户端、账号与原生历史、Linux 或跨线组合。无产品变更。",
+  "next": "按 tools/runtime-acceptance/history_budget/README.md 在同版独立复跑，核对返回标识、空页和读权重授。主会话跟进游标存储与材料分页评估。以交付提交的 lint、policy、guard range 和 evidence 结果为准，未授权推送、合入或代验。"
+}
