@@ -4,6 +4,8 @@ mod extensions;
 pub mod handshake;
 pub mod timing;
 
+pub use handshake::bridge::{Bridge, Diagnostic};
+
 use crate::{rpc, Admission, Error, Event, MockPipe, Models, Open, Permission, Protocol, Scope};
 use serde_json::Value;
 
@@ -116,25 +118,13 @@ impl Client {
             }
         })?;
         let delivery = p.receive(origin, raw)?;
-        let refusal = matches!(delivery.event, Event::RemoteError)
-            .then(|| extensions::refusal(&frame, &p.operation, &p.cwd));
-        let (session, parent) = match details.child {
-            Some(id) => (Some(id), delivery.session),
-            None => (delivery.session, None),
-        };
-        // Loading history must never imply that the provider is retrying now.
-        let retry = match delivery.event {
-            Event::Live { .. } => details.retry,
-            _ => None,
-        };
-        Ok(Notice {
-            scope: delivery.scope,
-            session,
-            parent,
-            event: delivery.event,
-            retry,
-            refusal,
-        })
+        Ok(Notice::routed(
+            delivery,
+            &frame,
+            details,
+            &p.operation,
+            &p.cwd,
+        ))
     }
 
     /// Model ids are opaque provider options, not executable capabilities.
@@ -185,5 +175,35 @@ impl Client {
 
     pub fn disconnect(&mut self) -> Error {
         self.protocol.disconnect()
+    }
+}
+
+impl Notice {
+    fn routed(
+        delivery: crate::Delivery,
+        frame: &Value,
+        details: extensions::Details,
+        operation: &Open,
+        cwd: &str,
+    ) -> Self {
+        let refusal = matches!(delivery.event, Event::RemoteError)
+            .then(|| extensions::refusal(frame, operation, cwd));
+        let (session, parent) = match details.child {
+            Some(id) => (Some(id), delivery.session),
+            None => (delivery.session, None),
+        };
+        // Loading history must never imply that the provider is retrying now.
+        let retry = match delivery.event {
+            Event::Live { .. } => details.retry,
+            _ => None,
+        };
+        Self {
+            scope: delivery.scope,
+            session,
+            parent,
+            event: delivery.event,
+            retry,
+            refusal,
+        }
     }
 }

@@ -1,0 +1,18 @@
+{
+  "branch": "feature/319-opencode-bridge",
+  "issue": 319,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-319",
+  "goal": "OpenCode 启动与首帧诊断",
+  "acceptance": "通过公共 ACP 传输接入已核实的启动配置，分段记录握手、首帧和终态。初始化前退出和握手后超时分别报告，子会话不串线且零自动重试。",
+  "scope": [
+    "adapters/acp/src/opencode/",
+    "adapters/acp/tests/wave_a4.rs",
+    "adapters/acp/tests/wave_a4/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "HARNESS-001:f49508662c0e610284bd17a2c78eef2a5a6dac2856248436c49fcf3f6eccc6c3"
+}
