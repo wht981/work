@@ -153,6 +153,48 @@ fn race(db: &Scratch, jobs: &[SubmitRun], case: Case, peak: usize) -> Vec<Result
     })
 }
 
+fn verify_replay(core: &Core, job: &SubmitRun, row: ResultRow, case: Case) -> Option<String> {
+    let who = caller(&user("local"));
+    let mut replay_port = Wire::default();
+    let query = ReadExecutionScope {
+        scope_id: job.scope_id.clone(),
+    };
+    let grants = core.execution_read_scope(&who, NOW, &query).unwrap().grants;
+    assert_eq!(grants.len(), 1);
+    let expected = row.outcome.as_ref().ok().map(|view| &view.run.id);
+    assert_eq!(grants[0].spent_by.as_ref(), expected);
+    let replay = core.execution_submit_run(&who, NOW, job, &mut replay_port);
+    assert_eq!(replay_port.counts(), [0; 4]);
+    match row.outcome {
+        Ok(view) => {
+            assert!(!view.replayed);
+            assert_eq!(view.run.request_id, job.request_id);
+            assert_eq!(view.run.scope_id, job.scope_id);
+            let again = replay.unwrap();
+            assert!(again.replayed);
+            assert_eq!(again.run, view.run);
+            match view.run.state.as_str() {
+                RUN_NOT_SENT if case == Case::Exclusive => assert_eq!(row.calls, [1, 0, 0, 0]),
+                RUN_UNKNOWN if case == Case::Contended => assert_eq!(row.calls, [1; 4]),
+                RUN_ACCEPTED if case != Case::Contended => assert_eq!(row.calls, [1; 4]),
+                other => panic!("unexpected state {other}"),
+            }
+            Some(view.run.id)
+        }
+        Err(error) => {
+            let expected = match case {
+                Case::Contended => code::WRITE_LOCK_HELD,
+                Case::Budget => code::NOT_PERMITTED,
+                _ => panic!("unexpected rejection: {error:?}"),
+            };
+            assert_eq!(error.code, expected, "{error:?}");
+            assert_eq!(row.calls, [0; 4]);
+            assert_eq!(replay.unwrap_err().code, expected);
+            None
+        }
+    }
+}
+
 pub fn exercise(width: usize, case: Case) {
     let db = Scratch::new();
     let jobs = inputs(&db, width, case);
@@ -166,45 +208,12 @@ pub fn exercise(width: usize, case: Case) {
     // Reopen only after all worker connections are gone. Even with capacity
     // restored, replaying a rejected or uncertain request must never send.
     let core = db.open();
-    let mut replay_port = Wire::default();
     let mut runs = HashSet::new();
     let mut sends = 0;
-    let who = caller(&user("local"));
     for (job, row) in jobs.iter().zip(results) {
-        let query = ReadExecutionScope {
-            scope_id: job.scope_id.clone(),
-        };
-        let grants = core.execution_read_scope(&who, NOW, &query).unwrap().grants;
-        assert_eq!(grants.len(), 1);
-        let expected = row.outcome.as_ref().ok().map(|view| &view.run.id);
-        assert_eq!(grants[0].spent_by.as_ref(), expected);
-        let replay = core.execution_submit_run(&who, NOW, job, &mut replay_port);
         sends += row.calls[2];
-        match row.outcome {
-            Ok(view) => {
-                assert!(!view.replayed);
-                assert_eq!(view.run.request_id, job.request_id);
-                assert!(runs.insert(view.run.id.clone()));
-                let again = replay.unwrap();
-                assert!(again.replayed);
-                assert_eq!(again.run, view.run);
-                match view.run.state.as_str() {
-                    RUN_NOT_SENT if case == Case::Exclusive => assert_eq!(row.calls, [1, 0, 0, 0]),
-                    RUN_UNKNOWN if case == Case::Contended => assert_eq!(row.calls, [1; 4]),
-                    RUN_ACCEPTED if case != Case::Contended => assert_eq!(row.calls, [1; 4]),
-                    other => panic!("unexpected state {other}"),
-                }
-            }
-            Err(error) => {
-                let expected = match case {
-                    Case::Contended => code::WRITE_LOCK_HELD,
-                    Case::Budget => code::NOT_PERMITTED,
-                    _ => panic!("unexpected rejection: {error:?}"),
-                };
-                assert_eq!(error.code, expected, "{error:?}");
-                assert_eq!(row.calls, [0; 4]);
-                assert_eq!(replay.unwrap_err().code, expected);
-            }
+        if let Some(id) = verify_replay(&core, job, row, case) {
+            assert!(runs.insert(id));
         }
     }
     assert_eq!(
@@ -212,6 +221,5 @@ pub fn exercise(width: usize, case: Case) {
         if case == Case::Exclusive { width } else { peak }
     );
     assert_eq!(sends, peak);
-    assert_eq!(replay_port.counts(), [0; 4]);
     println!("C1 seed={SEED} case={case:?} width={width} runs={} peak_leases={peak} sends={sends} replay_sends=0 remaining=0", runs.len());
 }

@@ -1,7 +1,7 @@
 {
   "branch": "test/330-concurrency-budget",
   "issue": 330,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-330",
   "goal": "多会话并发与资源预算",
@@ -13,5 +13,8 @@
   ],
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
-  ]
+  ],
+  "evidence": "macOS arm64，基线 5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e。CARGO_BUILD_JOBS=2，sh app/cargo.sh test --locked --offline -p records --test wave_c1 -- --nocapture 与 python3 -EsB tools/git_guard/client_wave.py --line C1 各 2/2，零忽略。固定种子 330，同库独立 Core 连接，真实 Harness 绑定与 ProcessPool，内存句柄和协议，临时库退出清理。共享 1/8/32 路各 1 实例，租约峰值及发送 1/8/32。8 路共用 3 次尝试额度仅 3 发，独占实例限 4 时 4 发 4 未发，同一上下文 8 条路由仅 1 发且故障后未知，7 条在重开前后拒绝写入。原请求重放零调用，回收后零实例、零有效租约。相邻 records --lib dispatch:: 87、--test continuity_journey writer:: 2、--test service_reopen 2，mock-pool --lib --test child_recovery --test lease_boundaries 42 全通过。git work backend、git work quality、npm run lint 通过。另以独立临时副本复验 #317 cab6a0e1ae4733ea84e517ff1a15da6d49356fff 池测试 44 项通过，已签回 330-317-shared-lease-limit。",
+  "risks": "Policy.max_instances 限实例，独占时限制同时租约，共享峰值由输入规模与 Core 尝试额度约束，无独立共享租约硬上限。合成样本不证明外部直连互斥、真实进程资源消耗或生产容量。百路仅手动未跑，未测真实客户端、账户、模型、跨平台、同批组合与远端 CI。统一 lint 有既有提示，C1 文件无新增复杂度提示。",
+  "next": "按 tools/runtime-acceptance/concurrency/README.md 在交付 SHA 独立复跑两例，对照六组峰值、四类调用次数、许可核销与重开零重发。组合版本变化后复测。若要新增共享租约硬上限请另行确认策略与职责。独立审查、本人验收、合入另核。"
 }
