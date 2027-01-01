@@ -2,7 +2,7 @@
 //! 各用一对匿名本地套接字，独立保留 EOF。只有池端非阻塞。
 use crate::{LaunchError, LeaseKey, ProcessFactory, ProcessHandle, SystemProcess};
 use std::collections::{HashSet, VecDeque};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -23,6 +23,27 @@ const MAX_PENDING: usize = 256 * 1024;
 const MAX_PROBES: usize = 64;
 
 impl ChildPipes {
+    /// 子进程可能只关了 stdin，仍在输出尾字节。非阻塞空写只检测
+    /// Unix 流的断开错误，不给客户端注入探测字节，也不消费旧输出。
+    pub(crate) fn closed_for_reuse(&mut self) -> io::Result<bool> {
+        let Some(input) = self.input.as_mut() else {
+            return Ok(true);
+        };
+        match input.write(&[]) {
+            Ok(_) => self.output_closed(),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::NotConnected
+                ) =>
+            {
+                self.disconnected = true;
+                Ok(true)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// 复用和实际写入前都检查。已排队的字节可能紧接 EOF，必须继续探测。
     /// 预算耗尽时先让唯一读者排空，不能据此签发租约、写入或判定退出。
     pub(crate) fn output_closed(&mut self) -> io::Result<bool> {
