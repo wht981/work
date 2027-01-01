@@ -3,14 +3,15 @@
 use super::monitor::{destroy, take_recycled};
 use super::{idle_decision, Clock, Inner, Instance, Lease, ProcessFactory, ProcessPool, Slot};
 use crate::{ChildPipes, PoolError, ProcessHandle};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::sync::{Arc, Mutex, Weak};
 
 /// 仅在可信进程内移动，不可复制。连接代次、授权及消息边界由上层管理。
+/// 标准 Read 和 Write 始终使用开流租约，释放后不会借用同代其他租约。
+/// 共享连接的唯一读者仍可显式传入在册租约调用 try_read 和 try_write。
 pub struct DuplexLease {
     pool: Weak<Mutex<Inner>>,
-    instance: u64,
-    generation: u64,
+    opening: Lease,
 }
 
 fn denied() -> io::Error {
@@ -22,7 +23,7 @@ fn pipes(inst: &mut Instance) -> io::Result<&mut ChildPipes> {
 }
 
 impl Inner {
-    pub(super) fn output_closed(&mut self, id: u64) -> Result<bool, PoolError> {
+    pub(super) fn closed_for_reuse(&mut self, id: u64) -> Result<bool, PoolError> {
         let Some(Slot::Running(inst)) = self.slots.get_mut(&id) else {
             return Err(PoolError::InvalidLease);
         };
@@ -30,8 +31,8 @@ impl Inner {
             return Ok(false); // 原工厂没有双向通道。
         };
         stream
-            .output_closed()
-            .map_err(|error| PoolError::StartFailed(format!("无法确认现有进程输出状态: {error}")))
+            .closed_for_reuse()
+            .map_err(|error| PoolError::StartFailed(format!("无法确认现有进程管道状态: {error}")))
     }
 
     /// 断开或失去读者时停止共享。仍有租约或负载的实例由原持有者排空。
@@ -66,8 +67,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
         stream.claimed = true;
         Ok(DuplexLease {
             pool: Arc::downgrade(&self.inner),
-            instance: lease.instance,
-            generation: lease.generation,
+            opening: lease.clone(),
         })
     }
 }
@@ -78,7 +78,7 @@ impl DuplexLease {
         lease: &Lease,
         operation: impl FnOnce(&mut Inner) -> io::Result<T>,
     ) -> io::Result<T> {
-        if lease.instance != self.instance || lease.generation != self.generation {
+        if lease.instance != self.opening.instance || lease.generation != self.opening.generation {
             return Err(denied());
         }
         let pool = self.pool.upgrade().ok_or_else(denied)?;
@@ -133,6 +133,23 @@ impl DuplexLease {
     }
 }
 
+impl Read for DuplexLease {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.try_read(&self.opening.clone(), buf)
+    }
+}
+
+impl Write for DuplexLease {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.try_write(&self.opening.clone(), bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        // 无用户态写缓冲。成功不代表对端已接收或处理。
+        Ok(())
+    }
+}
+
 fn fatal(result: &io::Result<usize>) -> bool {
     result
         .as_ref()
@@ -146,7 +163,7 @@ impl Drop for DuplexLease {
             return;
         };
         let mut inner = pool.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(handle) = inner.disconnect(self.instance) {
+        if let Some(handle) = inner.disconnect(self.opening.instance) {
             drop(inner);
             destroy(handle);
         }
