@@ -3,7 +3,7 @@ use super::access::{
     visible_run,
 };
 use super::approval::{check_authority, control_grant};
-use super::events::emit_stop_changed;
+use super::events::{emit_stop_changed, stream_current};
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
 use super::{
     store, DispatchCaller, ExecutionPort, StopAck, StopRequest, StopView, RUN_ACCEPTED, RUN_FAILED,
@@ -75,7 +75,7 @@ impl<P, W> crate::Core<P, W> {
                 "只能停止已受理、持有写权且原生轮次明确的尝试。",
             ));
         }
-        if store::generation(&tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
+        if !stream_current(&tx, &run)? {
             return Err(target_mismatch("连接或实例代次已变化，不能定向停止。"));
         }
         if store::stop_for_run(&tx, &run.id).map_err(db_err)?.is_some() {
@@ -127,6 +127,8 @@ impl<P, W> crate::Core<P, W> {
         // can win before the confirmation arrives. Reject that confirmation
         // without discarding the effects reference or changing the Run.
         let (state, effects) = match ack {
+            // A bare port acknowledgement has no independent route proof.
+            _ if !stream_current(&tx, &current)? => ("unknown", None),
             StopAck::Confirmed { effects_ref } => {
                 let state = match current.state.as_str() {
                     RUN_SUCCEEDED | RUN_FAILED => "rejected",

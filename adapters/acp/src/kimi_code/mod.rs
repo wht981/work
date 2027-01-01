@@ -1,11 +1,13 @@
 //! Offline Kimi Code observations. Only the trusted caller labels a connection.
 //! A session update carries no evidence tying it to a particular Work attempt.
+mod bridge;
 mod negotiation;
 mod tools;
 
 use crate::{
     rpc, Admission, Delivery, Error, Event, MockPipe, Models, Permission, Phase, Protocol, Scope,
 };
+pub use bridge::{Bridge, Candidate};
 pub use negotiation::{CommandStatus, Handshake, Launch, LaunchError, Pending, Probe};
 use serde_json::Value;
 pub use tools::ToolStatus;
@@ -124,16 +126,6 @@ pub struct Kimi {
 }
 
 impl Kimi {
-    fn verify_agent(&mut self, result: &Value, load_session: bool) -> Result<(), Error> {
-        let info = &result["agentInfo"];
-        if info["name"] != PRODUCT || info["version"] != self.version {
-            self.disconnect();
-            return Err(Error::Mismatch);
-        }
-        self.load_session = load_session;
-        Ok(())
-    }
-
     pub fn start(
         admission: Admission,
         version: &str,
@@ -169,6 +161,12 @@ impl Kimi {
     }
 
     pub fn open(&mut self) -> Result<(), Error> {
+        if matches!(self.link.phase, Phase::Negotiated(true))
+            && matches!(self.link.operation, crate::Open::Load { .. })
+            && !self.load_session
+        {
+            return Err(Error::Unsupported);
+        }
         self.link.open()
     }
 
@@ -313,7 +311,13 @@ impl Kimi {
         } = delivery;
         let signal = match event {
             Event::Initialized { load_session } => {
-                self.verify_agent(&frame["result"], load_session)?;
+                negotiation::verify_agent(&frame["result"], &self.version).inspect_err(|_| {
+                    self.disconnect();
+                })?;
+                // Keep the legacy ACP summary, but do not turn an unrecognized
+                // extension into permission to replay a session.
+                self.load_session =
+                    load_session && negotiation::verify_capabilities(&frame).is_ok();
                 Signal::Acp(event)
             }
             Event::Live { kind } => {
