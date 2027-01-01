@@ -1,0 +1,18 @@
+{
+  "branch": "feature/318-codex-bridge",
+  "issue": 318,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-318",
+  "goal": "Codex 原生服务协议联调",
+  "acceptance": "用池提供的流驱动初始化、只读分页和已授权轮次事件，保持线程与轮次关联。只读不恢复，旧审批重放、断线及未知帧不触发再次出站。",
+  "scope": [
+    "adapters/codex/src/",
+    "adapters/codex/tests/wave_a3.rs",
+    "adapters/codex/tests/wave_a3/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "SESSION-002:d363f8547e88071476dc05dee5897940014932cc9c123d1c11cd04f887a909fe"
+}

@@ -1,8 +1,8 @@
 //! Per-turn read on the existing simulated channel. Only the host can select
 //! a turn, using a verified reference page under its current ReadHistory grant.
 use super::{
-    conflicts, identifier, mismatch, HistoryPage, NativeSession, Pending, Permit, Query, Rows,
-    SessionError, Value, LIMIT,
+    identifier, mismatch, HistoryPage, NativeSession, Pending, Permit, Query, Rows, SessionError,
+    Value, LIMIT,
 };
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -111,30 +111,6 @@ impl<S: Read + Write> NativeSession<S> {
         Ok(content.truncated)
     }
 
-    // Follow only explicit ownership hints. The native JSON parser bounds
-    // nesting. Every hint must agree with the original selection, even when
-    // thread and turn alternate or the same kind of hint appears twice.
-    fn content_owner(
-        &self,
-        value: &Value,
-        thread: &str,
-        turn: &str,
-        request: &str,
-        item: Option<&str>,
-    ) -> bool {
-        self.history_owner(value, thread, request)
-            && !conflicts(value, "turnId", turn)
-            && !item.is_some_and(|id| conflicts(value, "itemId", id))
-            && [("thread", thread), ("turn", turn)]
-                .into_iter()
-                .all(|(key, expected)| {
-                    value.get(key).is_none_or(|hint| {
-                        hint.get("id").and_then(Value::as_str) == Some(expected)
-                            && self.content_owner(hint, thread, turn, request, item)
-                    })
-                })
-    }
-
     pub(super) fn decode_content(
         &self,
         request: &str,
@@ -144,10 +120,10 @@ impl<S: Read + Write> NativeSession<S> {
         result: &Value,
         rows: &[Value],
     ) -> Option<Content> {
-        let belongs = |value: &Value, item: Option<&str>| {
-            self.content_owner(value, &grant.thread, turn, request, item)
+        let belongs = |values: &[&Value], item: Option<&str>| {
+            self.turn_owner(values, &grant.thread, turn, Some(request), item)
         };
-        if !belongs(frame, None) || !belongs(result, None) {
+        if !belongs(&[frame, result], None) {
             return None;
         }
         let mut truncated = truncation(result)?;
@@ -157,8 +133,7 @@ impl<S: Read + Write> NativeSession<S> {
             let item = row.get("item")?;
             let id = identifier(item.get("id")?)?;
             if row.get("turnId")?.as_str()? != turn
-                || !belongs(row, Some(id))
-                || !belongs(item, Some(id))
+                || !belongs(&[row, item], Some(id))
                 || !seen.insert(id)
             {
                 return None;
@@ -168,7 +143,7 @@ impl<S: Read + Write> NativeSession<S> {
                 "agentMessage" => ("assistant", item.get("text")?.as_str()?.to_owned()),
                 "userMessage" => (
                     "user",
-                    user_text(item, |part| belongs(part, Some(id)), &mut truncated)?,
+                    user_text(item, |part| belongs(&[part], Some(id)), &mut truncated)?,
                 ),
                 _ => return None,
             };
