@@ -1,0 +1,67 @@
+{
+  "branch": "feature/327-task-dispatch",
+  "issue": 327,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-327",
+  "goal": "单任务许可、派发与暂停",
+  "acceptance": "选择之后单独核准一次执行，先落尝试再派发，暂停后只允许显式恢复核对。撤权、重复点击、暂停后迟到回执及结果未知均不增加发送。",
+  "scope": [
+    "core/src/coordination/domain/selection.rs",
+    "core/src/coordination/domain/swarm.rs",
+    "core/src/coordination/domain/swarm/",
+    "core/src/dispatch/submit.rs",
+    "core/src/dispatch/send.rs",
+    "core/src/dispatch/grants.rs",
+    "core/tests/wave_b4.rs",
+    "core/tests/wave_b4/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "BOT-007:3f18fbe4d6d9415f74fce139e90e69f1ba4b70396822cd56cd032dd36855a4fa",
+  "evidence": "1c64717 的暂存改动完整备份，预演并合入 main 9ca361e 后按原字节复原。保留原四项回归，修复前普通 Director 单独失去证据权、切换窗口两例失败，修复后 choice_tests 七项全过。sh app/cargo.sh test --locked --offline -p records --lib --test wave_a7 --test wave_b1 --test wave_b2 --test wave_b3 --test wave_b4 --test bot_lifecycle --test bot_send --test project_links 通过 842 项。python3 -EsB tools/git_guard/client_wave.py --line B4、A7、B1 分别通过 13、8、2 项。仓外叠加 5147f89 消息入口、B5 429db42、B6 4beb217，库 775、B1 兼容 2、历史 B1 与独立探针 6、B4 13、B5 9、B6_RESUME_QUERY=1 组合 3 项通过。消息可见性、对话归属、窗口、证据读取、版本分别变化时不暴露撤回内容。git work backend、git work quality、npm run lint 通过，保留既有提示。",
+  "risks": "只对已存在的 pending 任务独立选择并批准 local 单步骤。普通 Director 提案没有结构化索引，按创建回执核实窗口，未压测长历史查询。#324 仅提供兼容回执，消息入口仍在 #345，仓外对照不代表正式接入。仅离线合成，未测真实客户端、账号、联网模型、UI、远端 CI，未代替独立审查与本人验收。",
+  "next": "按新提交复跑五项检查并请各提出方复验。#329 使用 B4 9ca361e 至本版、B1 5f3bb6f 至 5147f89 复核 --controls --resume-query。待 #327 合入后 #345 再接入消息并复检消息可见性和归属，反馈阻塞未清不放行。",
+  "boundary": [
+    "coordination=保留 选择、消费和撤回回包在同一事务内复用 Director 原始回执核验。本人在仍可操作提案时可撤回，失去内容读取权则仅返最少确认。选择、撤回合法重放无写入。",
+    "dispatch=保留 A7 管理核对登记、读权、去重与回执事务。B4 在 reconcile_checked_task 中复核任务。暂停、途中暂停再恢复或读权变化均不接纳旧结果。"
+  ],
+  "feature_check": "BOT-007=core/tests/wave_b4.rs | python3 -EsB tools/git_guard/client_wave.py --line B4 通过 13 项，无跳过。仅选择 0 发，另批 1 发。到期、零修订、撤权、改版、重复及迟到回执均不增发。暂停零查询，恢复主动查一次，重放零查询。库内 choice_tests 七项另验合法选择和撤回重放，窗口及证据权限变化后不泄露。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "fc029a9241b963cf314118c1980aec39c0d9d37a6cc7d3ee7c5db27cfd1e7e3d"
+  }
+}

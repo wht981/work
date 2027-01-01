@@ -14,6 +14,10 @@ pub(super) const END: &str = "2026-12-25T11:00:00Z";
 #[derive(Default)]
 pub(super) struct Facts {
     pub hide_proposal: bool,
+    pub review: bool,
+    pub draft: Option<ProposalDraft>,
+    pub hide_evidence: bool,
+    pub revoke_input: bool,
     pub exhausted: bool,
     pub different_delivery: bool,
     pub replaced_delivery: bool,
@@ -134,6 +138,10 @@ pub(super) fn selection(step: &str) -> Selection {
 
 // Only the facts used by this path are available to the fixture.
 impl CoordinationFactsPort for Facts {
+    fn bot_management_grant_valid(&self, actor: &ActorContext, _: i64) -> bool {
+        actor.verified && actor.actor_kind == "user" && actor.user_id == "user"
+    }
+
     fn verified_user(&self, id: &str) -> Option<User> {
         (id == "user").then(|| User {
             id: id.into(),
@@ -147,11 +155,12 @@ impl CoordinationFactsPort for Facts {
     fn can_write_scope(&self, _: &ActorContext, s: &str) -> bool {
         s == "scope"
     }
-    fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
-        !(self.hide_proposal && kind == "CoordinationProposal" && id == "proposal")
+    fn object_visible(&self, _: &ActorContext, kind: &str, _: &str) -> bool {
+        !(self.hide_proposal && kind == "CoordinationProposal")
     }
     fn verify_origin(&self, _: &ActorContext, kind: &str, id: &str, _: Option<&str>) -> bool {
-        kind == "tool" && id == "origin"
+        (kind == "tool" && id == "origin")
+            || (self.review && kind == "director" && id == "selection-7")
     }
     fn origin_run_id(&self, id: &str) -> Option<String> {
         (id == "origin").then(|| "parent".into())
@@ -165,7 +174,7 @@ impl CoordinationFactsPort for Facts {
     fn input_ref_version(&self, _: &ActorContext, _: &str) -> Option<InputRefFact> {
         Some(InputRefFact {
             readable: true,
-            revoked: false,
+            revoked: self.revoke_input,
             version: if self.stale_input || self.shifted {
                 "v3"
             } else {
@@ -204,7 +213,7 @@ impl CoordinationFactsPort for Facts {
         })
     }
     fn can_create_bot(&self, _: &ActorContext) -> bool {
-        false
+        self.review
     }
     fn can_manage_bot(&self, _: &ActorContext, _: &str) -> bool {
         false
@@ -237,8 +246,14 @@ impl CoordinationFactsPort for Facts {
     fn scope_contains(&self, _: &str, _: &str) -> bool {
         false
     }
-    fn bot_config_draft(&self, _: &str) -> Option<BotConfigDraft> {
-        None
+    fn bot_config_draft(&self, id: &str) -> Option<BotConfigDraft> {
+        (self.review && id == "config").then(|| BotConfigDraft {
+            duty: "review".into(),
+            skill_refs: vec![],
+            tools: vec!["read".into(), "review".into()],
+            harness_id: None,
+            model_ref: None,
+        })
     }
     fn model_in_harness(&self, _: &str, _: &str) -> bool {
         false
@@ -255,11 +270,11 @@ impl CoordinationFactsPort for Facts {
     fn can_read_memory(&self, _: &ActorContext, _: &str, _: &str) -> bool {
         false
     }
-    fn proposal_draft(&self, _: &str) -> Option<ProposalDraft> {
-        None
+    fn proposal_draft(&self, id: &str) -> Option<ProposalDraft> {
+        self.draft.clone().filter(|_| id == "review-1")
     }
-    fn evidence_readable(&self, _: &ActorContext, _: &str) -> bool {
-        false
+    fn evidence_readable(&self, _: &ActorContext, id: &str) -> bool {
+        self.review && id == "a" && !self.hide_evidence
     }
     fn rule_authorized(&self, _: &str, _: &str, _: &str) -> bool {
         false

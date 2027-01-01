@@ -10,6 +10,9 @@ use std::sync::{Arc, Barrier};
 mod fixture;
 use fixture::*;
 
+#[path = "choice_tests.rs"]
+mod choice_tests;
+
 #[path = "link_tests.rs"]
 mod link_tests;
 

@@ -26,12 +26,23 @@ impl<P, W> crate::Core<P, W> {
         &self,
         now: &str,
         now_ms: i64,
+        registered: super::submit::RegisteredSend,
+        port: &mut dyn ExecutionPort,
+    ) -> Result<SubmitView, ApiError> {
+        self.send_checked(now, now_ms, registered, port, None)
+    }
+
+    pub(super) fn send_checked(
+        &self,
+        now: &str,
+        now_ms: i64,
         (acquire, read_id): super::submit::RegisteredSend,
         port: &mut dyn ExecutionPort,
+        task: Option<&super::submit::TaskCheck<'_>>,
     ) -> Result<SubmitView, ApiError> {
         // The composed path prepares this value before Chat commits. Even a
         // retained value from a failed commit cannot acquire a lease.
-        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
+        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms, task)? {
             return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-acquire");
         }
         let Some(lease) = port.acquire(&acquire) else {
@@ -42,7 +53,7 @@ impl<P, W> crate::Core<P, W> {
         if !lease.matches(&acquire) {
             return self.finish_not_sent(&acquire.run_id, now, "lease-mismatch");
         }
-        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
+        if !self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms, task)? {
             return self.finish_not_sent(&acquire.run_id, now, "authority-lost-before-send");
         }
         let start = StartRequest {
@@ -62,7 +73,7 @@ impl<P, W> crate::Core<P, W> {
 
         // Started may already have had effects. Loss of authority here forbids
         // sending but cannot prove zero effects. Read back the original Run.
-        if self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms)? {
+        if self.execution_send_authority_holds(&acquire, read_id.as_deref(), now_ms, task)? {
             let request = SendRequest {
                 run_id: acquire.run_id.clone(),
                 route_ref: acquire.route_ref,
@@ -103,6 +114,7 @@ impl<P, W> crate::Core<P, W> {
         attempt: &AcquireRequest,
         read_id: Option<&str>,
         now_ms: i64,
+        task: Option<&super::submit::TaskCheck<'_>>,
     ) -> Result<bool, ApiError> {
         let tx = begin(&self.db)?;
         store::ensure(&tx).map_err(db_err)?;
@@ -135,7 +147,13 @@ impl<P, W> crate::Core<P, W> {
                 }),
             None => current_run.action != "chat.send",
         };
-        let holds = chat_authorized
+        let task_authorized = match (current_run.action == Self::TASK_EXECUTE, task) {
+            (true, Some(check)) => check(&tx, now_ms, Some(&current_run.id)).is_ok(),
+            (false, None) => true,
+            _ => false,
+        };
+        let holds = task_authorized
+            && chat_authorized
             && current_run.state == RUN_UNKNOWN
             && current_run.writer_held
             && super::writer::still_current(
