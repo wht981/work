@@ -1,7 +1,7 @@
 {
   "branch": "feature/318-codex-bridge",
   "issue": 318,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-318",
   "goal": "Codex 原生服务协议联调",
@@ -14,5 +14,16 @@
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
-  "feature_plan": "SESSION-002:d363f8547e88071476dc05dee5897940014932cc9c123d1c11cd04f887a909fe"
+  "feature_plan": "SESSION-002:d363f8547e88071476dc05dee5897940014932cc9c123d1c11cd04f887a909fe",
+  "evidence": "实现 3517bad3c97d47075c56a34356f7400365607a8c。基线库 80 通过，首批新例 3/4 失败（启动缺线程、外层错配仍绑定或结束），另复现核对行 id 与 turnId 冲突误清未知。CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true。sh app/cargo.sh test --locked --offline -p mock-codex --test wave_a3 与 python3 -EsB tools/git_guard/client_wave.py --line A3 各 7/7，两个具名用例各一次。整包 mock-codex 105/105。records --lib -- inspect_requires_side_effect_free_and_grant answer_approval_ 5/5、--test continuity_journey 16/16。npm run lint、git work backend、backend evolution、quality 通过。隔离临时目录按提交导出 A2 cab6a0e1ae4733ea84e517ff1a15da6d49356fff 与本版源，rustc 链接同基线 handoff，临时 pooled_codex 1/1。DuplexFactory 单个合成子进程，open_duplex 原流直交 NativeSession::new，初始化、两页、拒绝未签发、一次授权启动、增量与一次拒绝、重放和未知帧拒绝、终态、释放后断线无重发，回收后 0 实例。临时探针已清理。见 relay 318-317-codex-duplex。",
+  "risks": "仅离线合成；适配器只允许 Simulated。先于绑定的活动通知拒绝且不缓存。A3 未运行真实客户端或访问账号、真实握手和模型。工具禁用、无后台重试、无历史注入、登录及真实版本无副作用能力均未证实。两线临时探针不属于默认 CI，未测 A8 整链、独立审查与本人验收。",
+  "next": "按 adapters/codex/src/native/README.md 复跑 A3 和历史回归。同版 A8 从开流租约注入 Read + Write，独立核对代次、原线程与轮次、输出计数和释放后的拒写。断线保留未知，仅按新许可核对，禁止自动恢复或重发。",
+  "feature_check": "SESSION-002=adapters/codex/tests/wave_a3.rs | python3 -EsB tools/git_guard/client_wave.py --line A3 7/7。初始化 2 帧后只读两页各 1 帧，订阅、恢复、自动执行 0；撤权后旧页不可查看或续读，伪造授权 0 字节。两线程同号轮次乱序回执正确归属，拒绝审批一次，旧审批、未知帧和断线均无追加出站。",
+  "feature_impact": {
+    "features": [
+      "EXECUTION-002",
+      "SESSION-002"
+    ],
+    "digest": "0c86b3d41b73ff86f56f65c11ae93d7863e00f143d5054542a0cafd0915fe983"
+  }
 }
