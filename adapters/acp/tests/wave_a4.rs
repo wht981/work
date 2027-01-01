@@ -495,3 +495,34 @@ fn attempt_tagged_prefix_must_not_seed_the_handshake() {
     let d = observe(&mut b, &k.scope, 2, Input::Bytes(hello()));
     assert_eq!(d.status, Status::Ready { load_session: true });
 }
+
+// A8 observed no first line for 10 seconds. Reproduce only that timing,
+// without inferring why the client was silent or launching it again.
+#[test]
+fn silence_after_initialize_is_not_a_prompt_timeout() {
+    let s = key().scope;
+    let (mut b, init) = Bridge::start(
+        grant(&s, Open::New),
+        launch(),
+        CONFIG,
+        START,
+        10_000,
+        30,
+        || MockPipe::new(s.clone()),
+    )
+    .unwrap();
+    let request = decode(&init.into_bytes(&s).unwrap());
+    assert_eq!(request["method"], "initialize");
+    assert_eq!(
+        observe(&mut b, &s, 9_999, Input::Tick).status,
+        Status::Waiting
+    );
+    let d = observe(&mut b, &s, 10_000, Input::Tick);
+    assert_eq!(d.status, Status::Failed(Failure::Timeout));
+    assert_eq!(d.timing.elapsed, Duration::from_secs(10));
+    assert_eq!(d.timing.last_stage(), Stage::Started);
+    assert!(!d.timing.first_update_timed_out);
+    assert_eq!(observe(&mut b, &s, 10_001, Input::Bytes(hello())), d);
+    assert!(b.open(&s).is_err());
+    assert_eq!(b.sent(), &[request]);
+}
