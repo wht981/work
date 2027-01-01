@@ -1,7 +1,7 @@
 {
   "branch": "test/331-reopen-consistency",
   "issue": 331,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-331",
   "goal": "中断重开与数据一致性",
@@ -13,5 +13,8 @@
   ],
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
-  ]
+  ],
+  "evidence": "测试提交 25aaf1602814a07eb562016d9a54131f066c4922，macOS arm64，Cargo 1.100.1，CARGO_BUILD_JOBS=2，CARGO_NET_OFFLINE=true。复跑和五组计数见 tools/runtime-acceptance/reopen_consistency/README.md。sh app/cargo.sh test --locked --offline -p records --test wave_c2 与 python3 -EsB tools/git_guard/client_wave.py --line C2 均通过 3/3，正反例各一次，无跳过。初测误将线程号与写权键直接比较，已按主线核对来源、账号、档案和线程四项。临时 SQLite 和合成端口，四次子进程退出，另有明确拒绝对照。申请中退出与明确拒绝均零发送，前者未知持锁，主动查证后才未发释锁。写出后退出、丢回执、受理已提交各发送一次，重开和重放零新增发送。离线与错主体零外查，五个无响应或无效证据各外查一次后仍未知，有效回执一次入账。临时目录自动清理。相邻同一离线 cargo test 入口 -p records --test conversation_journey --test manual_retry --test session_subscription --test service_reopen 43/43，-p records --lib -- dispatch:: harness::tests::observation 104 项，-p mock-pool --test child_recovery 10/10，均用 --test-threads=2。npm run lint、git work quality、backend、backend evolution 通过。",
+  "risks": "仅合成输入和本机测试进程直接退出，未覆盖真实掉电、真实网络、客户端、账号、模型、UI、同批整链、全量 records、远端 CI、独立审查与本人验收。写权及许可数量经临时库只读核对，表结构变化需同步复验。主线既有规模、复杂度及夹具未使用提示未改。",
+  "next": "独立审查在相同提交按 README 重跑 C2，组合版本变化重验。未知保留写权，仅显式核对原尝试。遇到重复发送或错配立即停止接入并走 relay。待本人另行决定验收与合入。"
 }
