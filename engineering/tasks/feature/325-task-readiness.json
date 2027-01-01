@@ -1,0 +1,21 @@
+{
+  "branch": "feature/325-task-readiness",
+  "issue": 325,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-325",
+  "goal": "任务依赖与就绪重算",
+  "acceptance": "从获选提案演练任务及前置关系，按图版本核对就绪，前置交付变化后重算。环、旧图、部分前置失败拒绝就绪且不留下部分写入。",
+  "scope": [
+    "core/src/project/domain/plan.rs",
+    "core/src/project/domain/dependency.rs",
+    "core/src/project/domain/readiness.rs",
+    "core/src/project/domain/readiness/",
+    "core/tests/wave_b2.rs",
+    "core/tests/wave_b2/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "PROJECT-005:89faf7b96e889b333bfcf0de7fc8f6ab11555f18c7c9035e0717b8639ae8c1f7"
+}
