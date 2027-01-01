@@ -1,3 +1,5 @@
+mod binding;
+
 use super::CoordFactsAdapter;
 use super::CoordHostInputs;
 use super::DeliveryEvidenceAdapter;
