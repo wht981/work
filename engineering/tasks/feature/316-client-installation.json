@@ -1,0 +1,41 @@
+{
+  "branch": "feature/316-client-installation",
+  "issue": 316,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-316",
+  "goal": "客户端安装发现与身份核实",
+  "acceptance": "将显式候选路径解析为安装来源与身份，区分应用、CLI 和不可用，发现阶段零启动。同路径替换或别名错配使旧选择失效。",
+  "scope": [
+    "core/src/harness/discovery.rs",
+    "core/src/harness/discovery/",
+    "core/tests/wave_a1.rs",
+    "core/tests/wave_a1/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "HARNESS-001:728bb6eefc4e31412f557b4bd3ea5f1413deed0f592e4571931c46f50b83cb23",
+  "evidence": "基线和规范 5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e。基线 a_final_target_cannot_also_be_an_alias_for_another_installation 失败，修复后正反序均通过。CARGO_BUILD_JOBS=2 sh app/cargo.sh test --locked --offline -p records --test wave_a1 通过 4 项。相同前缀 --lib -- harness:: chat:: compose:: dispatch:: 通过 334 项，--test harness_journey 通过 13 项。临时文件和库由 Scratch 清理。npm ci --offline --ignore-scripts --no-audit --no-fund、npm run lint、git work backend、git work backend evolution、git work quality 通过。仅离线合成样例。",
+  "risks": "依赖宿主按来源提供可信的规范目标清单及独立版本证据。Unix 元数据标识能检测所测替换，不验证签名、实际可启动性或复核之后的文件变动。未绑定安装的旧 harness_discover 仅按当次路径显示，不得跨安装沿用。未测非 Unix、同批组合、真实客户端、账号、握手及模型；真实验证仅 A8。",
+  "next": "按 core/tests/wave_a1.rs 用 ClientObservation::resolve_installation 查显式路径。仅 cli_path 可结合独立观测，经 locate、installation_candidates 接原 harness_pin_installation；沿用 pin.evidence_id() 关联目录，按当前清单重观测并调用 harness_discover_installation。失效后显式重选并重新核实、刷新和申请权限。请 A6 复验 321-316-legacy-route-display，A8 在固定组合版本重测。",
+  "boundary": [
+    "harness=保留 显式路径解析只补充本地安装证据，复用原候选、读权和 InstallationPin，不分配进程或裁定执行。别名与最终目标矛盾时两个输入顺序均拒绝，文件被替换时缓存候选失效。"
+  ],
+  "feature_check": "HARNESS-001=core/tests/wave_a1.rs | CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A1 通过 4/4，wave_a1_normal 和 wave_a1_reject 各一次。三类合成 CLI、应用及不可用区分，启动标记、外读登记、路由与派发均 0。同路径同版本替换、别名改指与退回旧式观测均拒绝，显式重选可重新核实。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "3bcfa0cebe7d153fbf613a991d178ef5813a58bab84afe52291d52cab459e118"
+  }
+}
