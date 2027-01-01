@@ -1,0 +1,17 @@
+{
+  "branch": "test/323-client-journey",
+  "issue": 323,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-323",
+  "goal": "三客户端端到端验收",
+  "acceptance": "独立串联发现、许可、池、适配器、增量、回执与重开。离线三端计数，真实证据按层分列。撤权零发送，失联结果未知，重开不追加请求，缺端标未测。",
+  "scope": [
+    "tools/runtime-acceptance/client_wave/",
+    "core/tests/wave_a8.rs",
+    "core/tests/wave_a8/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ]
+}
