@@ -58,7 +58,7 @@ impl<F: ProcessFactory, C: Clock> ProcessPool<F, C> {
                 continue;
             }
             #[cfg(unix)]
-            if inner.output_closed(id)? {
+            if inner.closed_for_reuse(id)? {
                 if let Some(handle) = inner.disconnect(id) {
                     drop(inner);
                     destroy(handle);

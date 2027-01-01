@@ -1,0 +1,45 @@
+{
+  "branch": "feature/324-task-proposal",
+  "issue": 324,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-324",
+  "goal": "从对话提出单任务草案",
+  "acceptance": "将本人明确选取的消息和版本关联到单任务提案，重放同一草案只返回同一标识。撤回可见权限隐藏理由，旧来源不得借重放读内容或派发。",
+  "scope": [
+    "core/src/coordination/domain/director.rs",
+    "core/src/coordination/domain/proposal.rs",
+    "core/src/coordination/domain/proposal/",
+    "core/tests/wave_b1.rs",
+    "core/tests/wave_b1/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "BOT-006:02b288073fc15ee76f07e377aa4e1efd82d7a5edbc35f147f00a0a6012ea62ea",
+  "evidence": "基线 5f3bb6f，离线规范 e074c14。分离前已在仓外验证 5147f89 的完整历史、源归档与补丁。相对业务基线仅 receipt.rs 有产品差异，文件与 5147f89 一致。sh app/cargo.sh test --locked --offline -p records --lib coordination:: 146/146，含结构化 open/1、selected/2、withdrawn/2 或 3 内容复核及非法状态和修订拒绝，失权、旧窗口、换版拒绝，无额外写入。B1 2/2。临时库合成测试，无外发。git work quality、git work backend evolution、npm run lint、git diff --cached --check 通过，有存量及未接入代码警告。",
+  "risks": "本次仅回执兼容，消息提案目标未完成。待 #327 在无消息入口的隔离组合复验原合法选择、撤回重放与失权最少确认，选择保护完成前不得开放消息入口。未测 #345 消息组合、真实宿主、客户端、账号、模型、UI、CI 或本人验收。",
+  "next": "由 #327 先在隔离副本接入此版回执并复验。待兼容和选择保护落地且 #345 获准开工后，从 5147f8905576af043204e05c65ae9d96289a374d 相对 5f3bb6f 提取 proposal.rs、proposal/input.rs、intent.rs、message.rs 的消息增量及对应测试，保留现有 receipt.rs 和兼容回归，不整单回退。重新核对显式消息与修订、失权回放、撤回、同任务独立授权和零额外派发。",
+  "boundary": [
+    "coordination=保留 仅兼容既有 Director 结构化回执。当前行、提案可见性、原主体与窗口、版本和工具上限在原事务内核对。撤回只允许核对内容，角色和重提仍拒绝终态。未增加消息入口、选择或派发权限。"
+  ],
+  "feature_check": "BOT-006=core/tests/wave_b1.rs | python3 -EsB tools/git_guard/client_wave.py --line B1 实跑 2/2。wave_b1_normal 使用原公开 Director 草案，选择、直接撤回和选后撤回均可同号重放，撤回后不可重提或再选。wave_b1_reject 验证来源、证据及提案撤权，旧选择不泄露理由或依据，零派发。此为回执兼容部分交付。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007"
+    ],
+    "digest": "dd3bca1417fcfca3175bfc10cd546924e94bd9b843e41fcd0507fff66392eabd"
+  }
+}

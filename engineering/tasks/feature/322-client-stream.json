@@ -1,0 +1,56 @@
+{
+  "branch": "feature/322-client-stream",
+  "issue": 322,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-322",
+  "goal": "运行流、审批与中断核对",
+  "acceptance": "由 Core 按尝试及服务代次核对增量、待审和中断，定向拒绝与停止可追溯。换窗口、重复审批、迟到终态和断线丢回执不串线，未知不重发。",
+  "scope": [
+    "core/src/dispatch/approval.rs",
+    "core/src/dispatch/events.rs",
+    "core/src/dispatch/stop.rs",
+    "core/src/dispatch/reconcile.rs",
+    "core/src/compose/runtime/",
+    "core/tests/wave_a7.rs",
+    "core/tests/wave_a7/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "EXECUTION-002:d5f73669b13ed0e1380f0deeb5419236d453e54b01cfa8abe9611eef6cb6a4cf",
+  "evidence": "原交付 17b67c1 保留。原树复现 runtime_matrix 的 pending_chat_writer_observation 在 chat_writer.rs:56 失败，仓外叠加 #327 bfeb81c0 复现任务暂停后通用查询 1 次并误采纳。修复后 python3 -EsB tools/git_guard/client_wave.py --line A7 全过 8 项，npm run test:contract 通过 15 项契约和 1073 项 Rust，包含原 runtime_matrix 5 项和 dispatch::reconcile::task_tests 2 项，既有 #257 组合用例忽略 1 项。npm run lint、git work backend、git work quality 通过。仓外叠加主线 ab096f8、另叠加旧 #327 各复跑 A7 8 项、runtime_matrix 5 项、两项委托单测均通过，#327 独立暂停探针通过。暂停后通用查询 0 次，途中暂停或暂停再恢复均丢弃回执，同号只读未知。全程静默合成输入。",
+  "risks": "A7 先行关闭 task.execute 通用入口。仓外叠加旧 #327 bfeb81c0 后 wave_b4 5 过 1 失败，恢复后仍走通用入口，wave_b4.rs:383 返回 not_permitted，已登记 322-327-checked-resume。B4 真实绑定与暂停检查待接入，未代签复验。未复跑 18 线集成、A2–A5 退出通知或真实客户端、账号、握手及模型。旧路由无服务关联时依赖宿主推进路由计数。",
+  "next": "请 #327 原方独立复核两个暂停反馈。A7 入主线后由 B4 接入 reconcile_checked_task，在登记和回执事务查原绑定、暂停和当前任务修订。组合复跑 wave_b4_normal、在途暂停、显式恢复和重放，再验 18 线 npm run test:contract。",
+  "boundary": [
+    "dispatch=保留 登记与回执事务依旧由尝试账本核对，任务判定交由内部回调。任务修订变化时旧查询被消耗且回执不落账。同名预览的原尝试可登记本地待审，两账户均不能越权答复，服务换代后一律拒绝。"
+  ],
+  "feature_check": "EXECUTION-002=core/tests/wave_a7.rs | python3 -EsB tools/git_guard/client_wave.py --line A7 全部 8 项通过。两窗口同号拒绝和停止各只到原尝试一次，同名跨账户审批零外答，换代后拒登记。sh app/cargo.sh test --locked --offline -p records --lib dispatch::reconcile::task_tests 两项通过，任务通用查询及重放被拒，暂停不采纳旧回执。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "42f0818140b493b54f61174e855792df441fb425b5084b07026d311cc8040d2c"
+  }
+}

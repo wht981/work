@@ -1,4 +1,5 @@
 use super::*;
+use handoff::api::coordination::CoordinationProposal;
 
 mod uniqueness;
 
@@ -120,12 +121,20 @@ impl Fixture {
         saved: &crate::coordination::ProposeCoordinationResult,
         tools: &[&str],
     ) -> CoordResult<()> {
+        self.validate_proposal(&saved.proposal, tools)
+    }
+
+    fn validate_proposal(
+        &self,
+        proposal: &CoordinationProposal,
+        tools: &[&str],
+    ) -> CoordResult<()> {
         let tx = self.core.db.unchecked_transaction().unwrap();
         CoordinationDomain::new(&self.facts).validate_director_selection(
             &tx,
             &self.actor,
             NOW,
-            &saved.proposal,
+            proposal,
             tools,
         )
     }
@@ -283,4 +292,104 @@ fn creation_link_failure_rolls_back_proposal_event_and_steps() {
     assert!(f.suggest(NOW, TOOLS, REVIEW).unwrap().saved.replayed);
     assert_eq!(f.proposal_events(), 1);
     f.assert_effects(1, 1);
+}
+
+#[test]
+fn director_receipts_recheck_access_without_reactivating_withdrawn_proposals() {
+    for select_first in [false, true] {
+        let mut f = Fixture::new();
+        let open = f.suggest(NOW, TOOLS, REVIEW).unwrap().saved.proposal;
+        f.validate_proposal(&open, TOOLS).unwrap();
+        let before = if select_first {
+            let chosen = f.select(&open.id, open.revision).unwrap();
+            let replay = f.select(&open.id, open.revision).unwrap();
+            assert!(replay.replayed && !replay.dispatched);
+            assert_eq!(chosen.proposal, replay.proposal);
+            assert!(f.validate_proposal(&open, TOOLS).is_err());
+            chosen.proposal
+        } else {
+            open
+        };
+        check_live_receipt(&mut f, &before);
+        let domain = CoordinationDomain::new(&f.facts);
+        let request = SelectCoordination {
+            request_id: "withdraw-review".into(),
+            proposal_id: before.id.clone(),
+            expected_revision: before.revision,
+            choice: "withdraw".into(),
+        };
+        let withdraw = || {
+            domain
+                .select_coordination(&f.core.db, &f.actor, NOW, &request)
+                .unwrap()
+        };
+        let result = withdraw();
+        assert!(!result.replayed && !result.dispatched);
+        let withdrawn = result.proposal;
+        assert_eq!(withdrawn.state, crate::coordination::PROP_WITHDRAWN);
+        assert_eq!(withdrawn.revision, before.revision + 1);
+        let replay = withdraw();
+        assert!(replay.replayed && !replay.dispatched);
+        assert_eq!(replay.proposal, withdrawn);
+        assert!(domain.director_content_stale(&f.core.db, &withdrawn));
+        assert!(f.validate_proposal(&before, TOOLS).is_err());
+        assert!(f.select(&withdrawn.id, withdrawn.revision).is_err());
+        assert_eq!(
+            f.suggest(NOW, TOOLS, REVIEW).unwrap_err().code,
+            code::REVISION_MISMATCH
+        );
+        check_live_receipt(&mut f, &withdrawn);
+        assert_eq!(f.proposal_events(), withdrawn.revision);
+        f.assert_effects(1, 1);
+    }
+}
+
+fn check_live_receipt(f: &mut Fixture, proposal: &CoordinationProposal) {
+    let changes = f.core.db.total_changes();
+    let validate = |f: &Fixture| f.validate_proposal(proposal, TOOLS);
+    validate(f).unwrap();
+    f.facts.proposal_visible = false;
+    assert_eq!(validate(f).unwrap_err(), crate::coordination::hidden());
+    f.facts.proposal_visible = true;
+    let source = std::mem::replace(&mut f.actor.source_id, "old-window".into());
+    assert_eq!(validate(f).unwrap_err(), crate::coordination::hidden());
+    f.actor.source_id = source;
+    f.facts.inputs.get_mut("a").unwrap().revoked = true;
+    assert_eq!(validate(f).unwrap_err().code, code::AUTHORIZATION_WITHDRAWN);
+    f.facts.inputs.get_mut("a").unwrap().revoked = false;
+    f.facts.inputs.get_mut("a").unwrap().version = "A2".into();
+    assert_eq!(validate(f).unwrap_err().code, code::REVISION_MISMATCH);
+    f.facts.inputs.get_mut("a").unwrap().version = "A".into();
+    validate(f).unwrap();
+    assert_eq!(f.core.db.total_changes(), changes);
+}
+
+#[test]
+fn director_receipt_rejects_an_impossible_stored_revision() {
+    let f = Fixture::new();
+    let mut p = f.suggest(NOW, TOOLS, REVIEW).unwrap().saved.proposal;
+    for (state, revision) in [
+        (crate::coordination::PROP_OPEN, 2),
+        (crate::coordination::PROP_SELECTED, 3),
+        (crate::coordination::PROP_WITHDRAWN, 1),
+        (crate::coordination::PROP_WITHDRAWN, 4),
+        (crate::coordination::PROP_STALE, 2),
+    ] {
+        p.state = state.into();
+        p.revision = revision;
+        assert_eq!(
+            f.core
+                .db
+                .execute(
+                    "UPDATE coordination_proposal SET state=?1, revision=?2 WHERE id=?3",
+                    rusqlite::params![state, revision, p.id],
+                )
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            f.validate_proposal(&p, TOOLS).unwrap_err().code,
+            code::REVISION_MISMATCH
+        );
+    }
 }

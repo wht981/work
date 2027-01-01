@@ -111,16 +111,47 @@ impl ProjectDomain<'_> {
             if prerequisite.task.revision != req.prerequisite_revision {
                 return conflict("前置修订已变化");
             }
-            if req.linked {
-                Self::check_cycle(tx, &task_id, &prerequisite_id, &HashMap::new())?;
+            if let Some(condition) = &req.condition {
+                Self::check_dependency(
+                    tx,
+                    &task_id,
+                    &prerequisite_id,
+                    &scope,
+                    condition,
+                    &HashMap::new(),
+                )?;
             }
             Self::save_dependency(tx, task, &prerequisite_id, &scope, req.condition.as_deref())
         })
     }
 
+    /// 单边与整批都只允许增加前置，不能静默忽略同一范围的条件变化。
+    pub(super) fn check_dependency(
+        tx: &Connection,
+        task_id: &str,
+        prerequisite_id: &str,
+        scope: &str,
+        condition: &str,
+        proposed: &HashMap<String, Vec<String>>,
+    ) -> PortResult<()> {
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT condition FROM project_task_dependencies
+                 WHERE task_id = ?1 AND prerequisite_id = ?2 AND scope = ?3 AND linked = 1",
+                [task_id, prerequisite_id, scope],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        if current.is_some_and(|value| value.trim() != condition.trim()) {
+            return conflict("已有不同前置条件，请核对后显式解除");
+        }
+        Self::check_cycle(tx, task_id, prerequisite_id, proposed)
+    }
+
     /// 逆向检查新边。先前尚未写入的草案边与所有范围的存量边一起遍历。
     /// 不对外返回路径，避免暴露调用者不可见的节点。
-    pub(super) fn check_cycle(
+    fn check_cycle(
         tx: &Connection,
         task_id: &str,
         prerequisite_id: &str,
