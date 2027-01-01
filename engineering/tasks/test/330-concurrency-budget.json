@@ -1,0 +1,17 @@
+{
+  "branch": "test/330-concurrency-budget",
+  "issue": 330,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-330",
+  "goal": "多会话并发与资源预算",
+  "acceptance": "固定种子并发 1、8、32 路合成会话，核实峰值、租约上限与回收，百路仅手动。同一上下文竞争仅一个写者，失败后无重复派发和残留租约。",
+  "scope": [
+    "tools/runtime-acceptance/concurrency/",
+    "core/tests/wave_c1.rs",
+    "core/tests/wave_c1/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ]
+}
