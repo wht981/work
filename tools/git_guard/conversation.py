@@ -85,7 +85,8 @@ def proposals():
 def strict_lines():
     from continuity import LINES as continuity
     from bot_project import LINES as bot_project
-    return {**continuity, **bot_project}
+    from client_wave import LINES as wave
+    return {**continuity, **bot_project, **wave}
 
 
 def planned(number):

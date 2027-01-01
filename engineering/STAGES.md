@@ -188,6 +188,26 @@ P1-A 交付可运行的本地骨架，P1-B 独立评审公共 API 候选设计�
 | P2-DI | 材料撤回后接续清理 Bot 记忆与失败恢复 | [#289](https://github.com/wht981/work/issues/289) | — | = |
 | P2-DJ | 单 Bot 管理入口核对当前会话授权与到期边界 | [#292](https://github.com/wht981/work/issues/292) | — | = |
 | P2-DK | 登记单 Bot 管理授权修复与分工表维护 | [#293](https://github.com/wht981/work/issues/293) | — | = |
+| P2-DL | 创建原生订阅时固定授权依据 | [#295](https://github.com/wht981/work/issues/295) | — | = |
+| P2-DM | 客户端、单任务编排和可靠性十八线分工与验收 | [#315](https://github.com/wht981/work/issues/315) | — | = |
+| P2-DN | 客户端安装发现与身份核实 | [#316](https://github.com/wht981/work/issues/316) | — | = |
+| P2-DO | 统一进程池与客户端双向管道 | [#317](https://github.com/wht981/work/issues/317) | — | = |
+| P2-DP | Codex 原生服务协议联调 | [#318](https://github.com/wht981/work/issues/318) | — | = |
+| P2-DQ | OpenCode 启动与首帧诊断 | [#319](https://github.com/wht981/work/issues/319) | — | = |
+| P2-DR | Kimi Code 命令行与会话隔离 | [#320](https://github.com/wht981/work/issues/320) | — | = |
+| P2-DS | 登录状态与模型目录核验 | [#321](https://github.com/wht981/work/issues/321) | — | = |
+| P2-DT | 运行流、审批与中断核对 | [#322](https://github.com/wht981/work/issues/322) | — | = |
+| P2-DU | 三客户端端到端验收 | [#323](https://github.com/wht981/work/issues/323) | — | = |
+| P2-DV | 从对话提出单任务草案 | [#324](https://github.com/wht981/work/issues/324) | — | = |
+| P2-DW | 任务依赖与就绪重算 | [#325](https://github.com/wht981/work/issues/325) | — | = |
+| P2-DX | 任务绑定 Bot 与工作环境 | [#326](https://github.com/wht981/work/issues/326) | — | = |
+| P2-DY | 单任务许可、派发与暂停 | [#327](https://github.com/wht981/work/issues/327) | — | = |
+| P2-DZ | 任务交付、退回与返工复验 | [#328](https://github.com/wht981/work/issues/328) | — | = |
+| P2-EA | 单任务跨域闭环验收 | [#329](https://github.com/wht981/work/issues/329) | — | = |
+| P2-EB | 多会话并发与资源预算 | [#330](https://github.com/wht981/work/issues/330) | — | = |
+| P2-EC | 中断重开与数据一致性 | [#331](https://github.com/wht981/work/issues/331) | — | = |
+| P2-ED | 长历史与大量材料查询基准 | [#332](https://github.com/wht981/work/issues/332) | — | = |
+| P2-EE | 任务链模块边界与重复规则检查 | [#333](https://github.com/wht981/work/issues/333) | — | = |
 | P3-A | 集成与轮流验收 | [#17](https://github.com/wht981/work/issues/17) | 04 | = |
 
 [P0 父项 #5](https://github.com/wht981/work/issues/5) 聚合进展。P0-R 是既有汇总工单 #12 的标记，单列于 A–I 之外。P4 用 Work 开发 Work，首项实际分工从 P4-A 开始。

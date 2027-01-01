@@ -1,0 +1,29 @@
+{
+  "branch": "chore/315-client-wave",
+  "issue": 315,
+  "status": "ready",
+  "base": "abdac2773e6480ca4efd0ee2459855a4a5839239",
+  "owner": "main-client-wave",
+  "goal": "客户端、编排和可靠性十八线派工、验收与 CI",
+  "acceptance": "绑定范围、角色、主线，正反例按包核对，测试不访问客户端，兼容存量任务",
+  "scope": [
+    "engineering/STAGES.md",
+    "engineering/BACKEND-PLAN.md",
+    "engineering/CLIENT-TASK-PLAN.md",
+    "tools/git_guard/client_wave.py",
+    "tools/git_guard/test_client_wave.py",
+    "tools/git_guard/conversation.py",
+    "tools/git_guard/lifecycle.py",
+    "tools/git_guard/issues.py",
+    "tools/git_guard/flow/features/dispatch.py",
+    "tools/git_guard/quality.py"
+  ],
+  "depends": [
+    "abdac2773e6480ca4efd0ee2459855a4a5839239"
+  ],
+  "authorization": "本人明确授权在 #150 下建配套单，登记分工、接入范围与自动验收检查，独立复核和 CI 通过后先合入，不改 GitHub 保护设置",
+  "evidence": "离线候选 test_client_wave 8 项和 quality.py 通过，试排 18 线无冲突，预检模拟含 12 张功能回执。验证过期领取、绑定、角色、范围、同版和测试数量。正式派工待本单进入 main。",
+  "risks": "未发起真实请求，真实接线、账号、计费和产品体验另核。已有规模提示未扩展。CI、批量预留和实际测试须按后续版本复验。",
+  "next": "独立复核后按授权推送，仅在 CI 放行后合入本单；主线预检后按工单绑定 18 个独立工作树。",
+  "rollback": "暂停新派工并保留所有既有登记，在独立受审维护单回退对应检查和计划。"
+}
