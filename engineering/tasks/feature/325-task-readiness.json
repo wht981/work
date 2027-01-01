@@ -1,7 +1,7 @@
 {
   "branch": "feature/325-task-readiness",
   "issue": 325,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-325",
   "goal": "任务依赖与就绪重算",
@@ -17,5 +17,29 @@
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
-  "feature_plan": "PROJECT-005:89faf7b96e889b333bfcf0de7fc8f6ab11555f18c7c9035e0717b8639ae8c1f7"
+  "feature_plan": "PROJECT-005:89faf7b96e889b333bfcf0de7fc8f6ab11555f18c7c9035e0717b8639ae8c1f7",
+  "evidence": "基线 5f3bb6f 项目域 60/60。新增反例在旧版复现外层事务内读取返回 Unknown、同范围更换前置条件未拒绝。功能提交 770c68531e7514d0533d58fc3f04d09f623e1936。sh app/cargo.sh test --locked --offline -p records --test wave_b2 3/3，扩充断言后 python3 -EsB tools/git_guard/client_wave.py --line B2 3/3，具名正反例各一次。临时 SQLite 经 CoordinationDomain 提案和选择、ProjectDomain 确认建图、DeliveryApi 登记和替代，重开重算，许可、运行、步骤派发记录各零，临时库随测试清理。sh app/cargo.sh test --locked --offline -p records --lib -- --test-threads=2 --quiet 764/764，含图回滚、交付、关联、协调回归。npm run lint、git work backend、backend evolution、git work quality 和暂存差异检查通过。保留仓库历史规模和复杂度提示。#327 与 #329 分别在 770c685 复验 B2 三项并签回，仅针对领域入口。",
+  "risks": "只测离线合成宿主和公开领域入口，临时档案的 Core 适配器与项目域分连接串行验证。跨域同一写事务、B1 消息出处及撤权、B3 绑定、B4 许可和 B6 组合未测。可信宿主负责核实可见范围和对整份计划的确认，图号不代表交付仍有效或可以派发。未测真实客户端、账号、模型、UI、多进程竞争、独立送审或本人验收。",
+  "next": "在交付 SHA 复跑 python3 -EsB tools/git_guard/client_wave.py --line B2。用 #324 的真实单步选择输入做隔离组合，#326 核对 Core 就绪读取，#327 在登记事务用同连接交付端口重查，#329 复验整链与零副作用。版本变化后请原提出方重验，另做独立审查。",
+  "boundary": [
+    "project=保留 计划和单边编辑由 dependency 统一核对条件冲突与环，plan 与 readiness 共用图修订核对。就绪只借用已有事务，交付判断仍由原只读端口提供。旧图、缺边端点和条件冲突零写，前置换版只阻塞对应步骤，未改关联身份、执行授权、契约和依赖。"
+  ],
+  "feature_check": "PROJECT-005=core/tests/wave_b2.rs | python3 -EsB tools/git_guard/client_wave.py --line B2 通过 3/3。已选一步另行确认，双前置仅完成一个仍等待，全部完成才放行，同图替代交付重开再阻塞。跨范围环、缺节点、旧图、前置条件冲突均拒绝且零写。外层事务可自行回滚。",
+  "rollback": "停用按版本消费路径，保留原手工任务和只读查询。无需迁移。不删除图、交付、决定和历史回执。",
+  "feature_impact": {
+    "features": [
+      "COORDINATION-001",
+      "DELIVERY-002",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008"
+    ],
+    "digest": "00b6e481dfc3ee677d3700b71169133fc7f7912f24099231471c2499f9432978"
+  }
 }
