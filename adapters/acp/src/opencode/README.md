@@ -14,6 +14,17 @@
 - 入口　[Client::receive](mod.rs)
 - 反例　[子会话模型覆盖](../../tests/opencode/main.rs)、[审批错号与重放](../../tests/opencode/routing.rs)、[首帧迟到与错源终态](../../tests/opencode/timing.rs)
 
+## #319 在同一条流上核对从启动到终态的时序
+
+[Bridge](handshake/bridge.rs) 沿用下文的 Handshake、公共 Stream 与 Timing。一个实例只观察一条连接、一个会话和一次尝试。池持有进程，可信调用方核实安装、配置引用、Scope 和许可，提供单调毫秒数。诊断只保留连接状态与相对时间。不要把 sent、Notice、路径或原始字节写入日志。
+
+1. 用 `Bridge::start` 提供与安装对应的 Launch、配置引用和两段正预算。取出一次 `Initialize::into_bytes`。按来源调用 `observe`，握手与打开阶段传 `None`。初始化前退出可见 `Failed(Exited(...))`，握手时间为空。收到 Ready 后方可显式 `open` 一次，返回绑定操作的 LF 字节。取出字节只证明本地交接。
+2. 收到 Opened 后用 `record_write` 登记外部写证。公共 `watch_prompt` 只观察已有请求。零字节证明不登记响应，写出不明不启动首帧预算。业务写入、授权、模型调用和重发均不在本入口。
+3. 此后每段非空字节都传 `Some(&原尝试)`。调用方必须能独立确认无编号更新的归属。仅有同号会话时不能绑定。回调逐帧交出已路由的 Notice 或错误，子会话不推进父时序。公共层先消费帧，若随后方言校验失败，关闭该连接，丢弃余下通知，避免暴露失效的会话或模型。
+4. 无数据也要送 Tick。明确写出后达到预算仍未见首个有效更新或终态，诊断为 `FirstUpdateTimeout`，结果未知。迟到帧保留超时记录。只有匹配的 end_turn、cancelled 或远端错误可给出终态候选。撤权、断流及退出终止观察，原尝试交核心只读核对。
+
+在仓库根运行 `CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A4`。见[合成回放与反例](../../tests/wave_a4.rs)。本线未连接真实进程池、账号或模型。回退时停用 Bridge，保留旧的独立握手和单帧入口，不向它们重放在途尝试。
+
 ## #274 只核对启动与握手
 
 同为 OpenCode 1.19.6，[#261 的记录](../../../../engineering/tasks/chore/261-bot-project-plan.json)有 ACP v1 握手成功，#252 在 `40a0615` 的隔离探测则无响应退出 1。两次环境和原始帧未在本单复验。退出码不能定位参数、账号或权限问题。[离线测试](../../tests/opencode_handshake.rs)用无继承环境的 Unix 子进程读一行后退出 1，只复现可观察现象。

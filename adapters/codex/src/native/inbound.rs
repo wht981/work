@@ -77,7 +77,7 @@ impl<S: Read + Write> NativeSession<S> {
             let params = frame.get("params").unwrap_or(&Value::Null);
             if let Some(id) = frame.get("id") {
                 let key = server_key(id)?;
-                let route = match self.approval(method.as_str()?, params) {
+                let route = match self.approval(method.as_str()?, &frame, params) {
                     Some(r) if self.closed_approvals.contains(&ApprovalKey::from(&r)) => {
                         Err(RejectReason::Replay)
                     }
@@ -91,13 +91,15 @@ impl<S: Read + Write> NativeSession<S> {
                 return None;
             }
             return match method.as_str()? {
-                "serverRequest/resolved" => self.resolved(params),
-                "turn/completed" => self.completed(params),
+                "serverRequest/resolved" => self.resolved(&frame, params),
+                "turn/started" => self.turn_event(&frame, params, false),
+                "turn/completed" => self.turn_event(&frame, params, true),
+                "item/agentMessage/delta" => self.delta(&frame, params),
                 _ => None,
             };
         }
         let id = field(&frame, "id")?.to_owned();
-        if result.is_some() == error.is_some() {
+        if frame.get("params").is_some() || result.is_some() == error.is_some() {
             return None;
         }
         let pending = self.pending.remove(&id)?;
@@ -120,16 +122,15 @@ impl<S: Read + Write> NativeSession<S> {
                 {
                     return None;
                 }
-                self.read_result(id, &permit, expected.as_deref(), result)
+                self.read_result(id, &permit, expected.as_deref(), &frame, result)
             }
             Pending::Page(permit, cursor) => {
                 self.page_result(id, permit, cursor.as_deref(), &frame, result)
             }
-            Pending::Start(attempt) => self.started(id, &attempt, result),
+            Pending::Start(attempt) => self.started(id, &attempt, &frame, result),
             Pending::Stop(thread, turn) => {
                 if !matches!(result, Value::Obj(_))
-                    || conflicts(result, "threadId", &thread)
-                    || conflicts(result, "turnId", &turn)
+                    || !self.turn_owner(&[&frame, result], &thread, &turn, Some(&id), None)
                 {
                     return None;
                 }
@@ -158,7 +159,7 @@ impl<S: Read + Write> NativeSession<S> {
         Some(Notice::Ready(self.allowed.clone()))
     }
 
-    fn approval(&self, method: &str, params: &Value) -> Option<handoff::Route> {
+    fn approval(&self, method: &str, frame: &Value, params: &Value) -> Option<handoff::Route> {
         if method != "item/commandExecution/requestApproval" || !self.allowed.approvals {
             return None;
         }
@@ -173,15 +174,39 @@ impl<S: Read + Write> NativeSession<S> {
             entries.push(("approvalId".into(), item.into()));
         }
         let route = self.routing.route(&params).ok()?;
-        self.watches(&route.thread, &route.turn).then_some(route)
+        (self.watches(&route.thread, &route.turn)
+            && self.turn_owner(
+                &[frame, &params],
+                &route.thread,
+                &route.turn,
+                None,
+                Some(&route.item),
+            )
+            && !conflicts(frame, "approvalId", &route.approval))
+        .then_some(route)
     }
 
-    fn resolved(&mut self, params: &Value) -> Option<Notice> {
-        let key = server_key(params.get("requestId")?)?;
+    fn resolved(&mut self, frame: &Value, params: &Value) -> Option<Notice> {
+        let request = params.get("requestId")?;
+        let thread = field(params, "threadId")?;
+        // Even an early resolution reserves its id. Reject conflicting echoes
+        // before touching the ledger, comparing JSON types as well as values.
+        if frame.get("requestId").is_some_and(|echo| echo != request)
+            || conflicts(frame, "threadId", thread)
+        {
+            return None;
+        }
+        let key = server_key(request)?;
         let route = self.routing.observed_resolution(&key)?;
-        if field(params, "threadId")? != route.thread
-            || conflicts(params, "turnId", &route.turn)
-            || conflicts(params, "itemId", &route.item)
+        if thread != route.thread
+            || !self.turn_owner(
+                &[frame, params],
+                &route.thread,
+                &route.turn,
+                None,
+                Some(&route.item),
+            )
+            || conflicts(frame, "approvalId", &route.approval)
             || conflicts(params, "approvalId", &route.approval)
         {
             return None;
@@ -190,42 +215,96 @@ impl<S: Read + Write> NativeSession<S> {
         Some(self.routing.resolve(route))
     }
 
-    fn started(&mut self, id: String, attempt: &str, result: &Value) -> Option<Notice> {
+    // Nested thread and turn hints can disqualify a frame, never establish
+    // a watch. Share this check with history content. The codec bounds depth.
+    pub(super) fn turn_owner(
+        &self,
+        values: &[&Value],
+        thread: &str,
+        turn: &str,
+        request: Option<&str>,
+        item: Option<&str>,
+    ) -> bool {
+        values.iter().all(|value| {
+            !self.routing.wrong_origin(value)
+                && !conflicts(value, "threadId", thread)
+                && !conflicts(value, "turnId", turn)
+                && !request.is_some_and(|id| conflicts(value, "requestId", id))
+                && !item.is_some_and(|id| conflicts(value, "itemId", id))
+                && [("thread", thread), ("turn", turn)]
+                    .into_iter()
+                    .all(|(key, expected)| {
+                        value.get(key).is_none_or(|hint| {
+                            field(hint, "id") == Some(expected)
+                                && self.turn_owner(&[hint], thread, turn, request, item)
+                        })
+                    })
+        })
+    }
+
+    fn started(
+        &mut self,
+        id: String,
+        attempt: &str,
+        frame: &Value,
+        result: &Value,
+    ) -> Option<Notice> {
         let turn = result.get("turn")?;
         let native = field(turn, "id")?;
         let thread = &self.attempts.get(attempt)?.thread;
-        if self.routing.wrong_origin(turn)
-            || conflicts(result, "threadId", thread)
-            || conflicts(turn, "threadId", thread)
-            || conflicts(result, "turnId", native)
+        if !self.turn_owner(&[frame, result], thread, native, Some(&id), None)
             || field(turn, "status")? != "inProgress"
             || self.closed.contains(&(thread.clone(), native.into()))
             || self.watching.get(thread).is_some_and(|t| t != native)
         {
             return None;
         }
+        let thread = thread.clone();
         self.watching.insert(thread.clone(), native.into());
         self.attempts.get_mut(attempt)?.native_turn = Some(native.into());
         Some(Notice::Response {
             id,
-            result: Value::from(vec![("turnId", native.into())]),
+            result: Value::from(vec![("threadId", thread.into()), ("turnId", native.into())]),
         })
     }
 
-    fn completed(&mut self, params: &Value) -> Option<Notice> {
+    fn delta(&self, frame: &Value, params: &Value) -> Option<Notice> {
+        let thread = field(params, "threadId")?;
+        let native = field(params, "turnId")?;
+        let item = field(params, "itemId")?;
+        let delta = params.get("delta")?.as_str()?;
+        if !self.watches(thread, native)
+            || !self.turn_owner(&[frame, params], thread, native, None, Some(item))
+        {
+            return None;
+        }
+        // Preserve whitespace, but never project an entire item or its metadata.
+        Some(Notice::Response {
+            id: native.into(),
+            result: Value::from(vec![
+                ("threadId", thread.into()),
+                ("turnId", native.into()),
+                ("itemId", item.into()),
+                ("delta", delta.into()),
+            ]),
+        })
+    }
+
+    fn turn_event(&mut self, frame: &Value, params: &Value, terminal: bool) -> Option<Notice> {
         let thread = field(params, "threadId")?;
         let turn = params.get("turn")?;
         let native = field(turn, "id")?;
         let status = field(turn, "status")?;
         if !self.watches(thread, native)
-            || self.routing.wrong_origin(turn)
-            || conflicts(turn, "threadId", thread)
-            || conflicts(params, "turnId", native)
-            || !matches!(status, "completed" | "interrupted" | "failed")
+            || !self.turn_owner(&[frame, params], thread, native, None, None)
         {
             return None;
         }
-        self.finish_turn(thread, native);
+        match (terminal, status) {
+            (true, "completed" | "interrupted" | "failed") => self.finish_turn(thread, native),
+            (false, "inProgress") => (),
+            _ => return None,
+        }
         Some(Notice::Response {
             id: native.into(),
             result: Value::from(vec![
@@ -256,6 +335,7 @@ impl<S: Read + Write> NativeSession<S> {
         id: String,
         permit: &Permit,
         expected: Option<&str>,
+        frame: &Value,
         result: &Value,
     ) -> Option<Notice> {
         let thread = &permit.thread;
@@ -278,9 +358,13 @@ impl<S: Read + Write> NativeSession<S> {
                     };
                     let [row] = rows.as_slice() else { return None };
                     if field(row, "id")? != turn
-                        || self.routing.wrong_origin(row)
-                        || conflicts(row, "threadId", thread)
-                        || conflicts(result, "turnId", turn)
+                        || !self.turn_owner(
+                            &[frame, result, row],
+                            thread,
+                            turn,
+                            Some(attempt),
+                            None,
+                        )
                     {
                         return None;
                     }
