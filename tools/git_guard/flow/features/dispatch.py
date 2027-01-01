@@ -65,6 +65,9 @@ def prepare(cards, data, lines):
     try:
         unreserved(numbers)
         from bot_project import LINES, baseline as require_previous
+        import client_wave
+        if numbers.intersection(client_wave.LINES):
+            client_wave.baseline(base)
         if numbers.intersection(LINES):
             require_previous(base)
     except SystemExit as exc:

@@ -133,6 +133,9 @@ def dependencies(data, base, head, *, starting=False):
     from conversation import strict_lines
     if starting and data.get("issue") in strict_lines():
         require(data["base"] == value("rev-parse", base), "批次任务须从最新 main 领取")
+    import client_wave
+    if data.get("issue") in client_wave.LINES:
+        client_wave.baseline(data["base"])
     if data.get("issue") in LINES:
         require_previous(data["base"])
     require(ancestor(data["base"], base) and ancestor(data["base"], head),
@@ -305,6 +308,8 @@ def main():
             launch.check(data["issue"], data)
             from bot_project import require_bound
             require_bound(data["issue"], data)
+            import client_wave
+            client_wave.require_bound(data["issue"], data)
             check_registration(data)
             if feature_task(data):
                 from flow.features.delivery import check

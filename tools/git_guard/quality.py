@@ -110,6 +110,9 @@ def check():
             from bot_project import run as check_bot_project
             with isolated() as env:
                 check_bot_project(env=env)
+            from client_wave import run as check_wave
+            with isolated() as env:
+                check_wave(env=env)
     else:
         print("根工程尚未创建，应用检查未运行")
     print("文档、任务、决策和发布记录检查通过")

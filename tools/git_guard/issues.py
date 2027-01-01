@@ -134,6 +134,10 @@ def claim(n, task=None):
         require(task and task.get("branch") == LINES[n].branch, "须从已核实的批次任务领取")
         schema(task, LINES[n].branch)
         from bot_project import LINES as bot_lines, baseline as require_previous, require_bound
+        import client_wave
+        if n in client_wave.LINES:
+            client_wave.baseline(task["base"])
+            client_wave.require_bound(n, task)
         if n in bot_lines:
             require_previous(task["base"])
             require_bound(n, task)
