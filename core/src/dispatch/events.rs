@@ -7,6 +7,58 @@ use handoff::api::execution::{
 use handoff::api::ApiError;
 use rusqlite::Transaction;
 
+/// Check the live stream, never the foreground selection. A service can
+/// restart before the host has advanced every individual route counter.
+/// Independent historical receipts still belong to their frozen attempt.
+pub(super) fn stream_current(tx: &Transaction<'_>, run: &store::RunRow) -> Result<bool, ApiError> {
+    check_stream(tx, run, StreamUse::Directed)
+}
+
+enum StreamUse {
+    Directed,
+    PendingObservation,
+}
+
+/// A direct run may have a raw address equal to another account's preview.
+/// Keep its observed writer hold on the original run only. This never grants
+/// a directed answer, stop or lookup. All generation checks still apply.
+pub(super) fn pending_current(tx: &Transaction<'_>, run: &store::RunRow) -> Result<bool, ApiError> {
+    check_stream(tx, run, StreamUse::PendingObservation)
+}
+
+fn check_stream(
+    tx: &Transaction<'_>,
+    run: &store::RunRow,
+    usage: StreamUse,
+) -> Result<bool, ApiError> {
+    if store::generation(tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
+        return Ok(false);
+    }
+    // Chat pins the service on the attempt. Direct submissions can instead
+    // pin it via a preview or a native session. All available pins must
+    // agree. Only a legacy route without any such pin uses its counter alone.
+    tx.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM dispatch_run d
+             LEFT JOIN harness_route r ON r.id=d.route_ref
+             LEFT JOIN harness_session s ON s.id=d.session_id
+             LEFT JOIN harness_env e ON e.id=coalesce(d.harness_id,r.harness_id,s.harness_id)
+             WHERE d.id=?1
+               AND (r.id IS NULL OR (r.harness_id=e.id AND r.generation=d.generation
+                    AND (r.session_id IS NULL OR r.session_id=d.session_id)))
+               AND (d.session_id IS NULL OR s.harness_id=e.id)
+               AND ((d.harness_id IS NULL AND r.id IS NULL AND d.session_id IS NULL)
+                    OR (e.generation=d.generation AND (
+                        (e.source_id=d.source_id AND e.account_id=d.account_id AND e.profile_id=d.profile_id)
+                        OR (?2 AND d.harness_id IS NULL AND d.session_id IS NULL
+                            AND r.mode='new' AND r.session_id IS NULL))))
+         )",
+        rusqlite::params![run.id, matches!(usage, StreamUse::PendingObservation)],
+        |row| row.get(0),
+    )
+    .map_err(db_err)
+}
+
 fn emit(tx: &Transaction<'_>, now: &str, event: &ExecutionEvent) -> Result<(), ApiError> {
     let event_id = store::next_id(tx, "event", "devent").map_err(db_err)?;
     let (kind, payload, revision) = match event {

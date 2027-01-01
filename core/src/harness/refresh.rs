@@ -1,6 +1,6 @@
 use super::access::{hidden, invalid, offline, outcome_uncertain, parse_now, require_grant, stale};
 use super::journal::{
-    dedup_err, dedup_finish, dedup_lookup, dedup_ok, dedup_register, fingerprint, replay_as, Dedup,
+    dedup_err, dedup_finish, dedup_lookup, dedup_register, fingerprint, replay_as, Dedup,
 };
 use super::read::caps_to_public;
 use super::store::{grants::GrantRow, registry};
@@ -114,7 +114,71 @@ struct RefreshBasis {
     last_verified: Option<String>,
 }
 
+/// A partial catalog has no adapter cursor. A later page can only extend
+/// it while the read series is uninterrupted and under the original grant.
+/// Out-of-order pages are discarded as before. An outage, pending request
+/// or legacy record without a grant requires a fresh explicit selection.
+fn check_open_series(
+    tx: &Transaction<'_>,
+    scope: &registry::ScopeRow,
+    grant: &GrantRow,
+    now_ms: i64,
+) -> Result<(), ApiError> {
+    let Some(partial) = registry::caps_current(tx, &scope.harness_id, &scope.id)
+        .map_err(|e| invalid(e.to_string()))?
+        .filter(|caps| !caps.complete)
+    else {
+        return Ok(());
+    };
+    catalog::unexpired_start(&partial, now_ms)?;
+    let interrupted = || stale("目录补页已中断或读权已变化，请重新选择环境并刷新。");
+    let (request, _) = registry::latest_refresh(tx, &scope.id, Some(code::REVISION_MISMATCH))
+        .map_err(|e| invalid(e.to_string()))?
+        .filter(|(_, accepted)| accepted.as_ref() == Some(&partial.id))
+        .ok_or_else(interrupted)?;
+    let log = store::reads::read_log(tx, &request)
+        .map_err(|e| invalid(e.to_string()))?
+        .ok_or_else(interrupted)?;
+    let record: serde_json::Value =
+        serde_json::from_str(&log.outcome).map_err(|_| interrupted())?;
+    if record["pageGrant"].as_str() != Some(&grant.id) {
+        return Err(interrupted());
+    }
+    Ok(())
+}
+
 impl RefreshBasis {
+    /// Freeze the selection and page history before recording this request.
+    fn prepare(
+        tx: &Transaction<'_>,
+        req: &RefreshHarnessCapabilities,
+        env: registry::EnvRow,
+        grant: GrantRow,
+        now_ms: i64,
+    ) -> Result<Self, ApiError> {
+        let scope = registry::scope(tx, &req.scope_id)
+            .map_err(|e| invalid(e.to_string()))?
+            .ok_or_else(|| stale("刷新的范围快照不存在或已失效。"))?;
+        catalog::current_scope(tx, &env, &scope.chat_id, &scope.id)?;
+        if scope.selection != req.selection {
+            return Err(stale("刷新依据或选择序号已过期，重读或重定位。"));
+        }
+        catalog::online(&scope)?;
+        check_open_series(tx, &scope, &grant, now_ms)?;
+        // For complete catalogs, an outage permits explicit verification
+        // of identical evidence (#212). A conflict or pending read does not.
+        let last_verified =
+            registry::latest_refresh(tx, &scope.id, Some(code::TEMPORARILY_UNAVAILABLE))
+                .map_err(|e| invalid(e.to_string()))?
+                .and_then(|(_, accepted)| accepted);
+        Ok(Self {
+            env,
+            scope,
+            grant,
+            last_verified,
+        })
+    }
+
     /// Recheck the frozen subject at the write boundary. A display rename
     /// is harmless. A replacement grant never covers a read already made.
     fn check(
@@ -194,32 +258,10 @@ impl<P, W> crate::Core<P, W> {
                 }
                 None => {}
             }
-            let Some(scope) =
-                registry::scope(&tx, &req.scope_id).map_err(|e| invalid(e.to_string()))?
-            else {
-                return Err(stale("刷新的范围快照不存在或已失效。"));
-            };
-            catalog::current_scope(&tx, &env, &scope.chat_id, &scope.id)?;
-            if scope.selection != req.selection {
-                return Err(stale("刷新依据或选择序号已过期，重读或重定位。"));
-            }
-            catalog::online(&scope)?;
-            // Capture before registering this request. A transport outage
-            // permits explicit verification of identical evidence (#212).
-            // A conflicting or pending observation requires a new revision,
-            // even across a restart or an intervening outage.
-            let last_verified =
-                registry::latest_refresh(&tx, &scope.id, Some(code::TEMPORARILY_UNAVAILABLE))
-                    .map_err(|e| invalid(e.to_string()))?
-                    .and_then(|(_, accepted)| accepted);
+            let basis = RefreshBasis::prepare(&tx, req, env, grant, now_ms)?;
             dedup_register(&tx, &req.request_id, "RefreshHarnessCapabilities", &params)?;
             tx.commit().map_err(|e| invalid(e.to_string()))?;
-            RefreshBasis {
-                env,
-                scope,
-                grant,
-                last_verified,
-            }
+            basis
         };
 
         let env = &basis.env;
@@ -248,11 +290,12 @@ impl<P, W> crate::Core<P, W> {
                 return Err(err);
             }
         };
-        dedup_finish(
-            &tx,
-            &req.request_id,
-            &dedup_ok(serde_json::to_value(&outcome).map_err(|e| invalid(e.to_string()))?),
-        )?;
+        // Journal-only metadata outside the public replay value.
+        let mut record = serde_json::json!({"ok": outcome});
+        if !outcome.capabilities.complete {
+            record["pageGrant"] = basis.grant.id.into();
+        }
+        dedup_finish(&tx, &req.request_id, &record.to_string())?;
         tx.commit().map_err(|e| invalid(e.to_string()))?;
         Ok(outcome)
     }

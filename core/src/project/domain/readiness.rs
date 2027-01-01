@@ -1,5 +1,8 @@
 //! 按调用者已核对的候选集合和步骤范围读取同一快照。这里没有派发或占用端口。
-use super::{check_id, db_err, PortResult, ProjectDomain, TaskRow, PHASE_PENDING, PHASE_REVIEW};
+use super::{
+    check_id, check_revision, conflict, db_err, PortResult, ProjectDomain, TaskRow, PHASE_PENDING,
+    PHASE_REVIEW,
+};
 use handoff::api::project::TaskDependency;
 use std::collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap};
 
@@ -37,22 +40,59 @@ impl ProjectDomain<'_> {
             .map_err(db_err)
     }
 
+    pub(super) fn check_graph_revision(&self, expected: i64) -> PortResult<i64> {
+        check_revision(expected, "graphRevision")?;
+        if self.graph_revision()? != expected {
+            return conflict("任务图修订已变化");
+        }
+        Ok(expected)
+    }
+
     /// 只读候选。调用者按当前权限限定 task_ids，消费时仍须重查依据和执行许可。
     pub fn ready_tasks(&self, task_ids: &[String], scope: &str) -> PortResult<Readiness> {
+        self.readiness_snapshot(task_ids, scope, None)
+    }
+
+    /// 在登记尝试前按选定的图重查。交付可独立换版，即使图号相同也不复用旧结果。
+    /// 若调用方已有事务，任务与交付端口应使用同一连接，事务仍由调用方结束。
+    pub fn ready_tasks_at(
+        &self,
+        task_ids: &[String],
+        scope: &str,
+        expected_graph_revision: i64,
+    ) -> PortResult<Readiness> {
+        self.readiness_snapshot(task_ids, scope, Some(expected_graph_revision))
+    }
+
+    fn readiness_snapshot(
+        &self,
+        task_ids: &[String],
+        scope: &str,
+        expected: Option<i64>,
+    ) -> PortResult<Readiness> {
         let scope = check_id(scope, "scope")?;
         let ids = task_ids
             .iter()
             .map(|id| check_id(id, "taskId"))
             .collect::<PortResult<BTreeSet<_>>>()?;
-        let tx = self.db.unchecked_transaction().map_err(db_err)?;
+        let tx = self
+            .db
+            .is_autocommit()
+            .then(|| self.db.unchecked_transaction())
+            .transpose()
+            .map_err(db_err)?;
+        let graph_revision = match expected {
+            Some(revision) => self.check_graph_revision(revision)?,
+            None => self.graph_revision()?,
+        };
         let mut result = Readiness {
-            graph_revision: self.graph_revision()?,
+            graph_revision,
             ready: Vec::new(),
             blocked: BTreeMap::new(),
         };
         let mut met = HashMap::new();
         for id in ids {
-            let row = Self::live_task(&tx, &id)?;
+            let row = Self::live_task(self.db, &id)?;
             let mut waiting = Vec::new();
             for dep in self
                 .dependencies(&id)?
@@ -86,7 +126,9 @@ impl ProjectDomain<'_> {
                 );
             }
         }
-        tx.commit().map_err(db_err)?;
+        if let Some(tx) = tx {
+            tx.commit().map_err(db_err)?;
+        }
         Ok(result)
     }
 }
