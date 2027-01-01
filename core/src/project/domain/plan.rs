@@ -1,7 +1,5 @@
 //! 领域内的手工拆分与前置增量。沿用原任务、图和请求台账，无独立计划表。
-use super::{
-    check_id, check_revision, conflict, db_err, invalid, Failure, PortResult, ProjectDomain,
-};
+use super::{check_id, db_err, invalid, Failure, PortResult, ProjectDomain};
 use handoff::api::project::CreateTask;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -120,10 +118,7 @@ impl ProjectDomain<'_> {
 
     fn prepare_plan(&self, tx: &Connection, plan: &TaskPlan) -> PortResult<TaskPlan> {
         check_id(&plan.request_id, "requestId")?;
-        check_revision(plan.expected_graph_revision, "graphRevision")?;
-        if plan.expected_graph_revision != self.graph_revision()? {
-            return conflict("任务图修订已变化");
-        }
+        self.check_graph_revision(plan.expected_graph_revision)?;
         if plan.drafts.is_empty() && plan.edges.is_empty() {
             return invalid("缺任务或前置");
         }
@@ -172,14 +167,7 @@ impl ProjectDomain<'_> {
             if !seen.insert((pre, task, scope.clone())) {
                 return invalid("同一范围重复前置");
             }
-            if self
-                .dependencies(task)?
-                .iter()
-                .any(|d| &d.prerequisite_id == pre && d.scope == scope && d.condition != condition)
-            {
-                return conflict("已有不同前置条件，请核对后显式解除");
-            }
-            Self::check_cycle(tx, task, pre, &proposed)?;
+            Self::check_dependency(tx, task, pre, &scope, &condition, &proposed)?;
             proposed.entry(task.clone()).or_default().push(pre.clone());
             checked.push(Edge {
                 prerequisite: before,
