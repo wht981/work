@@ -1,0 +1,17 @@
+{
+  "branch": "test/331-reopen-consistency",
+  "issue": 331,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-331",
+  "goal": "中断重开与数据一致性",
+  "acceptance": "临时库分段模拟发送前后退出与回执丢失，重开核对尝试、证据和归属。未发与未知严格区分，重开无自动执行，断网不伪造终态。",
+  "scope": [
+    "tools/runtime-acceptance/reopen_consistency/",
+    "core/tests/wave_c2.rs",
+    "core/tests/wave_c2/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ]
+}
