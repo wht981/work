@@ -4,11 +4,12 @@ use super::super::{check_id, fingerprint};
 use crate::coordination::{
     hidden, invalid, stale, ActorContext, CoordResult, CoordinationDomain, ProposalDraft,
 };
+use handoff::api::coordination::ProposeCoordination;
 use std::collections::HashMap;
 
 pub(crate) struct DirectorInput {
     pub(super) request_id: String,
-    pub(super) draft_ref: String,
+    draft_ref: String,
     draft: ProposalDraft,
     sources: HashMap<String, String>,
     targets: HashMap<String, String>,
@@ -83,6 +84,15 @@ impl CoordinationDomain<'_> {
 }
 
 impl DirectorInput {
+    pub(super) fn request(&self) -> ProposeCoordination {
+        ProposeCoordination {
+            request_id: self.request_id.clone(),
+            draft_ref: self.draft_ref.clone(),
+            supersedes_id: None,
+            expected_revision: 0,
+        }
+    }
+
     pub(super) fn verify(&self, actor: &ActorContext, live: &ProposalDraft) -> CoordResult<()> {
         if self.request_id != request_id(actor, &self.draft_ref)? || self.draft != *live {
             return Err(hidden());
@@ -94,8 +104,13 @@ impl DirectorInput {
         require_version(&self.sources, id, version)
     }
 
-    pub(super) fn target(&self, id: &str, version: &str) -> CoordResult<()> {
-        if !self.review {
+    pub(super) fn target(
+        &self,
+        id: &str,
+        version: &str,
+        intent: super::intent::Intent,
+    ) -> CoordResult<()> {
+        if intent != super::intent::Intent::MessageTask && !self.review {
             return Err(hidden());
         }
         require_version(&self.targets, id, version)

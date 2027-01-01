@@ -284,3 +284,75 @@ fn creation_link_failure_rolls_back_proposal_event_and_steps() {
     assert_eq!(f.proposal_events(), 1);
     f.assert_effects(1, 1);
 }
+
+#[test]
+fn message_receipt_rechecks_the_original_revision_before_selection() {
+    let mut f = Fixture::new();
+    f.draft().chat_id = Some("chat".into());
+    f.facts.inputs.get_mut("a").unwrap().version = "7".into();
+    let selected = handoff::api::chat::Message {
+        id: "a".into(),
+        chat_id: "chat".into(),
+        revision: 7,
+        sequence: 1,
+        source: "user".into(),
+        author_id: Some("owner".into()),
+        source_run_id: None,
+        source_ref: None,
+        text: None,
+        reference_ids: vec![],
+        target_id: None,
+        route_id: None,
+        created_at: NOW.into(),
+    };
+    let domain = CoordinationDomain::new(&f.facts);
+    let id = domain
+        .propose_task_from_message(&f.core, &f.actor, NOW, DRAFT, &selected, &["read"])
+        .unwrap();
+    let proposal = domain
+        .read_coordination(
+            &f.core.db,
+            &f.actor,
+            NOW,
+            &handoff::api::coordination::ReadCoordination {
+                view: "proposals".into(),
+                scope_ref: "project".into(),
+                target_ref: Some(id),
+                page_ref: None,
+            },
+        )
+        .unwrap()
+        .proposals
+        .remove(0);
+    let validate = |f: &Fixture| {
+        let tx = f.core.db.unchecked_transaction().unwrap();
+        CoordinationDomain::new(&f.facts).validate_director_selection(
+            &tx,
+            &f.actor,
+            NOW,
+            &proposal,
+            &["read"],
+        )
+    };
+    validate(&f).unwrap();
+    f.facts.inputs.get_mut("a").unwrap().version = "8".into();
+    assert_eq!(validate(&f).unwrap_err().code, code::REVISION_MISMATCH);
+    f.facts.inputs.get_mut("a").unwrap().revoked = true;
+    assert_eq!(
+        validate(&f).unwrap_err().code,
+        code::AUTHORIZATION_WITHDRAWN
+    );
+    assert_eq!(f.proposal_events(), 1);
+    f.assert_effects(1, 1);
+}
+
+#[test]
+fn model_cannot_claim_a_human_message_selection() {
+    let f = Fixture::new();
+    let forged = REVIEW.replace("request_review", "message_task");
+    assert_eq!(
+        f.suggest(NOW, TOOLS, &forged).unwrap_err().code,
+        code::NOT_PERMITTED
+    );
+    f.assert_effects(0, 0);
+}

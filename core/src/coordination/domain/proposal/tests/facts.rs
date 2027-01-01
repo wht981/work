@@ -88,8 +88,13 @@ impl CoordinationFactsPort for Facts {
     fn can_propose_for(&self, _: &ActorContext, _: &str, _: &str) -> bool {
         false
     }
-    fn object_visible(&self, _: &ActorContext, kind: &str, _: &str) -> bool {
-        self.visible && (kind == "Bot" || (kind == "CoordinationProposal" && self.proposal_visible))
+    fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
+        self.visible
+            && match (kind, id) {
+                ("Bot", _) | ("Chat", "chat") | ("Message", "a") => true,
+                ("CoordinationProposal", _) => self.proposal_visible,
+                _ => false,
+            }
     }
     fn proposal_draft(&self, id: &str) -> Option<ProposalDraft> {
         if id == self.draft_ref {
@@ -146,8 +151,11 @@ impl CoordinationFactsPort for Facts {
     ) -> bool {
         false
     }
-    fn in_scope(&self, _: &str, _: &str, _: &str) -> bool {
-        false
+    fn in_scope(&self, kind: &str, id: &str, scope: &str) -> bool {
+        matches!(
+            (kind, id, scope),
+            ("Chat", "chat", "project") | ("Message", "a", "chat")
+        )
     }
     fn container_fact(&self, _: &str, _: &str) -> Option<ContainerFact> {
         None

@@ -1,0 +1,45 @@
+{
+  "branch": "feature/324-task-proposal",
+  "issue": 324,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-324",
+  "goal": "从对话提出单任务草案",
+  "acceptance": "将本人明确选取的消息和版本关联到单任务提案，重放同一草案只返回同一标识。撤回可见权限隐藏理由，旧来源不得借重放读内容或派发。",
+  "scope": [
+    "core/src/coordination/domain/director.rs",
+    "core/src/coordination/domain/proposal.rs",
+    "core/src/coordination/domain/proposal/",
+    "core/tests/wave_b1.rs",
+    "core/tests/wave_b1/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "BOT-006:02b288073fc15ee76f07e377aa4e1efd82d7a5edbc35f147f00a0a6012ea62ea",
+  "evidence": "5f3bb6f 离线基线。普通 Director 入口反例曾在换版后错误返回旧提案，现拒绝未绑定的消息依据。sh app/cargo.sh test --locked --offline -p records --test wave_b1 和 B1 批次脚本各 3/3，--lib coordination:: 146/146 含伪造候选及选择前原版本复核。Core 保存合成消息后使用独立临时库重开，合成授权和版本端口，零外发，测试清理临时目录。npm run lint、git work quality、git diff --cached --check 通过，有存量警告。隔离副本以本次产品树和 B4 9a4fc4863548a547f284531ebdd13487ef982b54 复跑 B1 三项、B4 六项及额外旧选择探针，10/10。B4 后续版本另核。",
+  "risks": "当前使用 CoordinationFactsPort 的合成消息事实。现有 CoordFactsAdapter 未提供消息依据和版本查询，实际宿主须核实对话归属、消息读权、修订、不可变草案和能力上限。选择前原版本复核需 B4 接入。B4 派发仅收已绑定任务的 local 提案，不将 Director 提案自动转为授权。未测整批、真实客户端、账号、模型、UI、CI 和本人验收。",
+  "next": "复跑 python3 -EsB tools/git_guard/client_wave.py --line B1。参照 wave_b1.rs 的 Case::propose 调用 CoordinationDomain::propose_task_from_message(&core, actor, now, draft_ref, selected, effective_tools)，只取 ID，详情经 read_coordination。和 B4、B6 固定版本核对首次选择和重放，宿主接线与派发闭环另验。",
+  "boundary": [
+    "coordination=保留 Director 提案沿用既有事务、结构化回执和版本核对，消息来源仅本人明确选取，换版或撤权拒绝重放。选择和许可派发仍由原入口负责。"
+  ],
+  "feature_check": "BOT-006=core/tests/wave_b1.rs | python3 -EsB tools/git_guard/client_wave.py --line B1 通过 3 项，wave_b1_normal 和 wave_b1_reject 各一次。重开同草案同 ID，唯一提案与步骤，换版、旧来源、错对话、撤权和多步均拒绝，任务、许可和发送尝试均为零。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "BOT-002",
+      "BOT-003",
+      "BOT-004",
+      "BOT-005",
+      "BOT-006",
+      "BOT-007",
+      "COORDINATION-001",
+      "COORDINATION-002",
+      "EXECUTION-004",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-007"
+    ],
+    "digest": "49bd5fa405165c392b0d846a20326d4b0ede5789e33bcb8e6c41928a78323039"
+  }
+}
