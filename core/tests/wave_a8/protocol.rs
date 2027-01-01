@@ -5,12 +5,29 @@ use records::dispatch::{AcquireRequest, SendRequest};
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
 
+// Supplemental candidate check. The common baseline has no native delta
+// decoder. offline.py explicitly requires it on a candidate containing A3.
+fn require_delta() -> bool {
+    std::env::var_os("A8_REQUIRE_NATIVE_DELTA").is_some()
+}
+
 pub fn replies(client: &str) -> [String; 4] {
     if client == "codex" {
+        let mut progress =
+            json!({"id":"1-2","result":{"turn":{"id":"3","status":"inProgress"}}}).to_string();
+        if require_delta() {
+            progress.push('\n');
+            progress.push_str(
+                &json!({"method":"item/agentMessage/delta","params":{
+                    "threadId":"thread-7","turnId":"3","itemId":"part","delta":" ok "
+                }})
+                .to_string(),
+            );
+        }
         return [
             json!({"id":"1-1","result":{"userAgent":"fixture","codexHome":"/a8"}}).to_string(),
             String::new(),
-            json!({"id":"1-2","result":{"turn":{"id":"3","status":"inProgress"}}}).to_string(),
+            progress,
             json!({"method":"turn/completed","params":{"threadId":"thread-7","turn":{"id":"3","status":"completed"}}}).to_string()
         ];
     }
@@ -74,12 +91,32 @@ pub fn native(pipe: Pipe, lease: &Lease, r: &AcquireRequest, lost: bool) {
     notices.clear();
     wait(|| {
         notices.extend(s.poll());
-        notices.len() >= if lost { 1 } else { 2 }
+        notices.len()
+            >= if lost {
+                1
+            } else {
+                2 + usize::from(require_delta())
+            }
     });
     if lost {
         assert_eq!(notices, [Notice::Disconnected]);
         assert!(s.unknown_attempts().contains(&r.run_id));
     } else {
+        if require_delta() {
+            let Notice::Response { id, result } = notices.remove(1) else {
+                panic!("missing native delta")
+            };
+            assert_eq!(id, "3");
+            for (field, expected) in [
+                ("threadId", "thread-7"),
+                ("turnId", "3"),
+                ("itemId", "part"),
+                ("delta", " ok "),
+            ] {
+                assert_eq!(result.get(field).and_then(|v| v.as_str()), Some(expected));
+            }
+            println!("A8 codex native_delta=1");
+        }
         let [Notice::Response {
             id: ack,
             result: start,

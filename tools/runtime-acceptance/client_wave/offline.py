@@ -76,7 +76,13 @@ def main():
         tree = Path(env["WORK_TEST_ROOT"])
         export(tree, sha)
         env.update(A8_SYNTHETIC_REPLAY="1", CARGO_TARGET_DIR=str(tree / "target"))
-        rows = extract(run(tree, env, "records", "wave_a8", 2))
+        env.pop("A8_REQUIRE_NATIVE_DELTA", None)
+        if git("ls-tree", sha, "--", "engineering/tasks/feature/318-codex-bridge.json"):
+            env["A8_REQUIRE_NATIVE_DELTA"] = "1"
+        lines = run(tree, env, "records", "wave_a8", 2)
+        if "A8_REQUIRE_NATIVE_DELTA" in env and lines.count("A8 codex native_delta=1") != 1:
+            raise ValueError("missing A3 delta")
+        rows = extract(lines)
         (tree / "adapters/acp/tests/rows.json").write_text(json.dumps(rows), encoding="utf-8")
         run(tree, env, "mock-acp", "a8_replay", 1)
     print("Synthetic only. ACP setup frames 2 per case, session/prompt writes 0. Real models 0.")
