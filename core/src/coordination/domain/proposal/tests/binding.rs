@@ -362,6 +362,63 @@ fn selected_message_rechecks_visibility_and_chat_membership_independently() {
 }
 
 #[test]
+fn withdrawn_message_content_requires_live_access_without_reopening_the_proposal() {
+    for selected in [false, true] {
+        let mut f = Fixture::new();
+        let open = message_proposal(&mut f);
+        let before = if selected {
+            f.select(&open.id, open.revision).unwrap().proposal
+        } else {
+            open
+        };
+        let domain = CoordinationDomain::new(&f.facts);
+        let result = domain
+            .select_coordination(
+                &f.core.db,
+                &f.actor,
+                NOW,
+                &SelectCoordination {
+                    request_id: "withdraw-message".into(),
+                    proposal_id: before.id.clone(),
+                    expected_revision: before.revision,
+                    choice: "withdraw".into(),
+                },
+            )
+            .unwrap();
+        assert!(!result.dispatched && !result.replayed);
+        let withdrawn = result.proposal;
+        assert_eq!(withdrawn.state, crate::coordination::PROP_WITHDRAWN);
+        assert_eq!(withdrawn.revision, before.revision + 1);
+        let changes = f.core.db.total_changes();
+        let validate = |f: &Fixture| f.validate_proposal(&withdrawn, &["read"]);
+        validate(&f).unwrap();
+        assert!(domain.director_content_stale(&f.core.db, &withdrawn));
+        assert!(domain
+            .replayed_director_proposal(&f.core.db, &f.actor, &withdrawn.id, true)
+            .is_err());
+        assert!(f.validate_proposal(&before, &["read"]).is_err());
+        assert!(f.select(&withdrawn.id, withdrawn.revision).is_err());
+
+        f.facts.message_visible = false;
+        assert_eq!(validate(&f).unwrap_err(), crate::coordination::hidden());
+        f.facts.message_visible = true;
+        f.facts.message_in_chat = false;
+        assert_eq!(validate(&f).unwrap_err(), crate::coordination::hidden());
+        f.facts.message_in_chat = true;
+        let source = std::mem::replace(&mut f.actor.source_id, "old-window".into());
+        assert_eq!(validate(&f).unwrap_err(), crate::coordination::hidden());
+        f.actor.source_id = source;
+        f.facts.inputs.get_mut("a").unwrap().version = "8".into();
+        assert_eq!(validate(&f).unwrap_err().code, code::REVISION_MISMATCH);
+        f.facts.inputs.get_mut("a").unwrap().version = "7".into();
+        validate(&f).unwrap();
+        assert_eq!(f.core.db.total_changes(), changes);
+        assert_eq!(f.proposal_events(), withdrawn.revision);
+        f.assert_effects(1, 1);
+    }
+}
+
+#[test]
 fn message_receipt_rechecks_the_original_revision_before_selection() {
     let mut f = Fixture::new();
     let proposal = message_proposal(&mut f);
