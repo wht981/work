@@ -31,13 +31,13 @@ pub fn replies(client: &str) -> [String; 4] {
             json!({"method":"turn/completed","params":{"threadId":"thread-7","turn":{"id":"3","status":"completed"}}}).to_string()
         ];
     }
-    let product = match client {
-        "opencode" => "OpenCode",
-        "kimi-code" => "Kimi Code CLI",
+    let (product, version) = match client {
+        "opencode" => ("opencode", "1.19.6"),
+        "kimi-code" => ("Kimi Code CLI", "1.0.0"),
         _ => panic!("unexpected client"),
     };
     [
-        json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":product,"version":"1.0.0"},"agentCapabilities":{"loadSession":false}}}),
+        json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":product,"version":version},"agentCapabilities":{"loadSession":false}}}),
         json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"thread-7"}}),
         json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"thread-7","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}),
         json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}})

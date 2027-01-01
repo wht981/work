@@ -138,27 +138,32 @@ fn dialect(s: &Scope, row: &Value, lost: bool) {
     }
 }
 
-#[test]
-fn pooled_acp_replay() {
+fn sample(client: &str, lost: bool) -> (Scope, Value) {
     let rows: Vec<Value> = serde_json::from_str(include_str!("rows.json")).unwrap();
     assert_eq!(rows.len(), 4);
+    let row = rows
+        .into_iter()
+        .find(|r| r["client"] == client && r["lost"] == lost)
+        .unwrap();
+    let s = Scope {
+        client: client.into(),
+        account: row["account"].as_str().unwrap().into(),
+        profile: row["profile"].as_str().unwrap().into(),
+        instance: row["instance"].as_str().unwrap().into(),
+        generation: row["poolGeneration"].as_u64().unwrap(),
+        connection: 1,
+        chat: row["run"].as_str().unwrap().into(),
+    };
+    (s, row)
+}
+
+#[test]
+fn pooled_acp_replay() {
     for client in ["opencode", "kimi-code"] {
         for lost in [false, true] {
-            let row = rows
-                .iter()
-                .find(|r| r["client"] == client && r["lost"] == lost)
-                .unwrap();
-            let s = Scope {
-                client: client.into(),
-                account: row["account"].as_str().unwrap().into(),
-                profile: row["profile"].as_str().unwrap().into(),
-                instance: row["instance"].as_str().unwrap().into(),
-                generation: row["poolGeneration"].as_u64().unwrap(),
-                connection: 1,
-                chat: row["run"].as_str().unwrap().into(),
-            };
-            common(&s, row, lost);
-            dialect(&s, row, lost);
+            let (s, row) = sample(client, lost);
+            common(&s, &row, lost);
+            dialect(&s, &row, lost);
         }
     }
 }

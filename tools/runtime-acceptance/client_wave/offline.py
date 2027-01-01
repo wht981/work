@@ -38,7 +38,17 @@ def export(tree, sha):
         target = tree / "core/tests" / name
         target.parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "core/tests" / name, target)
-    shutil.copyfile(HERE / "replay.rs", tree / "adapters/acp/tests/a8_replay.rs")
+    replay = tree / "adapters/acp/tests/a8_replay.rs"
+    shutil.copyfile(HERE / "replay.rs", replay)
+    count = 1
+    for task, module in (("319-opencode-bridge", "opencode"), ("320-kimi-bridge", "kimi")):
+        if git("ls-tree", sha, "--", f"engineering/tasks/feature/{task}.json"):
+            with replay.open("a", encoding="utf-8") as out:
+                print(f"mod {module}_candidate {{", file=out)
+                print((HERE / f"{module}.rs").read_text(encoding="utf-8"), file=out)
+                print("}", file=out)
+            count += 1
+    return count
 
 
 def run(tree, env, package, test, count):
@@ -74,7 +84,7 @@ def main():
           "dirty" if git("status", "--porcelain") else "clean", flush=True)
     with isolated() as env:
         tree = Path(env["WORK_TEST_ROOT"])
-        export(tree, sha)
+        count = export(tree, sha)
         env.update(A8_SYNTHETIC_REPLAY="1", CARGO_TARGET_DIR=str(tree / "target"))
         env.pop("A8_REQUIRE_NATIVE_DELTA", None)
         if git("ls-tree", sha, "--", "engineering/tasks/feature/318-codex-bridge.json"):
@@ -84,7 +94,7 @@ def main():
             raise ValueError("missing A3 delta")
         rows = extract(lines)
         (tree / "adapters/acp/tests/rows.json").write_text(json.dumps(rows), encoding="utf-8")
-        run(tree, env, "mock-acp", "a8_replay", 1)
+        run(tree, env, "mock-acp", "a8_replay", count)
     print("Synthetic only. ACP setup frames 2 per case, session/prompt writes 0. Real models 0.")
 
 

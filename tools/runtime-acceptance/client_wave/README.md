@@ -24,7 +24,7 @@ python3 -EsB tools/runtime-acceptance/client_wave/offline.py --sha "$(git rev-pa
 - 申请池时用另一只读连接核对已提交的尝试与核销关系。池只创建隔离的合成 shell 对端，清空继承环境，逐个统计管道写出的完整帧。Chat 返回持久登记时的 Unknown，后续结果按原 Run 和回执读取。错代回执及重复进度、终态均不能新增记录。EOF 后由测试宿主显式调用 compose_advance_harness_generation，自动通知尚未验证。
 - Codex 由 NativeSession 直接使用池流。模拟授权后 initialize、initialized、turn/start 各一次。验关联受理和终态，断线时原尝试仍未知。在含 #318 任务记录的候选提交上，offline.py 另要求同一池流收到一次原生文本增量，核对线程、轮次、条目和原样空格。Core 的 progress 仍是单独注入的合成观测，自动转交未测。
 - 依据 ADR 0011，records 不链接 mock-acp。OpenCode 与 Kimi Code 通过池收集合成数据。前两帧为预期的 initialize、session/new，第三帧 fixture/observe 仅触发对端样本。**实际 session/prompt 写入为零**。Core 回执由测试宿主注入。不能用观察到的文本或请求结束推断执行成功。
-- offline.py 在临时导出目录复跑 A8，把上述两端正常和失联的四组观测交给同版 mock-acp 独立集成测试。校对公开适配器出帧、七字节分段输入、原会话增量、错代、请求终态和断线。OpenCode 的请求终态由公共 Stream 核对，Kimi 还核对方言终态。缺组、编译失败或断言失败均不出通过结论。临时库、导出与合成帧随运行清理。
+- offline.py 在临时导出目录复跑 A8，把上述两端正常和失联的四组观测交给同版 mock-acp 独立集成测试。校对公开适配器出帧、七字节分段输入、原会话增量、错代、请求终态和断线。OpenCode 的请求终态由公共 Stream 核对，Kimi 还核对方言终态。候选含 #319 或 #320 的任务记录时，各增加一项对应 Bridge 测试。#319 使用 opencode 1.19.6 的合成握手，record_write 仅注入写证，核对首帧和候选终态。#320 核对合成 CLI、新会话与文本，Bridge 不接收请求终态。缺组、编译失败或断言失败均不出通过结论。临时库、导出与合成帧随运行清理。
 
 ## 真实证据
 
