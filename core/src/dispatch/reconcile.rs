@@ -2,6 +2,7 @@ use super::access::{
     begin, db_err, hidden, invalid, parse_now, request_mismatch, require_perm, stale, unavailable,
     uncertain, withdrawn,
 };
+use super::events::stream_current;
 use super::read_grant::authorize_lookup;
 use super::receipt::apply_observation;
 use super::request::{
@@ -48,6 +49,23 @@ impl<P, W> crate::Core<P, W> {
         if let Err(err) = authority {
             tx.commit().map_err(db_err)?;
             return Err(err);
+        }
+        // The directed lookup belongs to one revision and one live stream.
+        // Consume Q even if a concurrent receipt or replacement won the race.
+        if current.revision != req.expected_revision
+            || !stream_current(&tx, &current)?
+            || store::target_version(&tx, &lookup.target_id)
+                .map_err(db_err)?
+                .as_deref()
+                != Some(lookup.target_version.as_str())
+        {
+            tx.commit().map_err(db_err)?;
+            return Ok(ReconcileView {
+                run: run_to_public(&current),
+                queried: true,
+                replayed: false,
+                reason: Some("核对期间尝试、目标版本或服务代次已变化，忽略在途结果。".into()),
+            });
         }
         let updated = match observation {
             Some(obs) if obs.matches_run_id(&lookup.run_id) => {
@@ -182,7 +200,7 @@ fn original_attempt(
     if current.as_deref() != Some(scope.target_version.as_str()) {
         return Err(stale("冻结目标版本已变化，零查询。"));
     }
-    if store::generation(tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
+    if !stream_current(tx, run)? {
         return Err(stale("连接或实例代次已变化，零查询。"));
     }
     if pending_reconcile(tx, "ReconcileRun", "runId", &run.id)? {

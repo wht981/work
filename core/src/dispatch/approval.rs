@@ -2,7 +2,7 @@ use super::access::{
     begin, db_err, expired, hidden, invalid, parse_now, passed, require_perm, stale,
     target_mismatch, uncertain, visible_run, withdrawn,
 };
-use super::events::emit_approval_changed;
+use super::events::{emit_approval_changed, stream_current};
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
 use super::time::parse_rfc3339_millis;
 use super::{
@@ -63,7 +63,7 @@ impl<P, W> crate::Core<P, W> {
                 "审批必须绑定已受理且路由、代次、范围一致的尝试。",
             ));
         }
-        if store::generation(&tx, &obs.route_id).map_err(db_err)? != Some(obs.generation) {
+        if !stream_current(&tx, &run)? {
             return Err(stale("审批属于旧连接代次。"));
         }
         if let Some(existing) = store::approval_by_key(
@@ -170,7 +170,11 @@ impl<P, W> crate::Core<P, W> {
         let current = store::approval(&tx, &answer.approval_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
+        let run = store::run(&tx, &answer.run_id)
+            .map_err(db_err)?
+            .ok_or_else(hidden)?;
         let state = match ack {
+            _ if !stream_current(&tx, &run)? => APPROVAL_UNKNOWN,
             AnswerAck::Resolved => APPROVAL_RESOLVED,
             AnswerAck::Unknown => APPROVAL_UNKNOWN,
             AnswerAck::Rejected => APPROVAL_INVALID,
@@ -269,7 +273,7 @@ fn reserve_answer(
     }
     if approval.generation != run.generation
         || approval.route_id != run.route_ref
-        || store::generation(&tx, &approval.route_id).map_err(db_err)? != Some(approval.generation)
+        || !stream_current(&tx, &run)?
     {
         return Err(target_mismatch(
             "审批属于旧连接或旧代次，禁止转给当前窗口。",

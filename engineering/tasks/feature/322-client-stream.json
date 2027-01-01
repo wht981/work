@@ -1,0 +1,56 @@
+{
+  "branch": "feature/322-client-stream",
+  "issue": 322,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-322",
+  "goal": "运行流、审批与中断核对",
+  "acceptance": "由 Core 按尝试及服务代次核对增量、待审和中断，定向拒绝与停止可追溯。换窗口、重复审批、迟到终态和断线丢回执不串线，未知不重发。",
+  "scope": [
+    "core/src/dispatch/approval.rs",
+    "core/src/dispatch/events.rs",
+    "core/src/dispatch/stop.rs",
+    "core/src/dispatch/reconcile.rs",
+    "core/src/compose/runtime/",
+    "core/tests/wave_a7.rs",
+    "core/tests/wave_a7/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "EXECUTION-002:d5f73669b13ed0e1380f0deeb5419236d453e54b01cfa8abe9611eef6cb6a4cf",
+  "evidence": "基线 5f3bb6f 在两连接临时 SQLite 上复现旧审批和停止各外调 1 次、换代中旧查询将未知判成功、旧停止确认判生效。修复后 python3 -EsB tools/git_guard/client_wave.py --line A7 7/7，wave_a7_normal、wave_a7_reject 各一次。sh app/cargo.sh test --locked --offline -p records --lib --test runtime_controls --test service_reopen --test conversation_journey --test continuity_journey --test wave_a7 全部 814/814，未忽略。npm run lint、git work backend、git work quality 通过，lint:rust -- --report 未命中改动文件。静默合成输入，临时库清理，真实调用 0。另在 #323 ef736932d54adf32b3423814dd0d56b331208f1a 的独立导出复跑 wave_a8_reject，三端断线各 1 次发送 0 回执，重开未知，显式换代，relay 已签回。",
+  "risks": "仅验证已登记的服务和路由代次，无服务关联的旧路由依赖宿主推进计数。未与 A2–A5 同版联调，未核实进程退出自动通知。真实客户端、握手、账号和模型留 A8。327-322-paused-read 双方同意延期，通用 ReconcileRun 直调不检查任务暂停位，暂停中途的查询仍待 B4 同版接线。未独立审查或本人验收。",
+  "next": "复跑 client_wave.py --line A7，核对两窗口的拒绝与停止各一次、旧代次零外调、未知重开不重发。组合 A2–A5 与 A8 复核退出通知、协议的实例及原生轮次关联。#327 同版获准后在登记查询和回执事务复用任务暂停判定，验证暂停零外查、显式恢复仅核对原尝试。",
+  "boundary": [
+    "dispatch=保留 继续由原尝试账本在登记和回执事务核对路由与服务归属；wave_a7_reject 仅切换服务时旧待审和停止均零外调，换代中旧确认保持未知。池、适配器和任务状态仍各自维护。"
+  ],
+  "feature_check": "EXECUTION-002=core/tests/wave_a7.rs | python3 -EsB tools/git_guard/client_wave.py --line A7 7 项全过。两个窗口复用原生审批号，拒绝仅到 A 一次、停止仅到 B 一次，服务换代后旧审批和停止各零调用，在途失联重放不重发。",
+  "feature_impact": {
+    "features": [
+      "BOT-002",
+      "BOT-003",
+      "BOT-007",
+      "CHAT-004",
+      "CHAT-008",
+      "CHAT-010",
+      "CHAT-012",
+      "CHAT-013",
+      "CHAT-014",
+      "CHAT-015",
+      "CHAT-016",
+      "CHAT-021",
+      "EXECUTION-001",
+      "EXECUTION-002",
+      "EXECUTION-003",
+      "EXECUTION-004",
+      "FILES-004",
+      "FILES-006",
+      "PROJECT-006",
+      "SESSION-004",
+      "SESSION-006",
+      "SESSION-007"
+    ],
+    "digest": "eec85c41ce21bf142a06f651e873c813abe475b6aadb29b0f007ed0db33c1cf7"
+  }
+}
