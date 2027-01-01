@@ -1,0 +1,50 @@
+{
+  "branch": "feature/328-task-revision",
+  "issue": 328,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-328",
+  "goal": "任务交付、退回与返工复验",
+  "acceptance": "按目标、完整任务集和版本登记交付，退回后保留原判断并核对新版证据。旧回执、部分重叠、重复退回或改版后不错误验收，不代用户批准。",
+  "scope": [
+    "core/src/delivery/decision.rs",
+    "core/src/delivery/recheck.rs",
+    "core/src/delivery/decision/",
+    "core/src/project/domain/transition.rs",
+    "core/src/compose/delivery.rs",
+    "core/tests/wave_b5.rs",
+    "core/tests/wave_b5/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "DELIVERY-005:06665d895a2ef5872c0f9a64476487a3fa7f2328547dc6b51ec0e66a493f8722",
+  "evidence": "基线 5f3bb6f 新用例 2 过 3 失败，复现旧决定修订仍能退回、混入旧运行回执仍列待判断、空白本人身份可签署。修复后 sh app/cargo.sh test --locked --offline -p records --test wave_b5 与 python3 -EsB tools/git_guard/client_wave.py --line B5 均 5/5，normal、reject 各一次。两个主用例各核验合成来源 2 次，重放不增读。Core 未装执行端口，派发 0 次，独立临时库重开并清理。records --lib 764/764，npm run lint、git work quality、backend evolution、暂存差异检查通过。",
+  "risks": "仅验证公开 DeliveryApi 合成收录、Core 手选登记和本地判断。RegisterDelivery 不接收 Run 或 Receipt，不建立执行归属。B4 9a4fc48 的 execution_read_task_run 仅静态核对，未做 B4/B6 同版联调，真实客户端、账号、模型、UI 与本人验收均未测。",
+  "next": "独立复跑 B5，按 B4 原请求、任务 ID 和批准时修订经 execution_read_task_run 核对 Run 与冻结目标，execution_receipts 核对原尝试。B6 隔离组合重测。compose_delivery_register 登记后按完整任务集、目标和版本经 DeliveryApi::review_checklist 复验，compose_delivery_decision 仅本人显式判断。核对 relay 329-328-task-receipt。",
+  "boundary": [
+    "delivery=保留 复验与决定共用本人身份检查，复验对照已登记交付和完整任务集。旧尝试或不同报告混入快照被拒，交换任务顺序仍可复核。",
+    "project=保留 退回在 ChangeTask 原事务内经只读端口核对生效决定和所传修订。旧修订不写任务，原请求改正后可退回，旧调用仅传决定 ID 仍兼容。"
+  ],
+  "feature_check": "DELIVERY-005=core/tests/wave_b5.rs | python3 -EsB tools/git_guard/client_wave.py --line B5 通过 5/5。重开保留旧退回，新版须新依据并由本人明确验收，旧决定修订、错误回执和部分重叠均拒绝。",
+  "feature_impact": {
+    "features": [
+      "BOT-007",
+      "COORDINATION-001",
+      "DELIVERY-001",
+      "DELIVERY-002",
+      "DELIVERY-003",
+      "DELIVERY-004",
+      "DELIVERY-005",
+      "PROJECT-001",
+      "PROJECT-002",
+      "PROJECT-003",
+      "PROJECT-004",
+      "PROJECT-005",
+      "PROJECT-006",
+      "PROJECT-007",
+      "PROJECT-008"
+    ],
+    "digest": "d541555375408b8541ef0c7521fa9c6a10bb1755e51fd3e811732b8b19cfdf44"
+  }
+}

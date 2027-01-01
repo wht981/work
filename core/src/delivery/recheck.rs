@@ -111,7 +111,7 @@ impl DeliveryApi {
         inputs: &[ReviewInput<'_>],
     ) -> Result<ReviewChecklist, ApiError> {
         access.read.require("复验清单")?;
-        if access.actor_id != self.owner_id || self.owner_id.trim().is_empty() {
+        if !self.is_owner(access) {
             return Err(denied("复验清单限当前本人查阅。"));
         }
         let tx = db.unchecked_transaction().map_err(internal)?;
@@ -146,14 +146,16 @@ impl DeliveryApi {
     ) -> Result<Option<Assessment>, ApiError> {
         let row = get_point(db, &input.point.id)?.ok_or_else(|| unavailable("判断点缺失。"))?;
         let p = &row.point;
-        let delivery = eligibility::require_current(db, p)?;
-        let tasks = support::task_set(delivery.task_ids)?;
+        // Compare the whole registered snapshot, including report, replacement
+        // and attempt references. Only task membership is order-independent.
+        let mut delivery = eligibility::require_current(db, p)?;
+        let mut supplied = input.delivery.clone();
+        let tasks = support::task_set(std::mem::take(&mut delivery.task_ids))?;
+        let supplied_tasks = support::task_set(std::mem::take(&mut supplied.task_ids))?;
         if p != input.point
-            || delivery.id != input.delivery.id
-            || delivery.version != input.delivery.version
-            || delivery.revision != input.delivery.revision
-            || p.criterion != input.delivery.criteria
-            || tasks != support::task_set(input.delivery.task_ids.clone())?
+            || p.criterion != delivery.criteria
+            || tasks != supplied_tasks
+            || delivery != supplied
         {
             return Err(stale("交付、判断点修订或完整任务集合已变化。"));
         }

@@ -36,6 +36,37 @@ impl ProjectDomain<'_> {
         Ok(fact)
     }
 
+    fn verify_return(
+        &self,
+        task: &Task,
+        decision_id: &str,
+        revision: Option<i64>,
+    ) -> PortResult<()> {
+        let (Some(delivery_id), Some(version)) = (&task.delivery_id, &task.version) else {
+            return basis("缺交付引用或版本");
+        };
+        let fact = port_outcome(
+            self.delivery.check_return(&ReturnQuery {
+                decision_id: decision_id.to_owned(),
+                delivery_id: delivery_id.clone(),
+                task_id: task.id.clone(),
+                version: version.clone(),
+            }),
+            "缺决定提供方",
+        )?;
+        if !fact.returned {
+            return basis("决定不是有效退回");
+        }
+        // 旧调用只传不可变的决定 ID。若带修订，须与该决定相符，不能用任务或交付修订替代。
+        if let Some(expected) = revision {
+            check_revision(expected, "basisRevision")?;
+            if expected != fact.decision_revision {
+                return basis("退回决定修订不匹配");
+            }
+        }
+        Ok(())
+    }
+
     /// 进入完成阶段和读取前置条件时，同样核对本轮登记的交付与当前有效判断。
     pub(super) fn verify_recorded_completion(&self, row: &TaskRow) -> PortResult<()> {
         let task = &row.task;
@@ -226,26 +257,7 @@ impl ProjectDomain<'_> {
                             let reason = req.reason.as_deref().map(store::trim_owned);
                             match (decision_id, reason) {
                                 (Some(d), Some(r)) if !d.is_empty() && !r.is_empty() => {
-                                    let delivery_id =
-                                        row.task.delivery_id.clone().ok_or_else(|| {
-                                            Failure::Basis("缺交付引用".to_string())
-                                        })?;
-                                    let version =
-                                        row.task.version.clone().ok_or_else(|| {
-                                            Failure::Basis("缺交付版本".to_string())
-                                        })?;
-                                    let fact = port_outcome(
-                                        self.delivery.check_return(&ReturnQuery {
-                                            decision_id: d.clone(),
-                                            delivery_id,
-                                            task_id: task_id.clone(),
-                                            version,
-                                        }),
-                                        "缺决定提供方",
-                                    )?;
-                                    if !fact.returned {
-                                        return basis("决定不是有效退回");
-                                    }
+                                    self.verify_return(&row.task, &d, req.basis_revision)?;
                                     row.returned = true;
                                     row.task.decision_id = Some(d);
                                     row.task.reason = Some(r);
