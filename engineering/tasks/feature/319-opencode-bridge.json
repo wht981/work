@@ -1,7 +1,7 @@
 {
   "branch": "feature/319-opencode-bridge",
   "issue": 319,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-319",
   "goal": "OpenCode 启动与首帧诊断",
@@ -14,5 +14,16 @@
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
-  "feature_plan": "HARNESS-001:f49508662c0e610284bd17a2c78eef2a5a6dac2856248436c49fcf3f6eccc6c3"
+  "feature_plan": "HARNESS-001:f49508662c0e610284bd17a2c78eef2a5a6dac2856248436c49fcf3f6eccc6c3",
+  "evidence": "基线 5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e，功能 31d8938aaa62888df51980f8fe580bf464dd03bf，静默超时复验 72ac9b44c3b56d27dcf7f3773126b083efa39b1c。原 OpenCode 与握手 38/38，初版误收带尝试的初始化前缀并推进到 45ms，修复后拒绝且合法片段仍能握手。CARGO_BUILD_JOBS=2，sh app/cargo.sh test --locked --offline -p mock-acp --test wave_a4 10/10，python3 -EsB tools/git_guard/client_wave.py --line A4 10/10，mock-acp 全包 135/135，含旧握手、方言、协议、Kimi 和 H2/H3。全目标 Clippy 含复杂度和嵌套 -D 通过，npm run lint、git work backend、quality 与暂存检查通过。静默合成回放，临时副本随测试清理。A8 在 72ac9b4 独立复验 10/10 见 323-319-initialize-timeout。",
+  "risks": "仅验证带外核实的启动配置、作用域、尝试与合成字节。公共 watch_prompt 只观察，未实现提示发送，不证明写入、已登录或模型可用。方言冲突关闭该连接，未知终态不猜成功。未测 A2 同版池组合、真实二进制、账号、模型、UI、CI、独立审查及本人验收。A8 所报真实首行超时原因未知。统一 lint 有范围外历史提示。",
+  "next": "复跑 A4 正反例，按最新提交复核 323-319-initialize-timeout。A8 对照 319-323-opencode-prompt-observation 与 319-323-opencode-bridge-fixture，在隔离组合重验实际桥接与出帧次数。按版本独立送审，保留未知项。",
+  "feature_check": "HARNESS-001=adapters/acp/tests/wave_a4.rs | python3 -EsB tools/git_guard/client_wave.py --line A4 10/10。拒绝未授权及错版本、参数、目录，零注入。合成 1.19.6 acp 同一 Stream 在 2/8/11/14/63ms 标记握手、打开、外部写证、首更新、终态候选。退出 1 和握手静默 10 秒均仅 initialize 一帧，写出后 30ms 静默为首更新超时且结果未知。子通知、重试提示、历史及错代不推进父时序。正常只出 initialize 和 session/new 各一次，提示写入、自动重试均零。",
+  "rollback": "停用 Bridge，仅保留旧的独立握手、Client 与 Timing 入口，原尝试只读核对，不重新加载或补发。无数据迁移、公共契约或依赖变化。",
+  "feature_impact": {
+    "features": [
+      "HARNESS-001"
+    ],
+    "digest": "e5d5755b98e40223410040cbc4cee40aedd4d312831a4009f9d2622a8e27f398"
+  }
 }
