@@ -1,5 +1,6 @@
-//! H4. Only the host resolves links, verifies the file identity and ties a
-//! version to that file. Paths here are compared as data and never opened.
+//! Host evidence remains passive. Only rows from the explicit local resolver
+//! opt into fresh metadata checks at pinning and subsequent use.
+mod resolve;
 use super::super::access::{stale, unsupported};
 use super::{
     catalog, invalid, registry, ApiError, ClientObservation, EnvironmentSnapshot, ExecutionGrant,
@@ -39,6 +40,7 @@ pub struct LocatedClient<'a> {
     candidate: &'a Path,
     installation_id: &'a str,
     version_source: &'a str,
+    resolved: Option<&'a resolve::ResolvedInstallation<'a>>,
 }
 
 impl ClientObservation<'_> {
@@ -57,6 +59,7 @@ impl ClientObservation<'_> {
             candidate,
             installation_id,
             version_source,
+            resolved: None,
         }
     }
 
@@ -69,16 +72,16 @@ impl ClientObservation<'_> {
         // Reject all aliases of either identity if a candidate was
         // retargeted in this batch, regardless of enumeration order.
         let mut conflicts = HashSet::new();
-        let mut candidates = HashMap::new();
-        let mut targets = HashMap::new();
+        // A final target cannot simultaneously be a link to another file.
+        let mut paths = HashMap::new();
         let mut identities = HashMap::new();
         for row in observations {
             let subject = row.subject();
             let prior = [
-                candidates.insert((subject, row.candidate), row),
+                paths.insert((subject, row.candidate), row),
                 row.client
                     .executable
-                    .and_then(|p| targets.insert((subject, p), row)),
+                    .and_then(|p| paths.insert((subject, p), row)),
                 identities.insert(row.key(), row),
             ];
             for other in prior.into_iter().flatten() {
@@ -143,9 +146,12 @@ impl<'a> LocatedClient<'a> {
             .into_iter()
             .all(catalog::reference)
             && c.account_id.is_none_or(catalog::reference)
-            && allowed
-                .iter()
-                .any(|(s, p)| *s == c.source_id && p.as_os_str() == target.as_os_str())
+            && match self.resolved {
+                Some(file) => file.matches(c.source_id, target, allowed),
+                None => allowed
+                    .iter()
+                    .any(|(s, p)| *s == c.source_id && p.as_os_str() == target.as_os_str()),
+            }
     }
 
     fn same_installation(&self, other: &Self) -> bool {
@@ -186,7 +192,7 @@ impl<'a> InstallationCandidate<'a> {
         self.location
             .client
             .executable
-            .filter(|_| self.verified)
+            .filter(|_| self.verified && self.location.resolved.is_none_or(|file| file.current()))
             .ok_or_else(|| unsupported("安装目标缺失、未经核实或存在冲突。"))
     }
 }
@@ -199,6 +205,7 @@ pub struct InstallationPin {
     target: PathBuf,
     installation_id: String,
     version_source: String,
+    from_path: bool,
     read_grant: String,
     evidence: String,
     invalidated: bool,
@@ -229,8 +236,10 @@ impl<P, W> crate::Core<P, W> {
         choice: &ScopeSnapshot,
         entry: &InstallationCandidate<'_>,
     ) -> Result<InstallationPin, ApiError> {
+        // Resolve outside the database transaction; preserve grant error precedence.
+        let checked = entry.target();
         self.with_discovery(now, choice, |context, tx, now_ms| {
-            let target = entry.target()?;
+            let target = checked?;
             let location = entry.location;
             let client = location.client;
             if registry::latest_refresh(tx, &choice.scope_id, None)
@@ -256,6 +265,7 @@ impl<P, W> crate::Core<P, W> {
                 target: target.to_owned(),
                 installation_id: location.installation_id.into(),
                 version_source: location.version_source.into(),
+                from_path: location.resolved.is_some(),
                 read_grant: context.grant.id.clone(),
                 invalidated: false,
             })
@@ -272,12 +282,14 @@ impl<P, W> crate::Core<P, W> {
         entry: &InstallationCandidate<'_>,
         authority: Option<(&ExecutionScope, &ExecutionGrant)>,
     ) -> Result<EnvironmentSnapshot, ApiError> {
+        let checked = entry.target();
         let result = self.with_discovery(now, &pin.choice, |mut context, tx, now_ms| {
-            let target = entry.target()?;
+            let target = checked?;
             let location = entry.location;
             let client = location.client;
             if pin.invalidated
                 || context.grant.id != pin.read_grant
+                || pin.from_path != location.resolved.is_some()
                 || pin.candidate != location.candidate
                 || pin.target != target
                 || pin.installation_id != location.installation_id
