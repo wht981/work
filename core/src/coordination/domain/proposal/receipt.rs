@@ -145,8 +145,9 @@ impl CoordinationDomain<'_> {
         })
     }
 
-    /// C3/D1 must call inside the selection transaction with the current
-    /// actor and independently resolved capability ceiling. No state changes.
+    /// Recheck the live actor and capability ceiling in the caller's transaction.
+    /// The receipt admits open/1 for selection and selected/2 for revalidation.
+    /// The caller still owns the state transition and any execution permission.
     pub(crate) fn validate_director_selection(
         &self,
         db: &Transaction<'_>,
@@ -163,7 +164,7 @@ impl CoordinationDomain<'_> {
         let current = proposals::proposal(db, &proposal.id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if current.prop != *proposal || proposal.state != PROP_OPEN {
+        if current.prop != *proposal {
             return Err(changed());
         }
         let mut receipt = self.director_receipt(db, proposal)?;

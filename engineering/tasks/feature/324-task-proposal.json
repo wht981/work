@@ -17,13 +17,13 @@
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
   "feature_plan": "BOT-006:02b288073fc15ee76f07e377aa4e1efd82d7a5edbc35f147f00a0a6012ea62ea",
-  "evidence": "5f3bb6f 离线基线。普通 Director 入口反例曾在换版后错误返回旧提案，现拒绝未绑定的消息依据。sh app/cargo.sh test --locked --offline -p records --test wave_b1 和 B1 批次脚本各 3/3，--lib coordination:: 146/146 含伪造候选及选择前原版本复核。Core 保存合成消息后使用独立临时库重开，合成授权和版本端口，零外发，测试清理临时目录。npm run lint、git work quality、git diff --cached --check 通过，有存量警告。隔离副本以本次产品树和 B4 9a4fc4863548a547f284531ebdd13487ef982b54 复跑 B1 三项、B4 六项及额外旧选择探针，10/10。B4 后续版本另核。",
-  "risks": "当前使用 CoordinationFactsPort 的合成消息事实。现有 CoordFactsAdapter 未提供消息依据和版本查询，实际宿主须核实对话归属、消息读权、修订、不可变草案和能力上限。选择前原版本复核需 B4 接入。B4 派发仅收已绑定任务的 local 提案，不将 Director 提案自动转为授权。未测整批、真实客户端、账号、模型、UI、CI 和本人验收。",
-  "next": "复跑 python3 -EsB tools/git_guard/client_wave.py --line B1。参照 wave_b1.rs 的 Case::propose 调用 CoordinationDomain::propose_task_from_message(&core, actor, now, draft_ref, selected, effective_tools)，只取 ID，详情经 read_coordination。和 B4、B6 固定版本核对首次选择和重放，宿主接线与派发闭环另验。",
+  "evidence": "基线 5f3bb6f。隔离导出旧版 dcda608 与 B4 bfeb81c，仅撤消息可见性，重新提案被拒但原选择重放仍给出非空理由。新增单测修前在合法已选回执报 revision_mismatch。修后 --lib coordination:: 147/147，消息可见与归属分别撤回均返回无权，恢复后通过，旧快照与换版拒绝，不新增写入。--test wave_b1 和 B1 批次脚本各 3/3。Core 临时库重开、合成输入、无外发。npm run lint、git work quality、git work backend evolution 与 git diff --cached --check 通过，有存量警告。",
+  "risks": "本分支只提供域内复核，旧选择重放须与 B4 新提交组合复验。单独的提案列表仍按提案读权展示，不在本次选择重放接线范围。CoordinationFactsPort 使用合成消息事实，实际宿主须核实消息可见、归属、版本、不可变草案与工具上限。Director 提案不授予 local 派发权。未测整批、真实客户端、账号、模型、UI、CI 与本人验收。",
+  "next": "参照 wave_b1.rs 的 Case::propose，用 propose_task_from_message 传入本人选定的已保存消息，只取提案 ID。B4 在选择、重放、消费事务内用当前行及实际工具上限调用 validate_director_selection，双方按固定 SHA 隔离复验。与 B6 另核已有任务及独立 local 选择。",
   "boundary": [
-    "coordination=保留 Director 提案沿用既有事务、结构化回执和版本核对，消息来源仅本人明确选取，换版或撤权拒绝重放。选择和许可派发仍由原入口负责。"
+    "coordination=保留 原事务和结构化回执核对 open/1 与 selected/2。已选提案复用原候选及消息校验，重验不写库，选择状态转换和许可派发仍由原入口负责。"
   ],
-  "feature_check": "BOT-006=core/tests/wave_b1.rs | python3 -EsB tools/git_guard/client_wave.py --line B1 通过 3 项，wave_b1_normal 和 wave_b1_reject 各一次。重开同草案同 ID，唯一提案与步骤，换版、旧来源、错对话、撤权和多步均拒绝，任务、许可和发送尝试均为零。",
+  "feature_check": "BOT-006=core/tests/wave_b1.rs | python3 -EsB tools/git_guard/client_wave.py --line B1 通过 3 项，wave_b1_normal 和 wave_b1_reject 各一次。重开同草案同 ID，换版、旧来源、撤权拒绝，零派发。另以 sh app/cargo.sh test --locked --offline -p records --lib selected_message_rechecks_visibility 验证已选回执的消息单独撤权、归属变化和恢复。",
   "feature_impact": {
     "features": [
       "BOT-001",
@@ -40,6 +40,6 @@
       "PROJECT-005",
       "PROJECT-007"
     ],
-    "digest": "49bd5fa405165c392b0d846a20326d4b0ede5789e33bcb8e6c41928a78323039"
+    "digest": "00a2875a64b4468db551dfc3d17f9f0016f54ae485b0aa70dbb4feab6bcefca0"
   }
 }

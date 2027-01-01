@@ -1,4 +1,5 @@
 use super::*;
+use handoff::api::coordination::CoordinationProposal;
 
 mod uniqueness;
 
@@ -120,12 +121,20 @@ impl Fixture {
         saved: &crate::coordination::ProposeCoordinationResult,
         tools: &[&str],
     ) -> CoordResult<()> {
+        self.validate_proposal(&saved.proposal, tools)
+    }
+
+    fn validate_proposal(
+        &self,
+        proposal: &CoordinationProposal,
+        tools: &[&str],
+    ) -> CoordResult<()> {
         let tx = self.core.db.unchecked_transaction().unwrap();
         CoordinationDomain::new(&self.facts).validate_director_selection(
             &tx,
             &self.actor,
             NOW,
-            &saved.proposal,
+            proposal,
             tools,
         )
     }
@@ -285,9 +294,7 @@ fn creation_link_failure_rolls_back_proposal_event_and_steps() {
     f.assert_effects(1, 1);
 }
 
-#[test]
-fn message_receipt_rechecks_the_original_revision_before_selection() {
-    let mut f = Fixture::new();
+fn message_proposal(f: &mut Fixture) -> CoordinationProposal {
     f.draft().chat_id = Some("chat".into());
     f.facts.inputs.get_mut("a").unwrap().version = "7".into();
     let selected = handoff::api::chat::Message {
@@ -309,7 +316,7 @@ fn message_receipt_rechecks_the_original_revision_before_selection() {
     let id = domain
         .propose_task_from_message(&f.core, &f.actor, NOW, DRAFT, &selected, &["read"])
         .unwrap();
-    let proposal = domain
+    domain
         .read_coordination(
             &f.core.db,
             &f.actor,
@@ -323,17 +330,42 @@ fn message_receipt_rechecks_the_original_revision_before_selection() {
         )
         .unwrap()
         .proposals
-        .remove(0);
-    let validate = |f: &Fixture| {
-        let tx = f.core.db.unchecked_transaction().unwrap();
-        CoordinationDomain::new(&f.facts).validate_director_selection(
-            &tx,
-            &f.actor,
-            NOW,
-            &proposal,
-            &["read"],
-        )
-    };
+        .remove(0)
+}
+
+#[test]
+fn selected_message_rechecks_visibility_and_chat_membership_independently() {
+    let mut f = Fixture::new();
+    let open = message_proposal(&mut f);
+    let selected = f.select(&open.id, open.revision).unwrap().proposal;
+    let changes = f.core.db.total_changes();
+    let validate = |f: &Fixture| f.validate_proposal(&selected, &["read"]);
+    validate(&f).unwrap();
+    assert_eq!(
+        f.validate_proposal(&open, &["read"]).unwrap_err().code,
+        code::REVISION_MISMATCH
+    );
+
+    f.facts.message_visible = false;
+    assert_eq!(validate(&f).unwrap_err(), crate::coordination::hidden());
+    f.facts.message_visible = true;
+    f.facts.message_in_chat = false;
+    assert_eq!(validate(&f).unwrap_err(), crate::coordination::hidden());
+    f.facts.message_in_chat = true;
+    validate(&f).unwrap();
+
+    f.facts.inputs.get_mut("a").unwrap().version = "8".into();
+    assert_eq!(validate(&f).unwrap_err().code, code::REVISION_MISMATCH);
+    assert_eq!(f.core.db.total_changes(), changes);
+    assert_eq!(f.proposal_events(), 2);
+    f.assert_effects(1, 1);
+}
+
+#[test]
+fn message_receipt_rechecks_the_original_revision_before_selection() {
+    let mut f = Fixture::new();
+    let proposal = message_proposal(&mut f);
+    let validate = |f: &Fixture| f.validate_proposal(&proposal, &["read"]);
     validate(&f).unwrap();
     f.facts.inputs.get_mut("a").unwrap().version = "8".into();
     assert_eq!(validate(&f).unwrap_err().code, code::REVISION_MISMATCH);

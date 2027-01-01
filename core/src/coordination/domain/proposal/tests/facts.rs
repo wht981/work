@@ -15,6 +15,8 @@ pub(super) struct Facts {
     pub(super) target: TargetRefFact,
     pub(super) visible: bool,
     pub(super) proposal_visible: bool,
+    pub(super) message_visible: bool,
+    pub(super) message_in_chat: bool,
 }
 
 impl Facts {
@@ -25,6 +27,8 @@ impl Facts {
             trusted: true,
             visible: true,
             proposal_visible: true,
+            message_visible: true,
+            message_in_chat: true,
             inputs: [("a", "A"), ("b", "B")]
                 .into_iter()
                 .map(|(id, v)| {
@@ -91,7 +95,8 @@ impl CoordinationFactsPort for Facts {
     fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
         self.visible
             && match (kind, id) {
-                ("Bot", _) | ("Chat", "chat") | ("Message", "a") => true,
+                ("Bot", _) | ("Chat", "chat") => true,
+                ("Message", "a") => self.message_visible,
                 ("CoordinationProposal", _) => self.proposal_visible,
                 _ => false,
             }
@@ -152,10 +157,11 @@ impl CoordinationFactsPort for Facts {
         false
     }
     fn in_scope(&self, kind: &str, id: &str, scope: &str) -> bool {
-        matches!(
-            (kind, id, scope),
-            ("Chat", "chat", "project") | ("Message", "a", "chat")
-        )
+        match (kind, id, scope) {
+            ("Chat", "chat", "project") => true,
+            ("Message", "a", "chat") => self.message_in_chat,
+            _ => false,
+        }
     }
     fn container_fact(&self, _: &str, _: &str) -> Option<ContainerFact> {
         None
