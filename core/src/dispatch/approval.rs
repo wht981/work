@@ -2,7 +2,7 @@ use super::access::{
     begin, db_err, expired, hidden, invalid, parse_now, passed, require_perm, stale,
     target_mismatch, uncertain, visible_run, withdrawn,
 };
-use super::events::{emit_approval_changed, stream_current};
+use super::events::{emit_approval_changed, pending_current, stream_current};
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
 use super::time::parse_rfc3339_millis;
 use super::{
@@ -63,7 +63,7 @@ impl<P, W> crate::Core<P, W> {
                 "审批必须绑定已受理且路由、代次、范围一致的尝试。",
             ));
         }
-        if !stream_current(&tx, &run)? {
+        if !pending_current(&tx, &run)? {
             return Err(stale("审批属于旧连接代次。"));
         }
         if let Some(existing) = store::approval_by_key(

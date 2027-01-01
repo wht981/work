@@ -11,6 +11,26 @@ use rusqlite::Transaction;
 /// restart before the host has advanced every individual route counter.
 /// Independent historical receipts still belong to their frozen attempt.
 pub(super) fn stream_current(tx: &Transaction<'_>, run: &store::RunRow) -> Result<bool, ApiError> {
+    check_stream(tx, run, StreamUse::Directed)
+}
+
+enum StreamUse {
+    Directed,
+    PendingObservation,
+}
+
+/// A direct run may have a raw address equal to another account's preview.
+/// Keep its observed writer hold on the original run only. This never grants
+/// a directed answer, stop or lookup. All generation checks still apply.
+pub(super) fn pending_current(tx: &Transaction<'_>, run: &store::RunRow) -> Result<bool, ApiError> {
+    check_stream(tx, run, StreamUse::PendingObservation)
+}
+
+fn check_stream(
+    tx: &Transaction<'_>,
+    run: &store::RunRow,
+    usage: StreamUse,
+) -> Result<bool, ApiError> {
     if store::generation(tx, &run.route_ref).map_err(db_err)? != Some(run.generation) {
         return Ok(false);
     }
@@ -28,10 +48,12 @@ pub(super) fn stream_current(tx: &Transaction<'_>, run: &store::RunRow) -> Resul
                     AND (r.session_id IS NULL OR r.session_id=d.session_id)))
                AND (d.session_id IS NULL OR s.harness_id=e.id)
                AND ((d.harness_id IS NULL AND r.id IS NULL AND d.session_id IS NULL)
-                    OR (e.generation=d.generation AND e.source_id=d.source_id
-                        AND e.account_id=d.account_id AND e.profile_id=d.profile_id))
+                    OR (e.generation=d.generation AND (
+                        (e.source_id=d.source_id AND e.account_id=d.account_id AND e.profile_id=d.profile_id)
+                        OR (?2 AND d.harness_id IS NULL AND d.session_id IS NULL
+                            AND r.mode='new' AND r.session_id IS NULL))))
          )",
-        [&run.id],
+        rusqlite::params![run.id, matches!(usage, StreamUse::PendingObservation)],
         |row| row.get(0),
     )
     .map_err(db_err)

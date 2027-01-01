@@ -319,3 +319,87 @@ fn direct_route_cannot_query_a_replacement_service() {
     assert_eq!(reader.calls.len(), 1);
     assert_eq!(wire.counts(), [1; 4]);
 }
+
+fn submit_unbound_alias(core: &Core, s: &SessionPrincipal, t: &Turn, wire: &mut Wire) -> Run {
+    let who = caller(s);
+    let scope = ExecutionScope {
+        action: "send".into(),
+        ..scope(s, t)
+    };
+    core.execution_set_target_version(&scope.target_id, &scope.target_version)
+        .unwrap();
+    core.execution_freeze_scope(&who, &scope, t.obs.generation)
+        .unwrap();
+    core.execution_request_approval(
+        &who,
+        NOW,
+        &RequestExecutionApproval {
+            request_id: "ask".into(),
+            scope_id: scope.id.clone(),
+            expected_revision: scope.revision,
+        },
+    )
+    .unwrap();
+    core.execution_decide_grant(
+        &who,
+        NOW,
+        &DecideExecutionGrant {
+            request_id: "authorize".into(),
+            scope_id: scope.id.clone(),
+            expected_revision: scope.revision,
+            decision: DECISION_ALLOW.into(),
+        },
+    )
+    .unwrap();
+    core.execution_submit_run(
+        &who,
+        NOW,
+        &SubmitRun {
+            request_id: "alias".into(),
+            scope_id: scope.id,
+            expected_revision: scope.revision,
+        },
+        wire,
+    )
+    .unwrap()
+    .run
+}
+
+#[test]
+fn preview_name_collision_records_local_approval_without_directing_an_answer() {
+    let db = Scratch::new();
+    let mut core = db.open();
+    let mut wire = Wire {
+        acknowledge: true,
+        ..Wire::default()
+    };
+    let owner = user("preview");
+    let mut chat = create(&core, &owner, &mut wire, "preview");
+    let dir = directory(&mut core, &owner, &chat, &mut ports::Catalog::default());
+    let t = turn(&mut core, &owner, &mut chat, &dir, "A");
+    let other = principal(owner.source_id(), "other", owner.profile_id());
+    let run = submit_unbound_alias(&core, &other, &t, &mut wire);
+    assert!(run.session_id.is_none() && run.harness_id.is_none());
+    let obs = pending(&t, &run);
+    let a = core.execution_record_run_approval(NOW, &obs).unwrap();
+    assert_eq!(a.run_id, run.id);
+    assert_eq!(a.state, APPROVAL_PENDING);
+    for s in [&owner, &other] {
+        assert!(core
+            .execution_answer_approval(&caller(s), NOW, &deny(&a), &mut wire)
+            .is_err());
+    }
+    assert!(wire.answers.is_empty());
+    core.harness_advance_generation(&t.route.harness_id, None, NOW)
+        .unwrap();
+    let late = RunApprovalObservation {
+        native_approval_id: "8".into(),
+        ..obs
+    };
+    assert_eq!(
+        core.execution_record_run_approval(NOW, &late)
+            .unwrap_err()
+            .code,
+        code::REVISION_MISMATCH
+    );
+}
