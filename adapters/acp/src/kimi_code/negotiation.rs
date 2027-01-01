@@ -1,7 +1,7 @@
 //! One offline command observation and one ACP initialize exchange.
 //! No command execution, fallback, authentication or session creation.
 use super::{Kimi, CLIENT, PRODUCT};
-use crate::{rpc, Admission, Error, Event, MockPipe, Phase, Scope};
+use crate::{rpc, transport::BoundFrame, Admission, Error, Event, MockPipe, Phase, Scope};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct Probe<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchError {
+    DesktopOnly,
     Missing,
     Incompatible,
     LoginRequired,
@@ -95,22 +96,28 @@ impl Kimi {
         inspect: impl FnOnce() -> Option<Probe<'a>>,
         inject: impl FnOnce(Launch) -> MockPipe,
     ) -> Result<Pending, LaunchError> {
-        let Admission::Granted { scope, .. } = &admission else {
-            return Err(LaunchError::Protocol(Error::Unauthorized));
-        };
-        if scope.client != CLIENT || !scope.valid() {
-            return Err(LaunchError::Protocol(Error::Origin));
-        }
-        if !rpc::id(pinned) {
-            return Err(LaunchError::Incompatible);
-        }
-        let variant = inspect()
-            .ok_or(LaunchError::Missing)?
-            .identify(scope, pinned)?;
+        let variant = identify(&admission, pinned, || inspect().ok_or(LaunchError::Missing))?;
         Kimi::start(admission, pinned, || inject(variant))
             .map(|kimi| Pending { kimi })
             .map_err(LaunchError::Protocol)
     }
+}
+
+pub(super) fn identify<'a>(
+    admission: &Admission,
+    pinned: &str,
+    inspect: impl FnOnce() -> Result<Probe<'a>, LaunchError>,
+) -> Result<Launch, LaunchError> {
+    let Admission::Granted { scope, .. } = admission else {
+        return Err(LaunchError::Protocol(Error::Unauthorized));
+    };
+    if scope.client != CLIENT || !scope.valid() {
+        return Err(LaunchError::Protocol(Error::Origin));
+    }
+    if !rpc::id(pinned) {
+        return Err(LaunchError::Incompatible);
+    }
+    inspect()?.identify(scope, pinned)
 }
 
 impl Pending {
@@ -126,29 +133,44 @@ impl Pending {
             .link
             .receive_bound(origin, raw)
             .map_err(LaunchError::Protocol)?;
-        match bound.delivery.event {
-            Event::Initialized { load_session } => {
-                let result = &bound.frame["result"];
-                self.kimi
-                    .verify_agent(result, load_session)
-                    .map_err(LaunchError::Protocol)?;
-                verify_capabilities(&bound.frame)?;
-                self.kimi.strict_handshake = true;
-                Ok(self.kimi)
-            }
-            Event::RemoteError if bound.frame["error"]["code"].as_i64() == Some(-32000) => {
-                Err(LaunchError::LoginRequired)
-            }
-            Event::RemoteError => Err(LaunchError::Protocol(Error::Unknown)),
-            _ => Err(LaunchError::Protocol(Error::State)),
-        }
+        self.kimi.load_session = handshake(&bound, &self.kimi.version)?;
+        self.kimi.strict_handshake = true;
+        Ok(self.kimi)
     }
+}
+
+pub(super) fn remote_error(frame: &Value) -> LaunchError {
+    if frame["error"]["code"].as_i64() == Some(-32000) {
+        LaunchError::LoginRequired
+    } else {
+        LaunchError::Protocol(Error::Unknown)
+    }
+}
+
+pub(super) fn handshake(bound: &BoundFrame, pinned: &str) -> Result<bool, LaunchError> {
+    match bound.delivery.event {
+        Event::Initialized { load_session } => {
+            verify_agent(&bound.frame["result"], pinned).map_err(LaunchError::Protocol)?;
+            verify_capabilities(&bound.frame)?;
+            Ok(load_session)
+        }
+        Event::RemoteError => Err(remote_error(&bound.frame)),
+        _ => Err(LaunchError::Protocol(Error::State)),
+    }
+}
+
+pub(super) fn verify_agent(result: &Value, pinned: &str) -> Result<(), Error> {
+    let info = &result["agentInfo"];
+    if info["name"] != PRODUCT || info["version"] != pinned {
+        return Err(Error::Mismatch);
+    }
+    Ok(())
 }
 
 // The public parser handles framing, duplicates, protocol version and the
 // loadSession boolean. This stricter path accepts only the observed fields.
 // Neither end may smuggle in new permission or capability declarations.
-fn only(value: &Value, allowed: &[&str]) -> Result<(), LaunchError> {
+pub(super) fn only(value: &Value, allowed: &[&str]) -> Result<(), LaunchError> {
     let fields = value
         .as_object()
         .ok_or(LaunchError::Protocol(Error::Malformed))?;
@@ -158,7 +180,7 @@ fn only(value: &Value, allowed: &[&str]) -> Result<(), LaunchError> {
     Ok(())
 }
 
-fn verify_capabilities(frame: &Value) -> Result<(), LaunchError> {
+pub(super) fn verify_capabilities(frame: &Value) -> Result<(), LaunchError> {
     only(frame, &["jsonrpc", "id", "result"])?;
     let result = &frame["result"];
     only(

@@ -1,0 +1,18 @@
+{
+  "branch": "feature/320-kimi-bridge",
+  "issue": 320,
+  "status": "active",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-320",
+  "goal": "Kimi Code 命令行与会话隔离",
+  "acceptance": "只接受已识别的 CLI 与 ACP 协商，区分桌面应用、需登录与可用会话。缺 CLI、未知扩展、同号错源或档案漂移不加载旧会话。",
+  "scope": [
+    "adapters/acp/src/kimi_code/",
+    "adapters/acp/tests/wave_a5.rs",
+    "adapters/acp/tests/wave_a5/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "HARNESS-001:fea43a9fe91725480503a71a76b21379aef6a0d9c7bb5c06d88726ec2fd96623"
+}
