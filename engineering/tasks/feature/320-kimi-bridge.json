@@ -1,7 +1,7 @@
 {
   "branch": "feature/320-kimi-bridge",
   "issue": 320,
-  "status": "active",
+  "status": "ready",
   "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
   "owner": "wave-320",
   "goal": "Kimi Code 命令行与会话隔离",
@@ -14,5 +14,16 @@
   "depends": [
     "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
   ],
-  "feature_plan": "HARNESS-001:fea43a9fe91725480503a71a76b21379aef6a0d9c7bb5c06d88726ec2fd96623"
+  "feature_plan": "HARNESS-001:fea43a9fe91725480503a71a76b21379aef6a0d9c7bb5c06d88726ec2fd96623",
+  "evidence": "基线 5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e 旧入口带 future 能力仍加载，反例出站实得 2 帧，预期 1 帧。实现 fe08fb52c219f5cb66856aa19094657d25c183c4 修复后仅初始化。CARGO_BUILD_JOBS=2，sh app/cargo.sh test --locked --offline -p mock-acp --test wave_a5 7/7，python3 -EsB tools/git_guard/client_wave.py --line A5 7/7，整包 mock-acp 132/132，含 kimi_code 30 和 kimi_negotiation 11，mock-acp 全目标 Clippy -D warnings 通过。相同离线参数 -p records --lib harness::tests::directory 5/5。npm run lint、git work backend、backend evolution 和 quality 通过，保留范围外既有规模和 lint 提示。内存合成流 0.0.0-fixture.2，未启动窗口或客户端，无账号操作和模型调用。",
+  "risks": "Bridge 依靠可信调用方投影已核实的安装和当前许可，按已知字段保守协商。返回字节只证明本地交接。A8 反馈本机未发现 CLI，见 323-320-missing-cli，仅核对离线反例，未重复探测。未测 A1/A2 同版组合、实际安装、客户端、登录、模型或跨进程恢复。未接真实工具、提示、UI。独立审查和本人验收待办。",
+  "next": "从 adapters/acp/src/kimi_code/README.md 的 #320 入口复跑 A5。组合方按 A1 和 A2 同版核对安装观测、池实例及代次，加载前按所选会话来源独立取得当前 Admission，变化即停。真实验证仅由 A8 负责。",
+  "feature_check": "HARNESS-001=adapters/acp/tests/wave_a5.rs | python3 -EsB tools/git_guard/client_wave.py --line A5 7/7，wave_a5_normal 和 wave_a5_reject 各一次。正常 1 探测 1 连接 1 初始化 1 加载，回放正文 0，实时正文 1。缺 CLI、仅桌面、命令需登录均 0 连接，未知扩展、同号异源、撤权、档案或代次漂移均 0 加载。匹配的 -32000 只报需登录，冲突回执与失联 0 重发。",
+  "rollback": "停用 Bridge，保留原尝试与会话只读核对，禁止自动回退旧入口加载或重发，无迁移。",
+  "feature_impact": {
+    "features": [
+      "HARNESS-001"
+    ],
+    "digest": "efa8ff7f646f44ba2a26aa0fcf41b99c02b3ec38c263ed25d1f92b05de5bd022"
+  }
 }
