@@ -187,9 +187,18 @@ impl<S: Read + Write> NativeSession<S> {
     }
 
     fn resolved(&mut self, frame: &Value, params: &Value) -> Option<Notice> {
-        let key = server_key(params.get("requestId")?)?;
+        let request = params.get("requestId")?;
+        let thread = field(params, "threadId")?;
+        // Even an early resolution reserves its id. Reject conflicting echoes
+        // before touching the ledger, comparing JSON types as well as values.
+        if frame.get("requestId").is_some_and(|echo| echo != request)
+            || conflicts(frame, "threadId", thread)
+        {
+            return None;
+        }
+        let key = server_key(request)?;
         let route = self.routing.observed_resolution(&key)?;
-        if field(params, "threadId")? != route.thread
+        if thread != route.thread
             || !self.turn_owner(
                 &[frame, params],
                 &route.thread,

@@ -284,3 +284,68 @@ fn conflicting_approval_envelope_never_creates_an_answerable_request() {
     s.decline(&p, &route).unwrap();
     peer.sent(r#"{"id":8,"result":{"decision":"decline"}}"#);
 }
+
+fn resolution(outer: &str, inner: &str) -> String {
+    format!(
+        r#"{{"requestId":{outer},"method":"serverRequest/resolved","params":{{"threadId":"A","requestId":{inner}}}}}"#
+    )
+}
+
+#[test]
+fn conflicting_resolution_keeps_both_requests_answerable() {
+    for other in ["8", r#""7""#] {
+        let (mut s, peer) = open();
+        s.watch_turn(&lease(), 1, "A", "n").unwrap();
+        let second = ASK
+            .replace(":7,", &format!(":{other},"))
+            .replace("cmd", "other");
+        let mut pending = Vec::new();
+        for request in [ASK, &second] {
+            let Notice::ApprovalRequested(route) = peer.frame(&mut s, request) else {
+                panic!()
+            };
+            let scope = Scope::Answer {
+                approval: route.approval.clone(),
+            };
+            let permit = issue(&mut s, "A", &route.item, scope);
+            pending.push((permit, route));
+        }
+        for mixed in [
+            resolution(other, "7"),
+            resolution("7", other),
+            resolution("null", "7"),
+        ] {
+            assert!(matches!(peer.frame(&mut s, &mixed), Notice::Rejected(_)));
+        }
+        peer.silent();
+        for ((permit, route), id) in pending.iter().zip(["7", other]) {
+            s.decline(permit, route).unwrap();
+            peer.sent(&format!(
+                r#"{{"id":{id},"result":{{"decision":"decline"}}}}"#
+            ));
+            assert!(s.decline(permit, route).is_err());
+        }
+        peer.silent();
+    }
+}
+
+#[test]
+fn conflicting_early_resolution_does_not_reserve_either_typed_id() {
+    let (mut s, peer) = open();
+    s.watch_turn(&lease(), 1, "A", "n").unwrap();
+    let text = r#""7""#;
+    assert!(matches!(
+        peer.frame(&mut s, &resolution(text, "7")),
+        Notice::Rejected(_)
+    ));
+    for (id, item) in [("7", "numeric"), (text, "string")] {
+        let ask = ASK.replace(":7,", &format!(":{id},")).replace("cmd", item);
+        let Notice::ApprovalRequested(route) = peer.frame(&mut s, &ask) else {
+            panic!()
+        };
+        let valid = resolution(id, id);
+        assert_eq!(peer.frame(&mut s, &valid), Notice::ApprovalResolved(route));
+        assert!(matches!(peer.frame(&mut s, &valid), Notice::Rejected(_)));
+    }
+    peer.silent();
+}
