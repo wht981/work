@@ -3,13 +3,16 @@ use super::{
     Dedup,
 };
 use crate::coordination::store::{journal, proposals};
-use crate::coordination::time::iso8601_millis;
+
 use crate::coordination::{
     clarify, db_err, hidden, invalid, stale, store, ActorContext, CoordResult, CoordinationDomain,
     SelectCoordinationResult, PROP_OPEN, PROP_SELECTED, PROP_STALE, PROP_WITHDRAWN,
 };
 use handoff::api::coordination::{CoordinationProposal, SelectCoordination};
 use rusqlite::{Connection, Transaction};
+
+#[path = "swarm/choice_access.rs"]
+mod choice_access;
 
 fn readable_input_version(f: &crate::coordination::InputRefFact) -> bool {
     f.readable && !f.revoked && !f.version.trim().is_empty()
@@ -185,65 +188,6 @@ impl CoordinationDomain<'_> {
         })
     }
 
-    fn selected_sources(
-        &self,
-        actor: &ActorContext,
-        p: &CoordinationProposal,
-    ) -> CoordResult<Vec<(String, String)>> {
-        if !p.id.starts_with("prop-director-") {
-            return Ok(Vec::new());
-        }
-        p.evidence_refs
-            .iter()
-            .map(|id| {
-                let fact = self
-                    .facts
-                    .input_ref_version(actor, id)
-                    .filter(readable_input_version)
-                    .filter(|_| self.facts.evidence_readable(actor, id))
-                    .ok_or_else(hidden)?;
-                Ok((id.clone(), fact.version))
-            })
-            .collect()
-    }
-
-    fn check_choice_access(
-        &self,
-        tx: &Transaction<'_>,
-        actor: &ActorContext,
-        p: &CoordinationProposal,
-        now_ms: i64,
-    ) -> CoordResult<()> {
-        if !actor.has("read")
-            || !self.facts.can_write_scope(actor, &p.scope_ref)
-            || !self
-                .facts
-                .verify_origin(actor, &p.origin_kind, &p.origin_ref, p.bot_id.as_deref())
-            || p.task_id
-                .as_ref()
-                .is_some_and(|id| !self.facts.object_visible(actor, "Task", id))
-            || p.chat_id
-                .as_ref()
-                .is_some_and(|id| !self.facts.object_visible(actor, "Chat", id))
-        {
-            return Err(hidden());
-        }
-        if p.id.starts_with("prop-director-") {
-            // Only the original proposal can identify which evidence is a
-            // message and recheck its Chat membership in this transaction.
-            let config = store::bots::config(
-                tx,
-                p.bot_id.as_deref().ok_or_else(hidden)?,
-                p.config_version.ok_or_else(hidden)?,
-            )
-            .map_err(db_err)?
-            .ok_or_else(hidden)?;
-            let tools = config.tools.iter().map(String::as_str).collect::<Vec<_>>();
-            self.validate_director_selection(tx, actor, &iso8601_millis(now_ms), p, &tools)?;
-        }
-        Ok(())
-    }
-
     // Both single-task admission and worker reservations compare live facts
     // with the same original selection. A spent attempt has no second debit.
     pub(super) fn verified_step_versions(
@@ -276,16 +220,13 @@ impl CoordinationDomain<'_> {
         confirmation: &str,
         now_ms: i64,
     ) -> CoordResult<()> {
-        self.check_choice_access(tx, actor, p, now_ms)?;
-        if p.id.starts_with("prop-director-") {
+        if let Some(sources) = self.check_choice_access(tx, actor, p, now_ms)? {
             let saved = journal::request(tx, confirmation)
                 .map_err(db_err)?
                 .ok_or_else(hidden)?;
             let receipt: SelectionReceipt =
                 serde_json::from_str(&saved.result_json).map_err(db_err)?;
-            if receipt.result.proposal != *p
-                || receipt.sources != self.selected_sources(actor, p)?
-            {
+            if receipt.result.proposal != *p || receipt.sources != sources {
                 return Err(stale("提案依据已变化，请重新选择。"));
             }
         }
@@ -308,7 +249,11 @@ impl CoordinationDomain<'_> {
         let row = proposals::proposal(&tx, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if row.prop.user_id != actor.user_id || !self.proposal_readable(actor, &row.prop) {
+        if row.prop.user_id != actor.user_id
+            || !actor.has("read")
+            || !self.proposal_readable(actor, &row.prop)
+            || !self.facts.can_write_scope(actor, &row.prop.scope_ref)
+        {
             return Err(hidden());
         }
 
@@ -321,7 +266,12 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
-                if req.choice == "select" || row.prop.id.starts_with("prop-director-") {
+                if req.choice == "withdraw" {
+                    if row.prop.state != PROP_WITHDRAWN || row.prop != r.proposal {
+                        return Err(stale("原撤回结果与当前提案不符。"));
+                    }
+                    self.withdrawal_view(&tx, actor, &mut r, now_ms)?;
+                } else {
                     self.check_selection_sources(&tx, actor, &row.prop, &req.request_id, now_ms)?;
                 }
                 r.replayed = true;
@@ -374,8 +324,9 @@ impl CoordinationDomain<'_> {
                 if row.prop.uncertainty.is_some() {
                     return Err(clarify("提议仍待澄清。"));
                 }
-                self.check_choice_access(&tx, actor, &row.prop, now_ms)?;
-                sources = self.selected_sources(actor, &row.prop)?;
+                sources = self
+                    .check_choice_access(&tx, actor, &row.prop, now_ms)?
+                    .unwrap_or_default();
                 for step in &steps {
                     let snapshot = self.step_versions(actor, &row.prop, step, now_ms)?;
                     versions.insert(step.step.id.clone(), snapshot);
@@ -395,7 +346,7 @@ impl CoordinationDomain<'_> {
             .map_err(db_err)?
             .ok_or_else(hidden)?
             .prop;
-        let result = SelectCoordinationResult {
+        let mut result = SelectCoordinationResult {
             proposal: updated,
             dispatched: false,
             replayed: false,
@@ -413,6 +364,9 @@ impl CoordinationDomain<'_> {
             },
             now,
         )?;
+        if next_state == PROP_WITHDRAWN {
+            self.withdrawal_view(&tx, actor, &mut result, now_ms)?;
+        }
         tx.commit().map_err(db_err)?;
         Ok(result)
     }
