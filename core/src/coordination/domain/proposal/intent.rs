@@ -10,6 +10,7 @@ use crate::coordination::{
     clarify, db_err, hidden, invalid, not_permitted, stale, withdrawn, ActorContext, CoordResult,
     CoordinationDomain, ProposalDraft, ProposeCoordinationResult,
 };
+use handoff::api::coordination::ProposeCoordination;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -20,7 +21,6 @@ pub(crate) enum Intent {
     Lookup,
     Compare,
     RequestReview,
-    MessageTask,
     Ambiguous,
 }
 
@@ -75,15 +75,17 @@ impl CoordinationDomain<'_> {
         self.require_actor(actor, "write")?;
         let candidate: Candidate = serde_json::from_str(candidate_json)
             .map_err(|_| invalid("候选仅接受意图、版本化引用与复核步骤，不能携带授权或指令。"))?;
-        // A candidate cannot assert that a human selected a message.
-        if candidate.intent == Intent::MessageTask {
-            return Err(hidden());
-        }
+        let req = ProposeCoordination {
+            request_id: original.request_id.clone(),
+            draft_ref: original.draft_ref.clone(),
+            supersedes_id: None,
+            expected_revision: 0,
+        };
         let saved = self.propose(
             db,
             actor,
             now,
-            &original.request(),
+            &req,
             Some((&candidate, original, effective_tools)),
         )?;
         Ok(DirectorSuggestion {
@@ -96,35 +98,12 @@ impl CoordinationDomain<'_> {
 }
 
 impl Candidate {
-    pub(super) fn message_task(
-        id: &str,
-        version: String,
-        step: &crate::coordination::StepDraft,
-        target: String,
-    ) -> Self {
-        Self {
-            intent: Intent::MessageTask,
-            sources: vec![Reference {
-                id: id.into(),
-                version,
-            }],
-            steps: vec![Review {
-                key: step.key.clone(),
-                target: Reference {
-                    id: step.target_ref.clone(),
-                    version: target,
-                },
-                inputs: step.input_refs.clone(),
-            }],
-        }
-    }
-
     pub(super) fn check_original(&self, original: &DirectorInput) -> CoordResult<()> {
         for source in &self.sources {
             original.source(&source.id, &source.version)?;
         }
         for step in &self.steps {
-            original.target(&step.target.id, &step.target.version, self.intent)?;
+            original.target(&step.target.id, &step.target.version)?;
         }
         Ok(())
     }
@@ -149,8 +128,7 @@ impl Candidate {
             return Err(clarify("请明确要查阅、比较哪些材料，或请求复核哪个目标。"));
         }
         self.check_tools(db, draft, effective_tools)?;
-        let has_steps = matches!(self.intent, Intent::RequestReview | Intent::MessageTask);
-        if !has_steps && !self.steps.is_empty() {
+        if self.intent != Intent::RequestReview && !self.steps.is_empty() {
             return Err(not_permitted("查阅和比较不能附带复核步骤。"));
         }
         // Produce the description from the verified operation, never from
@@ -162,18 +140,11 @@ impl Candidate {
                 "请求独立复核",
                 "需读取所列依据，复核待确认，执行和披露需另行授权",
             ),
-            Intent::MessageTask => {
-                let [source] = self.sources.as_slice() else {
-                    return Err(hidden());
-                };
-                domain.message_step(actor, draft, &source.id)?;
-                ("根据本人选取的消息提出任务", "仅保存草案，执行需另行授权")
-            }
             Intent::Ambiguous => return Err(clarify("请明确查阅、比较或请求复核。")),
         };
         let sources = self.check_sources(domain, actor, draft)?;
-        if has_steps {
-            self.check_steps(domain, actor, draft, &sources)?;
+        if self.intent == Intent::RequestReview {
+            self.check_reviews(domain, actor, draft, &sources)?;
         } else {
             draft.steps.clear();
         }
@@ -241,7 +212,7 @@ impl Candidate {
         Ok(seen)
     }
 
-    fn check_steps(
+    fn check_reviews(
         &self,
         domain: &CoordinationDomain<'_>,
         actor: &ActorContext,
@@ -283,11 +254,7 @@ impl Candidate {
             if target.version.as_ref() != Some(&review.target.version) {
                 return Err(stale("目标未核实或版本已变化，请重新预览。"));
             }
-            allowed.purpose = match self.intent {
-                Intent::MessageTask => "单项任务（待本人确认）",
-                _ => "独立复核（待本人确认）",
-            }
-            .into();
+            allowed.purpose = "独立复核（待本人确认）".into();
         }
         if &used != sources {
             return Err(hidden());

@@ -4,9 +4,6 @@ use records::coordination::*;
 
 pub struct Facts {
     pub draft: Option<ProposalDraft>,
-    pub chat: String,
-    pub message: String,
-    pub revision: i64,
     pub visible: bool,
     pub revoked: bool,
     pub trusted: bool,
@@ -41,21 +38,15 @@ impl CoordinationFactsPort for Facts {
     fn can_write_scope(&self, actor: &ActorContext, id: &str) -> bool {
         id == "scope" && actor.has("write")
     }
-    fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
+    fn object_visible(&self, _: &ActorContext, kind: &str, _: &str) -> bool {
         match kind {
             "CoordinationProposal" => self.visible,
             "Bot" => true,
-            "Chat" => id == self.chat,
-            "Message" => id == self.message,
             _ => false,
         }
     }
-    fn in_scope(&self, kind: &str, id: &str, scope: &str) -> bool {
-        match kind {
-            "Message" => id == self.message && scope == self.chat,
-            "Chat" => id == self.chat && scope == "scope",
-            _ => false,
-        }
+    fn in_scope(&self, _: &str, _: &str, _: &str) -> bool {
+        false
     }
     fn proposal_draft(&self, id: &str) -> Option<ProposalDraft> {
         self.draft.clone().filter(|_| id == "draft-1")
@@ -64,11 +55,11 @@ impl CoordinationFactsPort for Facts {
         self.trusted && kind == "director" && id == "choice"
     }
     fn evidence_readable(&self, _: &ActorContext, id: &str) -> bool {
-        id == self.message && !self.revoked
+        id == "material" && !self.revoked
     }
     fn input_ref_version(&self, _: &ActorContext, id: &str) -> Option<InputRefFact> {
-        (id == self.message).then(|| InputRefFact {
-            version: self.revision.to_string(),
+        (id == "material").then(|| InputRefFact {
+            version: "v1".into(),
             readable: true,
             revoked: self.revoked,
         })

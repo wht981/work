@@ -15,8 +15,6 @@ pub(super) struct Facts {
     pub(super) target: TargetRefFact,
     pub(super) visible: bool,
     pub(super) proposal_visible: bool,
-    pub(super) message_visible: bool,
-    pub(super) message_in_chat: bool,
 }
 
 impl Facts {
@@ -27,8 +25,6 @@ impl Facts {
             trusted: true,
             visible: true,
             proposal_visible: true,
-            message_visible: true,
-            message_in_chat: true,
             inputs: [("a", "A"), ("b", "B")]
                 .into_iter()
                 .map(|(id, v)| {
@@ -92,14 +88,8 @@ impl CoordinationFactsPort for Facts {
     fn can_propose_for(&self, _: &ActorContext, _: &str, _: &str) -> bool {
         false
     }
-    fn object_visible(&self, _: &ActorContext, kind: &str, id: &str) -> bool {
-        self.visible
-            && match (kind, id) {
-                ("Bot", _) | ("Chat", "chat") => true,
-                ("Message", "a") => self.message_visible,
-                ("CoordinationProposal", _) => self.proposal_visible,
-                _ => false,
-            }
+    fn object_visible(&self, _: &ActorContext, kind: &str, _: &str) -> bool {
+        self.visible && (kind == "Bot" || (kind == "CoordinationProposal" && self.proposal_visible))
     }
     fn proposal_draft(&self, id: &str) -> Option<ProposalDraft> {
         if id == self.draft_ref {
@@ -156,12 +146,8 @@ impl CoordinationFactsPort for Facts {
     ) -> bool {
         false
     }
-    fn in_scope(&self, kind: &str, id: &str, scope: &str) -> bool {
-        match (kind, id, scope) {
-            ("Chat", "chat", "project") => true,
-            ("Message", "a", "chat") => self.message_in_chat,
-            _ => false,
-        }
+    fn in_scope(&self, _: &str, _: &str, _: &str) -> bool {
+        false
     }
     fn container_fact(&self, _: &str, _: &str) -> Option<ContainerFact> {
         None

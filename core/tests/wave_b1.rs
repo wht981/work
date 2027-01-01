@@ -1,8 +1,10 @@
+//! Public Director proposals use the existing host draft. The private structured
+//! receipt is exercised separately in proposal/tests/binding.rs.
 #[path = "wave_b1/facts.rs"]
 mod facts;
 
 use facts::Facts;
-use handoff::api::chat::{CreateChat, Message, SaveMessage};
+use handoff::api::code;
 use handoff::api::coordination::{
     ProposeCoordination, ReadCoordination, SaveBot, SelectCoordination, SetDirector,
 };
@@ -14,12 +16,10 @@ use std::path::PathBuf;
 
 const NOW: &str = "2026-12-30T10:00:00Z";
 const END: &str = "2026-12-30T11:00:00Z";
-const TEXT: &str = "只供离线测试的原话，不能自动派发";
 
 struct Case {
     path: PathBuf,
     actor: ActorContext,
-    selected: Message,
     facts: Facts,
 }
 
@@ -49,45 +49,10 @@ impl Case {
             &["read", "write"],
         );
         let actor = session.actor_context();
-        let auth = session.chat_auth();
-        let selected = core.with_chat(&session, 1798624800, None, None, |chat| {
-            let created = chat
-                .create_chat(
-                    &auth,
-                    &CreateChat {
-                        request_id: "new".into(),
-                        title: "offline".into(),
-                        source_chat_id: None,
-                        expected_revision: None,
-                        cutoff_message_id: None,
-                        cutoff_revision: None,
-                        reference_ids: vec![],
-                    },
-                )
-                .unwrap()
-                .chat;
-            chat.save_message(
-                &auth,
-                &SaveMessage {
-                    request_id: "save".into(),
-                    chat_id: created.id,
-                    expected_revision: created.revision,
-                    text: TEXT.into(),
-                    reference_ids: vec![],
-                    target_id: None,
-                    draft_revision: None,
-                },
-            )
-            .unwrap()
-            .message
-        });
         drop(core);
         let db = Connection::open(&path).unwrap();
         let mut facts = Facts {
             draft: None,
-            chat: selected.chat_id.clone(),
-            message: selected.id.clone(),
-            revision: selected.revision,
             visible: true,
             revoked: false,
             trusted: true,
@@ -132,31 +97,26 @@ impl Case {
             bot_id: Some(bot.id),
             config_version: Some(bot.config_version),
             director_revision: Some(seat.revision),
-            chat_id: Some(selected.chat_id.clone()),
+            chat_id: None,
             task_id: None,
-            reason: "需要整理".into(),
+            reason: "复核资料".into(),
             impact: "仅提案".into(),
             uncertainty: None,
-            evidence_refs: vec![selected.id.clone()],
+            evidence_refs: vec!["material".into()],
             as_of: NOW.into(),
             expires_at: END.into(),
             steps: vec![StepDraft {
                 key: "one".into(),
-                purpose: "整理清单".into(),
+                purpose: "核对资料".into(),
                 target_ref: "goal".into(),
-                input_refs: vec![selected.id.clone()],
+                input_refs: vec!["material".into()],
                 after: vec![],
                 return_scope_ref: "scope".into(),
                 limit_ref: "limit".into(),
                 expires_at: END.into(),
             }],
         });
-        Self {
-            path,
-            actor,
-            selected,
-            facts,
-        }
+        Self { path, actor, facts }
     }
     fn db(&self) -> Connection {
         Connection::open(&self.path).unwrap()
@@ -164,31 +124,18 @@ impl Case {
     fn domain(&self) -> CoordinationDomain<'_> {
         CoordinationDomain::new(&self.facts)
     }
-    fn propose(&self) -> CoordResult<String> {
-        self.domain().propose_task_from_message(
-            &Core::open(&self.path).unwrap(),
+    fn propose(&self) -> CoordResult<ProposeCoordinationResult> {
+        self.domain().propose_coordination(
+            &self.db(),
             &self.actor,
             NOW,
-            "draft-1",
-            &self.selected,
-            &["read"],
+            &ProposeCoordination {
+                request_id: "first".into(),
+                draft_ref: "draft-1".into(),
+                supersedes_id: None,
+                expected_revision: 0,
+            },
         )
-    }
-
-    fn unbound(&self) -> CoordResult<String> {
-        self.domain()
-            .propose_coordination(
-                &self.db(),
-                &self.actor,
-                NOW,
-                &ProposeCoordination {
-                    request_id: "first".into(),
-                    draft_ref: "draft-1".into(),
-                    supersedes_id: None,
-                    expected_revision: 0,
-                },
-            )
-            .map(|r| r.proposal.id)
     }
     fn read(&self) -> ReadCoordinationResult {
         self.domain()
@@ -205,16 +152,21 @@ impl Case {
             )
             .unwrap()
     }
-    fn select(&self, id: &str) -> CoordResult<SelectCoordinationResult> {
+    fn choose(
+        &self,
+        id: &str,
+        choice: &str,
+        revision: i64,
+    ) -> CoordResult<SelectCoordinationResult> {
         self.domain().select_coordination(
             &self.db(),
             &self.actor,
             NOW,
             &SelectCoordination {
-                request_id: "choose".into(),
+                request_id: format!("{choice}-{revision}"),
                 proposal_id: id.into(),
-                expected_revision: 1,
-                choice: "select".into(),
+                expected_revision: revision,
+                choice: choice.into(),
             },
         )
     }
@@ -247,90 +199,71 @@ impl Case {
 
 #[test]
 fn wave_b1_normal() {
-    let case = Case::new();
-    let id = case.propose().unwrap();
-    assert_eq!(case.propose().unwrap(), id);
-    let result = case.read();
-    assert_eq!(result.proposals.len(), 1);
-    let proposal = &result.proposals[0];
-    assert_eq!(proposal.id, id);
-    assert_eq!(proposal.chat_id.as_ref(), Some(&case.selected.chat_id));
-    assert_eq!(proposal.state, PROP_OPEN);
-    assert_eq!(proposal.evidence_refs, [case.selected.id.clone()]);
-    assert_eq!(result.steps[0].input_refs, proposal.evidence_refs);
-    assert!(!format!("{result:?}").contains(TEXT));
-    case.effects(1, 1);
-    let choice = case.select(&id).unwrap();
-    assert!(!choice.dispatched);
-    assert_eq!(choice.proposal.state, PROP_SELECTED);
-    assert_eq!(case.propose().unwrap(), id);
-    case.effects(1, 2);
+    for select_first in [false, true] {
+        let case = Case::new();
+        let first = case.propose().unwrap();
+        assert!(!first.replayed);
+        let proposal = first.proposal;
+        assert_eq!(proposal.state, PROP_OPEN);
+        assert_eq!(proposal.origin_kind, "director");
+        assert_eq!(proposal.evidence_refs, ["material"]);
+        assert_eq!(first.steps[0].input_refs, proposal.evidence_refs);
+        let id = &proposal.id;
+        let revision = if select_first {
+            let selected = case.choose(id, "select", 1).unwrap();
+            assert!(!selected.dispatched && !selected.replayed);
+            assert_eq!(selected.proposal.state, PROP_SELECTED);
+            let replay = case.choose(id, "select", 1).unwrap();
+            assert!(replay.replayed && !replay.dispatched);
+            assert_eq!(replay.proposal, selected.proposal);
+            assert_eq!(case.propose().unwrap().proposal, selected.proposal);
+            selected.proposal.revision
+        } else {
+            proposal.revision
+        };
+        let withdrawn = case.choose(id, "withdraw", revision).unwrap();
+        assert!(!withdrawn.dispatched && !withdrawn.replayed);
+        assert_eq!(withdrawn.proposal.state, PROP_WITHDRAWN);
+        assert_eq!(withdrawn.proposal.revision, revision + 1);
+        let replay = case.choose(id, "withdraw", revision).unwrap();
+        assert!(replay.replayed && !replay.dispatched);
+        assert_eq!(replay.proposal, withdrawn.proposal);
+        assert_eq!(case.propose().unwrap_err().code, code::REVISION_MISMATCH);
+        assert!(case.choose(id, "select", revision + 1).is_err());
+        assert_eq!(case.read().proposals, [withdrawn.proposal]);
+        case.effects(1, if select_first { 3 } else { 2 });
+    }
 }
 
 #[test]
 fn wave_b1_reject() {
     let mut case = Case::new();
-    assert!(case.unbound().is_err());
-    case.facts.revision += 1;
-    assert_eq!(
-        case.propose().unwrap_err().code,
-        handoff::api::code::REVISION_MISMATCH
-    );
-    case.facts.revision -= 1;
-    case.effects(0, 0);
-    let id = case.propose().unwrap();
-    case.facts.visible = false;
-    assert!(case.read().proposals.is_empty());
-    assert!(case.propose().is_err());
-    assert!(case.select(&id).is_err());
-    case.facts.visible = true;
-    case.facts.revision += 1;
-    assert!(case.propose().is_err(), "旧消息版本不应取回提案");
-    case.selected.revision += 1;
-    assert!(case.propose().is_err(), "不得用新版替换原始选择");
-    case.selected.revision -= 1;
-    case.facts.revision -= 1;
-    case.facts.revoked = true;
-    assert_eq!(
-        case.propose().unwrap_err().code,
-        handoff::api::code::AUTHORIZATION_WITHDRAWN
-    );
-    case.facts.revoked = false;
+    let id = case.propose().unwrap().proposal.id;
     case.facts.trusted = false;
     assert!(case.propose().is_err());
     case.facts.trusted = true;
-    let actor = case.actor.clone();
-    case.actor.source_id = "old-window".into();
-    assert!(case.propose().is_err());
-    case.actor = actor;
-    assert_eq!(case.propose().unwrap(), id);
+    case.facts.revoked = true;
+    assert_eq!(case.propose().unwrap_err().code, code::NOT_PERMITTED);
+    assert!(case.choose(&id, "select", 1).is_err());
     case.effects(1, 1);
-    assert!(!case.select(&id).unwrap().dispatched);
+    case.facts.revoked = false;
+    let selected = case.choose(&id, "select", 1).unwrap();
+    assert!(!selected.dispatched);
     case.facts.visible = false;
-    assert!(case.select(&id).is_err());
-    assert!(case.propose().is_err());
+    let hidden = case.read();
+    assert!(hidden.proposals.is_empty() && hidden.steps.is_empty() && hidden.sources.is_empty());
+    assert_eq!(case.propose().unwrap_err().code, code::NOT_PERMITTED);
+    for (choice, revision) in [("select", 1), ("withdraw", 2)] {
+        let error = case.choose(&id, choice, revision).unwrap_err();
+        assert_eq!(error.code, code::NOT_PERMITTED);
+        let details = format!("{error:?}");
+        assert!(!details.contains(&selected.proposal.reason));
+        assert!(!details.contains("material"));
+    }
+    case.facts.visible = true;
+    assert_eq!(
+        case.choose(&id, "select", 1).unwrap().proposal,
+        selected.proposal
+    );
     case.effects(1, 2);
-}
-
-#[test]
-fn only_the_explicit_message_and_one_step_are_accepted() {
-    let mut case = Case::new();
-    let original = case.selected.clone();
-    case.selected.id = "some-other-message".into();
-    assert!(case.propose().is_err());
-    case.selected = original;
-    case.selected.chat_id = "other-chat".into();
-    assert!(case.propose().is_err());
-    case.selected.chat_id = case.facts.chat.clone();
-    case.actor.actor_kind = "bot".into();
-    assert!(case.propose().is_err());
-    case.actor.actor_kind = "user".into();
-    let draft = case.facts.draft.as_mut().unwrap();
-    draft.steps.push(draft.steps[0].clone());
-    assert!(case.propose().is_err());
-    let draft = case.facts.draft.as_mut().unwrap();
-    draft.steps.pop();
-    draft.steps[0].input_refs.clear();
-    assert!(case.propose().is_err());
-    case.effects(0, 0);
 }

@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 mod input;
 mod intent;
 mod ledger;
-mod message;
 mod receipt;
 
 struct ValidatedStep {
@@ -446,16 +445,6 @@ impl CoordinationDomain<'_> {
                 input.prepare(self, &tx, actor, &mut draft, tools)?;
                 Some(params)
             } else {
-                // An ordinary request has no independently selected message
-                // revision. It must not claim or replay a message draft.
-                if draft.chat_id.as_deref().is_some_and(|chat| {
-                    draft
-                        .evidence_refs
-                        .iter()
-                        .any(|id| self.facts.in_scope("Message", id, chat))
-                }) {
-                    return Err(hidden());
-                }
                 let bot = draft.bot_id.as_deref().ok_or_else(hidden)?;
                 if !self.facts.can_read_bot_config(actor, bot) {
                     return Err(hidden());
