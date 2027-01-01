@@ -28,6 +28,18 @@
 
 调用方按请求号取得 `Notice::HistoryPage`。展示前用当前选择对应的许可调用 `history_refs` 和 `history_has_more`，显式翻页才把原页传给 `read_history_page`。仅原连接和原许可可用。换账号、换代、撤权或过期后丢弃旧页，不重试、不恢复。核心负责同步时钟与授权变更。这里只验证[合成页与拒绝样例](../../tests/native_history.rs)，真实版本的无副作用能力、字段和限额仍待核实。
 
+## A3 轮次事件
+
+可信装配方将池的非阻塞双向流交给 `NativeSession::new`，使用开流的同一份租约和已核准的启动配置。A2 的组合入口为 `pool.open_duplex(&lease)`。本包不依赖池的具体实现。[A3 测试](../../tests/wave_a3.rs)以合成字节验证协议，池与适配器的组合须另按两个提交复验。
+
+- `turn/start` 回执沿用 `Notice::Response`，其 `id` 是出站请求号，结果携带原线程的 `threadId` 与服务返回的 `turnId`。只有匹配回执或可信端显式调用 `watch_turn` 才能登记活动轮次。先到的通知直接拒绝，不缓存重放。
+- `turn/started`、`item/agentMessage/delta`、`turn/completed` 的 `Response.id` 为原生轮次号。消费方须连同连接、线程和轮次核对。开始和结束事件给出 `status`，增量只附带 `itemId` 和原样的 `delta`，不可把含正文的通知写入日志。显示和持久关联继续由核心核验。
+- [入站处理](inbound.rs)核对外层和嵌套的归属字段。不同线程可以复用轮次号。只读页、未知方法、错配回执和迟到增量均不会建立活动轮次。断线保留未决尝试，不自动重发或恢复。
+
+```sh
+python3 -EsB tools/git_guard/client_wave.py --line A3
+```
+
 ## 最小复跑
 
 在工作树根运行以下命令。第一组在 Unix 上使用匿名套接字对，第二组使用内存字节流。两组均无监听端口、子进程、档案或持久历史。测试读取对端实际字节，检查精确帧及零输出。D2 / #166 另行组合 T2 和 T5。

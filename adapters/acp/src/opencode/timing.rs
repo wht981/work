@@ -141,13 +141,21 @@ impl Timing {
         if client.protocol.phase != Phase::Initializing {
             return Err(Error::State);
         }
+        Self::for_scope(&client.protocol.pipe.origin, start, budget)
+    }
+
+    pub(super) fn for_scope(
+        origin: &Scope,
+        start: Duration,
+        budget: Duration,
+    ) -> Result<Self, Error> {
         if budget.is_zero() {
             return Err(Error::Malformed);
         }
         Ok(Self {
             start,
             budget,
-            origin: client.protocol.pipe.origin.clone(),
+            origin: origin.clone(),
             session: None,
             binding: None,
             facts: Snapshot {
@@ -163,13 +171,25 @@ impl Timing {
         })
     }
 
-    fn advance(&mut self, now: Duration) -> Result<Duration, Error> {
+    fn elapsed(&self, now: Duration) -> Result<Duration, Error> {
         let elapsed = now.checked_sub(self.start).ok_or(Error::State)?;
         if elapsed < self.facts.elapsed {
             return Err(Error::State);
         }
-        self.facts.elapsed = elapsed;
         Ok(elapsed)
+    }
+
+    fn advance(&mut self, now: Duration) -> Result<Duration, Error> {
+        self.facts.elapsed = self.elapsed(now)?;
+        Ok(self.facts.elapsed)
+    }
+
+    pub(super) fn negotiated(&mut self, now: Duration) -> Result<(), Error> {
+        if self.facts.last_stage() != Stage::Started {
+            return Err(Error::State);
+        }
+        self.facts.handshake = Some(self.advance(now)?);
+        Ok(())
     }
 
     /// Only successfully negotiated and opened notices prove these phases.
@@ -181,9 +201,7 @@ impl Timing {
             return Err(Error::Mismatch);
         }
         match (&notice.event, &notice.session, self.facts.last_stage()) {
-            (Event::Initialized { .. }, None, Stage::Started) => {
-                self.facts.handshake = Some(self.advance(now)?);
-            }
+            (Event::Initialized { .. }, None, _) => return self.negotiated(now),
             (Event::Opened, Some(id), Stage::Handshake) if rpc::id(id) => {
                 self.facts.opened = Some(self.advance(now)?);
                 self.session = Some(id.clone());
@@ -200,6 +218,22 @@ impl Timing {
         now: Duration,
         key: &AttemptRef,
         evidence: WriteEvidence,
+    ) -> Result<(), Error> {
+        self.bind(now, key, evidence, || Ok(()))
+    }
+
+    pub(super) fn binding(&self) -> Option<&AttemptRef> {
+        self.binding.as_ref()
+    }
+
+    /// Do not commit a write observation if the stream cannot watch the
+    /// request (e.g. an incomplete line). No fallible timing step follows it.
+    pub(super) fn bind(
+        &mut self,
+        now: Duration,
+        key: &AttemptRef,
+        evidence: WriteEvidence,
+        watch: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
         if self.binding.is_some() {
             return Err(Error::Duplicate);
@@ -218,7 +252,11 @@ impl Timing {
         {
             return Err(Error::Malformed);
         }
-        let elapsed = self.advance(now)?;
+        let elapsed = self.elapsed(now)?;
+        if evidence != WriteEvidence::NoBytesWritten {
+            watch()?;
+        }
+        self.facts.elapsed = elapsed;
         self.binding = Some(key.clone());
         self.facts.outcome = match evidence {
             WriteEvidence::NoBytesWritten => Outcome::NotSent,

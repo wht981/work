@@ -1,5 +1,5 @@
-//! Passive discovery. The trusted host supplies facts, never client output,
-//! credentials, or a path for Work to open. Nothing here enumerates files,
+//! Passive discovery. Only the opt-in host resolver inspects metadata for
+//! explicitly supplied paths. Nothing here enumerates files, reads contents,
 //! invokes an adapter, selects an account or issues an execution permission.
 use super::access::{hidden, invalid, parse_now, require_grant};
 use super::catalog;
