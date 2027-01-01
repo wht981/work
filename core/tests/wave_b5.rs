@@ -339,3 +339,6 @@ fn missing_owner_identity_cannot_sign_a_decision() {
     );
     assert_eq!(case.view(&core, &view.delivery.id), view);
 }
+
+#[path = "wave_b5/grants.rs"]
+mod grants;
