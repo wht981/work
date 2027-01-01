@@ -22,7 +22,9 @@ python3 -EsB tools/git_guard/client_wave.py --line C4
 | 输入版本在提案后撤回 | coordination/domain 下 proposal.rs 的 validate_content、selection.rs 的 step_versions、views/proposals.rs 的 proposals 都写了同一条可读、未撤回且版本非空的条件。改一次口径要比对三处 | 新增第四份时拒绝。演练将三份换成调用，剩一份定义。建议协调域在共同父模块内维护一个私有谓词，调用者只传当次读取的 InputRefFact。以后调整条件首读一处，改错误消息仍只读对应入口 | 三个阶段各自重读。保留提案拒绝、选择回滚和视图裁剪的区别。B4 的 swarm 继续调用 step_versions，选择不能批准执行 |
 | 退回时提交了旧版本 | compose/delivery.rs 交给 delivery/decision.rs 的 record_decision，再经 eligibility.rs 的 current_point 核对交付、目标和版本。recheck.rs 复用 require_current，另验完整任务集 | 在装配处复制三字段比较，定义从一处增至两处，检查拒绝。保留 eligibility 的单一判断，调整版本条件只需先读 current_point 与 require_current。若复验清单规则增长，限在 recheck 内拆分任务集比对，保留整批写事务 | 交付判断不得调用派发。B4 由 dispatch/mod.rs 的 execution_submit_run 先登记再发送。grant 申请、核销和发前复查在不同时间取证，不能缓存批准结果 |
 
-另在提案和交付装配注入公开的 execution_submit_run 调用，验证即使 Rust 可见也会被拦截。分组导入私有 eligibility 由原检查拒绝。注释、字符串、普通内联测试、不同对象的部分条件和两次调用同一公开入口为对照。基线已知的三份输入条件按文件与函数各容许一次，仍显示全部位置。发现新增位置先核对真实语义，移除复制后重跑，勿通过增加例外放行。
+另在提案和交付装配注入公开的 execution_submit_run 调用，验证即使 Rust 可见也会被拦截。分组导入私有 eligibility 由原检查拒绝。注释、字符串、普通内联测试、不同对象的部分条件和两次调用同一公开入口为对照。基线已知的三份输入条件在原文件各容许一处定义，函数改名、提取后多次调用均可。仍显示全部位置。发现新增位置先核对真实语义，移除复制后重跑，勿通过增加例外放行。
+
+B4 首版 `9a4fc4863548a547f284531ebdd13487ef982b54` 是可复跑的真实反例。用上述 `--revision` 替换基线，selection.rs 的 current_step_versions 与 selected_sources 各有一份判断，共四处，退出 1。同样复跑修订版 `85535bbca4079d7ef57daa16b76a8bc978ee36b3`，只改 selection.rs，两个调用者复用 readable_input_version，回到三处，退出 0。两处仍分别取证，保留各自错误处理、选择时的额外证据权限和登记后的额度语义。B4 经 submit_checked_task 登记是合法复用，交付侧调用 execution_submit_task 则越层。
 
 ## 行为核对与恢复
 

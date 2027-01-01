@@ -27,7 +27,8 @@ BINDING = re.compile(
 # A public Core method may not introduce execution into proposal/selection
 # or review. The B4 dispatch implementation still owns these effects.
 EXECUTE = re.compile(
-    r"(?:\.|::)\s*(execution_submit_run(?:_for_chat)?|execution_decide_grant|"
+    r"(?:\.|::)\s*(execution_submit_run(?:_for_chat)?|execution_submit_task|"
+    r"execution_decide_(?:task_)?grant|"
     r"execution_spend_grant_in_tx|send_registered|register_attempt)\s*\("
 )
 TEST = re.compile(r"#\[\s*(?:cfg\(test\)|test)\s*\]\s*(?:mod|fn)\s+\w+[^;{]*\{")
@@ -85,11 +86,11 @@ class Snapshot:
             self.entries[domain] = dict(
                 read=[modules.resolve(sources, ref) for ref in refs if ref.startswith("core/src/")],
                 guide=doc, entry=entry, counterexample=counterexample)
+        # One definition per original file. Extracting a shared private
+        # function or renaming a reader does not introduce another decision.
         self.known = {
-            "input-version": {(coord + "proposal.rs", "validate_content"),
-                              (coord + "selection.rs", "step_versions"),
-                              (view, "proposals")},
-            "point-binding": {(eligibility, "current_point")},
+            "input-version": {coord + "proposal.rs", coord + "selection.rs", view},
+            "point-binding": {eligibility},
         }
         for path in self.paths:
             require(path in sources, f"缺少检查目标 {path}")
@@ -115,9 +116,8 @@ class Snapshot:
                     if self.domains[path] != "dispatch":
                         errors.append(f"越层执行 {site} 应交给 dispatch")
                     continue
-                location = (path, symbol)
-                if location in remaining[name]:
-                    remaining[name].remove(location)
+                if path in remaining[name]:
+                    remaining[name].remove(path)
                 else:
                     added.add(name)
                 decisions[name].append(site)

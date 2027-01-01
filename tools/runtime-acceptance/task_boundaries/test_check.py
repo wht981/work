@@ -43,6 +43,27 @@ class Boundaries(unittest.TestCase):
         self.assertIn("input-version", errors[0])
         self.assertIn("second", errors[0])
 
+    def test_task_submission_from_review(self):
+        errors = self.modified(self.review, "fn bad() { core.execution_submit_task(args); }")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("execution_submit_task", errors[0])
+
+    def test_extraction_in_selection_is_not_a_fourth_copy(self):
+        path = self.snapshot.index["coordination"]["root"] + "domain/selection.rs"
+        code = """
+            fn usable(v: &InputRefFact) -> bool {
+                v.readable && !v.revoked && !v.version.trim().is_empty()
+            }
+            fn current_step_versions() { usable(&step); }
+            fn selected_sources() { usable(&source); }
+        """
+        self.assertEqual(self.snapshot.audit({path: code})["errors"], [])
+        duplicated = code.replace("usable(&source)",
+                                  "source.readable && !source.revoked && !source.version.trim().is_empty()")
+        errors = self.snapshot.audit({path: duplicated})["errors"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("selected_sources", errors[0])
+
     def test_duplicate_point_binding_in_composition(self):
         errors = self.modified(self.review, """
             fn copied() {
@@ -58,8 +79,7 @@ class Boundaries(unittest.TestCase):
         # Source-only change drill. Each reader still obtains a fresh fact.
         shared = "f.readable && !f.revoked && !f.version.trim().is_empty()"
         readers = self.snapshot.known["input-version"]
-        overlay = {p: self.snapshot.sources[p].replace(shared, "usable(&f)")
-                   for p, _ in readers}
+        overlay = {p: "fn read() { usable(&f); }" for p in readers}
         overlay[self.proposal] += "\nfn usable(f: &InputRefFact) -> bool { " + shared + " }"
         report = self.snapshot.audit(overlay)
         self.assertEqual(report["errors"], [])
