@@ -1,0 +1,44 @@
+{
+  "branch": "feature/321-client-catalog",
+  "issue": 321,
+  "status": "ready",
+  "base": "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e",
+  "owner": "wave-321",
+  "goal": "登录状态与模型目录核验",
+  "acceptance": "接收各端脱敏观测，按安装、档案、账号和代次生成可选目录。缺页、离线、换号、过期时不沿用旧能力或许可。",
+  "scope": [
+    "core/src/harness/catalog.rs",
+    "core/src/harness/refresh.rs",
+    "core/src/harness/environments.rs",
+    "core/src/harness/selection.rs",
+    "core/src/harness/catalog/",
+    "core/tests/wave_a6.rs",
+    "core/tests/wave_a6/"
+  ],
+  "depends": [
+    "5f3bb6fd0671c2f1f014fff67b3db2671cc1b49e"
+  ],
+  "feature_plan": "HARNESS-001:81f972fa5245e3bdc544224c06378b6746f5e575c956661fa7fac960349b1f8b",
+  "evidence": "基线 5f3bb6f 三个新增反例失败，换路径仍可确认和复用，断线或换读权重开后仍能接旧页。修复后 CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A6 5/5，wave_a6_normal 与 wave_a6_reject 各一次。三端每端正常只读两页，离线失败同号只调用一次，撤权后零外读，显式重选恢复只含新模型，未新增执行许可和运行。sh app/cargo.sh test --locked --offline -p records --test wave_a6 --test harness_journey 5+13 通过，--lib -- harness:: chat:: compose:: dispatch:: 334 通过。临时库自动清理，无客户端启动。git work backend、git work quality、npm run lint 通过，保留仓库已有警告。",
+  "risks": "仅合成观测。未核实真实安装、客户端、账号、握手与模型，未跑同批组合，未接入 UI。没有原读权标记的旧残页须重选后重新读取。路径相同的文件替换依赖 A1 安装身份，单路径选择不能辨别此类变化；宿主仍须独立提供账号、模型动作和期限。",
+  "next": "按 HARNESS-001 复跑 wave_a6 和 harness_journey。按 relay 321-316-legacy-route-display 与 321-323-catalog-inputs 的固定提交复核，再由 A8 在 A1、A3、A4、A5、A6 等同版组合中联验。真实验证仅 A8，独立审查和本人验收另核。",
+  "boundary": [
+    "harness=保留 安装沿用原发现与绑定，选择仅在进程内冻结已核路径。读权与分页连续性由现有刷新日志核验。重开后断线或换读权均零补读，换路径不可确认或复用，派发和池无改动。"
+  ],
+  "feature_check": "HARNESS-001=core/tests/wave_a6.rs | CARGO_BUILD_JOBS=2 python3 -EsB tools/git_guard/client_wave.py --line A6 通过 5/5，三端合成登录与逐模型证据、安装绑定、缺页、过期、离线及换号均核实，旧许可不可用。",
+  "feature_impact": {
+    "features": [
+      "BOT-001",
+      "CHAT-006",
+      "CHAT-011",
+      "CHAT-021",
+      "HARNESS-001",
+      "SESSION-001",
+      "SESSION-002",
+      "SESSION-003",
+      "SESSION-004",
+      "SESSION-005"
+    ],
+    "digest": "3468dc8661748612bda56021a0bda79a9688bbb18c64e37b39b346c646d5a7dd"
+  }
+}

@@ -3,6 +3,7 @@ use super::{
     Dedup,
 };
 use crate::coordination::store::{journal, proposals};
+
 use crate::coordination::{
     clarify, db_err, hidden, invalid, stale, store, ActorContext, CoordResult, CoordinationDomain,
     SelectCoordinationResult, PROP_OPEN, PROP_SELECTED, PROP_STALE, PROP_WITHDRAWN,
@@ -10,19 +11,28 @@ use crate::coordination::{
 use handoff::api::coordination::{CoordinationProposal, SelectCoordination};
 use rusqlite::{Connection, Transaction};
 
+#[path = "swarm/choice_access.rs"]
+mod choice_access;
+
+fn readable_input_version(f: &crate::coordination::InputRefFact) -> bool {
+    f.readable && !f.revoked && !f.version.trim().is_empty()
+}
+
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct StepVersions {
     pub target: String,
     pub inputs: Vec<(String, String)>,
 }
 
-// Journal-only extension. Existing replies retain the same fields. Old
-// selections can still be viewed and replayed but cannot authorize new work.
+// Old replies may still be viewed subject to current access. Consumption
+// requires the recorded step versions and an independent live grant.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SelectionReceipt {
     #[serde(flatten)]
     result: SelectCoordinationResult,
     versions: std::collections::BTreeMap<String, StepVersions>,
+    #[serde(default)]
+    sources: Vec<(String, String)>,
 }
 
 pub(super) fn confirmed_versions(
@@ -58,6 +68,21 @@ pub(super) fn confirmed_versions(
 }
 
 impl CoordinationDomain<'_> {
+    pub(super) fn require_current_human(
+        &self,
+        actor: &ActorContext,
+        permission: &str,
+        now_ms: i64,
+    ) -> CoordResult<()> {
+        self.require_human(actor, permission)?;
+        // This host fact checks just the human session (identity, positive
+        // revision and strict expiry). Operation permissions stay separate.
+        if !self.facts.bot_management_grant_valid(actor, now_ms) {
+            return Err(hidden());
+        }
+        Ok(())
+    }
+
     pub(super) fn stale_bot_proposals(
         &self,
         tx: &Transaction<'_>,
@@ -113,6 +138,22 @@ impl CoordinationDomain<'_> {
         row: &proposals::StepRow,
         now_ms: i64,
     ) -> CoordResult<StepVersions> {
+        let versions = self.current_step_versions(actor, p, row, now_ms)?;
+        self.facts
+            .limit_fact(&row.step.limit_ref)
+            .filter(|l| l.valid && l.remaining_attempts > 0 && l.chain_remaining_attempts > 0)
+            .ok_or_else(|| clarify("步骤或全链额度不足/限额无效，禁发。"))?;
+        Ok(versions)
+    }
+
+    // After registration the attempt may have consumed the very last credit.
+    fn current_step_versions(
+        &self,
+        actor: &ActorContext,
+        p: &CoordinationProposal,
+        row: &proposals::StepRow,
+        now_ms: i64,
+    ) -> CoordResult<StepVersions> {
         if p.uncertainty.is_some() {
             return Err(clarify(
                 "提议仍含 uncertainty，须先澄清并重新提议，停在澄清。",
@@ -134,16 +175,10 @@ impl CoordinationDomain<'_> {
         let mut inputs = Vec::new();
         for ir in &row.step.input_refs {
             match self.facts.input_ref_version(actor, ir) {
-                Some(f) if f.readable && !f.revoked && !f.version.trim().is_empty() => {
-                    inputs.push((ir.clone(), f.version))
-                }
+                Some(f) if readable_input_version(&f) => inputs.push((ir.clone(), f.version)),
                 _ => return Err(clarify("步骤输入引用已撤回、不可读或缺版本，禁发。")),
             }
         }
-        self.facts
-            .limit_fact(&row.step.limit_ref)
-            .filter(|l| l.valid && l.remaining_attempts > 0 && l.chain_remaining_attempts > 0)
-            .ok_or_else(|| clarify("步骤或全链额度不足/限额无效，禁发。"))?;
         if !self.facts.return_scope_valid(&row.step.return_scope_ref) {
             return Err(clarify("交还范围已失效，禁发。"));
         }
@@ -151,6 +186,51 @@ impl CoordinationDomain<'_> {
             target: version,
             inputs,
         })
+    }
+
+    // Both single-task admission and worker reservations compare live facts
+    // with the same original selection. A spent attempt has no second debit.
+    pub(super) fn verified_step_versions(
+        &self,
+        tx: &Transaction<'_>,
+        actor: &ActorContext,
+        (proposal, row): (&CoordinationProposal, &proposals::StepRow),
+        confirmation: &str,
+        now_ms: i64,
+        registered: bool,
+    ) -> CoordResult<StepVersions> {
+        let confirmed = confirmed_versions(tx, actor, proposal, &row.step.id, confirmation)?;
+        self.check_selection_sources(tx, actor, proposal, confirmation, now_ms)?;
+        let current = if registered {
+            self.current_step_versions(actor, proposal, row, now_ms)?
+        } else {
+            self.step_versions(actor, proposal, row, now_ms)?
+        };
+        if current != confirmed {
+            return Err(stale("当前目标或输入版本与确认项不符。"));
+        }
+        Ok(confirmed)
+    }
+
+    fn check_selection_sources(
+        &self,
+        tx: &Transaction<'_>,
+        actor: &ActorContext,
+        p: &CoordinationProposal,
+        confirmation: &str,
+        now_ms: i64,
+    ) -> CoordResult<()> {
+        if let Some(sources) = self.check_choice_access(tx, actor, p, now_ms)? {
+            let saved = journal::request(tx, confirmation)
+                .map_err(db_err)?
+                .ok_or_else(hidden)?;
+            let receipt: SelectionReceipt =
+                serde_json::from_str(&saved.result_json).map_err(db_err)?;
+            if receipt.result.proposal != *p || receipt.sources != sources {
+                return Err(stale("提案依据已变化，请重新选择。"));
+            }
+        }
+        Ok(())
     }
 
     pub fn select_coordination(
@@ -161,7 +241,7 @@ impl CoordinationDomain<'_> {
         req: &SelectCoordination,
     ) -> CoordResult<SelectCoordinationResult> {
         let now_ms = now_millis(now)?;
-        self.require_human(actor, "write")?;
+        self.require_current_human(actor, "write", now_ms)?;
         check_id(&req.proposal_id, "proposalId")?;
         check_nonnegative(req.expected_revision, "expectedRevision")?;
         // A saved choice records a decision, not permission to read it later.
@@ -169,7 +249,11 @@ impl CoordinationDomain<'_> {
         let row = proposals::proposal(&tx, &req.proposal_id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if row.prop.user_id != actor.user_id || !self.proposal_readable(actor, &row.prop) {
+        if row.prop.user_id != actor.user_id
+            || !actor.has("read")
+            || !self.proposal_readable(actor, &row.prop)
+            || !self.facts.can_write_scope(actor, &row.prop.scope_ref)
+        {
             return Err(hidden());
         }
 
@@ -182,6 +266,14 @@ impl CoordinationDomain<'_> {
             &params,
         )? {
             Dedup::Replay(mut r) => {
+                if req.choice == "withdraw" {
+                    if row.prop.state != PROP_WITHDRAWN || row.prop != r.proposal {
+                        return Err(stale("原撤回结果与当前提案不符。"));
+                    }
+                    self.withdrawal_view(&tx, actor, &mut r, now_ms)?;
+                } else {
+                    self.check_selection_sources(&tx, actor, &row.prop, &req.request_id, now_ms)?;
+                }
                 r.replayed = true;
                 tx.commit().map_err(db_err)?;
                 return Ok(r);
@@ -223,6 +315,7 @@ impl CoordinationDomain<'_> {
 
         let steps = proposals::steps_for_proposal(&tx, &row.prop.id).map_err(db_err)?;
         let mut versions = std::collections::BTreeMap::new();
+        let mut sources = Vec::new();
         let next_state = match req.choice.as_str() {
             "select" => {
                 if row.prop.state != PROP_OPEN {
@@ -231,6 +324,9 @@ impl CoordinationDomain<'_> {
                 if row.prop.uncertainty.is_some() {
                     return Err(clarify("提议仍待澄清。"));
                 }
+                sources = self
+                    .check_choice_access(&tx, actor, &row.prop, now_ms)?
+                    .unwrap_or_default();
                 for step in &steps {
                     let snapshot = self.step_versions(actor, &row.prop, step, now_ms)?;
                     versions.insert(step.step.id.clone(), snapshot);
@@ -250,7 +346,7 @@ impl CoordinationDomain<'_> {
             .map_err(db_err)?
             .ok_or_else(hidden)?
             .prop;
-        let result = SelectCoordinationResult {
+        let mut result = SelectCoordinationResult {
             proposal: updated,
             dispatched: false,
             replayed: false,
@@ -264,10 +360,38 @@ impl CoordinationDomain<'_> {
             &SelectionReceipt {
                 result: result.clone(),
                 versions,
+                sources,
             },
             now,
         )?;
+        if next_state == PROP_WITHDRAWN {
+            self.withdrawal_view(&tx, actor, &mut result, now_ms)?;
+        }
         tx.commit().map_err(db_err)?;
         Ok(result)
+    }
+}
+
+// Host-facing adapters retain the Core connection. The same domain methods
+// are also used by hosts that already own the transaction boundary.
+impl<P, W> crate::Core<P, W> {
+    pub fn coordination_propose(
+        &self,
+        domain: &CoordinationDomain<'_>,
+        actor: &ActorContext,
+        now: &str,
+        req: &handoff::api::coordination::ProposeCoordination,
+    ) -> CoordResult<crate::coordination::ProposeCoordinationResult> {
+        domain.propose_coordination(&self.db, actor, now, req)
+    }
+
+    pub fn coordination_select(
+        &self,
+        domain: &CoordinationDomain<'_>,
+        actor: &ActorContext,
+        now: &str,
+        req: &SelectCoordination,
+    ) -> CoordResult<SelectCoordinationResult> {
+        domain.select_coordination(&self.db, actor, now, req)
     }
 }

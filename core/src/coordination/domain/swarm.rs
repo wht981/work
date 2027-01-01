@@ -117,7 +117,7 @@ impl CoordinationDomain<'_> {
         exec: &dyn ExecutionCoordinationPort,
     ) -> CoordResult<Claim> {
         let ms = now_millis(now)?;
-        self.require_human(actor, "write")?;
+        self.require_current_human(actor, "write", ms)?;
         if !actor.has("read") || !actor.has("execute") {
             return Err(hidden());
         }
@@ -234,15 +234,15 @@ impl CoordinationDomain<'_> {
         if ready.selected != *requested {
             return Err(stale("任务图、提案或输入版本已变化。"));
         }
-        let confirmed = super::super::selection::confirmed_versions(
+        let confirmed = self.verified_step_versions(
             tx,
             actor,
-            p,
-            &requested.step_id,
+            (p, &row),
             &requested.confirmation_id,
+            ms,
+            false,
         )?;
-        if self.step_versions(actor, p, &row, ms)? != confirmed
-            || confirmed.target != requested.target_version
+        if confirmed.target != requested.target_version
             || confirmed.inputs != requested.input_versions
         {
             return Err(stale("当前目标或输入版本与确认项不符。"));
@@ -366,3 +366,6 @@ pub(in crate::coordination::domain) fn reservation(
     }
     Ok(Some(claim))
 }
+
+#[path = "swarm/task.rs"]
+mod task;

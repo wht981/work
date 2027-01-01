@@ -5,6 +5,7 @@ use super::access::{
 use super::events::emit_grant_changed;
 use super::request::{check_request, fingerprint, insert_request, ok_outcome, replay_id, Dedup};
 use super::scope::grant_to_public;
+use super::submit::TaskCheck;
 use super::{
     store, ApprovalRequestView, DispatchCaller, GrantDecisionView, GrantRevokeView, DECISION_ALLOW,
     DECISION_DENY,
@@ -114,6 +115,16 @@ impl<P, W> crate::Core<P, W> {
         now: &str,
         req: &DecideExecutionGrant,
     ) -> Result<GrantDecisionView, ApiError> {
+        self.decide_grant(caller, now, req, None)
+    }
+
+    pub(crate) fn decide_grant(
+        &self,
+        caller: &DispatchCaller,
+        now: &str,
+        req: &DecideExecutionGrant,
+        task: Option<&TaskCheck<'_>>,
+    ) -> Result<GrantDecisionView, ApiError> {
         let now_ms = parse_now(now)?;
         if caller.manager {
             return Err(not_permitted("manager 不能代他人批准许可。"));
@@ -143,6 +154,15 @@ impl<P, W> crate::Core<P, W> {
         let current = store::target_version(&tx, &scope.target_id).map_err(db_err)?;
         if current.as_deref() != Some(scope.target_version.as_str()) {
             return Err(stale("目标版本已变化或无法核实。"));
+        }
+        if req.decision == DECISION_ALLOW {
+            match (scope.action == Self::TASK_EXECUTE, task) {
+                (true, Some(check)) => {
+                    check(&tx, now_ms, None)?;
+                }
+                (false, None) => {}
+                _ => return Err(hidden()),
+            }
         }
         let params = fingerprint(&serde_json::json!({
             "scopeId": req.scope_id,

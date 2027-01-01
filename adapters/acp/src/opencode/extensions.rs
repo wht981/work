@@ -107,13 +107,18 @@ fn provider_limit(data: &Value) -> bool {
 /// owner on the envelope, payload and error data. Missing hints stay optional.
 pub(super) fn check_response(frame: &Value, operation: &Open, cwd: &str) -> Result<(), Error> {
     let result = &frame["result"];
-    let error = &frame["error"];
-    let data = &error["data"];
     let session = match operation {
         _ if frame["id"] != 2 => None,
         Open::Load { session } => Some(session.as_str()),
         Open::New => result["sessionId"].as_str(),
     };
+    check_hints(frame, session, cwd)
+}
+
+pub(super) fn check_hints(frame: &Value, session: Option<&str>, cwd: &str) -> Result<(), Error> {
+    let result = &frame["result"];
+    let error = &frame["error"];
+    let data = &error["data"];
     for part in [frame, result, error, data] {
         let meta = &part["_meta"];
         if meta.get(CHILD).is_some() || meta.get(RETRY).is_some() {

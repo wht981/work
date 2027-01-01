@@ -6,7 +6,7 @@ use super::{input, intent::Candidate};
 use crate::coordination::store::{journal, proposals};
 use crate::coordination::{
     db_err, hidden, stale, ActorContext, CoordResult, CoordinationDomain, ProposalDraft,
-    ProposeCoordinationResult, PROP_OPEN, PROP_SELECTED,
+    ProposeCoordinationResult, PROP_OPEN, PROP_SELECTED, PROP_WITHDRAWN,
 };
 use handoff::api::coordination::{CoordinationProposal, ProposeCoordination};
 use rusqlite::{Connection, Transaction};
@@ -88,7 +88,7 @@ impl CoordinationDomain<'_> {
     ) -> bool {
         p.id.strip_prefix(PREFIX)
             .is_some_and(|suffix| suffix.starts_with('-'))
-            && self.director_receipt(db, p).is_err()
+            && (p.state == PROP_WITHDRAWN || self.director_receipt(db, p).is_err())
     }
 
     fn director_receipt(&self, db: &Connection, p: &CoordinationProposal) -> CoordResult<Receipt> {
@@ -117,7 +117,7 @@ impl CoordinationDomain<'_> {
         // Only the state and revision may have changed since creation.
         if !matches!(
             (p.state.as_str(), p.revision),
-            (PROP_OPEN, 1) | (PROP_SELECTED, 2)
+            (PROP_OPEN, 1) | (PROP_SELECTED, 2) | (PROP_WITHDRAWN, 2 | 3)
         ) {
             return Err(changed());
         }
@@ -145,8 +145,10 @@ impl CoordinationDomain<'_> {
         })
     }
 
-    /// C3/D1 must call inside the selection transaction with the current
-    /// actor and independently resolved capability ceiling. No state changes.
+    /// Check content access for a choice or its replay in the caller's transaction.
+    /// A withdrawal may follow open or selected. The caller must match the saved
+    /// choice to this exact row before returning it. This grants no transition
+    /// or execution rights and cannot make a withdrawn proposal active again.
     pub(crate) fn validate_director_selection(
         &self,
         db: &Transaction<'_>,
@@ -163,7 +165,7 @@ impl CoordinationDomain<'_> {
         let current = proposals::proposal(db, &proposal.id)
             .map_err(db_err)?
             .ok_or_else(hidden)?;
-        if current.prop != *proposal || proposal.state != PROP_OPEN {
+        if current.prop != *proposal {
             return Err(changed());
         }
         let mut receipt = self.director_receipt(db, proposal)?;
