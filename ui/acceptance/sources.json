@@ -1,0 +1,101 @@
+{
+  "9": {
+    "branch": "p0/9-d-experience",
+    "sha": "6b79d1a44cb1d100b50ede719acfa12ca4cf4782",
+    "root": "engineering/p0/D/",
+    "files": {
+      "DESIGN.md": "1032a9746300cf0e5232a5301e738e1408b726e2",
+      "HANDOFF.md": "b21f309558aac7a15ced6cd07390ed4602eeadc1",
+      "UI-INBOX.md": "b758c7d68121f78cd5e074e8a19c73c43990ef1e",
+      "UI.md": "62f00548abb95e29283aa4ecb7ed99080df6a0dc",
+      "collab/chat.js": "74dc57f6414e5596c6621501d544a496b376e679",
+      "components/CONTRACT.md": "00077f43f8d5ebf7ff377cb15e5d476b5c39428c",
+      "sync/sources.json": "4b9abd1fd3ae9d0874117441810d6ba48205a4d5",
+      "workspace/brief.js": "5d31410541a2dae2e0b76e0fd281d15caa0670ef",
+      "workspace/check-brief.cjs": "6fb70b22ef81259bf5cb8be358c534f4d14dd4a0",
+      "workspace/check-composer.cjs": "84480eb0630bf37d2f68f3d13ba7094c7627983c",
+      "workspace/check-lists.cjs": "c71e64871815e895c6325979b35973bd0fb7601e",
+      "workspace/check-preview.cjs": "776815148bb03fa0611dc54174c393a132849786",
+      "workspace/check-same-chat.cjs": "ed25bd5673dbfa4727907a2a96f88b1a248d7ba1",
+      "workspace/check-scenarios.cjs": "5ae7706d93f4bfd79136d8bfc7b32ac8ba18864b",
+      "workspace/composer-demo.js": "2db04be49d81f2e164456ae85ff6334f4d9f121b",
+      "workspace/composer-samples.js": "b81959cd1e3e47b471c4377caed25007ce25eb09",
+      "workspace/composer.css": "fd7701be51308041aebd42a4938a1050f898c34f",
+      "workspace/composer.html": "71bb43f24200ffda8b62f99a7991e28d7ee76817",
+      "workspace/composer.js": "91775cfd7528cf9674c4f87704d21c1881acd60c",
+      "workspace/examples.js": "b61a646e7651d8b37447649e03937a6b206d6c20",
+      "workspace/index.html": "4321c4e2309e92173a8a3ed91e2fa1d5a9c54d74",
+      "workspace/lists.css": "8c5472d8a63e66a558a5f3f75ce5ac1a1e75b2ae",
+      "workspace/lists.js": "b12a6e8b868f473647d49b0ad6eba46f17270e05",
+      "workspace/preview.js": "cfaa13424e22c4770c3a6352a0a4dccba6e59ee3",
+      "workspace/reading.css": "27ab9e84a85bd14ad81a359326d61b3a2f82595d",
+      "workspace/same-chat.html": "bed6258e427e03f6b2798e39cc94f1a8d5d44761",
+      "workspace/same-chat.js": "04601bdc5280de19cd8ea6320dd3e003775e3953",
+      "workspace/scenario-picker.js": "4dc79ceb71236032dd71ae58c6198bfcf04e86d0",
+      "workspace/scenarios.html": "b7b01fe1afc6a2630b3bba532662b2470aef2c4c",
+      "workspace/style-rules.js": "390845db9e451f1ad7fc2c4e1a3e286491c40741",
+      "workspace/trial.css": "7dc35b1e140e6acb61553a68c7b5fc4784b5fefe",
+      "workspace/trial.html": "126f87e687607f98c67b12c74af1b5a553dcb6d7",
+      "workspace/trial.js": "0863feb8a944628ee5f759998b2d07de0bb12187",
+      "workspace/tune.html": "e97c090a67fb10397d3f9ed07ae70896518d81d5",
+      "workspace/tuner.css": "41efd8873bb1c165487992832a67368dbe1387b0",
+      "workspace/tuner.js": "771a698b86e291d2591325d430854022c755b24f",
+      "workspace/workspace.css": "3d5d254f809bba834367c862386985ef98faf734",
+      "workspace/workspace.js": "6d78a860cb915560e46e968fb23fe8b4fe49a6c4"
+    }
+  },
+  "13": {
+    "branch": "main",
+    "sha": "7baac52014ce71dcdb094d1f1c76e681f867b6c8",
+    "root": "",
+    "files": {
+      "app/README.md": "39a62da5f89df1cbd5cbdef488e1957c68806230",
+      "ui/README.md": "c36d8a6bb130bb9d0ad90b4e595987e21b373bf7",
+      "ui/check-anchor.cjs": "a73f47947e37807d4cd07f09ac15459a7a3ba848",
+      "ui/check-handoff.cjs": "0375d559f77b4fca0873a391c3e05e20c3ad4dcd",
+      "ui/check.cjs": "01984df05bdc3fa434ca6960a2166a4e2b4f5feb",
+      "ui/fixture.cjs": "fda16054038299bcc859856a50ca63f64c9a4ec5",
+      "ui/main.ts": "d37454ac4e68223e5532ec3907572d27840bc1f1",
+      "ui/workspace.js": "950d9dbbabf103e42a2a5a21460677ae53ae4c2b"
+    }
+  },
+  "23": {
+    "branch": "research/23-task",
+    "sha": "73f6f98136e025f2a8b0c00c0304d0a21cee2b40",
+    "root": "prototypes/task/",
+    "files": {
+      "HANDOFF.md": "d9a348d726c1785ad87f027e8230e2b860b072ea",
+      "TASK-LIST.md": "021acef6a3932c41104a8ba28563986e17d21eb6",
+      "app.js": "60f80f1685ea7eed7a8f17eb8545a307290371e3",
+      "check-row.cjs": "9d7d6fdc60b4c211dec205434079886bfbc15eb5",
+      "check.cjs": "e6db8e4711781150bdd10d0179ac6fdf4c27fc0c",
+      "index.html": "7cd162e2dcf462fcafb7e445fd5d1d4756a4b589",
+      "row.css": "3e580810f2e2dcd4cd2c0eba8c831b018e2b04d6",
+      "row.html": "6af5a792171f216561b1573bebb5e3d78e02a4ef",
+      "row.js": "cfb3a41f8403c0b99b9c3695c0894726997a5dbb",
+      "task-row.js": "89d47d336bbc37b3ed1d6acd8754343c99245b71",
+      "task.css": "e7507a91c45fe8782b75e45d9a5c73aec3d4ba01",
+      "task.js": "9568d928b7b51303c94a33a6ffa491281666c339",
+      "ui/TaskRow.json": "a41aaff093764039f018b2cf45fdf0ee066f9bbd"
+    }
+  },
+  "24": {
+    "branch": "research/24-project-files",
+    "sha": "9cbd88981d36f1217ffc356561d75dcfc3b6a137",
+    "root": "prototypes/project-files/",
+    "files": {
+      "HANDOFF.md": "0f6d30c6a755018dae4ddef899c54e4879f0a4d2",
+      "app.js": "d663abd52a9aea9339dd8b4e25de48af81fb1fa0",
+      "check-row.cjs": "bd2f33378a3775d64e1151684c3baeb6e081d60d",
+      "check.cjs": "f9644ba37c1855f08711c1c75780f11c7149e671",
+      "index.html": "e6a359fdb076dcbf389ec78fdfb9812e8d34e425",
+      "model.js": "de891641d2485d7fa6ac353dcaa21849b7ac0aad",
+      "project-row.js": "f6ee45b7ca8478f1619a02b81b8f418e5ceec384",
+      "row.css": "2043ace4140881a97a40a933e518885d7c4478ef",
+      "row.html": "1dce7bad15ec919c0483b8228fdb3e1b9df2894e",
+      "row.js": "0f296c22238edeac5a025c630f9d2942c165bd1c",
+      "style.css": "d7a88ae27d69630152aba459b3d92a0e2a77804a",
+      "ui/ProjectRow.json": "98429f2ceeafe8d56327e8d47d3bcf1f42761f17"
+    }
+  }
+}

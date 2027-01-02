@@ -1,0 +1,317 @@
+[
+  {
+    "id": "SharedRules",
+    "title": "共用设计候选",
+    "layer": "基础",
+    "owner": 9,
+    "entry": "workspace/tune.html",
+    "watch": [
+      "DESIGN.md",
+      "UI.md",
+      "workspace/style-rules.js",
+      "workspace/tuner.js",
+      "components/CONTRACT.md",
+      "sync/sources.json"
+    ],
+    "uses": [],
+    "scope": "文字层级、色彩、间距、形态、动效、焦点与返回",
+    "except": "列表参数不直接套用到输入或正文",
+    "scenario": "比较侧栏紧凑行与长文输入时的主次",
+    "negative": "长文换行、缩窄后仍保留输入焦点和阅读位置",
+    "state": "候选",
+    "check": "#9 DESIGN.md 记录 D29 第二场景部分验证。全局推广仍需确认适用范围。",
+    "review": "待独立复核"
+  },
+  {
+    "id": "SidebarList",
+    "title": "侧栏列表",
+    "layer": "组件",
+    "owner": 9,
+    "entry": "workspace/trial.html",
+    "watch": [
+      "workspace/index.html",
+      "workspace/lists.js",
+      "workspace/lists.css",
+      "workspace/workspace.css",
+      "workspace/workspace.js",
+      "workspace/trial.js",
+      "workspace/trial.css",
+      "workspace/examples.js",
+      "workspace/check-lists.cjs",
+      "workspace/tuner.css",
+      "workspace/preview.js",
+      "workspace/check-preview.cjs"
+    ],
+    "uses": [
+      "SharedRules",
+      "ProjectRow"
+    ],
+    "scope": "仅列表视觉参考",
+    "except": "整条侧栏、浮窗、菜单、页面、全套交互和全局参数",
+    "scenario": "打开会话列表，对照项目下的会话行和原有密度",
+    "negative": "缩窄后核对截断、溢出与焦点，不用整窗差异替代局部比较",
+    "state": "视觉参考",
+    "check": "D31 技术取样，Chrome 159 下 1240、390、320 宽局部比较通过。不是认可截图。",
+    "review": "未对全部行为复核"
+  },
+  {
+    "id": "ChatComposer",
+    "title": "普通对话底部输入框",
+    "layer": "组件",
+    "owner": 9,
+    "entry": "workspace/composer.html",
+    "watch": [
+      "workspace/composer.js",
+      "workspace/composer.css",
+      "workspace/composer-demo.js",
+      "workspace/composer-samples.js",
+      "workspace/check-composer.cjs",
+      "workspace/scenarios.html",
+      "workspace/check-scenarios.cjs",
+      "workspace/scenario-picker.js",
+      "collab/chat.js",
+      "workspace/index.html",
+      "workspace/workspace.js",
+      "workspace/workspace.css"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "底部输入、草稿、引用、组字和选区",
+    "except": "消息阅读区、弹窗、聊天整页、真实系统输入法",
+    "scenario": "输入长文，反向选区，换环境再返回",
+    "negative": "组合输入不误发，撤权后不查询，未知只核对不重发",
+    "state": "打磨中",
+    "check": "D29、D30 合成组字、选区和十情景在 1240/390/320 宽通过。",
+    "review": "待组件独立复核，十情景自测单列"
+  },
+  {
+    "id": "MessageReading",
+    "title": "消息与长文阅读",
+    "layer": "组件",
+    "owner": 9,
+    "entry": "workspace/index.html",
+    "watch": [
+      "workspace/reading.css",
+      "workspace/brief.js",
+      "workspace/check-brief.cjs",
+      "workspace/workspace.js",
+      "workspace/examples.js"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "比较正文宽度、原位引用与展开后的返回位置",
+    "except": "输入框、弹窗、整页和 #25 的会话环境设计",
+    "scenario": "读到长文中段后展开一处引用，收回后继续阅读",
+    "negative": "窄窗换行或来源不可用时仍能找回原文",
+    "state": "待分工",
+    "check": "#9 reading.css 和 brief.js 仅作长文对照。消息专用试验待设计，未验收。",
+    "review": "先核对与 #25 的范围，未指定新负责人"
+  },
+  {
+    "id": "TaskRow",
+    "title": "任务行",
+    "layer": "组件",
+    "owner": 23,
+    "entry": "row.html",
+    "watch": [
+      "ui/TaskRow.json",
+      "row.css",
+      "row.js",
+      "task-row.js",
+      "check-row.cjs"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "行、子任务展开及其预览返回",
+    "except": "不代表任务卡或列表页认可",
+    "scenario": "打开行预览，Esc 逐层退回",
+    "negative": "320 宽双 Esc 应折叠至 2 行，1200 宽收起结果层",
+    "state": "需返工",
+    "check": "T10 来源自测见 TaskRow.json，原方另复现间歇失败。",
+    "review": "9-23-escape-row 待 #9 独立复验",
+    "relay": [
+      "9-23-escape-row"
+    ]
+  },
+  {
+    "id": "TaskCard",
+    "title": "任务卡",
+    "layer": "组件",
+    "owner": 23,
+    "entry": "index.html",
+    "watch": [
+      "task.css",
+      "task.js",
+      "app.js",
+      "check.cjs"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "任务判断与纠正",
+    "except": "不继承任务行结论",
+    "scenario": "从原句形成任务，打开后返回",
+    "negative": "取消提议后不留错误任务",
+    "state": "打磨中",
+    "check": "来源 HANDOFF.md，先前两次任务卡验证通过，未复测当前全路径。",
+    "review": "待独立复核"
+  },
+  {
+    "id": "ProjectRow",
+    "title": "项目行",
+    "layer": "组件",
+    "owner": 24,
+    "entry": "row.html",
+    "watch": [
+      "ui/ProjectRow.json",
+      "row.css",
+      "row.js",
+      "project-row.js",
+      "check-row.cjs"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "项目层级和收展",
+    "except": "不推定整页与选材已验收",
+    "scenario": "收起再展开当前项目",
+    "negative": "同名分组不丢当前位置",
+    "state": "打磨中",
+    "check": "P4 来源自测见 ProjectRow.json。",
+    "review": "待独立复核"
+  },
+  {
+    "id": "MaterialPicker",
+    "title": "材料选择",
+    "layer": "组件",
+    "owner": 24,
+    "entry": "index.html",
+    "watch": [
+      "app.js",
+      "model.js",
+      "style.css",
+      "check.cjs"
+    ],
+    "uses": [
+      "ProjectRow"
+    ],
+    "scope": "文件定位、版本和选段",
+    "except": "真实文件与授权执行",
+    "scenario": "选中同名材料的一段并返回",
+    "negative": "来源变化时保留旧依据，不擅自切新版",
+    "state": "打磨中",
+    "check": "原型证据见 #24 HANDOFF.md，真实文件未测。",
+    "review": "待独立复核"
+  },
+  {
+    "id": "ChatSwitch",
+    "title": "普通对话与多会话切换",
+    "layer": "流程",
+    "owner": 9,
+    "entry": "workspace/same-chat.html",
+    "watch": [
+      "workspace/same-chat.js",
+      "workspace/check-same-chat.cjs"
+    ],
+    "uses": [
+      "SidebarList",
+      "ChatComposer",
+      "MessageReading"
+    ],
+    "scope": "先核对同一聊天 A→B→A 和跨会话草稿隔离",
+    "except": "不重启 #25，不代表普通对话整页完整",
+    "scenario": "切换环境后编辑新草稿，再返回原环境",
+    "negative": "两种迟到顺序均只更新旧尝试，新选区和焦点保留",
+    "state": "局部试验",
+    "check": "D31 模拟 1240/320 宽通过，发送 1 次、只读核对 2 次。",
+    "review": "38-9-same-chat-route 已核对部分语义，整条流程待复核"
+  },
+  {
+    "id": "TaskBrowse",
+    "title": "任务列表到详情",
+    "layer": "流程",
+    "owner": 23,
+    "entry": "index.html",
+    "watch": [
+      "TASK-LIST.md"
+    ],
+    "uses": [
+      "TaskRow",
+      "TaskCard"
+    ],
+    "scope": "列表与详情来回",
+    "except": "不放行任务行",
+    "scenario": "打开任务并从详情返回",
+    "negative": "列表重排时不切错目标",
+    "state": "待组合",
+    "check": "#23 HANDOFF.md，行的 Esc 问题复验前不采用相关返回行为。",
+    "review": "待局部复验"
+  },
+  {
+    "id": "ProjectBrowse",
+    "title": "项目资料找回",
+    "layer": "流程",
+    "owner": 24,
+    "entry": "index.html",
+    "watch": [
+      "HANDOFF.md"
+    ],
+    "uses": [
+      "MaterialPicker"
+    ],
+    "scope": "从项目定位材料",
+    "except": "对话引用后续另验",
+    "scenario": "找到正确来源并返回",
+    "negative": "材料失效时不恢复到错误文件",
+    "state": "待组合",
+    "check": "见 #24 HANDOFF.md，组合到桌面后另验。",
+    "review": "待独立复核"
+  },
+  {
+    "id": "DeliveryEvidence",
+    "title": "交付证据与判断",
+    "layer": "组件",
+    "owner": 13,
+    "entry": "app/README.md",
+    "watch": [
+      "ui/check-handoff.cjs",
+      "ui/main.ts",
+      "ui/fixture.cjs"
+    ],
+    "uses": [
+      "SharedRules"
+    ],
+    "scope": "沿用本地手选报告与证据对照样例",
+    "except": "不代替 #13 试用，不判断外部结果",
+    "scenario": "查看原版依据，分清暂缓、退回与通过",
+    "negative": "旧证据、缺证据与错误版本不能确认新交付",
+    "state": "待分工",
+    "check": "#13 PR #33 提供可用基线，#50 只作技术对照，未新增产品入口。",
+    "review": "待专项复核"
+  },
+  {
+    "id": "DeliveryReturn",
+    "title": "交付查看、退回与恢复",
+    "layer": "流程",
+    "owner": 13,
+    "entry": "app/README.md",
+    "watch": [
+      "ui/check.cjs",
+      "ui/check-anchor.cjs",
+      "ui/workspace.js"
+    ],
+    "uses": [
+      "DeliveryEvidence"
+    ],
+    "scope": "桌面 D13 的本地返回与恢复",
+    "except": "不假定已接 D31 输入框",
+    "scenario": "打开报告，定位依据，退回并重开检查草稿和选区",
+    "negative": "中途取消不保存意见，旧版本不覆盖新决定，手选零派发",
+    "state": "待本人试用",
+    "check": "#13 已合入 7baac52，#50 草稿的技术试验单独保留。",
+    "review": "本地交付有工程审查，页面未验收"
+  }
+]

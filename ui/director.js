@@ -81,9 +81,31 @@ window.queuePanel = (() => {
     }
   }
   // Show clipped text without moving any neighbouring targets.
-  let peekTimer;
+  let peekTimer, described;
+  function reportPreview(entry,label) {
+    const row=entry.closest('[data-event]');
+    const item=row&&task(row.dataset.key);
+    const report=item?.report;
+    if(!report||row.dataset.event!==report.event)return false;
+    label.id='reportPeek';
+    label.setAttribute('role','tooltip');
+    for(const [tag,text] of [
+      ['strong',report.target+' · '+report.version+' 版 · '+statusText(item)],
+      ['span',report.evidence],
+      ['small',report.time+' · 手选报告']
+    ]){
+      const part=document.createElement(tag);
+      part.textContent=text;
+      label.append(part);
+    }
+    described=entry;
+    entry.setAttribute('aria-describedby',label.id);
+    return true;
+  }
   function clearPeek(){
     clearTimeout(peekTimer);
+    described?.removeAttribute('aria-describedby');
+    described=null;
     sheets.querySelector('.peek')?.remove();
   }
   function peek(e){
@@ -91,13 +113,16 @@ window.queuePanel = (() => {
     if(!entry||entry.contains(e.relatedTarget))return;
     clearPeek();
     const text=[...entry.querySelectorAll('.lines>*,.clip')].filter(el=>el.scrollWidth>el.clientWidth+1);
-    if(!text.length)return;
+    if(!text.length&&!entry.closest('[data-event]:not([data-event=""])'))return;
     peekTimer=setTimeout(()=>{
-      if(!entry.isConnected||modal.open)return;
+      if(!entry.isConnected||!entry.getClientRects().length||modal.open)return;
       const label=document.createElement('div');
       label.className='peek';
-      label.setAttribute('aria-hidden','true');
-      label.textContent=text.map(el=>el.textContent).join(' · ');
+      if(!reportPreview(entry,label)){
+        if(!text.length)return;
+        label.setAttribute('aria-hidden','true');
+        label.textContent=text.map(el=>el.textContent).join(' · ');
+      }
       sheets.append(label);
       const rect=entry.getBoundingClientRect(), box=sheets.getBoundingClientRect();
       const below=rect.bottom-box.top+3;
@@ -109,6 +134,15 @@ window.queuePanel = (() => {
     if(!e.target.closest('.openEntry,.session')?.contains(e.relatedTarget))clearPeek();
   });
   for(const name of ['focusout','scroll','click'])sheets.addEventListener(name,clearPeek,true);
+
+  window.addEventListener('resize',clearPeek);
+  window.addEventListener('blur',clearPeek);
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.isComposing||composition||modal.open||!described)return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    clearPeek();
+  },true);
 
   function settle(){
     if(!readyToDeliver||modal.open)return;
